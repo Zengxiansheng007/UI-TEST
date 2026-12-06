@@ -7,6 +7,8 @@ const { pathToFileURL } = require('node:url');
 const { caseCapture } = require('./stage_capture.cjs');
 const { openContinuationWindow } = require('./continuation_window.cjs');
 
+const { validateSteps, runPageSteps } = require('./page_actions.cjs');
+
 class ExplorationStop extends Error {}
 class UnknownWrite extends ExplorationStop {}
 const unknownWrites = new Set(['unknown','submitted_unknown','write_unknown','write_unconfirmed','write_outcome_unknown']);
@@ -32,9 +34,22 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ runId, outputRoot, cases, page, nativeReplay, python = 'python' }) {
+async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, nativeReplay, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
+  cases = cases.map(item => {
+    if (item.steps === undefined) return item; // Preserve existing callback contracts.
+    if (item.run !== undefined || item.plannedSteps !== undefined || item.usesStagePage !== true)
+      throw Error('Page steps require one plan and the authorized stage page');
+    const steps = structuredClone(item.steps); // Freeze the selected intent before the first action.
+    validateSteps(steps);
+    if (steps.some(s => s.operation.startsWith('ai')) && typeof PlaywrightAgent !== 'function')
+      throw Error('Supply the installed Midscene PlaywrightAgent constructor');
+    if (agentOptions?.screenshotShrinkFactor !== undefined && agentOptions.screenshotShrinkFactor !== 1)
+      throw Error('Scaled model screenshots are not supported');
+    return {...item, steps, plannedSteps:steps.map(({step_id,action,expected_result}) => ({step_id,action,expected_result})),
+      run:(record,stop,capture,page) => runPageSteps({steps,record,stop,capture,page,PlaywrightAgent,agentOptions})};
+  });
   const ids = cases.map(item => JSON.stringify([item.id, item.branch_id ?? item.id, item.attempt ?? '1']));
   if (!cases.length || new Set(ids).size !== ids.length || cases.some(item =>
     typeof (item.attempt ?? '1') !== 'string' || !(item.attempt ?? '1').trim() ||
@@ -127,7 +142,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, nativeRepla
       throw new ExplorationStop(reason);
     }
     try {
-      const selected = { planned_steps: row.planned_steps, callback: Function.prototype.toString.call(item.run),
+      const selected = { planned_steps: row.planned_steps, callback: Function.prototype.toString.call(item.run), ...(item.steps && {page_steps:item.steps}),
         ...(item.dependsOn !== undefined && {dependsOn:item.dependsOn}), ...(item.usesStagePage && {usesStagePage:true}),
         ...(item.captureUnknown === false && {captureUnknown:false}) };
       const binding = spawnSync(python, ['-X', 'utf8', bridge, '--bind-plan', outputRoot], {
