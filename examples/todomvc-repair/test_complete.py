@@ -3,7 +3,6 @@ from dataclasses import asdict
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
@@ -40,17 +39,9 @@ def test_two_rows(browser, ui_test_execution_context):
                    version=asset["version"], sha256=asset["sha256"], revision=revision, entered=False,
                    source_hash=digest((project/"source_case.py").read_bytes()), entries=[], writes=[],
                    action_result="not_attempted", assertion_result="unverified", step_id="COMPLETE",phase_results=ledger.rows)
-    page_context = browser.new_context(service_workers="block")
+    page_context = browser.new_context()  # Use the browser's normal network and worker behavior.
     try:
         page = page_context.new_page()
-        allowed = {"/todomvc/", "/todomvc/base.css", "/todomvc/index.css", "/todomvc/js/director.js", "/todomvc/js/bundle.js"}
-        def restrict(route):
-            url = urlsplit(route.request.url)
-            if (url.scheme, url.netloc, route.request.method) == ("https", "demo.playwright.dev", "GET") and url.path in allowed and not url.query:
-                route.continue_()
-            else:
-                route.abort()
-        page.route("**/*", restrict)
         todo = TodoPage(page)
         todo.open("https://demo.playwright.dev/todomvc/")
         steps = receipt["steps"] = []

@@ -41,7 +41,7 @@ python -B scripts/run_checkpoint_runtime.py --root <runtime-root> --system-id <s
 
 ### Live Public
 
-Use only after approval for the exact public target and local dependencies. The runner creates a fresh browser context, never loads historical storage state, blocks `POST`, `PUT`, `PATCH`, and `DELETE`, captures evidence, and does not write state back.
+Use only after approval for the exact public target and local dependencies. The runner creates a fresh browser context with default network behavior and captures evidence from natural traffic. Control read-only scope through the selected UI action. Preserve historical storage state and reports unmodified.
 
 ```powershell
 python -B scripts/run_checkpoint_runtime.py --mode live-public --root <runtime-root> --system-id <system> --module-id <module> --button-id <button> --environment-alias <environment> --node-path <node.exe> --playwright-module <playwright-module> --evidence-dir <evidence-dir> --report <report.json>

@@ -11,6 +11,8 @@ Use Midscene as the first visual exploration layer and preserve what it learns f
 
 ## Operating Rules
 
+For every live exploration, including one-off callbacks and reused fixtures, follow [the live browser traffic rules](../ui-test/references/browser-traffic.md). Leave HTTP, WebSockets and service workers untouched.
+
 - Midscene-first means first real UI exploration uses Midscene, not that Midscene alone proves success.
 - Send only approved screenshots and visible page content to the model gateway.
 - Never send credentials, cookies, tokens, hidden DOM, or private data to a model.

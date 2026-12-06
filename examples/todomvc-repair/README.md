@@ -11,4 +11,4 @@
 5. 在模板目录执行 `python prepare.py promote PROJECT --trial TRIAL --proof-run TRIAL19`。启用决定引用同版原始失败与回归的 V5 摘要，保留可恢复的 v1 和 v2 实现。
 6. 在 PROJECT 执行 `python -m pytest test_complete.py --ui-run-id USE19 --ui-r2-approved`。通过 runs/USE19/finalization/finalization-commit.json 可读回实际 V5 和源步骤使用明细。
 
-每次运行使用独立浏览器上下文。两个新增和一个勾选分别占用独立阶段预算。相同 run ID 不能再次派发写入。页面只放行官方 TodoMVC 自然触发的公开静态资源 GET。
+每次运行使用独立浏览器上下文。两个新增和一个勾选分别占用独立阶段预算。相同 run ID 不能再次派发写入。TodoMVC 页面自然发出的请求由浏览器正常处理。

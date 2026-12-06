@@ -1,9 +1,11 @@
 ---
 name: ui-test
-description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 治理语义只读 POST, or 沉淀回归脚本.
+description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 核对页面自然请求的证据, or 沉淀回归脚本.
 ---
 
 # UI Test
+
+真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。
 
 For a new project case release, use `scripts/compile_project_case.py --project <project> --source <source-case.json> --test-data <test-data.json> --dependencies <dependency-assets.json> --module-registry <page-module-registry.json> --display-name <name>`. The project contains its governed `ui-test.project.yaml`. For cases with runtime bindings, supply their authorized local compiler material using `--runtime-material`. Use the returned release path or the case's `active.json` to open its generated Playwright script. The project keeps case releases under `用例`, stage reports under `运行`, and compilation staging under `临时`.
 
@@ -96,7 +98,7 @@ Core deterministic helpers are under `scripts/ui_test_core/`: routing and Proble
 - Use `scripts.ui_test_core.module_ready.ModuleReadyObserver` on the authorized page before navigation. Configure the exact target_url, login_selector, independent feature_selectors, module_id and ttl_seconds. Optionally match a page response by path, method and a Boolean success_field. Capture after UI completion, close the observer, and consume ModuleReadyContext 2.0 for the exact `session_id/run_id`, with a short expiry and relative evidence references. Do not reuse it across sessions.
 - One deterministic session may reach `validated`; two independent sessions may reach `eligible`; only an explicit owner decision may produce `active`.
 - A successful active checkpoint entry records `entry_midscene_calls=0`; Midscene begins inside the verified module and Playwright still decides every postcondition.
-- R0/R1 blocks all write methods except an exact reviewed semantic read-only POST signature with a per-session count. R2 is test-environment UI-only and remains separate; R3 is blocked.
+- R0/R1 authorize read-only UI actions. Check known autosave effects before acting. R2 remains explicitly scoped to test-environment UI writes. R3 is blocked.
 - Before R2 authorization, required form selections and date controls must have deterministic selected-value and validation-cleared postconditions. A known-invalid form must fail with `submit_count=0`.
 - After an R2 click, classify visible client validation as `write_failed`, a unique list record as `write_succeeded_verified`, success feedback without a list record as `write_succeeded_verification_failed`, and absent deterministic signals as `write_outcome_unknown`. Never resubmit within the run.
 - Historical unknown outcomes may receive a hash-bound `ui-test.run-reconciliation.v1` diagnostic record. It never mutates canonical RunResult and has no permission or rerun effect.
@@ -182,7 +184,7 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
 - Use Playwright-only when model use is forbidden or unavailable; report the deviation from Midscene-first.
 - Use Hybrid for fast-changing UIs: Midscene handles semantic discovery, while Playwright protects critical assertions and state transitions.
 - Stop after three repetitions of the same unresolved failure and request the missing requirement, access, data, or environment change.
-- A semantic read-only POST exception must be represented by method, path-only SHA-256, sorted query/body key sets, content type, read-only classification, and a bounded per-session count. Do not persist raw URL or request values. All other post-login `POST/PUT/PATCH/DELETE` requests remain blocked.
+- A reviewed POST signature can select a bounded sample of redacted evidence. Requests with an unknown or exhausted signature still reach the server normally.
 
 ## Validation
 

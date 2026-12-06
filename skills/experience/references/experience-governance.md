@@ -46,7 +46,7 @@ An expired, missing, mismatched, or auto-renewing policy fails closed. A failed 
 
 ## Semantic read-only POST
 
-The default network policy still blocks all login-time and post-login `POST`, `PUT`, `PATCH`, and `DELETE` requests. A semantic read-only POST exception is valid only when all of these match a reviewed signature:
+The browser handles all page traffic normally. An observed POST can contribute reviewed read-only evidence when it meets these conditions:
 
 - method is `POST`;
 - path is represented by a path-only SHA-256 fingerprint, never a raw URL;
@@ -54,9 +54,9 @@ The default network policy still blocks all login-time and post-login `POST`, `P
 - no request values are persisted;
 - per-session count is bounded;
 - the endpoint is explicitly classified as query/pagination/authentication, not submit or mutation;
-- every other write request remains blocked.
+- unmatched observations and samples beyond the limit are omitted from this evidence set.
 
-The signature is evidence for policy evaluation, not a substitute for visible UI assertions. A read-only POST does not authorize a business write.
+Keep the visible business assertion and current UI-action authorization. An evidence decision never changes delivery of a request.
 
 ## Retention
 

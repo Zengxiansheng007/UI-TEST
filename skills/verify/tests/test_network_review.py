@@ -28,8 +28,6 @@ def test_current_response_through_verify_owner(tmp_path, method, endpoint, succe
     with controlled_page() as (url, requests), sync_playwright() as driver:
         browser = driver.chromium.launch(channel="msedge")
         page = browser.new_page()
-        page.route("**/*", lambda route: route.continue_() if route.request.url in (
-            url, url.replace("/case", endpoint)) else route.abort())
         config = dict(target_url=url, module_id="local", login_selector="#identity",
                       feature_selectors=["h1", "#title"], ttl_seconds=180,
                       response=dict(method=method, path=endpoint, success_field=success_field))
@@ -53,9 +51,7 @@ def test_current_response_through_verify_owner(tmp_path, method, endpoint, succe
                       expected={"network_readonly": ref})
         assert review(action, **binding)["status"] == "passed"
         other = browser.new_page()
-        document = page.content()
-        other.route("**/*", lambda route: route.fulfill(body=document, content_type="text/html"))
-        other.goto(url)
+        other.goto(url)  # Same real page, different session with no matching response observation.
         assert review(action, **dict(binding, page=other))["primary"]["code"] == "E_CURRENT_NETWORK_EVIDENCE_MISSING"
         for changed in (dict(session_id="other"), dict(packet=dict(packet, run={"run_id": "other"})),
                         dict(config=dict(config, response=dict(config["response"], path="/other")))):
@@ -103,5 +99,6 @@ def test_current_response_through_verify_owner(tmp_path, method, endpoint, succe
         step.pop("network_evidence")
         step["observed"] = {"network_readonly": ref}
         assert stored()["code"] == "E_CURRENT_NETWORK_EVIDENCE_MISSING"
-        assert requests == [("GET", "/case"), (method, endpoint)]
+        traffic = [request for request in requests if request != ("GET", "/favicon.ico")]  # Browser-owned icon lookup.
+        assert traffic == [("GET", "/case"), (method, endpoint), ("GET", "/case")]
         browser.close()
