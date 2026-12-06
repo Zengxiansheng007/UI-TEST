@@ -133,12 +133,16 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       else row.steps.push(copy);
       checkWrite(previous || copy);
     }
-    function stop(reason, beforeStep) {
+    let latestCapture;
+    let stopScene;
+    function stop(reason, beforeStep, scene) {
       if (typeof reason !== 'string' || !reason.trim()) throw new Error('Missing stopping point');
       if (beforeStep !== undefined) {
         if (!row.planned_steps.some(step => step.step_id === beforeStep)) throw new Error('Unknown stop boundary');
         row.stopped_before = beforeStep;
       }
+      if (scene && scene === latestCapture && ['failure','blocked','timeout'].includes(scene.point) &&
+          row.steps.at(-1)?.images?.at(-1) === scene) stopScene = scene; // Accept only the current step's own receipt.
       throw new ExplorationStop(reason);
     }
     try {
@@ -176,8 +180,9 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       }
       async function capture(target, step, moment) {
         if (pause) throw pause;
-        if (item.usesStagePage && target !== activePage) throw new Error('Capture belongs to another page');
+        if (activePage && target !== activePage) throw new Error('Capture belongs to another page');
         const image = await scopedCapture(target, step, moment);
+        latestCapture = image;
         if (unknownWrites.has(step.write_state)) {
           const entry = row.steps.find(saved => saved.step_id === step.step_id);
           entry.write_state = step.write_state;
@@ -188,6 +193,27 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       try {
         await item.run(record, stop, capture, activePage);
         if (pause) throw pause;
+      } catch (error) {
+        // Only a terminal observation identifies the interrupted step. Never reassign an earlier image.
+        if (!pause && !stopScene && item.usesStagePage) {
+          let step = row.steps.at(-1);
+          const kind = {failure:'failure', failed:'failure', error:'failure', blocked:'blocked', timeout:'timeout'};
+          const point = error?.name === 'TimeoutError' ? 'timeout'
+            : kind[step?.status] || (error instanceof ExplorationStop ? 'blocked' : 'failure');
+          if (!kind[step?.status]) {
+            // A callback can throw between two business steps; preserve the scene without guessing the action.
+            let id = 'interruption';
+            const ids = new Set([...row.steps, ...row.planned_steps].map(item => item.step_id));
+            while (ids.has(id)) id += '-';
+            step = {step_id:id, action:'Capture execution interruption', status:point};
+          }
+          await scopedCapture(activePage, step, {point, moment_ref:'stop-boundary', object_ref:step.object_ref || row.case_id,
+            observation:step.actual_result || (error instanceof ExplorationStop ? error.message : 'Executor interrupted at current viewport')});
+          const i = row.planned_steps.findIndex(item => item.step_id === step.step_id);
+          if (!row.stopped_before && i >= 0 && row.planned_steps[i+1])
+            row.stopped_before = row.planned_steps[i+1].step_id;
+        }
+        throw error;
       } finally {
         if (unknownStep && !unknownStep.images?.some(image => image.point === 'unknown')) {
           await scopedCapture(activePage, unknownStep, {point:'unknown',

@@ -77,9 +77,9 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       step.actual_result = step.reason;
       step.status = 'blocked';
     }
-    await capture(page,step,{point,object_ref:s.step_id,observation:step.actual_result});
+    const scene = await capture(page,step,{point,object_ref:s.step_id,observation:step.actual_result});
     record(step);
-    if (step.status !== 'passed') { stop(step.reason || step.actual_result,next); return; }
+    if (step.status !== 'passed') { stop(step.reason || step.actual_result,next,scene); return; }
   }
 }
 

@@ -58,14 +58,13 @@ test('normal stage sees only the action response for this page and object', asyn
   for (const [mode,status] of [['ok','passed'],['denied','failed'],['silent','insufficient'],['wrong','insufficient'],['duplicate','insufficient'],['unreadable','insufficient']]) {
     await page.goto(origin+'/?'+mode);
     const root = fs.mkdtempSync(path.join(os.tmpdir(),'response-76-'));
-    const delivery = await runExplorationStage({runId:'check',outputRoot:root,page,cases:[{id:mode,usesStagePage:true,async run(record,stop,capture,active) {
-      const result = await observeStep(active,{visible:{selector:'output',text:'已选择'},response:{origin,pathname:'/choose',method:'POST',
-        object:{source:'json',key:'id',value:'A'},business:{key:'accepted',value:true},timeoutMs:400}},() => active.getByRole('button',{name:'选择'}).click());
-      record({step_id:'choose',action:'选择',...result});
-      if (result.status !== 'passed') stop(result.actual_result);
-    }}]});
+    const delivery = await runExplorationStage({runId:'check',outputRoot:root,page,cases:[{id:mode,usesStagePage:true,steps:[{
+      step_id:'choose',action:'选择',phase:'control',operation:'click',target:'button',
+      observe:{visible:{selector:'output',text:'已选择'},response:{origin,pathname:'/choose',method:'POST',
+        object:{source:'json',key:'id',value:'A'},business:{key:'accepted',value:true},timeoutMs:400}}
+    }]}]});
     const item = JSON.parse(fs.readFileSync(delivery.observations)).cases[0].steps[0];
-    assert.equal(item.page_result.status,'passed',mode);
+    assert.equal(item.images.length,1,mode); assert.equal(item.action_actor,'playwright',mode); assert.equal(item.page_result.status,'passed',mode);
     assert.equal(item.interface_result.status,status,mode);
     assert.equal(item.status,status==='insufficient'?'blocked':status,mode);
     const html = fs.readFileSync(delivery.report_html,'utf8');
