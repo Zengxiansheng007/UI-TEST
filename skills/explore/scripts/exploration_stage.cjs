@@ -171,6 +171,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       checkpoint('attempt', {...row, status: 'running'});
       attemptStarted = true;
       const activePage = freshPage || page;
+      let evidencePage = item.usesStagePage ? activePage : undefined; // Legacy callers identify their authorized page on the first explicit capture.
       const captureEvidence = caseCapture(row, output, item.maskSelectors);
       async function scopedCapture(target, step, moment) {
         const excluded = item.captureUnknown === false && (moment.point === 'unknown' || unknownWrites.has(step.write_state));
@@ -180,7 +181,8 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       }
       async function capture(target, step, moment) {
         if (pause) throw pause;
-        if (activePage && target !== activePage) throw new Error('Capture belongs to another page');
+        if (evidencePage && target !== evidencePage) throw new Error('Capture belongs to another page');
+        evidencePage ??= target;
         const image = await scopedCapture(target, step, moment);
         latestCapture = image;
         if (unknownWrites.has(step.write_state)) {
@@ -195,7 +197,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
         if (pause) throw pause;
       } catch (error) {
         // Only a terminal observation identifies the interrupted step. Never reassign an earlier image.
-        if (!pause && !stopScene && item.usesStagePage) {
+        if (!pause && !stopScene && evidencePage) {
           let step = row.steps.at(-1);
           const kind = {failure:'failure', failed:'failure', error:'failure', blocked:'blocked', timeout:'timeout'};
           const point = error?.name === 'TimeoutError' ? 'timeout'
@@ -207,7 +209,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
             while (ids.has(id)) id += '-';
             step = {step_id:id, action:'Capture execution interruption', status:point};
           }
-          await scopedCapture(activePage, step, {point, moment_ref:'stop-boundary', object_ref:step.object_ref || row.case_id,
+          await scopedCapture(evidencePage, step, {point, moment_ref:'stop-boundary', object_ref:step.object_ref || row.case_id,
             observation:step.actual_result || (error instanceof ExplorationStop ? error.message : 'Executor interrupted at current viewport')});
           const i = row.planned_steps.findIndex(item => item.step_id === step.step_id);
           if (!row.stopped_before && i >= 0 && row.planned_steps[i+1])
@@ -216,7 +218,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
         throw error;
       } finally {
         if (unknownStep && !unknownStep.images?.some(image => image.point === 'unknown')) {
-          await scopedCapture(activePage, unknownStep, {point:'unknown',
+          await scopedCapture(evidencePage, unknownStep, {point:'unknown',
             object_ref:unknownStep.object_ref || row.case_id,
             observation:unknownStep.actual_result || 'Original write result unconfirmed'});
         }
