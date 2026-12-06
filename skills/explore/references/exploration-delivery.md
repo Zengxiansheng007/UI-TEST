@@ -71,3 +71,28 @@ Call the third callback argument at the actual observation on the authorized Pla
 ```
 
 `expand_control` 适用于关联面板已存在、控件有 `aria-controls` 和 `aria-expanded` 的按钮或组合框。原生 details 的 summary 使用 `expand_details`。两类都要求唯一控件和唯一面板，且在原动作前和受阻后均观察到关闭状态。超时、控件变更、风险或写入结果不明时停止依赖步骤。提交、值未知的选项和需要接口响应核验的操作均不接手。首次现场和接手后回读在同一步中分别保留。
+
+## 同一步的字段、页面和接口核对
+
+从 [step_observation.cjs](../scripts/step_observation.cjs) 导入 `observeStep`。将其用在探索回调的当前页面，传入本步检查和只执行一次的原动作。只有用例明确要求接口结果时才声明 `response`。下面的选择器、业务 ID、接口路径和断言值须替换为已核对的本例条件。
+
+```js
+const observed = await observeStep(activePage, {
+  control: {selector: '#owner-form [name=department]'},
+  visible: {selector: '#receipt', text: '已选择'},
+  response: {origin: expectedOrigin, pathname: '/choose', method: 'POST',
+    object: {source: 'json', key: 'departmentId', value: approvedDepartmentId},
+    business: {key: 'accepted', value: true}, timeoutMs: 3000}
+}, performAuthorizedStep);
+record({step_id: 'choose', action: approvedAction, ...observed});
+if (observed.status !== 'passed') stop(observed.actual_result);
+```
+
+- `control` 只读指定控件、显式关联标签及最近的表单或弹层，给出角色、可访问名称、标识和选中等状态。控件缺失、不唯一或没有实际标签时记录缺口。占位文字不能作为标签依据。仅使用本例可留档的字段、文字和对象值。
+- `visible` 核对唯一可见元素的文字，允许短暂等待页面呈现。纯页面预期省略 `response`，报告显示“接口无需核验”。页面与接口各自保留结论。失败或证据不足时停止依赖步骤。
+- `response` 只核对当前页面主框架、当前动作和页面核验期间发起的自然请求。使用已确认能识别该业务动作的来源、路径、方法以及唯一对象键（URL 参数用 `query`，JSON 请求体顶层字段用 `json`）。如果同一签名也可能来自后台任务，没有可靠归属时记录“接口证据不足”，不要使用这一签名认定成功。多个匹配请求、缺失、超时或业务字段不可读也记为不足。
+- 成功需 HTTP 成功且 JSON 顶层业务字段与用例预期类型、值均相等。当前实现只支持明确的标量断言；不发布完整请求体或响应体。回调结束总会卸载本次监听。禁止为了捕获响应重做动作、补发请求或拦截流量。
+
+Use Midscene on the approved business page with its full, unmodified viewport. Keep the screenshot shrink factor at 1. The model receives everything visible in that viewport. Confirm that the entire view is in scope before calling the model. Report masks apply only to the local Playwright capture. Never send the local masked PNG, a cropped locator image or a reconstructed page to the model. A local capture receipt proves what the report displays. On an approved public sample, compare the hash of the SDK screenshot bytes with the image digest from the selected model request. Keep request bodies and authentication out of reports.
+
+For failure, blockage or timeout, record the observed state and capture the same step on its bound page before teardown. Pass the next unexecuted step to `stop` when known. If the callback unwinds unexpectedly, the stage attempts a fresh viewport capture before it closes a continuation window. An interruption with no identified business step gets its own entry. When the page is already closed or capture fails, retain the observation and the specific capture limitation. Earlier routine images remain ordinary.

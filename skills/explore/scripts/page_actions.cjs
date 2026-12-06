@@ -79,7 +79,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       step.actual_result = step.reason;
       step.status = 'blocked';
     }
-    await capture(page,step,{point,object_ref:s.step_id,observation:step.actual_result});
+    let scene = await capture(page,step,{point,object_ref:s.step_id,observation:step.actual_result});
     if (step.status !== 'passed' && step.action_actor === 'midscene' && s.takeover) {
       step.first_attempt = {action_actor:step.action_actor,status:step.status,actual_result:step.actual_result,
         reason:step.reason || step.actual_result,point}; // The preceding capture remains on this step.
@@ -96,7 +96,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
           step.actual_result = JSON.stringify(step.readback);
           if (step.status === 'passed') delete step.reason;
           else step.reason = 'Takeover final read did not confirm the expected state';
-          await capture(page,step,{point:step.status === 'passed'?'final':'failure',object_ref:s.step_id,
+          scene = await capture(page,step,{point:step.status === 'passed'?'final':'failure',object_ref:s.step_id,
             observation:step.actual_result});
         } else {
           step.reason = 'Activation unconfirmed; no retry';
@@ -105,8 +105,9 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       }
     }
     if (baseline) await baseline.dispose().catch(()=>{});
+
     record(step);
-    if (step.status !== 'passed') { stop(step.reason || step.actual_result,next); return; }
+    if (step.status !== 'passed') { stop(step.reason || step.actual_result,next,scene); return; }
   }
 }
 
