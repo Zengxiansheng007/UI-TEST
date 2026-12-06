@@ -119,6 +119,14 @@ def render_step(step, anchor, entries, winners):
         fields = [("步骤用途", roles.get(step["phase"], step["phase"])), ("动作执行方", step.get("action_actor")),
                   ("模型观察", step.get("observation_actor")), ("核验方", step.get("verification_actor"))]
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
+    first, takeover = step.get("first_attempt"), step.get("takeover")
+    if first and takeover:
+        facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
+                 ("接手动作", " · ".join(str(takeover[k]) for k in ("action_actor", "operation", "selector", "status") if k in takeover)),
+                 ("接手依据", takeover.get("basis"))]
+        if takeover.get("status") in {"passed", "failed", "blocked"}:
+            facts.append(("接手后回读", f'{step.get("verification_actor")} · {step.get("actual_result")}'))
+        explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in facts if value)
     pictures = "".join(key_images)
     if ordinary:
         pictures += (f'<details class="ordinary-images"><summary>查看步骤截图（{len(ordinary)} 张）</summary>'

@@ -61,3 +61,13 @@ To redeliver an archived exploration, run `python scripts/publish_observations.p
 Call the third callback argument at the actual observation on the authorized Playwright page. Use `pre_submit` after checking the filled fields, `receipt` after observing a meaningful acknowledgement and `final` after verifying the target result. Capture `timeout` when a wait ends without the expected result. Use `failure`, `blocked`, or `unknown` for the actual observed exception scene, leaving earlier routine views ordinary. A synchronous UI may expose only the final state. For `author`, supply a nonempty `reason`. Repeat calls with the same step ID and action to keep multiple pictures on that step. Use `ordinary` for routine navigation. Configure the case's `maskSelectors` for sensitive text, fields and images in the approved page; password, marked sensitive, payment number and one-time-code fields get standard masks. Only pass reviewed, nonsensitive object labels and observations. Set `fullPage: true` for explicit cross-screen review. A missing masked capture carries a reason.
 
 同一尝试中的截图以对象、观察时点和业务状态归组。同一动作留下多图时，显式传入相同的 `object_ref`、`point`、`state_ref`（默认用 `observation`）；区分同类事件的多次发生时传 `moment_ref`。作者实际核对画面后可用 `preferred` 指定本组代表图。能读出对象与状态的图标 `support="direct"`（默认）；只提供上下文的图标 `support="context"`，保留在索引。只有回执本身满足用例目标且画面足以证明时，才给该图填写 `final_goal`，记录具体目标。后续状态变化另行记录。
+
+### 单步接手许可
+
+仅在该步明确允许打开已知低风险面板时，为 `phase: "test"` 的 `aiTap` 声明以下许可。将目标的可访问名称填入本步 `target`，并将 `expect` 设为同一面板可见。
+
+```json
+{"takeover":{"permitted":true,"step_id":"open","risk":"low","kind":"expand_control","selector":"#options","no_effect":{"selector":"#panel","visible":false}}}
+```
+
+`expand_control` 适用于关联面板已存在、控件有 `aria-controls` 和 `aria-expanded` 的按钮或组合框。原生 details 的 summary 使用 `expand_details`。两类都要求唯一控件和唯一面板，且在原动作前和受阻后均观察到关闭状态。超时、控件变更、风险或写入结果不明时停止依赖步骤。提交、值未知的选项和需要接口响应核验的操作均不接手。首次现场和接手后回读在同一步中分别保留。
