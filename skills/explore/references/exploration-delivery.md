@@ -61,3 +61,24 @@ To redeliver an archived exploration, run `python scripts/publish_observations.p
 Call the third callback argument at the actual observation on the authorized Playwright page. Use `pre_submit` after checking the filled fields, `receipt` after observing a meaningful acknowledgement and `final` after verifying the target result. Capture `timeout` when a wait ends without the expected result. Use `failure`, `blocked`, or `unknown` for the actual observed exception scene, leaving earlier routine views ordinary. A synchronous UI may expose only the final state. For `author`, supply a nonempty `reason`. Repeat calls with the same step ID and action to keep multiple pictures on that step. Use `ordinary` for routine navigation. Configure the case's `maskSelectors` for sensitive text, fields and images in the approved page; password, marked sensitive, payment number and one-time-code fields get standard masks. Only pass reviewed, nonsensitive object labels and observations. Set `fullPage: true` for explicit cross-screen review. A missing masked capture carries a reason.
 
 同一尝试中的截图以对象、观察时点和业务状态归组。同一动作留下多图时，显式传入相同的 `object_ref`、`point`、`state_ref`（默认用 `observation`）；区分同类事件的多次发生时传 `moment_ref`。作者实际核对画面后可用 `preferred` 指定本组代表图。能读出对象与状态的图标 `support="direct"`（默认）；只提供上下文的图标 `support="context"`，保留在索引。只有回执本身满足用例目标且画面足以证明时，才给该图填写 `final_goal`，记录具体目标。后续状态变化另行记录。
+
+## 同一步的字段、页面和接口核对
+
+从 [step_observation.cjs](../scripts/step_observation.cjs) 导入 `observeStep`。将其用在探索回调的当前页面，传入本步检查和只执行一次的原动作。只有用例明确要求接口结果时才声明 `response`。下面的选择器、业务 ID、接口路径和断言值须替换为已核对的本例条件。
+
+```js
+const observed = await observeStep(activePage, {
+  control: {selector: '#owner-form [name=department]'},
+  visible: {selector: '#receipt', text: '已选择'},
+  response: {origin: expectedOrigin, pathname: '/choose', method: 'POST',
+    object: {source: 'json', key: 'departmentId', value: approvedDepartmentId},
+    business: {key: 'accepted', value: true}, timeoutMs: 3000}
+}, performAuthorizedStep);
+record({step_id: 'choose', action: approvedAction, ...observed});
+if (observed.status !== 'passed') stop(observed.actual_result);
+```
+
+- `control` 只读指定控件、显式关联标签及最近的表单或弹层，给出角色、可访问名称、标识和选中等状态。控件缺失、不唯一或没有实际标签时记录缺口。占位文字不能作为标签依据。仅使用本例可留档的字段、文字和对象值。
+- `visible` 核对唯一可见元素的文字，允许短暂等待页面呈现。纯页面预期省略 `response`，报告显示“接口无需核验”。页面与接口各自保留结论。失败或证据不足时停止依赖步骤。
+- `response` 只核对当前页面主框架、当前动作和页面核验期间发起的自然请求。使用已确认能识别该业务动作的来源、路径、方法以及唯一对象键（URL 参数用 `query`，JSON 请求体顶层字段用 `json`）。如果同一签名也可能来自后台任务，没有可靠归属时记录“接口证据不足”，不要使用这一签名认定成功。多个匹配请求、缺失、超时或业务字段不可读也记为不足。
+- 成功需 HTTP 成功且 JSON 顶层业务字段与用例预期类型、值均相等。当前实现只支持明确的标量断言；不发布完整请求体或响应体。回调结束总会卸载本次监听。禁止为了捕获响应重做动作、补发请求或拦截流量。
