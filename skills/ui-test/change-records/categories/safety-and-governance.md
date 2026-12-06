@@ -8,6 +8,8 @@
 
 ## Outline
 
+- CR-20261207-104 · Web exploration routing
+
 - [CR-20261127-076 · Formal write budget](../entries/2026/2026-11/CR-20261127-076-formal-budget.md)
 
 - [CR-20261120-031 · 原始事务与未知执行接续](../entries/2026/2026-11/CR-20261120-031-authoritative-session.md)
@@ -17,6 +19,8 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+- [CR-20261207-104](../entries/2026/2026-12/CR-20261207-104-web-exploration.md) · Route P0 to runExplorationStage, completed P1 to runP1Exploration and its handoff to reviewP1. Formal Playwright regression remains separate.
 
 - [CR-20261127-075](../entries/2026/2026-11/CR-20261127-075-unknown-write.md)
 

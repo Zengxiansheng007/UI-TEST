@@ -2,11 +2,15 @@
 
 ## Latest Changes
 
+- [CR-20261207-102 · Midscene-led exploration](entries/2026/2026-12/CR-20261207-102-web-exploration.md)
+
 - [CR-20261127-075 · Unknown write pause](entries/2026/2026-11/CR-20261127-075-unknown-write.md) Explicit unknown captures respect scope and waiting cases have zero attempts.
 
 - [CR-20261127-077 · Interrupted archive delivery](entries/2026/2026-11/CR-20261127-077-archive-index.md)
 
 ## Category Index
+
+- [core-skill-md](categories/core-skill-md.md)
 
 - [references-and-assets](categories/references-and-assets.md)
 - [scripts-and-validation](categories/scripts-and-validation.md)

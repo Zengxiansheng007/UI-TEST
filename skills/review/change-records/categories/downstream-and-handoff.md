@@ -1,0 +1,13 @@
+# downstream-and-handoff
+
+## Purpose
+
+Record changes to downstream-and-handoff.
+
+## Outline
+
+- CR-20261207-103 · P1 case revision and user decisions
+
+## Detailed Records
+
+- [CR-20261207-103](../entries/2026/2026-12/CR-20261207-103-web-exploration.md) · Use the selected P1 handoff and actual step evidence to revise wording, order or references. Keep conflicting expectations and unverified points visible. Record each reply and execute only an approved point.

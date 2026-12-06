@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261207-104 · Web exploration routing](entries/2026/2026-12/CR-20261207-104-web-exploration.md)
+
 - [CR-20261127-079 · Offline batch report](entries/2026/2026-11/CR-20261127-079-batch-reader.md)
 - [CR-20261127-075 · Unknown write pause](entries/2026/2026-11/CR-20261127-075-unknown-write.md)
 - [CR-20261127-076 · Scoped write permits](entries/2026/2026-11/CR-20261127-076-formal-budget.md)
