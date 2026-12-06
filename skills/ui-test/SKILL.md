@@ -182,7 +182,7 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
 - Read [references/reporting-and-promotion.md](references/reporting-and-promotion.md) when creating reports or deciding whether to promote a flow.
 - Use Midscene-only for exploratory observation, never for proving upstream/downstream completion.
 - If the required model is unavailable, mark the affected exploration step blocked. Only an eligible per-step takeover may proceed. Separately requested deterministic regression keeps its existing route.
-- Compare the completed P1 draft with P0 evidence by condition, operation and expected result. Explore new branches and missing evidence, mark references separately, then review the draft. Preserve expected/actual differences. Ask the user before exploring any newly introduced, unverified point.
+- Call runP1Exploration from the selected explore stage entry and return p1_handoff. Compare the completed P1 draft with P0 evidence by condition, operation and expected result. Explore new branches and missing evidence, mark references separately, then review the draft. Preserve expected/actual differences. Ask the user before exploring any newly introduced, unverified point.
 - Stop after three repetitions of the same unresolved failure and request the missing requirement, access, data, or environment change.
 - A reviewed POST signature can select a bounded sample of redacted evidence. Requests with an unknown or exhausted signature still reach the server normally.
 
