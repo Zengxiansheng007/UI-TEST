@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review a P1 exploration handoff and revise its case against evidence, or explain a UI test failure from assertions and evidence.
+description: Use when reviewing a P1 exploration handoff, revising its case against evidence, or explaining why a UI test failed from its assertions and observations.
 ---
 
 # UI failure review

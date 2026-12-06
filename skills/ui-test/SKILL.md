@@ -217,4 +217,4 @@ Read [the capability catalog](references/capabilities.json) from this main Skill
 Use the same launcher with `resolve <name-or-alias>` for the selected owner directory and shared Python scripts directory. Use the returned core scripts path as PYTHONPATH for a standalone Python producer.
 
 For a standalone project inventory, retention preview, approved archival, release or isolated restoration, resolve artifact-governance in the selected suite and return its operation result.
-收到 P1 探索交接后，调用选定 review 的 `scripts/p1_review.cjs` 导出的 `reviewP1`，即使本次全部引用 P0 也进入评审。展示修订对照及原件引用，有预期分歧或新增待验项时逐项交给用户。将用户对具体新增项的答复传回同一个交接。
+收到 P1 探索交接后，按选定 review Skill 的 P1 评审说明调用 `reviewP1`，即使本次全部引用 P0 也进入评审。展示修订对照及原件引用，有预期分歧或新增待验项时逐项交给用户。将用户对具体新增项的答复传回同一个交接。

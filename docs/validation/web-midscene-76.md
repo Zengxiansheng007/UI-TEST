@@ -14,3 +14,10 @@
 正常入口联合样例的结果为 6 次 SDK 图像定位调用和 2 次页面自然业务 POST。无缺口的评审与已答复的重入均无新请求。独立读者使用主 Skill、已有交接和评审稿，正确区分了引用、实际抵达、新分支和暂缓项。
 
 生成报告均来自通用阶段报告入口。当前验证没有运行私有业务系统、执行真实提交或发布到全局安装目录。另一次大范围 Python 回归在 35 分钟限时内没有结束，曾出现一次失败标记，未产出完整摘要。包含可见窗口归属、报告恢复和基线的 14 项定向重跑均通过，不能据此认定全仓通过。
+
+## Skill 变更记录
+
+- execution-report　[变更索引](../../skills/execution-report/change-records/index.md) · [分类记录](../../skills/execution-report/change-records/categories) · [CR-20261207-101](../../skills/execution-report/change-records/entries/2026/2026-12/CR-20261207-101-web-exploration.md)
+- explore　[变更索引](../../skills/explore/change-records/index.md) · [分类记录](../../skills/explore/change-records/categories) · [CR-20261207-102](../../skills/explore/change-records/entries/2026/2026-12/CR-20261207-102-web-exploration.md)
+- review　[变更索引](../../skills/review/change-records/index.md) · [分类记录](../../skills/review/change-records/categories) · [CR-20261207-103](../../skills/review/change-records/entries/2026/2026-12/CR-20261207-103-web-exploration.md)
+- ui-test　[变更索引](../../skills/ui-test/change-records/index.md) · [分类记录](../../skills/ui-test/change-records/categories) · [CR-20261207-104](../../skills/ui-test/change-records/entries/2026/2026-12/CR-20261207-104-web-exploration.md)

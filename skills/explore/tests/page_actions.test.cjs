@@ -56,7 +56,7 @@ test('unconfirmed takeover stops on its second capture',async()=>{
 });
 test('SDK failure categories preserve useful context without raw prompts or headers',async()=>{
   for(const [msg,expected] of [['strict mode violation: multiple elements','ambiguous'],['element not found','missing'],['timed out','timeout'],['service failure','unclassified']]){
-    class Agent{async aiTap(){throw Object.assign(Error(msg+' prompt=DO_NOT_ECHO Authorization: Bearer fixture-secret'),{name:'SENSITIVE_NAME'});}}
+    class Agent{async aiTap(){throw Object.assign(Error(msg+' prompt=DO_NOT_ECHO Authorization: Bearer <fixture-secret>'),{name:'SENSITIVE_NAME'});}}
     let got;await runPageSteps({steps:[{step_id:'open',action:'Open',phase:'test',operation:'aiTap',target:'Open',expect:{selector:'#panel',visible:true}}],
       page:{},PlaywrightAgent:Agent,record:s=>got=s,capture:async()=>{},stop:()=>{}});
     assert.match(got.reason,new RegExp(expected));assert.match(got.reason,/aiTap/);assert.doesNotMatch(JSON.stringify(got),/SENSITIVE_NAME|DO_NOT_ECHO|fixture-secret|Authorization/);
