@@ -114,6 +114,11 @@ def render_step(step, anchor, entries, winners):
     explanations = "".join(f'<dt>{label}</dt><dd>{escaped(step[field])}</dd>'
                            for field, label in (("expected_result", "预期"), ("actual_result", "实际"),
                                                 ("reason", "原因"), ("key_reason", "关键依据")) if step.get(field))
+    if step.get("phase"):
+        roles = {"preparation": "前置准备", "test": "本轮测试", "control": "对照操作"}
+        fields = [("步骤用途", roles.get(step["phase"], step["phase"])), ("动作执行方", step.get("action_actor")),
+                  ("模型观察", step.get("observation_actor")), ("核验方", step.get("verification_actor"))]
+        explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
     pictures = "".join(key_images)
     if ordinary:
         pictures += (f'<details class="ordinary-images"><summary>查看步骤截图（{len(ordinary)} 张）</summary>'

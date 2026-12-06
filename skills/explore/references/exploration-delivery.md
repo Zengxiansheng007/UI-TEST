@@ -1,5 +1,28 @@
 # Midscene batch delivery
 
+For live runs follow the [shared browser traffic rules](../../ui-test/references/browser-traffic.md).
+
+### Run a confirmed page action
+
+Use the caller's installed `PlaywrightAgent` from `@midscene/web/playwright`. Supply the current authorized page and an ordered `steps` list. The runner binds the agent to that attempt's page. Model input is the SDK's original business viewport. Obtain authorization for everything visible there before starting. Keep credentials and private values out of the step plan, which is archived. Restore an authorized login outside the model if credentials would be visible. Local screenshot masks apply only to the report.
+
+```js
+const { PlaywrightAgent } = require('@midscene/web/playwright');
+const { runExplorationStage } = require(pathToExploreSkill + '/scripts/exploration_stage.cjs');
+await runExplorationStage({page, PlaywrightAgent, runId, outputRoot, cases:[{
+  id:'open-form', usesStagePage:true, steps:[
+    {step_id:'menu', phase:'test', operation:'aiTap', action:'Expand the Forms menu',
+     target:'Forms menu', expect:{selector:'#form-link',visible:true}},
+    {step_id:'form', phase:'test', operation:'aiTap', action:'Open the new form',
+     target:'New form', expect:{selector:'#new-form input[name=title]',visible:true}}
+  ]
+}]});
+```
+
+Start a menu test with the menu closed. Pick a postcondition that becomes true because of this action. For field tests with a verified starting route, a `goto` or `click` may be a separate `preparation` step. A scripted comparison click uses `phase:'control'`. An `aiQuery` observation can follow it as a separate step. The report keeps that click attributed to Playwright. Use `aiTap` or `aiInput` for tested actions. Each `expect` has a unique CSS selector and exactly one expected `visible` boolean, `value` or visible `text` string. For passive evidence add `observe` with the control, visible result or required response for this step. An `observe.visible` or `observe.response` assertion can stand alone. Its listener is established before the single authorized action. For submissions or unknown writes retain the existing explicit write-state callback contract below.
+
+### Callback compatibility
+
 Wrap the approved batch inside its normal Midscene Playwright fixture. Supply the existing Python runtime, the governed output root, a fresh run ID and the complete ordered checklist. One callback corresponds to one case. Choose the page and context per the approved packet. Specialized explorations supply their own case callbacks to the same entry.
 
 For a batch containing writes, provide `page` from the fixture's authorized Playwright BrowserContext. Give every case `dependsOn` (earlier case IDs, or an empty array for independent cases) and `usesStagePage: true`. Implement `run(record, stop, capture, page)`; bind locators and Midscene operations to that invocation's page. Never capture a prior page or agent in this callback. Existing closed-over read-only callbacks remain supported for uninterrupted batches.
