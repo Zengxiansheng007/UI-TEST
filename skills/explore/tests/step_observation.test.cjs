@@ -74,3 +74,12 @@ test('normal stage sees only the action response for this page and object', asyn
   assert.deepEqual(ledger.map(([mode,id])=>[mode,id]),[['ok','A'],['denied','A'],['wrong','other'],['duplicate','A'],['duplicate','A'],['unreadable','A']]);
   assert.ok(ledger.every(([mode,id,ref])=>ref===origin+'/?'+mode));
 });
+
+test('unique visible mismatch preserves literal text while absence and ambiguity reveal no other text',async t=>{
+  const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+  const page=await browser.newPage();await page.setContent('<form><output id="receipt">B</output></form><form><output>PRIVATE</output></form>');
+  for(const [selector,actual,cause] of [['#receipt','B','mismatch'],['output',undefined,'ambiguous'],['#none',undefined,'absent']]){
+    const r=await observeStep(page,{visible:{selector,text:'A',timeoutMs:60}},async()=>{});
+    assert.equal(r.page_result.expected,'A');assert.equal(r.page_result.actual,actual);assert.equal(r.page_result.cause,cause);assert.doesNotMatch(JSON.stringify(r),/PRIVATE/);
+  }
+});

@@ -74,8 +74,14 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       point = step.status === 'passed' ? 'ordinary' : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {
       // Keep errors local and bounded; SDK exceptions can include full prompts and request data.
-      point = error.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(error.message) ? 'timeout':'blocked';
-      step.reason = s.operation+' '+point+' ('+String(error.name || 'Error').replace(/[^a-z0-9_]/gi,'').slice(0,40)+')';
+      const message = typeof error?.message === 'string' ? error.message.slice(0,2048) : '';
+      const category = error?.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message) ? 'timeout' :
+        /strict mode violation|ambiguous|multiple (?:matching |matched )?(?:elements|targets|matches)/i.test(message) ? 'ambiguous target' :
+        /not found|no (?:matching )?(?:element|target)|cannot (?:locate|find)/i.test(message) ? 'missing target' :
+        /SDK method unavailable/i.test(message) ? 'SDK method unavailable' :
+        /target closed|page.*closed|context.*closed/i.test(message) ? 'page closed' : 'unclassified failure';
+      point = category === 'timeout' ? 'timeout':'blocked';
+      step.reason = s.operation+' '+(step.verification_actor === 'playwright' ? 'readback' : 'execution')+' · '+category; // Only allowlisted diagnostics leave the SDK boundary.
       step.actual_result = step.reason;
       step.status = 'blocked';
     }
@@ -101,6 +107,8 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
         } else {
           step.reason = 'Activation unconfirmed; no retry';
           step.takeover.status = 'unknown'; step.status = 'blocked';
+          step.actual_result = step.reason;
+          scene = await capture(page,step,{point:'blocked',object_ref:s.step_id,observation:step.reason}); // Preserve the post-activation viewport or its missing reason.
         }
       }
     }

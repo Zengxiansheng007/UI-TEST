@@ -122,3 +122,17 @@ test('the same case can run attempt 1 on two branches with distinct capture owne
   assert.match(result.stderr,/E_EXPLORATION_IMAGE_IDENTITY/);
   assert.equal(fs.readFileSync(delivery.report_html,'utf8'),html);
 });
+
+test('legacy callback binds its own page for capture and unknown stop',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'owner-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  let batchShots=0,ownShots=0;const batch={isClosed:()=>{batchShots++;return true;}},own={isClosed:()=>{ownShots++;return true;}};
+  for(const known of [true,false]){
+    const d=await runExplorationStage({runId:'owner-'+known,outputRoot:root,page:batch,cases:[{id:'legacy',async run(record,stop,capture){
+      const step={step_id:'one',action:'Inspect'};
+      if(known)await capture(own,step,{point:'ordinary',object_ref:'one',observation:'Before stop'});
+      record({...step,write_state:'unknown'});}}]});
+    const last=JSON.parse(fs.readFileSync(d.observations)).cases[0].steps[0].images.at(-1);
+    assert.equal(last.point,'unknown');assert.match(last.missing_reason,known?/closed/:/No authorized/);
+  }
+  assert.equal(ownShots,2);assert.equal(batchShots,0);
+});

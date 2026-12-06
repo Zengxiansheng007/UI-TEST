@@ -62,3 +62,12 @@ test('incomplete drafts and forward dependencies stop before reserving a run or 
   await assert.rejects(runP1Exploration({outputRoot:root,runId:'unsafe',p0,draft:d}),/earlier steps/);
   assert.deepEqual(fs.readdirSync(root),[]);
 });
+
+test('cosmetic whitespace in P1 narrative does not repeat proven business actions',async t=>{
+ const {root,page,calls}=fixture(t),p0=await baseline(root,page);
+ const s={...step('same','  immediate  '),action:'Select   effective date',expected_result:'selected\n'};
+ const d=await runP1Exploration({outputRoot:root,runId:'format',p0,draft:draft(s),page});
+ assert.equal(d.observations,undefined);assert.equal(calls.length,1);
+ const changed=await runP1Exploration({outputRoot:root,runId:'different',p0,draft:draft({...s,condition:'not immediate'}, {...s,step_id:'number',condition:'immediate 2'}, {...s,step_id:'literal',expect:{selector:'#date',text:' selected'}}),page});
+ const h=JSON.parse(fs.readFileSync(changed.p1_handoff));assert.deepEqual(h.entries.map(e=>e.classification),['new-branch','new-branch','insufficient-evidence']);
+});

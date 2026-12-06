@@ -48,10 +48,17 @@ async function readVisible(page, spec) {
   try {
     const regex = new RegExp('^'+spec.text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$');
     await target.filter({hasText:regex}).waitFor({state:'visible',timeout:bound(spec)});
-    if (await target.count() === 1 && await target.isVisible() && (await target.innerText({timeout:bound(spec)})).trim() === spec.text)
-      return {status:'passed',actual:spec.text};
-  } catch { /* Keep a read failure distinct from an observed business result. */ }
-  return {status:'failed',reason:'未观察到唯一可见目标及预期文字',expected:spec.text};
+  } catch { /* The requested result may not appear. Inspect the currently scoped result once. */ }
+  const failure = (cause,reason) => ({status:'failed',expected:spec.text,cause,reason});
+  try {
+    const count = await target.count();
+    if (count > 1) return failure('ambiguous','目标不唯一');
+    if (!count) return failure('absent','未找到目标');
+    if (!await target.isVisible()) return failure('hidden','目标不可见');
+    const actual = await target.innerText({timeout:bound(spec)});
+    return actual.trim() === spec.text ? {status:'passed',actual} :
+      {...failure('mismatch','可见文字与预期不符'),actual};
+  } catch { return failure('unavailable','当前目标无法读取'); }
 }
 
 function watchResponse(page, spec) {

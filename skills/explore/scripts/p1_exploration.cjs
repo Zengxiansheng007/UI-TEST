@@ -5,7 +5,9 @@ const {createHash} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
 const {validateSteps} = require('./page_actions.cjs');
 const text = s => typeof s === 'string' && s.trim().length > 0;
-const sameIntent = (a,b) => ['condition','action','expected_result'].every(key => a[key] === b[key]);
+// Normalize prose layout only. Quoted literals, executable inputs, selectors and assertions stay exact.
+const layout = s => typeof s === 'string' ? s.trim().replace(/("[^"]*"|'[^']*'|`[^`]*`|“[^”]*”|‘[^’]*’)|[ \t\r\n]+/g,(value,literal)=>literal ?? ' ') : s;
+const sameIntent = (a,b) => ['condition','action','expected_result'].every(key => layout(a[key]) === layout(b[key]));
 const loadJson = filename => JSON.parse(fs.readFileSync(filename,'utf8'));
 function businessSteps(steps) {
   if (!Array.isArray(steps) || new Set(steps.map(s=>s?.step_id)).size !== steps.length ||

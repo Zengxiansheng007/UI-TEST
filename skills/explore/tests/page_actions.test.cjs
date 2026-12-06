@@ -41,3 +41,24 @@ test('the normal stage separates script preparation, model observation and teste
 test('rejects using scripted navigation as a tested action before effects',()=>{
   assert.throws(()=>validateSteps([{step_id:'menu',action:'Test navigation',operation:'goto',phase:'test',target:'https://example.org',expect:{selector:'#form',visible:true}}]));
 });
+
+test('unconfirmed takeover stops on its second capture',async()=>{
+  let after=false; const scenes=[]; let stopped;
+  const handle={isVisible:async()=>true,dispose:async()=>{},evaluate:async(_,p)=>{
+    if(p.activate){after=true;throw Error('detached');} return {closed:true,label:p.target,panel:'panel'};}};
+  const page={locator:()=>({count:async()=>1,isVisible:async()=>false,elementHandle:async()=>handle})};
+  class Agent{async aiTap(){throw Error('target not found');}}
+  const s={step_id:'open',action:'Open',phase:'test',operation:'aiTap',target:'Open',expect:{selector:'#panel',visible:true},
+    takeover:{step_id:'open',permitted:true,risk:'low',kind:'expand_control',selector:'#button',no_effect:{selector:'#panel',visible:false}}};
+  await runPageSteps({steps:[s],page,PlaywrightAgent:Agent,record:()=>{},capture:async(p,s,m)=>{
+    const receipt={after,point:m.point,observation:m.observation};scenes.push(receipt);return receipt;},stop:(r,n,img)=>stopped=img});
+  assert.deepEqual(scenes.map(i=>i.after),[false,true]);assert.equal(stopped,scenes[1]);assert.match(stopped.observation,/unconfirmed/);
+});
+test('SDK failure categories preserve useful context without raw prompts or headers',async()=>{
+  for(const [msg,expected] of [['strict mode violation: multiple elements','ambiguous'],['element not found','missing'],['timed out','timeout'],['service failure','unclassified']]){
+    class Agent{async aiTap(){throw Object.assign(Error(msg+' prompt=DO_NOT_ECHO Authorization: Bearer fixture-secret'),{name:'SENSITIVE_NAME'});}}
+    let got;await runPageSteps({steps:[{step_id:'open',action:'Open',phase:'test',operation:'aiTap',target:'Open',expect:{selector:'#panel',visible:true}}],
+      page:{},PlaywrightAgent:Agent,record:s=>got=s,capture:async()=>{},stop:()=>{}});
+    assert.match(got.reason,new RegExp(expected));assert.match(got.reason,/aiTap/);assert.doesNotMatch(JSON.stringify(got),/SENSITIVE_NAME|DO_NOT_ECHO|fixture-secret|Authorization/);
+  }
+});
