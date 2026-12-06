@@ -229,4 +229,4 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
   return delivery;
 }
 
-module.exports = { runExplorationStage };
+module.exports = { runExplorationStage, ...require('./p1_exploration.cjs') };
