@@ -22,6 +22,8 @@ For every live exploration, including one-off callbacks and reused fixtures, fol
 - Pass the active page, current packet, session and target configuration through exploration_entry_decision for ModuleReadyContext 2.0. A verified current-session context can supply the starting point for field tests. For a navigation test, bind the approved starting state before its first tested action. It never authorizes formal Playwright to skip login/menu Flow.
 - Persist exploration output only in a governed `D:\UI-Test\_tmp` or run staging path selected by Path Planner.
 
+For a completed P1 draft, call runP1Exploration using [the P1 comparison and handoff contract](references/p1-exploration.md). Return its p1_handoff for review.
+
 ## Workflow
 
 1. Read the incoming `ui-test-packet`.
