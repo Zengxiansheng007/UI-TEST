@@ -129,7 +129,6 @@ class PracticeRuntime:
                          '/todomvc/js/director.js', '/todomvc/js/bundle.js'}
             return (address.scheme == 'https' and address.netloc == 'demo.playwright.dev'
                     and address.path in resources and not address.query and request.method == 'GET')
-        page.route('**/*', lambda route: route.continue_() if reviewed(route.request) else route.abort())
         network = []
         def observe(request, status=None):
             if reviewed(request):

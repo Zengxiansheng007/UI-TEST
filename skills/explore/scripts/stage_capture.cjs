@@ -32,14 +32,20 @@ function caseCapture(row, output, caseMasks = []) {
     entry.actual_result = observation;
     (entry.images ||= []).push(image);
     if (missingReason) return Object.assign(image, {missing_reason: missingReason});
+    if (!page) return Object.assign(image, {missing_reason:'No authorized page was bound for this capture'});
+    if (page.isClosed?.()) return Object.assign(image, {missing_reason:'Business page was already closed before screenshot capture'});
     const directory = path.join(output,'images');
+    let operation = 'create the local image directory';
     try {
       fs.mkdirSync(directory,{recursive:true});
       if (fs.realpathSync(directory) !== path.join(fs.realpathSync(output),'images'))
         throw Object.assign(new Error('Invalid capture directory'),{code:'E_CAPTURE_ESCAPE'});
       const masks = [standardMask,...caseMasks,...maskSelectors];
+      operation = 'prepare the configured local screenshot masks';
       const mask = page.frames().flatMap(frame => masks.map(selector => frame.locator(selector)));
-      const bytes = await page.screenshot({fullPage,mask,maskColor:'#000000',type:'png'});
+      operation = 'capture the current business viewport';
+      const bytes = await page.screenshot({fullPage,mask,maskColor:'#000000',type:'png',timeout:10000});
+      operation = 'write the local image and its capture receipt';
       const captureId = randomUUID();
       const file = path.join(directory,captureId+'.png');
       fs.writeFileSync(file,bytes,{flag:'wx'});
@@ -50,7 +56,11 @@ function caseCapture(row, output, caseMasks = []) {
         width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)});
     } catch (error) {
       if (error.code === 'E_CAPTURE_ESCAPE') throw error;
-      image.missing_reason = 'Masked page capture unavailable';
+      // Avoid putting Playwright's call log, page URL or locator text into the report.
+      image.missing_reason = page.isClosed?.() ? 'Business page closed during screenshot capture'
+        : error.name === 'TimeoutError' ? 'Playwright timed out while capturing the business viewport'
+        : ['EACCES','EPERM','ENOSPC','EROFS'].includes(error.code) ? 'Local screenshot storage failed (' + error.code + ')'
+        : 'Unable to ' + operation;
     }
     return image;
   };

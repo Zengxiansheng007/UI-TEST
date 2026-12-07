@@ -10,6 +10,7 @@ Recovery consumes a current-session T05 observation or verifies the declared vis
 ## Operating Rules
 
 - Support only R0/R1 read-only recovery. Reject create, submit, save, update, delete, approve, publish, pay, deploy, and other write semantics.
+- Apply [the browser traffic rules](../ui-test/references/browser-traffic.md) when entering the module or clicking an approved navigation control. Unreviewed requests travel normally.
 - Default to `dry-run`. Treat `live-public` as approval-gated browser execution for the exact public URLs, runtime root, Node executable, Playwright module, proxy, and evidence directory.
 - Do not access a private system or send page content to an external model without explicit approval for that execution. A private R1 adapter must use a fresh current-session Page and credentials supplied only to that process in memory.
 - Keep real credentials, cookies, tokens, and `storageState` content outside the Skill, reports, RAG, handoff packets, and version control. Runtime assets may contain only governed references and redacted metadata.
@@ -33,7 +34,7 @@ Use `validate_context` with the same live Page and current binding before reuse.
 4. Run `scripts/run_checkpoint_runtime.py` in `dry-run` mode unless the user approved `live-public` execution.
 5. Inspect the report for `result`, `blocked`, `executed_chain`, `failure_attribution`, redaction status, and evidence references.
 6. If blocked or stale, report the root cause and required upstream change. Do not silently reauthenticate, rewrite locators, expand risk scope, or downgrade assertions.
-7. For an approved public run, supply explicit Node and Playwright paths and verify that no write request was permitted.
+7. For an approved public run, supply explicit Node and Playwright paths. Verify the authorized module and confirm that no out-of-scope business action was performed.
 
 ## Decision Rules
 

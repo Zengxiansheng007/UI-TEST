@@ -8,6 +8,8 @@
 
 ## Outline
 
+- CR-20261207-104 · Web exploration routing
+
 - [CR-20261127-076 · Formal write budget](../entries/2026/2026-11/CR-20261127-076-formal-budget.md)
 
 - [CR-20261120-022](../entries/2026/2026-11/CR-20261120-022-formal-concurrency.md) · 单节点报告可核对新会话与原 V5 逐例结果。
@@ -15,6 +17,8 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+- [CR-20261207-104](../entries/2026/2026-12/CR-20261207-104-web-exploration.md) · Route P0 to runExplorationStage, completed P1 to runP1Exploration and its handoff to reviewP1. Formal Playwright regression remains separate.
 
 - [CR-20261127-075](../entries/2026/2026-11/CR-20261127-075-unknown-write.md)
 - [CR-20261127-078 · Network verification](../entries/2026/2026-11/CR-20261127-078-network-review.md) Live and recorded consumers share response rule matching.

@@ -1,9 +1,11 @@
 ---
 name: ui-test
-description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 治理语义只读 POST, or 沉淀回归脚本.
+description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 核对页面自然请求的证据, or 沉淀回归脚本.
 ---
 
 # UI Test
+
+真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。
 
 For a new project case release, use `scripts/compile_project_case.py --project <project> --source <source-case.json> --test-data <test-data.json> --dependencies <dependency-assets.json> --module-registry <page-module-registry.json> --display-name <name>`. The project contains its governed `ui-test.project.yaml`. For cases with runtime bindings, supply their authorized local compiler material using `--runtime-material`. Use the returned release path or the case's `active.json` to open its generated Playwright script. The project keeps case releases under `用例`, stage reports under `运行`, and compilation staging under `临时`.
 
@@ -91,12 +93,12 @@ Core deterministic helpers are under `scripts/ui_test_core/`: routing and Proble
 
 - Persist only versioned checkpoint definitions, signatures, lifecycle events, health windows, and redacted evidence references.
 - Never persist a live `Page`, DOM, browser handle, credential, Cookie, Token, storage state, or raw private URL.
-- For an active definition, try reviewed direct route first and stable Playwright locator replay second. Midscene must not click a stable module entry.
+- For setup with an active definition, try the reviewed route then the stable Playwright locator. Record reused setup separately. When login or navigation is itself the tested operation, run it on the real page with Midscene and verify the result.
 - A current session passes only with route plus two independent UI features, or route plus one UI feature and reviewed read-only network evidence.
 - Use `scripts.ui_test_core.module_ready.ModuleReadyObserver` on the authorized page before navigation. Configure the exact target_url, login_selector, independent feature_selectors, module_id and ttl_seconds. Optionally match a page response by path, method and a Boolean success_field. Capture after UI completion, close the observer, and consume ModuleReadyContext 2.0 for the exact `session_id/run_id`, with a short expiry and relative evidence references. Do not reuse it across sessions.
 - One deterministic session may reach `validated`; two independent sessions may reach `eligible`; only an explicit owner decision may produce `active`.
-- A successful active checkpoint entry records `entry_midscene_calls=0`; Midscene begins inside the verified module and Playwright still decides every postcondition.
-- R0/R1 blocks all write methods except an exact reviewed semantic read-only POST signature with a per-session count. R2 is test-environment UI-only and remains separate; R3 is blocked.
+- Successful reuse of an active checkpoint as setup records `entry_midscene_calls=0`. A tested navigation step records its own real action and postcondition.
+- R0/R1 authorize read-only UI actions. Check known autosave effects before acting. R2 remains explicitly scoped to test-environment UI writes. R3 is blocked.
 - Before R2 authorization, required form selections and date controls must have deterministic selected-value and validation-cleared postconditions. A known-invalid form must fail with `submit_count=0`.
 - After an R2 click, classify visible client validation as `write_failed`, a unique list record as `write_succeeded_verified`, success feedback without a list record as `write_succeeded_verification_failed`, and absent deterministic signals as `write_outcome_unknown`. Never resubmit within the run.
 - Historical unknown outcomes may receive a hash-bound `ui-test.run-reconciliation.v1` diagnostic record. It never mutates canonical RunResult and has no permission or rerun effect.
@@ -115,7 +117,7 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
 - Keep credentials only in the private credential index or transient process memory. Never embed them in scripts, reports, screenshots, Memory, or final responses.
 - Treat execution experience as governed data. Every experience and lookup must keep independent `project_group`, `product`, `system`, `module`, `function`, `checkpoint`, `environment`, and `risk_level` fields. Read [references/experience-governance.md](references/experience-governance.md) before consuming or writing experience.
 - Default repair policy: prefer complete root-cause repair over minimal patching when the user asks to fix, adjust, review, or stabilize UI tests, plans, evidence, fallback, reports, or automation assets. A task is not complete until direct fixes, related steps/assertions/policy/evidence/fallback, validation, reports, and known downstream impacts are handled or explicitly documented as out of scope. If the user explicitly asks for a minimal change, follow that constraint.
-- Use Midscene for the first real UI exploration. A Midscene `passed` result is provisional until Playwright verifies the resulting URL, DOM value, selected state, API response, or visible business result.
+- For P0 use `runExplorationStage` with confirmed page steps. When the user asks to inspect an existing P1 review, read its handoff, review and observations without starting a stage. For a completed P1 draft that still needs exploration, use `runP1Exploration` with the selected P0 evidence. Follow the exploration delivery contract in the selected explore Skill. Codex orchestrates each confirmed step. Bind Midscene to the real business page for taps, input and selections. Attribute a scripted click to Playwright even if the model read the label. Verify the resulting state on the same page.
 - Use Playwright as deterministic verifier and bounded fallback. Do not let fallback silently convert an AI false positive into a clean pass; mark the step `degraded`.
 - Use Solution D evidence to distinguish visible UI success from API, contract, task-state, and downstream success.
 - Capture evidence for every step. Always capture a screenshot on UI-changing steps and every failure; save structured JSON for API, contract, task, downstream, and AI evidence.
@@ -145,12 +147,12 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
    - Announce each step and emit a heartbeat during model waits.
    - Set a per-step timeout and a total-flow timeout.
    - After `aiInput`, read the real input value.
-   - After `aiTap`, verify an observable state transition.
+   - After `aiTap`, verify an observable state transition. Use the original current business viewport image for MVP model input without privacy filtering, cropping or reconstruction. Keep local report masking separate and capture the actual failed step before closing.
    - After `aiAssert`, corroborate with deterministic evidence when the assertion affects pass/fail.
 
 6. **Verify and fall back**
    - Prefer stable contracts: `data-testid`, stable attributes, exact routes, accessible roles, selected state, and scoped visible text.
-   - Trigger Playwright fallback only when Midscene fails or deterministic verification disproves its result.
+   - Allow Playwright takeover in P0/P1 only for a specifically authorized, low-risk step with a known target and a confirmed absence of effect. Preserve the failed attempt and actual actor. Stop dependent steps otherwise, and never repeat an unknown submission.
    - Re-run verification after fallback and record the original failure.
 
 7. **Collect and attribute evidence**
@@ -179,10 +181,10 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
 - Read [references/execution-contracts.md](references/execution-contracts.md) when generating plans, evidence schemas, failure attribution, fallback logic, or Memory entries. 该引用同时规定执行治理契约：pytest 阶段结果、业务 write state、人工 PyCharm 验收和整体完成状态互不替代。
 - Read [references/reporting-and-promotion.md](references/reporting-and-promotion.md) when creating reports or deciding whether to promote a flow.
 - Use Midscene-only for exploratory observation, never for proving upstream/downstream completion.
-- Use Playwright-only when model use is forbidden or unavailable; report the deviation from Midscene-first.
-- Use Hybrid for fast-changing UIs: Midscene handles semantic discovery, while Playwright protects critical assertions and state transitions.
+- If the required model is unavailable, mark the affected exploration step blocked. Only an eligible per-step takeover may proceed. Separately requested deterministic regression keeps its existing route.
+- Call runP1Exploration from the selected explore stage entry and return p1_handoff. Compare the completed P1 draft with P0 evidence by condition, operation and expected result. Explore new branches and missing evidence, mark references separately, then review the draft. Preserve expected/actual differences. Ask the user before exploring any newly introduced, unverified point.
 - Stop after three repetitions of the same unresolved failure and request the missing requirement, access, data, or environment change.
-- A semantic read-only POST exception must be represented by method, path-only SHA-256, sorted query/body key sets, content type, read-only classification, and a bounded per-session count. Do not persist raw URL or request values. All other post-login `POST/PUT/PATCH/DELETE` requests remain blocked.
+- A reviewed POST signature can select a bounded sample of redacted evidence. Requests with an unknown or exhausted signature still reach the server normally.
 
 ## Validation
 
@@ -215,3 +217,4 @@ Read [the capability catalog](references/capabilities.json) from this main Skill
 Use the same launcher with `resolve <name-or-alias>` for the selected owner directory and shared Python scripts directory. Use the returned core scripts path as PYTHONPATH for a standalone Python producer.
 
 For a standalone project inventory, retention preview, approved archival, release or isolated restoration, resolve artifact-governance in the selected suite and return its operation result.
+收到 P1 探索交接后，按选定 review Skill 的 P1 评审说明调用 `reviewP1`，即使本次全部引用 P0 也进入评审。展示修订对照及原件引用，有预期分歧或新增待验项时逐项交给用户。将用户对具体新增项的答复传回同一个交接。

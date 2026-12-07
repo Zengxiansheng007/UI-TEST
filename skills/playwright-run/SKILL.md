@@ -5,6 +5,8 @@ description: 执行选定的正式 Playwright pytest 节点，返回本次 V5 �
 
 # 正式 Playwright 执行
 
+Codex 调度和工程师通过 PyCharm 运行的执行副本都遵循[真实页面网络规则](../ui-test/references/browser-traffic.md)。保留页面发出的请求及真实返回。
+
 核对所选套件、项目、环境、脚本版本、当前前置、节点清单及授权。缺项时列出所缺材料并返回。只办理本次正式阶段。
 
 在业务项目根目录设置 `UI_TEST_SUITE` 为所选主 Skill 的绝对目录，然后运行以下命令。重复 `--node` 可指定多个节点。任务路径须为绝对路径，批次号绑定完整选择。

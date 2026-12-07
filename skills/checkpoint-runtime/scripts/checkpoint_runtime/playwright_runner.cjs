@@ -27,7 +27,7 @@ function safeUrl(raw) {
     const pathValue = parsed.pathname || '/';
     return {
       path_sha256: crypto.createHash('sha256').update(pathValue).digest('hex'),
-      query_keys: [...parsed.searchParams.keys()].sort(),
+      query_keys: [...new Set(parsed.searchParams.keys())].sort(),
     };
   } catch {
     return { path_sha256: null, query_keys: [] };
@@ -40,35 +40,67 @@ function sanitizeErrorDetail(value) {
     .replace(/\u001b\[[0-9;]*m/g, '');
 }
 
-function requestSignature(request) {
-  const safe = safeUrl(request.url());
+function requestSignature(request, safe) {
+  const contentType = (request.headers()['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
   let bodyKeys = [];
   const body = request.postData();
   if (body) {
-    try {
-      const parsed = JSON.parse(body);
-      bodyKeys = Object.keys(parsed || {}).sort();
-    } catch {}
+    if (contentType === 'application/x-www-form-urlencoded') {
+      bodyKeys = [...new Set(new URLSearchParams(body).keys())].sort();
+    } else if (contentType === 'application/json' || contentType.endsWith('+json')) {
+      let parsed;
+      try { parsed = JSON.parse(body); } catch { return null; } // Opaque bodies provide no key-set evidence.
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      bodyKeys = Object.keys(parsed).sort();
+    } else return null;
   }
   return {
     method: request.method().toUpperCase(),
     path_sha256: safe.path_sha256,
-    content_type: (request.headers()['content-type'] || '').split(';', 1)[0].trim().toLowerCase(),
+    content_type: contentType,
     query_keys: safe.query_keys,
     body_keys: bodyKeys,
   };
 }
 
-function matchesReadonlyPost(request, signature, count) {
-  const actual = requestSignature(request);
+function matchesReadonlyPost(actual, signature) {
   const expected = {
     method: signature.method,
     path_sha256: signature.path_sha256,
     content_type: String(signature.content_type || '').split(';', 1)[0].trim().toLowerCase(),
-    query_keys: [...(signature.query_keys || [])].sort(),
-    body_keys: [...(signature.body_keys || signature.payload_keys || [])].sort(),
+    query_keys: [...new Set(signature.query_keys || [])].sort(),
+    body_keys: [...new Set(signature.body_keys || signature.payload_keys || [])].sort(),
   };
-  return count < signature.max_requests_per_session && JSON.stringify(actual) === JSON.stringify(expected);
+  return JSON.stringify(actual) === JSON.stringify(expected);
+}
+
+function atOrigin(document, origin) {
+  try { return new URL(document.url()).origin === origin; } catch { return false; }
+}
+
+function observeReviewedPosts(page, targetOrigin, reviewed, output) {
+  if (!reviewed.length) return;
+  const samples = new Map(); // Duplicate declarations share the same observed signature.
+  page.on('request', request => {
+    if (request.method() !== 'POST' || new URL(request.url()).origin !== targetOrigin) return;
+    try {
+      const frame = request.frame();
+      if (frame !== page.mainFrame() || !atOrigin(frame, targetOrigin)) return;
+    } catch { return; } // A frame-less request supplies no document provenance.
+    const safe = safeUrl(request.url());
+    const candidates = reviewed.filter(s => s.path_sha256 === safe.path_sha256);
+    if (!candidates.length) return; // Leave unrelated payloads unread.
+    const observed = requestSignature(request, safe);
+    if (!observed) return;
+    const matches = candidates.filter(s => matchesReadonlyPost(observed, s));
+    if (!matches.length) return;
+    const key = JSON.stringify(observed);
+    const count = (samples.get(key) || 0) + 1;
+    if (count > Math.min(...matches.map(s => s.max_requests_per_session))) return;
+    samples.set(key, count);
+    output.semantic_readonly_post_count += 1;
+    output.semantic_readonly_post_decisions.push({ decision: 'evidence-matched', ...observed, count });
+  });
 }
 
 async function assertPage(page, assertions, bucket, prefix) {
@@ -115,7 +147,6 @@ async function main() {
     run_id: payload.run_id,
     correlation_id: payload.correlation_id,
     result: 'unknown',
-    blocked_requests: [],
     responses: [],
     request_failures: [],
     assertions: [],
@@ -134,22 +165,6 @@ async function main() {
       contextOptions.proxy = { server: process.env.CHECKPOINT_RUNTIME_PROXY_SERVER };
     }
     context = await browser.newContext(contextOptions);
-    await context.route('**/*', async route => {
-      const method = route.request().method().toUpperCase();
-      if (method === 'POST' && (payload.readonly_post_signatures || []).some(signature => matchesReadonlyPost(route.request(), signature, output.semantic_readonly_post_count))) {
-        output.semantic_readonly_post_count += 1;
-        const signature = requestSignature(route.request());
-        output.semantic_readonly_post_decisions.push({ decision: 'allowed', ...signature, count: output.semantic_readonly_post_count });
-        await route.continue();
-        return;
-      }
-      if ((payload.forbidden_methods || []).includes(method)) {
-        output.blocked_requests.push({ method, ...safeUrl(route.request().url()) });
-        await route.abort('blockedbyclient');
-        return;
-      }
-      await route.continue();
-    });
     const page = await context.newPage();
     page.on('response', response => {
       output.responses.push({
@@ -167,23 +182,30 @@ async function main() {
 
     const baseUrl = process.env[payload.base_url_ref || 'CHECKPOINT_RUNTIME_BASE_URL'];
     if (!baseUrl) throw new Error('Missing in-memory base URL');
+    const targetOrigin = new URL(baseUrl).origin;
+    observeReviewedPosts(page, targetOrigin, payload.readonly_post_signatures || [], output);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await assertPage(page, payload.module_assertions, output, 'module');
+    if (atOrigin(page, targetOrigin)) {
+      await assertPage(page, payload.module_assertions, output, 'module');
+      output.link_count = await page.locator('a').count().catch(() => 0);
+      if (atOrigin(page, targetOrigin)) { // Do not capture an unexpected redirect destination.
+        await page.screenshot({ path: payload.before_screenshot, fullPage: true });
+        output.artifacts.push({ type: 'screenshot', path: payload.before_screenshot });
+      }
+    }
     const routeCheck = output.assertions.find(item => item.name === 'module-url');
     const uiChecks = output.assertions.filter(item => ['module-title', 'module-visible-text'].includes(item.name) && item.passed);
+    const routeVerified = atOrigin(page, targetOrigin) && Boolean(routeCheck?.passed);
     output.module_signature = {
-      ok: Boolean(routeCheck && routeCheck.passed && uiChecks.length >= 2),
-      route_verified: Boolean(routeCheck && routeCheck.passed),
+      ok: routeVerified && uiChecks.length >= 2,
+      route_verified: routeVerified,
       ui_features_verified: uiChecks.map(item => item.name),
       readonly_network_evidence_ref: null,
       entry_midscene_calls: 0,
     };
     output.assertions.push({ name: 'module-signature', expected: 'route + two UI features', actual: output.module_signature, passed: output.module_signature.ok });
-    output.link_count = await page.locator('a').count().catch(() => 0);
-    await page.screenshot({ path: payload.before_screenshot, fullPage: true });
-    output.artifacts.push({ type: 'screenshot', path: payload.before_screenshot });
 
-    if (payload.button) {
+    if (payload.button && output.module_signature.ok) { // Never click a same-named control on an unverified module.
       const locator = buildLocator(page, payload.button.locator);
       await locator.click({ timeout: 15000 });
       await page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {});

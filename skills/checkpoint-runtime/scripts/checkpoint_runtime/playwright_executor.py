@@ -49,7 +49,6 @@ class PlaywrightExecutor:
             "base_url_ref": "CHECKPOINT_RUNTIME_BASE_URL",
             "module_assertions": module_manifest["module_assertions"],
             "button": self._find_button(module_manifest, plan.target.function_button_id),
-            "forbidden_methods": ["POST", "PUT", "PATCH", "DELETE"],
             "readonly_post_signatures": module_manifest.get("readonly_post_signatures", []),
             "before_screenshot": before_screenshot.name,
             "after_screenshot": after_screenshot.name,

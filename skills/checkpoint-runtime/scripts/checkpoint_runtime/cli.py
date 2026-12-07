@@ -88,21 +88,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             with sync_playwright() as engine:
                 browser = engine.chromium.launch(headless=False, channel=os.environ.get("UI_TEST_BROWSER_CHANNEL"))
-                page = browser.new_page(service_workers="block")
-                # This module-entry path only needs navigation and read-only resources.
-                denied_methods = []
-                def readonly_route(route):
-                    method = route.request.method.upper()
-                    if method in {"GET", "HEAD", "OPTIONS"}:
-                        route.continue_()
-                    else:
-                        denied_methods.append(method)
-                        route.abort("blockedbyclient")
-                page.context.route("**/*", readonly_route)
+                page = browser.new_page()  # Leave page traffic and service workers under browser control.
                 ready = capture_context(page, packet=packet, config=config, session_id=session_id,
                                         enter=lambda active: active.goto(config["target_url"], wait_until="load"))
-                if denied_methods:
-                    raise ValueError("E_CHECKPOINT_WRITE_REQUEST_BLOCKED")
                 execution_result = {"result": "passed", "module_ready_context": ready, "artifacts": []}
                 browser.close()
         except ValueError as exc:

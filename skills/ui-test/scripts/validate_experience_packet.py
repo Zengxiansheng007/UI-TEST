@@ -96,7 +96,7 @@ def validate_semantic_post(value: Mapping[str, Any]) -> None:
 
 
 def authorize_semantic_post(observed: Mapping[str, Any], signature: Mapping[str, Any], *, used_count: int) -> dict[str, Any]:
-    """Match one value-free request observation against a reviewed signature."""
+    """Classify an already observed request for evidence. Never apply this verdict to browser traffic."""
 
     validate_semantic_post(signature)
     allowed_observation = {"method", "path_sha256", "query_keys", "body_keys", "content_type"}

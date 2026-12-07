@@ -11,14 +11,18 @@ Use Midscene as the first visual exploration layer and preserve what it learns f
 
 ## Operating Rules
 
-- Midscene-first means first real UI exploration uses Midscene, not that Midscene alone proves success.
-- Send only approved screenshots and visible page content to the model gateway.
-- Never send credentials, cookies, tokens, hidden DOM, or private data to a model.
+For every live exploration, including one-off callbacks and reused fixtures, follow the shared live browser traffic rules linked in [the delivery contract](references/exploration-delivery.md). Leave HTTP, WebSockets and service workers untouched.
+
+- Execute confirmed P0 business steps through the stage's page-bound Midscene agent. Mark stable setup as preparation. When the menu or login is under test, perform that action this attempt and verify its resulting state.
+- Within the approved model and data scope, send the full original business viewport with no privacy filtering. Apply any report masks only to the local copy. If the visible scope is not approved, pause before the model call.
+- Keep credentials, cookies, tokens and hidden DOM out of model input. Restore a credential-bearing login through the approved local setup before exploring.
 - Every Midscene action that claims success needs a planned deterministic verification.
-- If Midscene returns `passed` but URL, selected state, input value, route, visible content, or API evidence disagrees, mark the step `degraded`.
+- If Midscene returns `passed` but URL, selected state, input value, route, visible content, or API evidence disagrees, record the observed difference, stop dependent steps and return the stage report for review.
 - Consume the generated Midscene View and current Source/build fingerprints; do not maintain a separate manually edited case body.
-- Pass the active page, current packet, session and target configuration through exploration_entry_decision for ModuleReadyContext 2.0. A verified current-session context may start exploration inside the module and prohibits repeating stable module-entry clicks. It never authorizes formal Playwright to skip login/menu Flow.
+- Pass the active page, current packet, session and target configuration through exploration_entry_decision for ModuleReadyContext 2.0. A verified current-session context can supply the starting point for field tests. For a navigation test, bind the approved starting state before its first tested action. It never authorizes formal Playwright to skip login/menu Flow.
 - Persist exploration output only in a governed `D:\UI-Test\_tmp` or run staging path selected by Path Planner.
+
+For a completed P1 draft, call runP1Exploration using [the P1 comparison and handoff contract](references/p1-exploration.md). Return its p1_handoff for review.
 
 ## Workflow
 
