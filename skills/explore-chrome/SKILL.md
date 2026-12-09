@@ -5,7 +5,7 @@ description: Explore confirmed Web UI P0 steps and P1 evidence gaps with officia
 
 # Chrome Web exploration
 
-For P1, first follow the [P1 comparison and delivery](references/p1-runtime.md) using the complete draft and the original Midscene attempt. Deliver a fully covered draft immediately. For remaining gaps, use the subset selected by the local P1 script with the Chrome execution steps below, then return the review handoff. An independent call returns after this delivery.
+For P1, first follow the [P1 comparison and delivery](references/p1-runtime.md) using the complete draft and an original Midscene or Chrome attempt. Deliver a fully covered draft immediately. For remaining gaps, use the subset selected by the local P1 script with the Chrome execution steps below, then return the review handoff. An independent call returns after this delivery.
 
 1. Confirm the current Packet, step order, target, synthetic or approved data, observable results and authorization stop. For an independent call, reserve a fresh approved run. For a main workflow handoff, use its reserved run. Read the [runtime and receipt contract](references/p0-runtime.md) for tool binding, plan and publication.
 2. Check that the current host exposes the official MCP tools required by the current step. Use the [official guide registry](references/official-guides.md) to select only the applicable guides and record their use. Check the selected page and bind Playwright to that document. Stop and return the affected step and unexecuted suffix if a required capability or page identity is unavailable.

@@ -1,4 +1,4 @@
-/** Compare a complete Chrome P1 draft with one selected Midscene P0 attempt offline. */
+/** Compare a complete Chrome P1 draft with one selected P0 attempt offline. */
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
@@ -55,12 +55,29 @@ function checkedAttempt(p0) {
   const archive = JSON.parse(bytes);
   const row = unique(archive.cases, item => item.run_id === p0.run_id && item.case_id === p0.id &&
     item.branch_id === p0.branch_id && item.attempt_ref === p0.attempt_ref);
-  if (archive.stage !== MIDSCENE || archive.run_id !== p0.run_id || !row) {
-    throw new Error('Selected P0 evidence does not identify one Midscene stage attempt');
+  if (![MIDSCENE, CHROME].includes(archive.stage) || archive.run_id !== p0.run_id || !row) {
+    throw new Error('Selected P0 evidence does not identify one exploration stage attempt');
+  }
+
+  const context = {route: archive.stage, row, observations, plan: []};
+  if (archive.stage === CHROME) {
+    const directory = path.dirname(observations);
+    const source = path.join(directory, 'chrome-plan.json');
+    if (archive.execution_method !== CHROME || !/^[a-f0-9]{64}$/.test(archive.plan_sha256) ||
+        !fs.existsSync(source) || fs.realpathSync(source) !== source) return context;
+    const original = fs.readFileSync(source);
+    if (hash(original) !== archive.plan_sha256) return context;
+    const plan = JSON.parse(original);
+    const selected = unique(plan.cases ?? [plan], item => ['case_id', 'branch_id', 'attempt_ref']
+      .every(key => item[key] === row[key]));
+    const binding = row.browser_binding;
+    if (plan.run_id !== row.run_id || !selected || !binding || !Number.isInteger(binding.pageId)
+        || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin) || !text(binding.targetId)
+        || !text(binding.url) || binding.url !== (selected.target_url ?? plan.target_url)) return context;
+    return {...context, plan: selected.steps, plan_sha256: archive.plan_sha256};
   }
 
   const binding = row.binding;
-  const context = {row, observations, plan: []};
   if (!binding || binding.node_id !== row.node_id || binding.source !== 'selected-plan.json' ||
       !/^[a-f0-9]{64}$/.test(binding.sha256) || binding.entry !== '版本/' + binding.sha256.slice(0, 32) + '.json') {
     return context;
@@ -92,7 +109,7 @@ function assertActual(kind, scope, wanted, selected, observed) {
     readback?.status === 'passed' && readback.key === kind && readback.actual === wanted;
 }
 
-function verified(verify, selected, observed) {
+function verified(verify, selected, observed, {chrome = false} = {}) {
   if (verify.control && !['label', 'value']
     .filter(key => Object.hasOwn(verify.control, key))
     .every(key => assertActual(key, verify.control.selector, verify.control[key], selected, observed))) return false;
@@ -104,8 +121,67 @@ function verified(verify, selected, observed) {
   const actual = observed.interface_result;
   return ['origin', 'pathname', 'method', 'object', 'business'].every(key => equal(expected[key], planned?.[key])) &&
     actual?.status === 'passed' &&
+    (!chrome || actual.origin === expected.origin) &&
     ['pathname', 'method', 'object'].every(key => equal(expected[key], actual[key])) &&
     actual.field === expected.business.key && equal(actual.actual, expected.business.value);
+}
+
+function chromeViewport(selected, observed, row, observations) {
+  const locator = observed.locator;
+  const visible = selected.verify?.visible;
+  const before = observed.before_readback;
+  if (locator.strategy !== 'viewport' || !text(locator.viewport_image) || !text(locator.viewport_receipt_ref)
+      || !text(visible?.before_text) || visible.before_text === visible.text
+      || before?.selector !== visible.selector || before.actual !== visible.before_text
+      || before.verification_actor !== 'playwright' ||
+      !assertActual('text', visible.selector, visible.text, {observe: selected.verify}, observed)) return false;
+  const {x, y, image_x, image_y, device_pixel_ratio: ratio} = locator;
+  if (![x, y, image_x, image_y, ratio].every(value => Number.isFinite(value) && value >= 0) || ratio <= 0
+      || Math.abs(x * ratio - image_x) > 1e-6 || Math.abs(y * ratio - image_y) > 1e-6) return false;
+  const directory = path.dirname(observations);
+  const image = unique(observed.images, item => item.point === 'before' && item.stage === CHROME
+    && item.source_ref === locator.viewport_receipt_ref && item.step_id === observed.step_id
+    && ['case_id', 'branch_id', 'attempt_ref', 'run_id'].every(key => item[key] === row[key]));
+  if (!image || !/^[a-f0-9]{64}$/.test(image.sha256) ||
+      path.resolve(directory, locator.viewport_image) !== image.path) return false;
+  try {
+    const source = fs.realpathSync(image.path);
+    if (!within(directory, source)) return false;
+    const bytes = fs.readFileSync(source);
+    return hash(bytes) === image.sha256 && bytes.length >= 24 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+      && bytes.toString('ascii', 12, 16) === 'IHDR'
+      && image_x < bytes.readUInt32BE(16) && image_y < bytes.readUInt32BE(20);
+  } catch {
+    return false;
+  }
+}
+
+function provenChrome(step, selected, observed, row, observations) {
+  if (!selected || !observed || observed.status !== 'passed' || !text(observed.actual_result)
+      || observed.action_actor !== 'chrome-devtools-mcp' || observed.verification_actor !== 'playwright'
+      || !text(observed.action_receipt_ref) || observed.locator?.pageId !== row.browser_binding.pageId
+      || !sameIntent(step, {...selected, action: selected.intent}) || observed.action !== selected.intent
+      || observed.expected_result !== selected.expected_result || observed.operation !== selected.action
+      || step.chrome.action !== selected.action || !equal(step.data, selected.data) || step.business_object !== selected.business_object
+      || !equal(step.chrome.value, selected.value)) return false;
+  const {locator} = observed;
+  const viewport = selected.target?.strategy === 'viewport';
+  const tool = viewport ? 'click_at' : selected.action === 'read' ? 'take_snapshot' : selected.action;
+  if (observed.action_tool !== tool ||
+      (step.chrome.target && !equal(step.chrome.target, selected.target))) return false;
+  const visible = step.chrome.verify.visible;
+  const before = observed.before_readback;
+  if (visible && Object.hasOwn(visible, 'before_text') &&
+      (selected.verify?.visible?.before_text !== visible.before_text ||
+      before?.selector !== visible.selector || before.actual !== visible.before_text ||
+      before.verification_actor !== 'playwright')) return false;
+  if (viewport) {
+    if (!chromeViewport(selected, observed, row, observations)) return false;
+  } else if (!text(locator.uid) || !text(locator.snapshot_excerpt)
+      || !locator.snapshot_excerpt.split(/\s+/).includes('uid=' + locator.uid)
+      || (locator.selector ?? observed.control_result?.actual?.selector ?? observed.page_result?.selector) !== step.business_object
+      || (selected.action === 'click' && locator.selector !== step.business_object)) return false;
+  return verified(step.chrome.verify, {observe: selected.verify}, observed, {chrome: true});
 }
 
 function proven(step, selected, observed) {
@@ -187,11 +263,14 @@ function prepare(project, request, approvedSha256) {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid P1 target URL');
   validateDraft(draft);
   businessSteps(p0.steps);
-  const {plan, row, observations, plan_sha256} = checkedAttempt(p0);
+  const {plan, row, observations, plan_sha256, route} = checkedAttempt(p0);
   const entries = draft.steps.map(step => {
     const written = p0.steps.filter(prior => sameIntent(prior, step));
-    const hit = written.find(({step_id}) => proven(step, unique(plan, item => item.step_id === step_id),
-      unique(row?.steps, item => item.step_id === step_id)));
+    const hit = written.find(({step_id}) => {
+      const selected = unique(plan, item => item.step_id === step_id);
+      const observed = unique(row?.steps, item => item.step_id === step_id);
+      return route === CHROME ? provenChrome(step, selected, observed, row, observations) : proven(step, selected, observed);
+    });
     const p0_ref = hit ? {...evidenceRef(observations, row, hit.step_id, p0.observations_sha256), plan_sha256} : null;
     return {step_id: step.step_id, classification: hit ? 'reference' : written.length ? 'insufficient-evidence' : 'new-branch',
       p0_step_ids: written.map(prior => prior.step_id), p0_ref, execution: 'not-executed', current_ref: null, status: 'not-executed'};

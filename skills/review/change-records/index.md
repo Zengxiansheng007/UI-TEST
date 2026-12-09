@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-927 · Validate Chrome proposals before the attempt claim](entries/2026/2026-12/CR-20261209-927-validate-chrome-review-plan.md)
+
 - [CR-20261209-591 · P1 review dispatches the approved point on its own route](entries/2026/2026-12/CR-20261209-591-p1-review-route.md)
 
 - [CR-20261209-589 · Review Chrome P1 evidence](entries/2026/2026-12/CR-20261209-589-chrome-p1-evidence.md)

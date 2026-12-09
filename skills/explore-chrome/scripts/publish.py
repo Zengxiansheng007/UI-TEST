@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import sys
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
@@ -15,37 +16,90 @@ from uuid import NAMESPACE_URL, uuid5
 STAGE = "explore-chrome"
 TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click"}
 STATUSES = {"passed", "failed", "blocked", "unknown"}
+APPROVAL = ".chrome-plan-approval.json"
+CASE_KEYS = ("case_id", "branch_id", "attempt_ref")
 
 
 def text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def validate_plan(raw, approved_sha256):
-    digest = hashlib.sha256(raw).hexdigest()
-    if digest != approved_sha256:
-        raise ValueError("E_CHROME_PLAN_APPROVAL")
-    plan = json.loads(raw)
-    for key in ("run_id", "case_id", "branch_id", "attempt_ref"):
-        if not isinstance(plan.get(key), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", plan[key]):
+def valid_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value)
+
+
+def case_identity(row):
+    return tuple(row[key] for key in CASE_KEYS)
+
+
+def case_plans(plan):
+    if "cases" not in plan:
+        return [plan]
+    cases = plan["cases"]
+    if (not isinstance(cases, list) or not cases or
+            any(not isinstance(row, dict) for row in cases) or
+            any(key in plan for key in (*CASE_KEYS, "steps", "stopped_before"))):
+        raise ValueError("E_CHROME_PLAN_CASES")
+    return [{"target_url": plan.get("target_url"), **row} for row in cases]
+
+
+def valid_response(response):
+    origin = response.get("origin")
+    if not text(origin):
+        return False
+    url = urlsplit(origin)
+    obj, business = response.get("object"), response.get("business")
+    timeout = response.get("timeoutMs", 1500)
+    if (url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password or
+            origin != f"{url.scheme}://{url.netloc}" or not str(response.get("pathname", "")).startswith("/") or
+            not re.fullmatch(r"[A-Z]+", str(response.get("method", ""))) or
+            type(timeout) is not int or not 1 <= timeout <= 60000 or
+            not isinstance(obj, dict) or not isinstance(business, dict) or
+            obj.get("source") not in {"query", "json"}):
+        return False
+    for field in (obj, business):
+        if not text(field.get("key")) or "value" not in field:
+            return False
+        value = field["value"]
+        if value is not None and (type(value) not in (str, bool, int, float) or
+                                  type(value) in (int, float) and not math.isfinite(value)):
+            return False
+    return obj["source"] != "query" or isinstance(obj["value"], str)
+
+
+def validate_case(plan):
+    for key in CASE_KEYS:
+        if not valid_id(plan.get(key)):
             raise ValueError("E_CHROME_PLAN_IDENTITY: " + key)
+    if not text(plan.get("target_url")):
+        raise ValueError("E_CHROME_PLAN_TARGET")
     url = urlsplit(plan["target_url"])
     if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password:
         raise ValueError("E_CHROME_PLAN_TARGET")
     steps = plan["steps"]
-    if not text(plan["approval_ref"]) or not isinstance(steps, list) or not steps:
+    if not isinstance(steps, list) or not steps:
         raise ValueError("E_CHROME_PLAN_STEPS")
     ids = set()
     for step in steps:
-        step_id = step["step_id"]
-        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", step_id) or step_id in ids or
-                step["action"] not in TOOLS or not all(text(step.get(k)) for k in ("intent", "expected_result"))):
-            raise ValueError("E_CHROME_PLAN_STEP: " + step_id)
+        if not isinstance(step, dict):
+            raise ValueError("E_CHROME_PLAN_STEP")
+        step_id = step.get("step_id")
+        if (not valid_id(step_id) or step_id in ids or step.get("action") not in TOOLS or
+                not all(text(step.get(k)) for k in ("intent", "expected_result"))):
+            raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
-        verify = step["verify"]
+        verify = step.get("verify")
+        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response"} or
+                not all(isinstance(value, dict) for value in verify.values())):
+            raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
         control, visible = verify.get("control", {}), verify.get("visible", {})
-        if not (text(visible.get("selector")) and text(visible.get("text")) or
-                text(control.get("selector")) and any(isinstance(control.get(k), str) for k in ("label", "value"))):
+        if ("control" in verify and not (
+                text(control.get("selector")) and all(isinstance(control[k], str) for k in ("label", "value") if k in control)) or
+                "visible" in verify and not (
+                    text(visible.get("selector")) and text(visible.get("text")) and
+                    ("before_text" not in visible or isinstance(visible["before_text"], str))) or
+                not (visible or any(key in control for key in ("label", "value"))) or
+                "response" in verify and not valid_response(verify["response"])):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
         if step["action"] == "fill" and (not isinstance(step.get("value"), str)
                                           or not isinstance(control.get("value"), str)):
@@ -62,6 +116,19 @@ def validate_plan(raw, approved_sha256):
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
     if plan.get("stopped_before") is not None and plan["stopped_before"] not in ids:
         raise ValueError("E_CHROME_PLAN_STOP")
+
+
+def validate_plan(raw, approved_sha256):
+    if hashlib.sha256(raw).hexdigest() != approved_sha256:
+        raise ValueError("E_CHROME_PLAN_APPROVAL")
+    plan = json.loads(raw)
+    if not isinstance(plan, dict) or not valid_id(plan.get("run_id")) or not text(plan.get("approval_ref")):
+        raise ValueError("E_CHROME_PLAN_IDENTITY")
+    cases = case_plans(plan)
+    for case in cases:
+        validate_case(case)
+    if len({case_identity(case) for case in cases}) != len(cases):
+        raise ValueError("E_CHROME_PLAN_CASES")
     return plan
 
 
@@ -75,6 +142,9 @@ def prepare(suite, project, plan_path, approved_sha256):
     output = ProjectLayout(project).reserve_run(STAGE, plan["run_id"], exclusive=True)
     source = output / "chrome-plan.json"
     source.write_bytes(raw)
+    (output / APPROVAL).write_text(json.dumps({
+        "run_id": plan["run_id"], "plan_sha256": approved_sha256, "approval_ref": plan["approval_ref"],
+    }), encoding="utf8")
     return dict(status="prepared", output=str(output), plan=str(source),
                 plan_sha256=approved_sha256, approval_ref=plan["approval_ref"],
                 run_id=plan["run_id"], execution_method=STAGE)
@@ -104,13 +174,10 @@ def image_evidence(output, case, step_id, row, *, point, role):
                     capture_id=capture_id, point=point, role=role)
     if text(row.get("image_receipt_ref")):
         evidence["source_ref"] = row["image_receipt_ref"]
-    receipts = output / "images"
-    receipts.mkdir(exist_ok=True)
-    (receipts / (capture_id + ".json")).write_text(json.dumps(evidence, ensure_ascii=False), encoding="utf8")
     return [evidence]
 
 
-def matches_passed_expectations(spec, readback):
+def matches_passed_expectations(spec, readback, *, require_origin):
     control = spec.get("control", {})
     expected = {key:control[key] for key in ("label", "value") if key in control}
     if expected:
@@ -130,7 +197,8 @@ def matches_passed_expectations(spec, readback):
         result = readback.get("interface_result", {})
         if (result.get("status") != "passed" or result.get("field") != response["business"]["key"] or
                 result.get("actual") != response["business"]["value"] or
-                any(result.get(key) != response[key] for key in ("method", "pathname", "object"))):
+                any(result.get(key) != response[key] for key in ("method", "pathname", "object")) or
+                (require_origin or "origin" in result) and result.get("origin") != response.get("origin")):
             return False
     return True
 
@@ -156,7 +224,7 @@ def coordinate_image(output, case, step_id, locator):
     return image_evidence(output, case, step_id, dict(image=image, image_receipt_ref=receipt), point="before", role="normal")
 
 
-def recorded_step(plan_step, row, binding, output, case):
+def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
     locator, actor, readback = row.get("locator"), row.get("action_tool"), row.get("readback")
@@ -199,7 +267,8 @@ def recorded_step(plan_step, row, binding, output, case):
     if readback is not None:
         if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
                 readback.get("status") != status or not text(readback.get("actual_result")) or
-                status == "passed" and not matches_passed_expectations(plan_step["verify"], readback)):
+                status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
+                                                                      require_origin=require_origin)):
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
                              "control_result", "page_result", "interface_result") if key in readback})
@@ -218,13 +287,8 @@ def recorded_step(plan_step, row, binding, output, case):
                 **verification)
 
 
-def build_batch(output, plan, plan_sha256, receipt):
-    if receipt["plan_sha256"] != plan_sha256:
-        raise ValueError("E_CHROME_RECEIPT_PLAN")
-    started, ended = (datetime.fromisoformat(receipt[key]) for key in ("started_at", "ended_at"))
-    if started.utcoffset() is None or ended.utcoffset() is None or ended < started:
-        raise ValueError("E_CHROME_RECEIPT_TIME")
-    case_identity = {key:plan[key] for key in ("case_id", "branch_id", "attempt_ref", "run_id")}
+def build_case(output, plan, receipt, run_id, *, require_origin):
+    identity = {"run_id": run_id, **{key: plan[key] for key in CASE_KEYS}}
     planned = plan["steps"]
     rows = receipt["steps"]
     if not isinstance(rows, list) or [step["step_id"] for step in rows] != [step["step_id"] for step in planned[:len(rows)]]:
@@ -245,14 +309,74 @@ def build_batch(output, plan, plan_sha256, receipt):
                                 or type(binding.get("timeOrigin")) not in (int, float)
                                 or not math.isfinite(binding["timeOrigin"]) or binding["timeOrigin"] <= 0):
         raise ValueError("E_CHROME_RECEIPT_PAGE")
-    case = dict(**case_identity, status="observed" if complete else "blocked", **({"reason": reason} if reason else {}),
+    return dict(**identity, status="observed" if complete else "blocked", **({"reason": reason} if reason else {}),
                 stopped_before=before, browser_binding=binding,
                 planned_steps=[dict(step_id=step["step_id"], action=step["intent"],
                                     expected_result=step["expected_result"]) for step in planned],
-                steps=[recorded_step(step, row, binding, output, case_identity) for step, row in zip(planned, rows)])
+                steps=[recorded_step(step, row, binding, output, identity, require_origin=require_origin)
+                       for step, row in zip(planned, rows)])
+
+
+def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False):
+    if receipt["plan_sha256"] != plan_sha256:
+        raise ValueError("E_CHROME_RECEIPT_PLAN")
+    started, ended = (datetime.fromisoformat(receipt[key]) for key in ("started_at", "ended_at"))
+    if started.utcoffset() is None or ended.utcoffset() is None or ended < started:
+        raise ValueError("E_CHROME_RECEIPT_TIME")
+    cases = case_plans(plan)
+    if "cases" in plan:
+        rows = receipt.get("cases")
+        if (not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows) or
+                [case_identity(row) for row in rows] !=
+                [case_identity(case) for case in cases]):
+            raise ValueError("E_CHROME_RECEIPT_CASES")
+    else:
+        if "cases" in receipt:
+            raise ValueError("E_CHROME_RECEIPT_CASES")
+        rows = [receipt]
     return dict(stage=STAGE, run_id=plan["run_id"], execution_method=STAGE,
                 started_at=receipt["started_at"], ended_at=receipt["ended_at"], plan_sha256=plan_sha256,
-                official_guides=receipt.get("official_guides", []), cases=[case])
+                official_guides=receipt.get("official_guides", []),
+                cases=[build_case(output, case, row, plan["run_id"], require_origin=require_origin)
+                       for case, row in zip(cases, rows, strict=True)])
+
+
+def publish_image_receipts(output, batch, *, archived):
+    from ui_test_core.codex_dispatch_state import publish
+
+    directory = output / "images"
+    if directory.resolve().parent != output:
+        raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
+    pending = {}
+    for case in batch["cases"]:
+        for step in case["steps"]:
+            for image in step["images"]:
+                if "capture_id" not in image:
+                    continue
+                path = directory / (image["capture_id"] + ".json")
+                if path.resolve().parent != directory:
+                    raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
+                if path.exists():
+                    if image != json.loads(path.read_bytes()):
+                        raise ValueError("E_CHROME_IMAGE_RECEIPT_CONFLICT")
+                elif archived or path in pending and pending[path] != image:
+                    raise ValueError("E_CHROME_IMAGE_RECEIPT_CONFLICT")
+                else:
+                    pending[path] = image
+    if pending:
+        directory.mkdir(exist_ok=True)
+        for path, image in pending.items():
+            publish(path, image)
+
+
+def existing_delivery(output):
+    names = dict(report_html="report.html", execution_summary="execution-summary.json",
+                 evidence_index="evidence-index.json", stage_record="stage.json",
+                 observations="observations.json", step_evidence="step-evidence.json")
+    paths = {key: output / name for key, name in names.items()}
+    if all(path.is_file() for path in paths.values()):
+        return dict(report_url=paths["report_html"].as_uri(), **{key: str(path) for key, path in paths.items()})
+    return None
 
 
 def seal(suite, project, receipt_path):
@@ -261,34 +385,57 @@ def seal(suite, project, receipt_path):
 
     receipt = json.loads(receipt_path.read_bytes())
     output = ProjectLayout(project).run_dir(STAGE, receipt["run_id"])
-    raw = (output / "chrome-plan.json").read_bytes()
-    plan = validate_plan(raw, receipt["plan_sha256"])
-    if plan["run_id"] != receipt["run_id"]:
-        raise ValueError("E_CHROME_RECEIPT_IDENTITY")
     reporter = suite.load_package("execution-report")
     if reporter.scan_sensitive(receipt):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     with exclusive_file_lock(output / ".chrome-publish.lock"):
-        batch = build_batch(output, plan, receipt["plan_sha256"], receipt)
         original = output / "observations.json"
-        archived = original.is_file()
-        if archived and batch != json.loads(original.read_bytes()):
+        archived = json.loads(original.read_bytes()) if original.is_file() else None
+        approval_path = output / APPROVAL
+        approved = json.loads(approval_path.read_bytes()) if approval_path.is_file() else None
+        # Historical runs can retry only from an already sealed original, never from a new claim.
+        authority = approved if approved is not None else archived
+        if not isinstance(authority, dict) or authority.get("run_id") != receipt["run_id"]:
+            raise ValueError("E_CHROME_PLAN_APPROVAL")
+        plan_sha256 = authority["plan_sha256"]
+        plan = validate_plan((output / "chrome-plan.json").read_bytes(), plan_sha256)
+        if (plan["run_id"] != receipt["run_id"] or
+                approved is not None and plan["approval_ref"] != approved.get("approval_ref")):
+            raise ValueError("E_CHROME_RECEIPT_IDENTITY")
+        batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None)
+        if archived is not None and batch != archived:
             raise ValueError("E_CHROME_RECEIPT_ALREADY_SEALED")
-        return reporter.deliver_observations(suite, batch, output, archived=archived)
+        if reporter.scan_sensitive(batch):
+            raise ValueError("E_STAGE_SENSITIVE_FIELDS")
+        publish_image_receipts(output, batch, archived=archived is not None)
+        if archived is not None:
+            existing = existing_delivery(output)
+            if existing is not None:
+                return existing
+            if approved is None:
+                raise ValueError("E_CHROME_LEGACY_DELIVERY_INCOMPLETE")
+        return reporter.deliver_observations(suite, batch, output, archived=archived is not None)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", type=Path, required=True)
-    parser.add_argument("--project", type=Path, required=True)
+    parser.add_argument("--suite", type=Path)
+    parser.add_argument("--project", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("prepare")
     start.add_argument("plan", type=Path)
     start.add_argument("--approved-sha256", required=True)
     finish = commands.add_parser("publish")
     finish.add_argument("receipt", type=Path)
+    check = commands.add_parser("check-plan")
+    check.add_argument("--approved-sha256", required=True)
     args = parser.parse_args()
     try:
+        if args.command == "check-plan":
+            validate_plan(sys.stdin.buffer.read(), args.approved_sha256)
+            return
+        if args.suite is None or args.project is None:
+            parser.error("prepare and publish require --suite and --project")
         root = runpy.run_path(str(args.suite / "scripts/ui_test_suite.py"))["activate"](args.suite)
         os.environ["UI_TEST_SUITE"] = str(root)
         from ui_test_core.suite import selected_suite

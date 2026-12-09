@@ -12,6 +12,8 @@ Track safety-and-governance decisions for exploration.
 
 ## Detailed Records
 
+- [CR-20261209-926 · Chrome reference provenance](../entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
+
 ### CR-20261209-290 - Verified Chrome P0 reuse
 
 - Require an existing qualified original for cross-route reuse. Insufficient evidence remains a gap.

@@ -32,7 +32,7 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
     write(chrome_steps, dict(run_id="probe72", case_id="CASE-STAGES", branch_id="main", attempt_ref="1",
                             target_url="http://127.0.0.1:8442/", approval_ref=request["scope"]["approval_ref"],
                             steps=[dict(step_id="check", action="read", intent="Read the synthetic title",
-                                        expected_result="fixture title",
+                                        expected_result="Read back fixture title",
                                         verify={"visible": {"selector": "#title", "text": "fixture title"}})]))
     request["explore"] = dict(run_id="probe72", executor="chrome", steps=chrome_steps.name,
                               files={p.name: sha(p) for p in (chrome_steps, tmp_path / "source.json")})
@@ -78,3 +78,65 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
         assert steps == []
         assert "未执行" in html
     assert len(list(tmp_path.rglob("report.html"))) == 1
+
+
+@pytest.mark.parametrize("change", ["action", "risk", "intent", "postcondition", "verify"])
+def test_same_id_cannot_change_the_authorized_chrome_step(tmp_path, change):
+    request, _ = prepare(tmp_path)
+    source_file = tmp_path / "source.json"
+    source = json.loads(source_file.read_bytes())
+    verify = {"visible": {"selector": "#title", "text": "fixture title"}}
+    postcondition = json.dumps(verify)
+    source["steps"][0].update(intent="Read the synthetic title", postcondition=postcondition)
+    write(source_file, source)
+    step = dict(step_id="check", action="read", intent="Read the synthetic title",
+                expected_result=postcondition, verify=verify)
+    if change == "action":
+        step["action"] = "click"
+    elif change == "risk":
+        step["risk_level"] = "r2-ui-write-test"
+    elif change == "intent":
+        step["intent"] = "Read a different business value"
+    elif change == "postcondition":
+        step["expected_result"] = "A different approved result"
+    else:
+        step["verify"] = {"visible": {"selector": "#other", "text": "fixture title"}}
+    chrome_steps = tmp_path / "chrome.json"
+    write(chrome_steps, dict(run_id="probe72", case_id="CASE-STAGES", branch_id="main", attempt_ref="1",
+                            target_url="http://127.0.0.1:8442/", approval_ref=request["scope"]["approval_ref"],
+                            steps=[step]))
+    request["explore"] = dict(run_id="probe72", executor="chrome", steps=chrome_steps.name,
+                              files={p.name: sha(p) for p in (chrome_steps, source_file)})
+    result = call(tmp_path, request)
+    assert result["reason"] == "E_WORKFLOW_CHROME_STEP_SCOPE: check"
+    assert "exploration_handoff" not in result
+    assert not list(tmp_path.rglob("explore-claim.json"))
+    assert not list(tmp_path.rglob("chrome-plan.json"))
+
+
+def test_approved_select_uses_the_native_option_name_and_separate_business_value(tmp_path):
+    request, _ = prepare(tmp_path)
+    source_file = tmp_path / "source.json"
+    source = json.loads(source_file.read_bytes())
+    source["scope"]["risk_level"] = "r2-ui-write-test"
+    verify = {"control": {"selector": "#range", "label": "Delivery range", "value": "local"}}
+    postcondition = json.dumps(verify)
+    intent = "Choose the Local delivery range"
+    source["steps"].insert(0, dict(step_id="choose", action="select", required=True,
+                                  risk_level="r2-ui-write-test", intent=intent, postcondition=postcondition))
+    source["steps"][1].update(intent="Read back the selected range", postcondition=postcondition)
+    write(source_file, source)
+    steps = [dict(step_id="choose", action="fill", intent=intent, expected_result=postcondition, verify=verify,
+                  target=dict(strategy="snapshot", selector="#range", role="combobox", name="Delivery range"),
+                  value="Local"),
+             dict(step_id="check", action="read", intent="Read back the selected range",
+                  expected_result=postcondition, verify=verify)]
+    chrome_steps = tmp_path / "chrome.json"
+    write(chrome_steps, dict(run_id="probe72", case_id="CASE-STAGES", branch_id="main", attempt_ref="1",
+                            target_url="http://127.0.0.1:8442/", approval_ref=request["scope"]["approval_ref"],
+                            steps=steps))
+    request["explore"] = dict(run_id="probe72", executor="chrome", steps=chrome_steps.name,
+                              files={p.name: sha(p) for p in (chrome_steps, source_file)})
+    result = call(tmp_path, request)
+    assert result["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED", result
+    assert json.loads(Path(result["exploration_handoff"]["plan"]).read_bytes())["steps"] == steps

@@ -13,6 +13,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 ## Detailed Records
 
+- [CR-20261209-925 · Chrome archive and same-tab evidence](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
+
 - [CR-20261209-089 · Offline P1 evidence comparison](../entries/2026/2026-12/CR-20261209-089-chrome-p1.md)
 
 ### CR-20261209-087 - Live page evidence

@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-925 · Chrome archive and same-tab evidence](entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
+
 | Date | Change | Status | Record |
 | --- | --- | --- | --- |
 | 2026-12-09 | CR-20261209-089 | applied | [Offline P1 evidence comparison](entries/2026/2026-12/CR-20261209-089-chrome-p1.md) |

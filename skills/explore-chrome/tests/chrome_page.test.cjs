@@ -10,17 +10,17 @@ function browser(...documents) {
     pages() {
       return documents.map(document => ({
         context: () => context,
-        isClosed: () => false,
-        url: () => url,
-        evaluate: async () => ({url,timeOrigin:document.timeOrigin}),
-        targetId: document.targetId,
+        isClosed: () => Boolean(document.closed),
+        url: () => document.url ?? url,
+        evaluate: async () => ({url:document.url ?? url,timeOrigin:document.timeOrigin}),
+        get targetId() { return document.targetId; },
       }));
     },
     async newCDPSession(page) {
       return {
         async send(method) {
           assert.equal(method,'Target.getTargetInfo');
-          return {targetInfo:{type:'page',url,targetId:page.targetId}};
+          return {targetInfo:{type:'page',url:page.url(),targetId:page.targetId}};
         },
         async detach() {},
       };
@@ -56,4 +56,17 @@ test('setup errors are reported before the caller can dispatch a browser action'
   const bound = await bindChromePage(browser({timeOrigin:42,targetId:'confirmed'}),selected,
     async () => { throw new Error('bad response expectation'); });
   await assert.rejects(bound.begin({}),/bad response expectation/);
+});
+
+test('navigation after dispatch still verifies the same CDP target', async () => {
+  const document = {timeOrigin:42,targetId:'confirmed'};
+  const other = {timeOrigin:34,targetId:'other',url:url + 'result'};
+  const bound = await bindChromePage(browser(document,other),selected,verify);
+  const active = await bound.begin({});
+  Object.assign(document,{url:url + 'result',timeOrigin:43});
+  const result = await active.finish();
+  assert.equal(result.actual_result,'confirmed');
+  await bound.assertCurrent();
+  document.targetId = 'other';
+  await assert.rejects(bound.assertCurrent(),/E_CHROME_PAGE_CHANGED/);
 });

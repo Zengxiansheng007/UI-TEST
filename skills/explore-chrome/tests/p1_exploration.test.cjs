@@ -76,6 +76,33 @@ test('direct P1 returns the source case, run, branch, attempt and proof with zer
   assert.deepEqual(fs.readdirSync(path.dirname(output.p1_handoff)), ['p1-handoff.json']);
 });
 
+test('direct Chrome P1 can reference a proven step from Chrome P0', t => {
+  const {root, observations, request, prepare} = fixture(t, [step('covered')]);
+  const input = read(request);
+  const {run_id, branch_id, attempt_ref, id: case_id} = input.p0;
+  const identity = {run_id, branch_id, attempt_ref, case_id};
+  const target_url = input.target_url;
+  const original = path.join(path.dirname(observations), 'chrome-plan.json');
+  const draft = input.draft.steps[0];
+  const planned = {...draft.chrome, step_id:'source', intent:draft.action, condition:draft.condition,
+    expected_result:draft.expected_result, business_object:draft.business_object};
+  write(original, {...identity, target_url, steps:[planned]});
+  write(observations, {stage:'explore-chrome', execution_method:'explore-chrome', run_id, plan_sha256:sha(original), cases:[{
+    ...identity, browser_binding:{pageId:7, timeOrigin:42, targetId:'tab', url:target_url},
+    steps:[{step_id:'source', action:planned.intent, expected_result:planned.expected_result, operation:'fill',
+      status:'passed', action_actor:'chrome-devtools-mcp', verification_actor:'playwright', action_tool:'fill',
+      action_receipt_ref:'mcp-call-7', actual_result:'Locker 17',
+      locator:{pageId:7, uid:'7_1', snapshot_excerpt:'uid=7_1 textbox "Pickup location"'},
+      control_result:{status:'passed', actual:planned.verify.control}}],
+  }]});
+  input.p0.observations_sha256 = sha(observations);
+  write(request, input);
+  const delivery = ok(prepare());
+  assert.equal(delivery.next_action, 'review');
+  assert.equal(read(delivery.p1_handoff).entries[0].classification, 'reference');
+  assert.deepEqual(fs.readdirSync(path.join(root, '运行')), ['original']);
+});
+
 test('partial P1 returns only gaps and prerequisites ordered as in the draft', t => {
   const {root, prepare} = fixture(t, [step('reuse'), step('arrival'),
     {...step('new', 'Pickup disabled'), requires: ['arrival']}, step('wrong-field', undefined, '#delivery'),

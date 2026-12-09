@@ -151,7 +151,8 @@ async function observeStep(page, spec, action) {
     const control = checkedControl || spec.control && await readControl(page,spec.control);
     const page_result = await readVisible(page,spec.visible);
     const interface_result = watch ? await watch.finish() : noAssertion();
-    if (watch) Object.assign(interface_result,{method:spec.response.method,pathname:spec.response.pathname,object:spec.response.object});
+    if (watch) Object.assign(interface_result,{origin:spec.response.origin,method:spec.response.method,
+      pathname:spec.response.pathname,object:spec.response.object});
     const status = [page_result.status,interface_result.status,control_result?.status].includes('failed') ? 'failed' :
       interface_result.status === 'insufficient' || (control?.gap && !spec.visible && !watch) ? 'blocked' : 'passed';
     const actual_result = [control && ('字段 '+JSON.stringify(control)),
