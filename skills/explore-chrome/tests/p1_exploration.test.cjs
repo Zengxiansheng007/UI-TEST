@@ -90,6 +90,18 @@ test('partial P1 returns only gaps and prerequisites ordered as in the draft', t
   assert.deepEqual(fs.readdirSync(path.join(root, '运行')), ['original']);
 });
 
+test('a native select keeps the exact MCP option name and the separate Playwright control value', t => {
+  const gap = {...business('range', 'The delivery range is blank'), business_object: '#range',
+    chrome: {action: 'fill', value: 'Local', verify: {control: {selector: '#range', label: 'Delivery range', value: 'local'}}}};
+  const {prepare} = fixture(t, [gap]);
+  const result = ok(prepare());
+  const [selected] = read(result.chrome_plan).steps;
+  assert.equal(result.entries[0].classification, 'new-branch');
+  assert.equal(selected.value, 'Local');
+  assert.equal(selected.verify.control.value, 'local');
+  assert.equal(selected.verify.control.selector, '#range');
+});
+
 test('stale originals fail and a passing tool reply with a different actual value is a gap', t => {
   const {observations, request, prepare} = fixture(t, [step('point')]);
   const original = read(observations);

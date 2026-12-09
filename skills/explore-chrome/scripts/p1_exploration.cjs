@@ -151,7 +151,7 @@ function validateDraft(draft) {
         (visible && (!text(visible.selector) || !text(visible.text))) ||
         (chrome.target?.selector !== undefined && chrome.target.selector !== scope) ||
         (chrome.action === 'fill' && (control?.selector !== scope || typeof chrome.value !== 'string' ||
-          control.value !== chrome.value))) {
+          typeof control.value !== 'string'))) {
       throw new Error('Expected an exact Chrome action and scoped deterministic verification for ' + step.step_id);
     }
     if (step.requires !== undefined && (!Array.isArray(step.requires) || step.requires.some(id => !prior.has(id)))) {
