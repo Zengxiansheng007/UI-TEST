@@ -9,7 +9,26 @@ from .problem_details import from_validation_errors
 from .suite import selected_suite
 
 
-def select_packet(packet: dict[str, Any], source: str = "ui-test", *, historical_name=False) -> dict[str, Any]:
+def select_exploration(executor=None, *, entry="ui-test"):
+    """Choose a child for this round without consulting any earlier run."""
+    routes = {
+        "midscene": ("explore", "explore-midscene"),
+        "chrome": ("explore-chrome", "explore-chrome"),
+    }
+    if entry == "ui-test":
+        if executor is None:
+            return routes["midscene"]
+        if isinstance(executor, str) and executor in routes:
+            return routes[executor]
+    else:
+        for name, route in routes.items():
+            if entry == route[0] and executor in (None, name):
+                return route
+    raise ValueError("E_EXPLORATION_EXECUTOR: choose midscene or chrome for this round")
+
+
+def select_packet(packet: dict[str, Any], source: str = "ui-test", *, historical_name=False,
+                  exploration_executor=None) -> dict[str, Any]:
     """Validate first, then select one installed capability at the highest matching priority."""
     errors = validate_packet(packet)
     if errors:
@@ -42,16 +61,24 @@ def select_packet(packet: dict[str, Any], source: str = "ui-test", *, historical
             },
         }
     entry, = candidates
+    child = entry["name"]
+    selection = {}
+    if child == "explore":
+        child, method = select_exploration(exploration_executor)
+        selection = dict(execution_method=method, child_skill=child)
+    elif exploration_executor is not None:
+        raise ValueError("E_EXPLORATION_EXECUTOR: current packet is not in exploration")
     return {
         "ok": True,
         "route": (entry.get("aliases") or [entry["name"]])[0] if historical_name else entry["name"],
-        "skill": str(suite.skill_path(entry["name"])),
+        "skill": str(suite.skill_path(child)),
         "matched_by": field,
         "packet_schema_version": packet["schema_version"],
         "packet_id": packet["packet_id"],
         "deprecated": source == "ui-test-system",
         "replacement": "ui-test" if source == "ui-test-system" else None,
         "payload_forwarded": True,
+        **selection,
     }
 
 

@@ -45,6 +45,9 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
                          + ' · SHA-256 ' + escape(binding["sha256"]) + '</p>')
             for dep in binding["dependencies"]:
                 parts.append('<p>项目依赖 ' + link(dep["entry"], dep["source"]) + ' · ' + escape(dep["sha256"]) + '</p>')
+        elif stage == "explore-chrome":
+            run_folder = (original_folder or folder)
+            parts.append('<p>' + link(run_folder / "chrome-plan.json" if run_folder else None, "本轮确认的 Chrome 计划") + '</p>')
         else:
             parts.append('<p>' + ("未执行，无实际版本" if case.get("status") in {"not_executed","not-executed"} else "缺少执行时版本绑定") + '</p>')
         parts.append('<p>' + link(case.get("execution_source"), "执行原件") + ' · ' + link(case.get("evidence_source"), "证据索引") + '</p>')

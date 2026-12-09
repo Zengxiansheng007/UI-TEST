@@ -9,6 +9,14 @@ from .path_utils import canonical_display_path, short_id
 from .file_lock import exclusive_file_lock
 
 
+RUN_PREFIXES = {"midscene": "m", "explore-chrome": "x", "playwright": "p"}
+EXPLORATION_STAGES = {"midscene", "explore-chrome"}
+
+
+def run_leaf(stage, run_id):
+    return RUN_PREFIXES[stage] + short_id(run_id)
+
+
 def dispatch_task_ref(task):
     """Preserve the dispatch request's existing identity across controller and children."""
     canonical = json.dumps(os.path.normcase(str(task)), ensure_ascii=False).encode("utf8")
@@ -39,17 +47,15 @@ class ProjectLayout:
         return self._path("用例", "c" + short_id(case_id, branch_id), 52)
 
     def run_dir(self, stage, run_id):
-        prefix = {"midscene": "m", "playwright": "p"}[stage]
-        return self._path("运行", prefix + short_id(run_id), 55)
+        return self._path("运行", run_leaf(stage, run_id), 55)
 
     def reserve_run(self, stage, run_id, *, exclusive=False):
-        """Claim the project-wide ID before UI actions, across both stage types."""
+        """Claim the project-wide ID before UI actions."""
         folder = self.run_dir(stage, run_id)
-        other = self.run_dir("playwright" if stage == "midscene" else "midscene", run_id)
         guard = folder.parent / ".stage-allocation.lock"
         validate_existing_path_containment(self.root, guard)
         with exclusive_file_lock(guard):
-            if other.exists():
+            if any(self.run_dir(other, run_id).exists() for other in RUN_PREFIXES if other != stage):
                 raise ValueError("E_CATALOG_STAGE_ID_COLLISION")
             folder.mkdir(exist_ok=not exclusive)
         return folder

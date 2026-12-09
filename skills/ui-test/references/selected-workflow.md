@@ -13,7 +13,7 @@ The caller reads the JSON status and reason even when the process exits normally
 | project, suite | Absolute project root and explicitly selected main Skill directory. |
 | scope | Approval reference under approval_ref, exact page, data, disclosure permissions, allowed actions and stage budgets. Keep the exploration authorization intact on continuation. |
 | plan | kind of source or packet, file naming the project-relative source. A source invokes the plan producer. The resulting Packet must route to explore and its run.run_id must equal explore.run_id. |
-| explore | Fresh run_id, project-relative Node runner, files mapping each reviewed project-relative input, helper and executable to its lowercase SHA-256. Include the planning material, runtime configuration and runner. |
+| explore | Fresh run_id and files mapping each reviewed project-relative input, helper and executable to its lowercase SHA-256. Omit executor for the default Midscene route or set executor to midscene. For Midscene supply runner, the project-relative Node runner. For executor chrome supply steps, the project-relative confirmed Chrome step plan. Include planning material and runtime configuration in files. |
 | build (optional) | For an authorized compilation after exploration, supply approval_ref, observations_sha256, checks, display_name, source, test_data, dependencies, module_registry and files. Include ui-test.project.yaml. Optional runtime_material is a reviewed local file reference. The script-build owner returns its versioned release and script digest. |
 | formal (optional) | Separate approval_ref, batch, checks, selected nodes, files and optionally the completed observations_sha256. Bind script, project configuration, hooks, dependencies and policy inputs. Each node record contains node (`file.py::test`), case_id and branch_id. Each check identifies case_id, branch_id, attempt_ref and step_id and gives expected fields for verify. |
 | formal permissions | Serial by default. Pass parallel_intent only for the separately authorized complete node set and include it in files. For an authorized R2 formal batch use r2_approved=true and a project-relative write_budget_ref in files. Keep the project's existing pytest write gates and stage budget. |
@@ -33,3 +33,8 @@ For new R2 dispatches, bind a UTF-8 JSON budget with the following exact structu
 ```
 
 Each reservation remains spent even if the worker stops before recording a result. Unversioned budgets remain readable for a previously completed workflow with the same approved request. A new dispatch needs a reviewed v1 file and its digest.
+## Chrome exploration handoff
+
+Use `route PACKET.json --executor chrome` when selecting a child without dispatching a workflow. The business route remains `explore` and the child is `explore-chrome`. Use the confirmed choice only for the current run.
+
+For a workflow request, read `exploration_handoff` when the reason is `E_WORKFLOW_CHROME_HANDOFF_REQUIRED`. Give the resolved child the already-reserved run, plan, packet and the selected suite. Use that handoff once. Run no Node exploration runner for this selection. After the child returns observations, step evidence, stage record and report, use the same approved workflow request to read the delivery. An incomplete or unconfirmed handoff is a stop for inspection. Continue to script building or formal execution only on their separate prerequisites.

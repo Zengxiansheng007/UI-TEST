@@ -25,31 +25,9 @@ scan_sensitive = owner.scan_sensitive
 
 
 def deliver(batch, output, *, archived=False):
-    run_id = batch["run_id"]
-    source = output / "observations.json"
-    cases = owner.observation_cases(batch, output)
-    if not archived:
-        # Reserve the original observation before delivery. A failed renderer can retry this archive.
-        with source.open("x", encoding="utf8") as stream:
-            json.dump(batch, stream, ensure_ascii=False, indent=2)
-    steps = output / "step-evidence.json"
-    if not archived or not steps.is_file():  # Recovery may find only the reserved observations.
-        from ui_test_core.codex_dispatch_state import publish
-        index = suite.load_package("evidence").build_index(source, allow_empty_attempts=True)
-        publish(steps, index)
-    delivery = owner.publish_stage_report("midscene", run_id, cases, output)
-    if output.parent.name == "运行":
-        from ui_test_core.catalog_delivery import catalog_delivery
-        status = "blocked" if any(case["status"] == "blocked" for case in cases) else "observed"
-        catalog_delivery(output.parent.parent, run_id, "midscene", cases, delivery,
-                         started_at=batch.get("started_at"), ended_at=batch.get("ended_at"), status=status)
-        record = output / "stage.json"
-        if record.is_file():
-            delivery["stage_record"] = str(record)
-    delivery["step_evidence"] = str(steps)
-    if cases[0].get("native_replay_url"):
-        delivery["native_replay_url"] = cases[0]["native_replay_url"]
-    return dict(delivery, observations=str(source))
+    if batch.get("stage") != "midscene":
+        raise ValueError("E_EXPLORATION_BATCH_IDENTITY")
+    return owner.deliver_observations(suite, batch, output, archived=archived)
 
 
 if __name__ == "__main__":
