@@ -92,7 +92,7 @@ async function bindChromePage(browser, selected, observeStep) {
           }
           finishAction();
           const result = await observation;
-          await assertCurrent({afterAction:true});
+          await assertCurrent();
           return {...result,binding};
         },
         async cancel() {

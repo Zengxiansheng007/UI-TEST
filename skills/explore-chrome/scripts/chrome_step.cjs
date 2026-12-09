@@ -24,7 +24,6 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   const needs = visible ? [action,'take_screenshot'] : ['take_snapshot',action];
   let armed;
   let viewport;
-  let dispatched = false;
 
   function missingImageReason(error) {
     return error.code ? `当前视口原图不可用（${error.code}）` :
@@ -33,11 +32,10 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       !capabilities.has('take_screenshot') ? '宿主未提供 take_screenshot' : '宿主未保存可读取的原始视口图';
   }
 
-  async function capture(point) {
+  async function capture(point, {afterAction = false} = {}) {
     if (!output || step.capture_viewport !== true) throw new Error('viewport authorization or output missing');
     if (!capabilities.has('take_screenshot')) throw new Error('take_screenshot unavailable');
-    // Only an unconfirmed action can rebind to the current scene. Completed readback already bound its document.
-    await bound.assertCurrent({afterAction:dispatched && !row.readback});
+    await bound.assertCurrent({afterAction});
     const prefix = caseIndex === undefined ? '' : `case-${caseIndex}-`;
     const image = `${prefix}${step.step_id}-${point}.png`;
     const filePath = resolve(output,image);
@@ -52,11 +50,11 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
     return {image,filePath,receipt:result.ref,width:png.readUInt32BE(16),height:png.readUInt32BE(20)};
   }
 
-  async function stop(status,reason) {
+  async function stop(status,reason,captureOptions) {
     await armed?.cancel();
     Object.assign(row,{status,reason});
     try {
-      const evidence = await capture('failure');
+      const evidence = await capture('failure',captureOptions);
       row.image = evidence.image;
       row.image_receipt_ref = evidence.receipt;
     } catch (error) {
@@ -120,20 +118,21 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
 
   if (step.action !== 'read') {
     row.action_tool = action;
-    dispatched = true;
     try {
       const result = await call(action,args);
       if (result?.ref) row.action_receipt_ref = result.ref;
       if (result?.outcome === 'not-dispatched') return stop('blocked','宿主确认操作未发生');
-      if (result?.error || !result?.ref) return stop('unknown','未确认 MCP 动作的业务结果');
+      if (result?.error || !result?.ref) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
     } catch {
-      return stop('unknown','MCP 动作已发起，结果未知');
+      return stop('unknown','MCP 动作已发起，结果未知',{afterAction:true});
     }
   }
   try {
     row.readback = await armed.finish();
-  } catch {
-    return stop(step.action === 'read' ? 'blocked' : 'unknown','原业务标签页的独立回读未完成');
+  } catch (error) {
+    const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :
+      '原业务标签页的独立回读未完成';
+    return stop(step.action === 'read' ? 'blocked' : 'unknown',reason);
   }
   if (row.readback.status !== 'passed') return stop(row.readback.status,row.readback.actual_result);
   row.status = 'passed';
