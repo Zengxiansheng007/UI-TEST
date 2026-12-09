@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-591 · Open and continue P1 review from the selected suite](entries/2026/2026-12/CR-20261209-591-p1-review-route.md)
+
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 - [CR-20261209-489 · Chrome P1 selected route](entries/2026/2026-12/CR-20261209-489-chrome-p1-route.md)
 

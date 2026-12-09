@@ -10,6 +10,9 @@
 - 已确认预期与实测不符会进入 `conflicts`。如有修改预期的建议，用 `{step_id,field:'expected_result',before,after}` 一并展示，原预期保留。将原预期、实测和引用交用户裁定。
 - 每个新增待验项提供 `{id,question,step}`。step 使用公开探索入口的完整步骤，包括唯一的新 step_id、condition、action、expected_result、操作和确定性断言。每项应可在获准页面起点独立执行。如要准备额外页面状态，应另行明确授权。向用户逐项展示具体条件、操作、预期和问题。
 
-第一次评审不接受预先填好的答复。复入调用 `reviewP1({p1_handoff,decisions:{past:'approve',future:'defer'},page,PlaywrightAgent})`。仅把用户实际答复转成对应项决定，没有答复不传该项。传入的 page 必须是本轮已授权起点；模型、页面内容与写权限沿用已有授权范围。可按原阶段传 python、agentOptions、maskSelectors 和 captureUnknown。只对单项同意的步骤启动正常阶段并归档，失败后停止本次余下动作。没有答复的项目仍待决定，暂不补的项目标为 deferred。再次读取只需传 p1_handoff。同一次交接的方案冻结，重复确认不会重跑已声明尝试的项目。
+第一次评审只登记问题和修订依据。复入时把用户对具体项的实际答复传给 `decisions`，例如 `{past:'approve',future:'defer'}`。未答复的项目仍待决定，暂不补的项目标为 `deferred`。补探沿用交接记录的本轮执行器。已登记的尝试不会随重新打开或重复确认而再次派发。出现未确认尝试时先核查现场。
+
+- **Midscene** 用 `reviewP1({p1_handoff,decisions,page,PlaywrightAgent})`。传入本轮已授权起点的页面，以及该步需要的已授权模型和输入。可按原阶段传 `python`、`agentOptions`、`maskSelectors` 和 `captureUnknown`。只执行批准项，出现非通过结果时停止本次余下操作。
+- **Chrome** 每项还需提供 `target_url`，在 `step` 中提供 `business_object` 和原生 `chrome` 步骤。它沿用 Chrome 探索的动作、输入、目标与确定性回读字段。向用户展示确切页面、业务对象、动作、数据、预期和原图范围。一次复入最多批准一个新 Chrome 项。传入该项实际答复的 `approval_ref`，根据即时返回的 `exploration_handoff` 执行一次。使用同一套件的 Chrome 常规预留、同页核验和发布入口，直接使用绑定摘要的计划文件。得到发布结果后另行传入 `chrome_result: {id,delivery}`。拿不到已归档结果且操作结果未明时传 `chrome_result: {id,unknown_reason}`。保留原尝试；不重新派发。
 
 返回 `draft`（修订稿）、`revisions`（原文、改后、实际引用）、`conflicts`、`questions`、`points`、`next_action` 和 `review_file`。将修订对照及未决项交给用户。有待决定项或预期分歧时 next_action 为 ask-user。逐项读取 points 的执行状态和 ref；deliver 不代表所有待验项已通过。持久化结果在交接目录的 p1-review.json，和输入手稿分开保存。运行中断时，先核对原尝试与日志；进程退出后操作系统会释放评审锁，已经保留的尝试不会自动重跑。unresolved 列出原交接中受阻、证据不足或未执行的步骤；ask-user 要求将这些缺口告知用户。补探通过的新增项连同证据引用写入修订稿，暂不补的项仍保留在 points。

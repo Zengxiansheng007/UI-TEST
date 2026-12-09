@@ -6,6 +6,10 @@ const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const fail=message=>{throw Error(message);};
 const nonempty=s=>typeof s==='string' && !!s.trim();
 const digest=data=>createHash('sha256').update(data).digest('hex');
+const CHROME='explore-chrome';
+const MIDSCENE='midscene';
+const defaultExplore=path.join(__dirname,'../../explore');
+const evidenceFields=['readback','control_result','page_result','interface_result'];
 function evidence(ref){
   if(!ref || !path.isAbsolute(ref.observations) || path.basename(ref.observations)!=='observations.json') fail('Invalid evidence archive');
   const original=fs.readFileSync(ref.observations);
@@ -14,7 +18,7 @@ function evidence(ref){
   const rows=archive.cases?.filter(r=>['run_id','case_id','branch_id','attempt_ref'].every(k=>r[k]===ref[k]));
   const steps=rows?.[0]?.steps.filter(s=>s.step_id===ref.step_id);
   if(!['midscene','explore-chrome'].includes(archive.stage) || archive.run_id!==ref.run_id || rows?.length!==1 || steps?.length!==1) fail('Evidence identity mismatch');
-  return {row:rows[0],actual:steps[0]};
+  return {archive,row:rows[0],actual:steps[0]};
 }
 const allowedPaths=['control.label','control.name','control.id','readback.actual','page_result.actual'];
 function revise(h,edits,reviewId){
@@ -33,7 +37,7 @@ function revise(h,edits,reviewId){
     const {actual,row}=evidence(ref); facts.set(s.step_id,{ref,actual,row});
     if(actual.status!=='passed' || actual.interface_result?.status==='insufficient')
       unresolved.push({step_id:s.step_id,status:actual.status,reason:actual.interface_result?.reason || actual.reason || actual.actual_result || 'Step was not verified',ref});
-    for(const part of ['readback','control_result','page_result','interface_result']){
+    for(const part of evidenceFields){
       const result=actual[part];
       if(result?.status==='failed') conflicts.push({step_id:s.step_id,expected:s.expected_result,actual:result.actual??result.reason,
         ref,evidence_path:[part],status:'awaiting-user-ruling'});
@@ -74,14 +78,25 @@ function revise(h,edits,reviewId){
   }
   return {draft,revisions,conflicts,unresolved};
 }
-function validatePoints(points,draft){
+function validatePoints(points,draft,method,exploreDir){
   if(!Array.isArray(points)) fail('Expected individual review points');
   const ids=new Set(), steps=new Set(draft.steps.map(s=>s.step_id));
   for(const p of points){
     if(!p || !/^[a-zA-Z0-9_-]{1,80}$/.test(p.id) || typeof p.id!=='string' || ids.has(p.id) ||
        !nonempty(p.question) || !nonempty(p.step?.condition) || !nonempty(p.step?.expected_result) ||
        steps.has(p.step.step_id) || p.step.requires?.length) fail('Expected distinct, independently executable review points');
-    require('../../explore/scripts/page_actions.cjs').validateSteps([p.step]);
+    if(method===CHROME){
+      const target=new URL(p.target_url);
+      const step=p.step, spec=step.chrome;
+      if(!['http:','https:'].includes(target.protocol) || target.username || target.password ||
+         !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id??'') ||
+         !nonempty(step.business_object) || !nonempty(step.action) ||
+         !['read','fill','click'].includes(spec?.action) || !spec.verify ||
+         (spec.target?.selector!==undefined && spec.target.selector!==step.business_object))
+        fail('Expected an exact Chrome proposal, approved target URL and scoped verification');
+    }else{
+      require(path.join(exploreDir,'scripts/page_actions.cjs')).validateSteps([p.step]);
+    }
     ids.add(p.id);steps.add(p.step.step_id);
   }
 }
@@ -101,13 +116,92 @@ async function ownReview(file,python='python'){
   });
   return async()=>{helper.stdin.end();await closed;};
 }
-async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAgent,python,agentOptions,maskSelectors,captureUnknown}){
-  const file=fs.realpathSync(p1_handoff),h=read(file);
+function acceptObservation(state, point, ref, actual){
+  const unknown=actual.status==='unknown' || actual.write_state==='write_outcome_unknown';
+  Object.assign(point,{status:unknown?'outcome-unknown':actual.status,ref});
+  if(actual.reason) point.reason=actual.reason;
+  if(point.status==='passed'){
+    const added={...point.step,evidence_ref:ref};
+    state.draft.steps.push(added);
+    state.revisions.push({step_id:point.step.step_id,field:'step',before:null,after:added,ref});
+  }
+  for(const part of evidenceFields){
+    const result=actual[part];
+    if(result?.status==='failed') state.conflicts.push({step_id:point.step.step_id,
+      expected:point.step.expected_result,actual:result.actual??result.reason,ref,evidence_path:[part],status:'awaiting-user-ruling'});
+  }
+}
+function openChromePoint(dir, journal, state, point, runId, approvalRef, root){
+  const {step,target_url}=point;
+  const {action,verify,value,target,capture_viewport}=step.chrome;
+  const caseId=state.draft.id;
+  const plan={run_id:runId,case_id:caseId,branch_id:caseId,attempt_ref:'1',
+    target_url,approval_ref:approvalRef,steps:[{action,verify,value,target,capture_viewport,
+      step_id:step.step_id,intent:step.action,condition:step.condition,
+      business_object:step.business_object,expected_result:step.expected_result,data:step.data}]};
+  const raw=JSON.stringify(plan,null,2);
+  const planFile=path.join(dir,runId+'.chrome-plan.json');
+  const planHash=digest(raw);
+  Object.assign(point,{status:'attempt-claimed',decision:'approve',run_id:runId,plan_sha256:planHash});
+  state.next_action='ask-user';
+  save(journal,state);
+  fs.writeFileSync(planFile,raw,{flag:'wx'});
+  return {execution_method:CHROME,point_id:point.id,run_id:runId,project:root,
+    chrome_plan:planFile,plan_sha256:planHash};
+}
+function within(root,file){
+  const relative=path.relative(root,file);
+  return Boolean(relative) && relative!=='..' && !relative.startsWith('..'+path.sep) && !path.isAbsolute(relative);
+}
+function closeChromePoint(state, result, root){
+  const point=state.points.find(item=>item.id===result.id);
+  if(!point || point.status!=='attempt-claimed' || Boolean(result.delivery)===nonempty(result.unknown_reason))
+    fail('Expected one existing Chrome claim and either its sealed delivery or an unknown-outcome reason');
+  const {delivery,unknown_reason}=result;
+  if(!delivery){
+    Object.assign(point,{status:'outcome-unknown',reason:unknown_reason});
+    return;
+  }
+  const observations=fs.realpathSync(delivery.observations);
+  const runDirectory=path.dirname(observations);
+  const runRoot=path.join(root,'运行');
+  if(!within(runRoot,runDirectory) || path.dirname(runDirectory)!==runRoot ||
+     ['stage_record','step_evidence','report_html'].some(key=>!within(runDirectory,fs.realpathSync(delivery[key]))))
+    fail('Expected a sealed Chrome delivery in the review project run');
+  const plan=fs.readFileSync(path.join(runDirectory,'chrome-plan.json'));
+  if(digest(plan)!==point.plan_sha256) fail('Chrome delivery does not match the claimed plan');
+  const archive=read(observations);
+  const ref={observations,run_id:point.run_id,case_id:state.draft.id,branch_id:state.draft.id,
+    attempt_ref:'1',step_id:point.step.step_id,observations_sha256:digest(fs.readFileSync(observations))};
+  const [row]=archive.cases??[];
+  if(path.basename(observations)!=='observations.json' || archive.stage!==CHROME ||
+     archive.run_id!==point.run_id || archive.plan_sha256!==point.plan_sha256 || archive.cases?.length!==1 ||
+     !['run_id','case_id','branch_id','attempt_ref'].every(key=>row?.[key]===ref[key]) ||
+     !Array.isArray(row.steps) || row.steps.length>1)
+    fail('Chrome delivery does not identify the claimed attempt');
+  if(row.steps.length){
+    const {actual}=evidence(ref);
+    if(actual.action!==point.step.action || actual.expected_result!==point.step.expected_result ||
+       actual.operation!==point.step.chrome.action ||
+       (actual.status==='passed' && (actual.action_actor!=='chrome-devtools-mcp' || actual.verification_actor!=='playwright')))
+      fail('Chrome delivery does not identify the approved step and its readback');
+    acceptObservation(state,point,ref,actual);
+  }else{
+    if(row.stopped_before!==point.step.step_id || !nonempty(row.reason)) fail('Chrome delivery lacks an attributable stop');
+    Object.assign(point,{status:'blocked',reason:row.reason});
+  }
+  point.delivery=delivery;
+}
+async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAgent,python,agentOptions,maskSelectors,captureUnknown,
+  exploreDir=defaultExplore,approval_ref,chrome_result}){
+  const file=fs.realpathSync(p1_handoff),original=fs.readFileSync(file),h=JSON.parse(original);
   if(h.schema!=='ui-test.p1-handoff.v1' || h.draft?.status!=='complete' || path.basename(file)!=='p1-handoff.json' ||
     path.basename(path.dirname(path.dirname(file)))!=='P1评审') fail('Expected a completed P1 handoff');
   const dir=path.dirname(file),root=path.dirname(path.dirname(dir)),reviewId=path.basename(dir);
   const journal=path.join(dir,'p1-review.json'), lock=path.join(dir,'.review-lock');
-  const hash=digest(fs.readFileSync(file));
+  const method=h.execution_method??MIDSCENE; // Earlier Midscene producers omitted the marker.
+  if(![MIDSCENE,'explore-midscene',CHROME].includes(method)) fail('Unknown P1 exploration execution method');
+  const hash=digest(original);
   const release=await ownReview(lock,python);
   try{
     let state;
@@ -117,27 +211,40 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
         points!==undefined && !equal(points,state.proposals)) fail('Review proposals and source handoff are frozen');
     }else{
       if(Object.keys(decisions).length) fail('Present the individual review questions before recording decisions');
-      validatePoints(points??[],h.draft);
+      validatePoints(points??[],h.draft,method,exploreDir);
       const revision=revise(h,edits??[],reviewId);
       state={schema:'ui-test.p1-review.v1',source_sha256:hash,source_handoff:file,entries:h.entries,edits:edits??[],proposals:points??[],...revision,
-        points:(points??[]).map(({id,question,step})=>({id,question,step,status:'awaiting-decision',ref:null}))};
+        points:(points??[]).map(point=>({...point,status:'awaiting-decision',ref:null}))};
+    }
+    state.execution_method=method===CHROME?CHROME:'explore-midscene';
+    if(chrome_result!==undefined){
+      if(method!==CHROME || !chrome_result || Object.keys(decisions).length) fail('Submit a Chrome result separately from new decisions');
+      closeChromePoint(state,chrome_result,root);
     }
     const answers=Object.entries(decisions);
     if(answers.some(([id,a])=>!state.points.some(p=>p.id===id) || !['approve','defer'].includes(a))) fail('Unknown point or decision');
     for(const [id,answer] of answers){
       const p=state.points.find(p=>p.id===id);
-      if(answer==='defer' && p.status==='awaiting-decision') p.status='deferred';
+      if(answer==='defer' && p.status==='awaiting-decision') Object.assign(p,{status:'deferred',decision:'defer'});
     }
-    for(const [id,answer] of answers){
+    const approved=answers.filter(([id,answer])=>answer==='approve' &&
+      state.points.some(p=>p.id===id && ['awaiting-decision','deferred'].includes(p.status)));
+    if(method===CHROME && approved.length>1) fail('Approve at most one new Chrome action per dispatch');
+    let exploration_handoff;
+    for(const [id] of approved){
+      if(state.points.some(p=>['attempt-claimed','outcome-unknown'].includes(p.status))) break;
       const p=state.points.find(p=>p.id===id);
-      if(!['awaiting-decision','deferred'].includes(p.status)) continue; // Even failed and uncertain attempts retain their claim.
-      if(answer==='defer') continue;
-      if(!page?.context || p.step.operation.startsWith('ai') && typeof PlaywrightAgent!=='function') fail('Supply an authorized stage page and required agent');
       const runId='review-'+digest(JSON.stringify([reviewId,id,hash])).slice(0,32);
-      Object.assign(p,{status:'attempt-claimed',run_id:runId});save(journal,state);
+      if(method===CHROME){
+        if(!nonempty(approval_ref)) fail('Supply the exact approval reference for this Chrome action');
+        exploration_handoff=openChromePoint(dir,journal,state,p,runId,approval_ref,root);
+        break;
+      }
+      if(!page?.context || p.step.operation.startsWith('ai') && typeof PlaywrightAgent!=='function') fail('Supply an authorized stage page and required agent');
+      Object.assign(p,{status:'attempt-claimed',decision:'approve',run_id:runId});save(journal,state);
       let delivery;
       try{
-        delivery=await require('../../explore/scripts/exploration_stage.cjs').runExplorationStage({
+        delivery=await require(path.join(exploreDir,'scripts/exploration_stage.cjs')).runExplorationStage({
           outputRoot:root,runId,cases:[{id:h.draft.id,steps:[p.step],usesStagePage:true,maskSelectors,captureUnknown}],
           page,PlaywrightAgent,python,agentOptions});
       }catch(err){
@@ -146,26 +253,33 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       }
       const ref={observations:delivery.observations,run_id:runId,case_id:h.draft.id,branch_id:h.draft.id,attempt_ref:'1',step_id:p.step.step_id};
       let actual;
-      try{({actual}=evidence(ref));}catch{
+      try{
+        ref.observations_sha256=digest(fs.readFileSync(ref.observations));
+        const fact=evidence(ref);
+        if(fact.archive.stage!==MIDSCENE) fail('Expected Midscene evidence');
+        actual=fact.actual;
+      }catch{
         Object.assign(p,{status:'outcome-unknown',observations:delivery.observations,reason:'No uniquely attributable archived step'});
         save(journal,state);break;
       }
-      Object.assign(p,{status:actual.status,ref});
-      if(actual.status==='passed'){
-        const added={...p.step,evidence_ref:ref};
-        state.draft.steps.push(added);
-        state.revisions.push({step_id:p.step.step_id,field:'step',before:null,after:added,ref});
-      }
-      for(const part of ['readback','page_result','interface_result']){
-        const result=actual[part];
-        if(result?.status==='failed') state.conflicts.push({step_id:p.step.step_id,expected:p.step.expected_result,actual:result.actual??result.reason,ref,evidence_path:[part],status:'awaiting-user-ruling'});
-      }
+      acceptObservation(state,p,ref,actual);
       save(journal,state);
-      if(actual.status!=='passed') break; // A subsequent approved action cannot assume a safe page after a stop.
+      if(p.status!=='passed') break; // A subsequent approved action cannot assume a safe page after a stop.
     }
-    state.questions=state.points.filter(p=>p.status==='awaiting-decision').map(({id,question,step})=>({id,question,condition:step.condition,action:step.action,expected_result:step.expected_result}));
+    state.questions=state.points.filter(p=>p.status==='awaiting-decision').map(({id,question,step,target_url})=>({
+      id,question,condition:step.condition,action:step.action,expected_result:step.expected_result,...(target_url && {target_url})
+    }));
     state.next_action=state.questions.length || state.conflicts.length || state.unresolved.length || state.points.some(p=>['attempt-claimed','outcome-unknown','blocked','failed'].includes(p.status))?'ask-user':'deliver';
-    save(journal,state);return {...state,review_file:journal};
+    save(journal,state);
+    return {...state,review_file:journal,...(exploration_handoff && {next_action:'explore',exploration_handoff})};
   }finally{await release();}
+}
+if(require.main===module){
+  (async()=>{
+    const [request,python,exploreDir]=process.argv.slice(2);
+    const {p1_handoff,edits,points,decisions,approval_ref,chrome_result}=read(request);
+    const result=await reviewP1({p1_handoff,edits,points,decisions,approval_ref,chrome_result,python,exploreDir});
+    process.stdout.write(JSON.stringify(result)+'\n');
+  })().catch(error=>{process.stderr.write(error.message+'\n');process.exitCode=2;});
 }
 module.exports={reviewP1};
