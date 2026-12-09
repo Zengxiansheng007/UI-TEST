@@ -83,3 +83,48 @@ test('timeout and dependent unexecuted gap stay unresolved without replaying eit
  assert.deepEqual(r.unresolved.map(g=>g.step_id),['blocked','unreached']);assert.equal(r.unresolved[0].ref.step_id,'blocked');assert.equal(r.unresolved[1].ref,null);
  assert.equal(r.next_action,'ask-user');assert.equal(calls.length,2);assert.deepEqual(r.questions,[]);
 });
+
+
+test('Chrome review claims only the approved native step and never reissues its dispatch', async t => {
+ const {p1_handoff, calls, page} = await fixture(t);
+ const source = JSON.parse(fs.readFileSync(p1_handoff));
+ source.execution_method = 'explore-chrome';
+ fs.writeFileSync(p1_handoff, JSON.stringify(source));
+ const makePoint = (id, selector) => ({
+   id, question: 'Read ' + selector + '?', target_url: 'http://127.0.0.1:4100/',
+   step: {step_id: id, condition: 'form open', action: 'Read ' + selector,
+     business_object: selector, expected_result: 'The control is labelled Reference',
+     chrome: {action: 'read', verify: {control: {selector, label: 'Reference'}}}},
+ });
+ const points = [makePoint('approved', '#value'), makePoint('later', '#later')];
+ const first = await reviewP1({p1_handoff, points});
+ assert.equal(first.execution_method, 'explore-chrome');
+ assert.deepEqual(first.questions.map(q => q.id), ['approved', 'later']);
+ assert.deepEqual(calls, ['#label']);
+ const dispatch = await reviewP1({p1_handoff, decisions: {approved: 'approve', later: 'defer'},
+   approval_ref: 'controlled-single-step-test', page});
+ assert.equal(dispatch.next_action, 'explore');
+ assert.equal(dispatch.exploration_handoff.execution_method, 'explore-chrome');
+ const {chrome_plan, plan_sha256, run_id} = dispatch.exploration_handoff;
+ const raw = fs.readFileSync(chrome_plan);
+ assert.equal(require('node:crypto').createHash('sha256').update(raw).digest('hex'), plan_sha256);
+ const plan = JSON.parse(raw);
+ assert.equal(plan.run_id, run_id);
+ assert.equal(plan.target_url, points[0].target_url);
+ assert.deepEqual(plan.steps, [{...points[0].step.chrome, step_id: 'approved', intent: 'Read #value',
+   condition: 'form open', business_object: '#value', expected_result: 'The control is labelled Reference'}]);
+ assert.equal(dispatch.points[1].status, 'deferred');
+ for (const options of [{}, {decisions: {approved: 'approve'}, page}, {decisions: {later: 'approve'}, page}]) {
+   const reopened = await reviewP1({p1_handoff, ...options});
+   assert.equal(reopened.next_action, 'ask-user');
+   assert.equal(reopened.exploration_handoff, undefined);
+   assert.equal(reopened.points[0].status, 'attempt-claimed');
+   assert.equal(reopened.points[1].status, 'deferred');
+ }
+ const unknown = await reviewP1({p1_handoff, chrome_result: {id: 'approved', unknown_reason: 'Host disconnected'}});
+ assert.equal(unknown.points[0].status, 'outcome-unknown');
+ assert.equal(unknown.points[0].decision, 'approve');
+ assert.equal(unknown.points[1].decision, 'defer');
+ assert.equal((await reviewP1({p1_handoff, decisions: {approved: 'approve'}})).exploration_handoff, undefined);
+ assert.deepEqual(calls, ['#label']);
+});

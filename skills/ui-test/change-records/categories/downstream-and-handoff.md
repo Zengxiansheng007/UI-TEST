@@ -18,6 +18,8 @@
 
 ## Detailed Records
 
+- [CR-20261209-591](../entries/2026/2026-12/CR-20261209-591-p1-review-route.md) · Open and continue P1 review from the selected suite.
+
 - [CR-20261209-489](../entries/2026/2026-12/CR-20261209-489-chrome-p1-route.md) · Chrome P1 selected route.
 
 ### CR-20261209-085 - Chrome exploration choice
