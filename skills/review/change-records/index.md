@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-589 · Review Chrome P1 evidence](entries/2026/2026-12/CR-20261209-589-chrome-p1-evidence.md)
+
 - [CR-20261207-103 · P1 case revision and user decisions](entries/2026/2026-12/CR-20261207-103-web-exploration.md)
 
 ## Category Index

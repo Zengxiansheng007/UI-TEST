@@ -1,0 +1,13 @@
+# core-skill-md
+
+## Purpose
+
+Record changes to core-skill-md.
+
+## Outline
+
+- CR-20261209-089 · Offline P1 evidence comparison
+
+## Detailed Records
+
+- [CR-20261209-089](../entries/2026/2026-12/CR-20261209-089-chrome-p1.md)

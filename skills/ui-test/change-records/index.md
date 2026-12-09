@@ -7,6 +7,7 @@
 ## Latest Changes
 
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
+- [CR-20261209-489 · Chrome P1 selected route](entries/2026/2026-12/CR-20261209-489-chrome-p1-route.md)
 
 - [CR-20261209-085 · Chrome exploration choice](entries/2026/2026-12/CR-20261209-085-chrome-exploration-route.md)
 

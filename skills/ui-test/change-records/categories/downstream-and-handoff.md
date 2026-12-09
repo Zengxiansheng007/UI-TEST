@@ -18,6 +18,8 @@
 
 ## Detailed Records
 
+- [CR-20261209-489](../entries/2026/2026-12/CR-20261209-489-chrome-p1-route.md) · Chrome P1 selected route.
+
 ### CR-20261209-085 - Chrome exploration choice
 
 - The main Packet uses one exploration stage. The current round selects Chrome or the existing Midscene child. An approved Chrome handoff reserves the run and returns to the main workflow after publication.

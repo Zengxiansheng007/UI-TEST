@@ -8,10 +8,12 @@ const nonempty=s=>typeof s==='string' && !!s.trim();
 const digest=data=>createHash('sha256').update(data).digest('hex');
 function evidence(ref){
   if(!ref || !path.isAbsolute(ref.observations) || path.basename(ref.observations)!=='observations.json') fail('Invalid evidence archive');
-  const archive=read(ref.observations);
+  const original=fs.readFileSync(ref.observations);
+  if(ref.observations_sha256 && digest(original)!==ref.observations_sha256) fail('Evidence original changed');
+  const archive=JSON.parse(original);
   const rows=archive.cases?.filter(r=>['run_id','case_id','branch_id','attempt_ref'].every(k=>r[k]===ref[k]));
   const steps=rows?.[0]?.steps.filter(s=>s.step_id===ref.step_id);
-  if(archive.stage!=='midscene' || archive.run_id!==ref.run_id || rows?.length!==1 || steps?.length!==1) fail('Evidence identity mismatch');
+  if(!['midscene','explore-chrome'].includes(archive.stage) || archive.run_id!==ref.run_id || rows?.length!==1 || steps?.length!==1) fail('Evidence identity mismatch');
   return {row:rows[0],actual:steps[0]};
 }
 const allowedPaths=['control.label','control.name','control.id','readback.actual','page_result.actual'];
@@ -31,7 +33,7 @@ function revise(h,edits,reviewId){
     const {actual,row}=evidence(ref); facts.set(s.step_id,{ref,actual,row});
     if(actual.status!=='passed' || actual.interface_result?.status==='insufficient')
       unresolved.push({step_id:s.step_id,status:actual.status,reason:actual.interface_result?.reason || actual.reason || actual.actual_result || 'Step was not verified',ref});
-    for(const part of ['readback','page_result','interface_result']){
+    for(const part of ['readback','control_result','page_result','interface_result']){
       const result=actual[part];
       if(result?.status==='failed') conflicts.push({step_id:s.step_id,expected:s.expected_result,actual:result.actual??result.reason,
         ref,evidence_path:[part],status:'awaiting-user-ruling'});
