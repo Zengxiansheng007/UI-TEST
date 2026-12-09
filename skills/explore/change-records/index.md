@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-926 · Chrome reference provenance](entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
+
 - [CR-20261209-290 · Reuse verified Chrome P0 in Midscene P1](entries/2026/2026-12/CR-20261209-290-chrome-p0-reuse.md)
 
 - [CR-20261209-185 · Shared exploration observation](entries/2026/2026-12/CR-20261209-185-chrome-shared-observation.md)

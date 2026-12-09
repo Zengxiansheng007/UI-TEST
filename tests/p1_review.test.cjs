@@ -128,3 +128,17 @@ test('Chrome review claims only the approved native step and never reissues its 
  assert.equal((await reviewP1({p1_handoff, decisions: {approved: 'approve'}})).exploration_handoff, undefined);
  assert.deepEqual(calls, ['#label']);
 });
+
+test('invalid Chrome verification is rejected before freezing a proposal', async t => {
+ const {p1_handoff, calls} = await fixture(t);
+ const source = JSON.parse(fs.readFileSync(p1_handoff));
+ source.execution_method = 'explore-chrome';
+ fs.writeFileSync(p1_handoff, JSON.stringify(source));
+ const proposal = {id:'new', question:'Check the result?', target_url:'http://127.0.0.1:4100/',
+   step:{step_id:'new', condition:'Form open', action:'Click confirm', business_object:'#confirm',
+     expected_result:'Ready', chrome:{action:'click', verify:{}}}};
+ await assert.rejects(reviewP1({p1_handoff, points:[proposal]}), /E_CHROME_PLAN_VERIFICATION/);
+ const directory = require('node:path').dirname(p1_handoff);
+ assert.deepEqual(fs.readdirSync(directory).filter(file => file.endsWith('.json')), ['p1-handoff.json']);
+ assert.deepEqual(calls, ['#label']);
+});

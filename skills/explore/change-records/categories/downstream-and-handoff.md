@@ -12,6 +12,8 @@ Track downstream-and-handoff decisions for exploration.
 
 ## Detailed Records
 
+- [CR-20261209-926 · Chrome reference provenance](../entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
+
 ### CR-20261209-290 - Verified Chrome P0 reuse
 
 - Keep the same review handoff and preserve the historical run, branch, attempt and step.

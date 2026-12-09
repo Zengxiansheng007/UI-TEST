@@ -10,6 +10,8 @@ Record changes to downstream-and-handoff.
 
 ## Detailed Records
 
+- [CR-20261209-927 · Validate Chrome proposals before the attempt claim](../entries/2026/2026-12/CR-20261209-927-validate-chrome-review-plan.md)
+
 - [CR-20261209-591](../entries/2026/2026-12/CR-20261209-591-p1-review-route.md) · P1 review dispatches the approved point on its own route.
 
 - [CR-20261209-589](../entries/2026/2026-12/CR-20261209-589-chrome-p1-evidence.md) · Review Chrome P1 evidence.

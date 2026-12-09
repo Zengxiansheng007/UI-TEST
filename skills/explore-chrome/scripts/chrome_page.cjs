@@ -18,21 +18,30 @@ async function bindChromePage(browser, selected, observeStep) {
   }
   if (matches.length !== 1) throw new Error('E_CHROME_PAGE_UNBOUND_OR_AMBIGUOUS');
   const [page] = matches;
-  const session = await page.context().newCDPSession(page);
-  let targetId;
-  try {
-    const {targetInfo} = await session.send('Target.getTargetInfo');
-    if (targetInfo?.type !== 'page' || targetInfo.url !== selected.url || !targetInfo.targetId)
-      throw new Error('E_CHROME_PAGE_IDENTITY');
-    targetId = targetInfo.targetId;
-  } finally {
-    await session.detach();
+  async function targetInfo() {
+    if (page.isClosed()) throw new Error('E_CHROME_PAGE_CHANGED');
+    const session = await page.context().newCDPSession(page);
+    try {
+      return (await session.send('Target.getTargetInfo')).targetInfo;
+    } finally {
+      await session.detach();
+    }
   }
+  const initial = await targetInfo();
+  if (initial?.type !== 'page' || initial.url !== selected.url || !initial.targetId)
+    throw new Error('E_CHROME_PAGE_IDENTITY');
+  const {targetId} = initial;
   const binding = {...selected,targetId};
-  const assertCurrent = async () => {
+  let document = {url:binding.url,timeOrigin:binding.timeOrigin};
+  const approvedOrigin = new URL(binding.url).origin;
+  const assertCurrent = async ({afterAction=false}={}) => {
+    const target = await targetInfo();
+    if (target?.type !== 'page' || target.targetId !== targetId) throw new Error('E_CHROME_PAGE_CHANGED');
     const current = await documentIdentity(page);
-    if (current.url !== binding.url || current.timeOrigin !== binding.timeOrigin)
+    if (new URL(current.url).origin !== approvedOrigin || !Number.isFinite(current.timeOrigin) ||
+        (!afterAction && (current.url !== document.url || current.timeOrigin !== document.timeOrigin)))
       throw new Error('E_CHROME_PAGE_CHANGED');
+    document = current;
   };
   await assertCurrent();
   return {
@@ -74,9 +83,16 @@ async function bindChromePage(browser, selected, observeStep) {
       });
       return {
         async finish() {
+          try {
+            await assertCurrent({afterAction:true});
+          } catch (error) {
+            cancelAction(error);
+            await observation.catch(() => {});
+            throw error;
+          }
           finishAction();
           const result = await observation;
-          await assertCurrent();
+          await assertCurrent({afterAction:true});
           return {...result,binding};
         },
         async cancel() {

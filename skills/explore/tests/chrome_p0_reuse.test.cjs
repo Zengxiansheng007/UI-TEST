@@ -81,3 +81,66 @@ test('wrong field, tampered original, missing screenshot and changed condition c
   fs.appendFileSync(original, '\n');
   assert.equal(classifyP1(p0, draft)[0].classification, 'insufficient-evidence');
 });
+
+test('Chrome P0 reuse binds the actual response origin, request object and business data', t => {
+  const {draft, p0, original, archive, write} = inputs(t);
+  const plan = JSON.parse(fs.readFileSync(original));
+  const response = {origin:'http://127.0.0.1:18484', method:'POST', pathname:'/submit',
+    object:{source:'json', key:'reference', value:'WEB84-P0'}, business:{key:'saved', value:true}};
+  const data = {reference:'WEB84-P0', mode:'pickup'};
+  Object.assign(draft.steps[0], {data, observe:{...draft.steps[0].observe, response}});
+  Object.assign(plan.steps[0], {data, verify:{...plan.steps[0].verify, response}});
+  const bytes = JSON.stringify(plan);
+  fs.writeFileSync(original, bytes);
+  archive.plan_sha256 = digest(bytes);
+  const row = archive.cases[0].steps[0];
+  row.interface_result = {origin:response.origin, method:'POST', pathname:'/submit', object:response.object,
+    field:'saved', actual:true, status:'passed'};
+  write();
+  assert.equal(classifyP1(p0, draft)[0].classification, 'reference');
+  const alternate = structuredClone(draft);
+  alternate.steps[0].observe.response.origin = 'http://127.0.0.1:18485';
+  assert.equal(classifyP1(p0, alternate)[0].classification, 'insufficient-evidence');
+  alternate.steps[0].observe.response.origin = response.origin;
+  alternate.steps[0].data.mode = 'delivery';
+  assert.equal(classifyP1(p0, alternate)[0].classification, 'insufficient-evidence');
+  delete row.interface_result.origin;
+  write();
+  assert.equal(classifyP1(p0, draft)[0].classification, 'insufficient-evidence');
+});
+
+test('a verified Chrome viewport click supports a Midscene reference using the bound original image', t => {
+  const {draft, p0, original, archive, write} = inputs(t);
+  const plan = JSON.parse(fs.readFileSync(original));
+  const selected = plan.steps[0];
+  const visible = {selector:'#result', before_text:'Unselected', text:'Green'};
+  const common = {business_object:'#green-icon', expected_result:'Green', condition:'No icon selected'};
+  const step = {...draft.steps[0], ...common, operation:'aiTap', target:'green icon', action:'Click green icon',
+    expect:{selector:'#result', text:'Green'}, observe:{visible}};
+  delete step.value;
+  draft.steps = [step];
+  p0.steps = [step];
+  Object.assign(selected, common, {intent:step.action, action:'click', target:{strategy:'viewport'}, verify:{visible}});
+  delete selected.value;
+  const bytes = JSON.stringify(plan);
+  fs.writeFileSync(original, bytes);
+  archive.plan_sha256 = digest(bytes);
+  const row = archive.cases[0].steps[0];
+  const image = row.images[0];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aoloAAAAASUVORK5CYII=', 'base64');
+  fs.writeFileSync(image.path, png);
+  Object.assign(image, {sha256:digest(png), point:'before', source_ref:'viewport-receipt'});
+  Object.assign(row, {action:step.action, expected_result:'Green', operation:'click', action_tool:'click_at',
+    locator:{pageId:2, strategy:'viewport', x:0.5, y:0.5, image_x:0.5, image_y:0.5, device_pixel_ratio:1,
+      viewport_image:path.basename(image.path), viewport_receipt_ref:image.source_ref},
+    before_readback:{selector:visible.selector, actual:visible.before_text, verification_actor:'playwright'},
+    page_result:{selector:visible.selector, actual:visible.text, status:'passed'}});
+  write();
+  assert.equal(classifyP1(p0, draft)[0].classification, 'reference');
+  const differentBefore = structuredClone(draft);
+  differentBefore.steps[0].observe.visible.before_text = 'Already selected';
+  assert.equal(classifyP1(p0, differentBefore)[0].classification, 'insufficient-evidence');
+  delete image.sha256;
+  write();
+  assert.equal(classifyP1(p0, draft)[0].classification, 'insufficient-evidence');
+});

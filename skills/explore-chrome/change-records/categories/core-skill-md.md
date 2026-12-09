@@ -10,4 +10,6 @@ Record changes to core-skill-md.
 
 ## Detailed Records
 
+- [CR-20261209-925 · Chrome archive and same-tab evidence](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
+
 - [CR-20261209-089](../entries/2026/2026-12/CR-20261209-089-chrome-p1.md)

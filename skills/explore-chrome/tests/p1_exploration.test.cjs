@@ -23,7 +23,7 @@ const step = (id, condition, scope = '#pickup', value = 'Locker 17') => ({
   chrome: {action: 'fill', value, verify: {control: {selector: scope, label: 'Pickup location', value}}},
 });
 
-function fixture(t, steps) {
+function fixture(t, steps, {withPage = true} = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-p1-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
   const from = path.join(root, '运行', 'original');
@@ -38,14 +38,25 @@ function fixture(t, steps) {
   fs.renameSync(selected, path.join(root, originalPlan));
   const observations = path.join(from, 'observations.json');
   const identity = {run_id: 'old', case_id: 'P0', branch_id: 'main', attempt_ref: '2'};
+  const target_url = 'http://127.0.0.1:8000/';
+  const dependencies = [];
+  if (withPage) {
+    const scope = path.join(root, 'confirmed-scope.json');
+    write(scope, {url: target_url});
+    const digest = sha(scope);
+    const entry = '版本/' + digest.slice(0, 32) + '.json';
+    fs.renameSync(scope, path.join(root, entry));
+    dependencies.push({source: 'confirmed-scope.json', entry, sha256: digest});
+  }
   write(observations, {stage: 'midscene', run_id: 'old', cases: [{
-    ...identity, node_id: 'node', binding: {node_id: 'node', source: 'selected-plan.json', entry: originalPlan, sha256},
+    ...identity, node_id: 'node',
+    binding: {node_id: 'node', source: 'selected-plan.json', entry: originalPlan, sha256, dependencies},
     steps: [{...business('source'), operation: 'aiInput', action_actor: 'midscene', verification_actor: 'playwright',
       status: 'passed', control: {selector: '#pickup', label: 'Pickup location'},
       control_result: {status: 'passed', actual: source.observe.control}}],
   }]});
   const request = path.join(root, 'request.json');
-  write(request, {run_id: 'ROUND', branch_id: 'P1', attempt_ref: '1', target_url: 'http://127.0.0.1:8000/',
+  write(request, {run_id: 'ROUND', branch_id: 'P1', attempt_ref: '1', target_url,
     approval_ref: 'controlled-sample', draft: {id: 'CASE', status: 'complete', version: '1', steps},
     p0: {...identity, id: 'P0', observations, observations_sha256: sha(observations),
       steps: [business('source'), business('unobserved', 'Pickup paused')]}});
@@ -74,6 +85,61 @@ test('direct P1 returns the source case, run, branch, attempt and proof with zer
   assert.equal(sha(observations), before);
   assert.deepEqual(fs.readdirSync(path.join(root, '运行')), ['original']);
   assert.deepEqual(fs.readdirSync(path.dirname(output.p1_handoff)), ['p1-handoff.json']);
+});
+
+function chromeArchive({observations, request}) {
+  const input = read(request);
+  const {run_id, branch_id, attempt_ref, id: case_id} = input.p0;
+  const identity = {run_id, branch_id, attempt_ref, case_id};
+  const target_url = input.target_url;
+  const original = path.join(path.dirname(observations), 'chrome-plan.json');
+  const draft = input.draft.steps[0];
+  const planned = {...draft.chrome, step_id:'source', intent:draft.action, condition:draft.condition,
+    expected_result:draft.expected_result, business_object:draft.business_object};
+  write(original, {...identity, target_url, steps:[planned]});
+  write(observations, {stage:'explore-chrome', execution_method:'explore-chrome', run_id, plan_sha256:sha(original), cases:[{
+    ...identity, browser_binding:{pageId:7, timeOrigin:42, targetId:'tab', url:target_url},
+    steps:[{step_id:'source', action:planned.intent, expected_result:planned.expected_result, operation:'fill',
+      status:'passed', action_actor:'chrome-devtools-mcp', verification_actor:'playwright', action_tool:'fill',
+      action_receipt_ref:'mcp-call-7', actual_result:'Locker 17',
+      locator:{pageId:7, uid:'7_1', snapshot_excerpt:'uid=7_1 textbox "Pickup location"'},
+      control_result:{status:'passed', actual:planned.verify.control}}],
+  }]});
+  input.p0.observations_sha256 = sha(observations);
+  write(request, input);
+}
+
+test('direct Chrome P1 can reference a proven step from Chrome P0', t => {
+  const sample = fixture(t, [step('covered')]);
+  const {root, request, prepare} = sample;
+  chromeArchive(sample);
+  const input = read(request);
+  write(request, {...input, target_url: input.target_url.slice(0, -1)});
+  const delivery = ok(prepare());
+  assert.equal(delivery.next_action, 'review');
+  assert.equal(read(delivery.p1_handoff).entries[0].classification, 'reference');
+  assert.deepEqual(fs.readdirSync(path.join(root, '运行')), ['original']);
+});
+
+for (const route of ['Midscene', 'Chrome']) {
+  for (const target_url of ['http://127.0.0.1:8000/elsewhere', 'http://127.0.0.1:8000/#different-route',
+    'http://127.0.0.1:8000/?view=other', 'http://127.0.0.1:8765/', 'https://elsewhere.example/']) {
+    test(`Chrome P1 cannot reference ${route} P0 from a different business page (${target_url})`, t => {
+      const sample = fixture(t, [step('covered')]);
+      if (route === 'Chrome') chromeArchive(sample);
+      write(sample.request, {...read(sample.request), target_url});
+      const output = ok(sample.prepare());
+      assert.equal(output.next_action, 'explore');
+      assert.deepEqual(output.entries.map(({classification, p0_ref}) => [classification, p0_ref]),
+        [['insufficient-evidence', null]]);
+      assert.deepEqual(output.actions, [{step_id:'covered', execution:'gap'}]);
+    });
+  }
+}
+
+test('Chrome P1 can plan a gap when older Midscene proof cannot identify the page', t => {
+  const {prepare} = fixture(t, [step('covered')], {withPage: false});
+  assert.equal(ok(prepare()).entries[0].classification, 'insufficient-evidence');
 });
 
 test('partial P1 returns only gaps and prerequisites ordered as in the draft', t => {

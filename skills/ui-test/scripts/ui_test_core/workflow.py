@@ -171,6 +171,40 @@ def finish_formal(suite, project, layout, trace, env, formal, obs, delivery, fin
     result["deliveries"]["playwright-run"]["summary"] = str(summary_path)
 
 
+CHROME_ACTIONS = {
+    "query": "read", "assert": "read", "verify": "read", "screenshot": "read", "observe-network": "read",
+    "fill": "fill", "select": "fill",
+    "navigate": "click", "module-ready": "click", "click": "click", "check": "click", "login": "click",
+    "submit": "click", "update": "click", "delete": "click", "approve": "click", "publish": "click",
+}
+CHROME_WRITES = {"fill", "select", "submit", "update", "delete", "approve", "publish"}
+
+
+def confirm_chrome_steps(confirmed, approved):
+    for planned, step in zip(confirmed, approved, strict=True):
+        action = step["action"]
+        postcondition = step.get("postcondition")
+        intended = step.get("intent")
+        risk = step["risk_level"]
+        if (CHROME_ACTIONS.get(action) != planned["action"] or
+                action in CHROME_WRITES and risk not in {"r2-ui-write-test", "r3-high-impact"} or
+                planned.get("risk_level", risk) != risk or
+                intended is not None and planned["intent"] != intended or
+                postcondition is not None and planned["expected_result"] != postcondition):
+            raise ValueError("E_WORKFLOW_CHROME_STEP_SCOPE: " + step["step_id"])
+
+        # A legacy non-assert step can rely on the expectation validated in the approved Chrome plan.
+        if postcondition is None:
+            continue
+        # Packet stores structured postconditions as strings and may also use business prose.
+        try:
+            checks = json.loads(postcondition)
+        except ValueError:
+            continue
+        if isinstance(checks, dict) and checks != planned["verify"]:
+            raise ValueError("E_WORKFLOW_CHROME_STEP_SCOPE: " + step["step_id"])
+
+
 def workflow(suite, request_path, approved_sha256):
     raw = request_path.read_bytes()
     fingerprint = digest(raw)
@@ -216,10 +250,12 @@ def workflow(suite, request_path, approved_sha256):
             chrome_plan = path_in(project, runner_file)
             chrome_sha = exp["files"][runner_file]
             confirmed = chrome.validate_plan(chrome_plan.read_bytes(), chrome_sha)
-            if ((confirmed["run_id"], confirmed["case_id"], confirmed["branch_id"], confirmed["approval_ref"]) !=
+            if ("cases" in confirmed or
+                    (confirmed["run_id"], confirmed["case_id"], confirmed["branch_id"], confirmed["approval_ref"]) !=
                     (run_id, packet["case"]["case_id"], packet["branch"]["branch_id"], request["scope"]["approval_ref"])
                     or [step["step_id"] for step in confirmed["steps"]] != [step["step_id"] for step in packet["steps"]]):
                 raise ValueError("E_WORKFLOW_CHROME_PLAN_IDENTITY")
+            confirm_chrome_steps(confirmed["steps"], packet["steps"])
         trace = project / "临时" / "workflow" / run_id
         path_in(project, str(trace.relative_to(project)))
         trace.mkdir(parents=True, exist_ok=True)

@@ -14,6 +14,8 @@ Track scripts-and-validation decisions for exploration.
 
 ## Detailed Records
 
+- [CR-20261209-926 · Chrome reference provenance](../entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
+
 ### CR-20261209-290 - Verified Chrome P0 reuse
 
 - Verify bound Chrome plan bytes, actor and business assertions and test no-effect reuse and missing proof.

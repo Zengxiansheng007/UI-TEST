@@ -22,6 +22,8 @@ See the linked change records.
 
 ## Detailed Records
 
+- [CR-20261209-928 · Validate the approved Packet and legacy steps without inline postconditions](../entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
+
 - [CR-20261209-591](../entries/2026/2026-12/CR-20261209-591-p1-review-route.md) · Open and continue P1 review from the selected suite.
 
 - [CR-20261209-288 · 双路线探索目录](../entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)

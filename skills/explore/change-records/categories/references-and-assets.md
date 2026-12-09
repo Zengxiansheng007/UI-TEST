@@ -14,6 +14,8 @@ Track references-and-assets decisions for exploration.
 
 ## Detailed Records
 
+- [CR-20261209-926 · Chrome reference provenance](../entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
+
 ### CR-20261209-290 - Verified Chrome P0 reuse
 
 - Document the exact Chrome plan, business object and independent readback required by the P1 reference.

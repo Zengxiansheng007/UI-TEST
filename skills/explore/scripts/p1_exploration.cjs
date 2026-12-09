@@ -45,7 +45,7 @@ function proven(p1,selected,observed) {
   if (!selected || !sameIntent(p1,selected) || !observed || observed.action!==selected.action ||
     observed.expected_result!==selected.expected_result || observed.operation!==selected.operation ||
     observed.first_attempt || observed.takeover || observed.status!=='passed' || observed.verification_actor!=='playwright') return false;
-  if (!['operation','phase','target','value','expect','observe'].every(k=>isDeepStrictEqual(selected[k],p1[k]))) return false;
+  if (!['operation','phase','target','value','expect','observe','business_object','data'].every(k=>isDeepStrictEqual(selected[k],p1[k]))) return false;
   const actor = {aiTap:'midscene',aiInput:'midscene',aiQuery:'none',click:'playwright',goto:'playwright'}[selected.operation];
   if (observed.action_actor!==actor || (selected.operation==='aiQuery' && observed.observation_actor!=='midscene')) return false;
   return (!selected.expect || observed.readback?.status==='passed') &&
