@@ -27,6 +27,7 @@ A same-page P0 readback already existed. The step caller separately selected the
 | `scripts/chrome_page.cjs` | Same-tab binding | Add scoped identity and precondition reads. |
 | `scripts/chrome_step.cjs` | Official tool sequence | Select a fresh UID or a point in an approved viewport, verify the business result and save evidence. |
 | `tests/chrome_step.test.cjs` | Step entry | Cover redraws, scaled coordinates and stopped runs. |
+| `scripts/publish.py` and `tests/test_chrome_receipts.py` | Stage entry | Preserve coordinate and snapshot receipts, bind original before and failure images and retain the unexecuted suffix. |
 
 ## Decision And Alternatives
 
@@ -34,16 +35,18 @@ Use the official endpoint's current tool list to choose a scoped snapshot when a
 
 ## Impact Analysis
 
-The existing P0 receipt and publication path remains available. The new coordinate receipt needs the Chrome publisher to recognize its evidence fields before complete report delivery.
+The publisher accepts scoped snapshot and coordinate receipts alongside the earlier UID receipt format. The shared stage report displays actual Chrome action and verification fields.
 
 ## Validation Evidence
 
 | Check | Command or Method | Result |
 | --- | --- | --- |
 | Step adapter and existing exploration stage | Node regression | 12 passed. |
-| Existing Chrome workflow and coordinate report | Python regression | 4 passed. The coordinate test reproduced rejection by the unchanged publisher and is marked as expected failure. |
+| Existing Chrome workflow and coordinate report | Python regression | The publisher and selected-suite report regressions cover the new coordinates, original images, call references, failure and unexecuted suffix. |
 | Official Chrome DevTools MCP 1.15.0 | Isolated browser and loopback fixture | Passed same-URL tab isolation, refreshed UID, correct and wrong icon outcomes, absent target, absent coordinate capability, and a missing required response. |
-| Single native request | Same real browser fixture | Separate page and network assertions passed. A trusted native submit and one server POST 201 had the same synthetic tab marker. |
+| Single native request | Earlier real browser fixture | Separate page and network assertions passed. A trusted native submit and one server POST 201 had the same synthetic tab marker. |
+| Main workflow | Actual Chrome, loopback fixture, no submit | The positive result and intentional misclick each produced one report and returned the original observed or blocked stage. |
+| Main workflow with missing response | Actual Chrome, read-only loopback attempt | The sealed report returned the control pass and missing required network evidence. The local command wrapper timed out after the report and completion receipt were written. No owned test processes remained. |
 | Skill packaging | create-skill validator with change records | No change-record finding. The P0 baseline SKILL.md has two missing section findings and one resource pointer finding. |
 
 ## Safety And Privacy
@@ -52,4 +55,4 @@ Use only confirmed scoped selectors, opt-in viewport capture, and official tool 
 
 ## Risks And Follow-up
 
-Stage report publication for coordinate steps is pending. The existing publisher currently rejects `click_at` and was outside the available write permission.
+The initial candidate's coordinate publication was rejected by the legacy publisher. The user then authorized the adapter change. Native response success uses the preserved single-submit original from the prior qualification. The main-stage retest did not submit the form.

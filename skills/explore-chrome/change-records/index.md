@@ -14,4 +14,4 @@
 
 ## Open Risks
 
-- Coordinate receipts await validation and acceptance by the stage publisher.
+- Live capture availability depends on the current browser host and approved viewport data.

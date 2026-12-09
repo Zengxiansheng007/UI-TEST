@@ -120,6 +120,15 @@ def render_step(step, anchor, entries, winners):
                   ("定位方", step.get("target_actor")), ("定位来源", step.get("observation_method")),
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
                   ("核验方", step.get("verification_actor"))]
+        if step.get("action_actor") == "chrome-devtools-mcp":
+            fields.extend((("MCP 操作", step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
+            locator = step.get("locator") or {}
+            if locator.get("strategy") == "viewport" and all(key in locator for key in ("x", "y", "image_x", "image_y")):
+                fields.append(("视口坐标", f"CSS ({locator['x']}, {locator['y']}) · 原图像素 ({locator['image_x']}, {locator['image_y']})"))
+            for key, label in (("control_result", "控件断言"), ("page_result", "页面断言"), ("interface_result", "网络断言")):
+                result = step.get(key)
+                if result and result.get("status") not in {None, "not-required"}:
+                    fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
     first, takeover = step.get("first_attempt"), step.get("takeover")
     if first and takeover:
