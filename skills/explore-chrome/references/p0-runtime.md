@@ -17,6 +17,17 @@ The approved bytes name `run_id`, `case_id`, `branch_id`, `attempt_ref`, `approv
 - Read a current `take_snapshot` with the confirmed page ID, match the exact visible control in its business context, and retain the bounded excerpt identifying its UID and label. For a write or visible check, arm `const step = await bound.begin(planStep.verify)` before the selected MCP business action. For a read step the snapshot is the MCP action, so arm the check before taking it. For a write use a named `fill` for input or native select and `click` for the confirmed button. Preserve the actual call reference if available. Immediately after the MCP call, use `await step.finish()` for the current tab's readback. If the call outcome is unknown, call `await step.cancel()` to remove listeners and stop. Do not retry or issue a direct request to fill evidence gaps.
 - Save the original authorized viewport from `take_screenshot` in the reserved run folder. If MCP cannot write the path, use a host-provided local copy of the tool's image if available. Keep the original failure and record the missing reason if no original can be saved. Preserve the readback's separate page and interface assertions.
 
+
+## Local Chrome step adapter
+
+For a step that supplies an approved `target`, import `runChromeStep` from `scripts/chrome_step.cjs`. Pass the bound Playwright document, the approved step, the actual MCP tool list, the serial local MCP bridge `call(name, args)` and the reserved output directory. Return `{ref,text,error}` from the bridge, with the original PNG in `image` as a Buffer for a screenshot. The reference identifies the actual host call. Keep raw tool output under the current data authorization.
+
+- For a snapshot step, use `target: {strategy: "snapshot", selector, role, name}`. The adapter observes the exact visible business control, uses the latest snapshot for the UID and retains the matched UID, role, name and call reference. The adapter requests a selector-scoped snapshot when the version advertises it. With a full-page snapshot API, process the extra snapshot text in the local bridge and keep it out of model input.
+- For a coordinate step, use `action: "click"`, `target: {strategy: "viewport"}`, explicit `capture_viewport: true` and approved distinct `verify.visible.before_text` and `verify.visible.text`. Supply `locateViewport({filePath,width,height})` to identify the single point in the authorized original PNG. Return image pixel coordinates. The adapter verifies the viewport mapping, retains image and CSS coordinates and invokes the actual `click_at` tool for the same page. If the host needs foreground rendering, bring the bound page to the front through the official tool before the step. Stop if the original, ability or viewport mapping is missing.
+- Check the returned row before any later step. Retain separate page and interface assertions, the original failure screenshot or reason, and the actual action reference when available. A write result that remains unknown ends the attempt. Leave the remaining plan suffix unexecuted.
+
+The current stage publisher accepts the existing UID receipt. The local adapter's viewport receipt requires coordinate support in the publisher before it can appear in the stage report.
+
 ## Return the observed result
 
 ```text

@@ -1,0 +1,23 @@
+# safety and governance Change Ledger
+
+## Purpose
+
+Track safety and governance changes in `explore-chrome`.
+
+## Outline
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
+
+## Detailed Records
+
+### CR-20261209-087 - Live page evidence
+
+- Section changed: Page data and action boundaries
+- Before: The P0 client prepared UID actions and collected observations outside the step helper.
+- After: Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect.
+- Why: Issue #87 requires same-page, step-bound evidence and explicit stopped states.
+- Impact: The optional step adapter provides normalized evidence to the current Chrome host.
+- Validation: See the [detail record](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
+- Detail record: [Live page evidence](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).

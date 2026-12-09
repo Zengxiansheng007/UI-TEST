@@ -1,0 +1,23 @@
+# scripts and validation Change Ledger
+
+## Purpose
+
+Track scripts and validation changes in `explore-chrome`.
+
+## Outline
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
+
+## Detailed Records
+
+### CR-20261209-087 - Live page evidence
+
+- Section changed: Page and step adapters
+- Before: The P0 client prepared UID actions and collected observations outside the step helper.
+- After: Bind to one document, resolve a current UID, observe one actual action and save original scene evidence.
+- Why: Issue #87 requires same-page, step-bound evidence and explicit stopped states.
+- Impact: The optional step adapter provides normalized evidence to the current Chrome host.
+- Validation: See the [detail record](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
+- Detail record: [Live page evidence](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
