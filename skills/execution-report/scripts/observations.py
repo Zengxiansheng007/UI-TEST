@@ -2,10 +2,10 @@ from collections import Counter
 import json
 import re
 from pathlib import Path
-from ui_test_core.path_utils import short_id
+from ui_test_core.artifact_layout import EXPLORATION_STAGES, run_leaf
 from .generate_report import scan_sensitive
 from .image_viewer import resolve_image_source
-from .stage_report import check_image_identity, step_images
+from .stage_report import check_image_identity, publish_stage_report, step_images
 
 
 def verify_capture(image, owner, output):
@@ -37,8 +37,9 @@ def verify_capture(image, owner, output):
 
 def observation_cases(batch, output):
     run_id = batch["run_id"]
+    stage = batch["stage"]
     cases = batch["cases"]
-    if (batch["stage"] != "midscene" or output.name not in (run_id, "m" + short_id(run_id)) or not cases
+    if (stage not in EXPLORATION_STAGES or output.name not in (run_id, run_leaf(stage, run_id)) or not cases
             or any(case["run_id"] != run_id for case in cases)):
         raise ValueError("E_EXPLORATION_BATCH_IDENTITY")
     if scan_sensitive(batch):
@@ -52,8 +53,8 @@ def observation_cases(batch, output):
             raise ValueError("E_EXPLORATION_ATTEMPT_IDENTITY")
         identities.add(identity)
         for step in case["steps"]:
-            check_image_identity("midscene", case, step)
-            owner = dict(stage="midscene", run_id=run_id, case_id=case["case_id"],
+            check_image_identity(stage, case, step)
+            owner = dict(stage=stage, run_id=run_id, case_id=case["case_id"],
                          attempt_ref=case["attempt_ref"], step_id=step.get("step_id"))
             for image in step_images(step):
                 # Older captures omitted the branch. Their case/attempt must have a single owner.
@@ -85,3 +86,32 @@ def project_case(case):
                           status="not_executed" if beyond_stop else "unknown",
                           reason=case.get("reason") if beyond_stop else "本次观察未记录该步骤"))
     return {**case, "steps": steps}
+
+
+def deliver_observations(suite, batch, output, *, archived=False):
+    """Publish the same original, evidence index and report for either exploration."""
+    from ui_test_core.codex_dispatch_state import publish
+
+    stage, run_id = batch["stage"], batch["run_id"]
+    source, steps = output / "observations.json", output / "step-evidence.json"
+    cases = observation_cases(batch, output)
+    if not archived:
+        # The original is immutable. Index and report publication can be recovered from it.
+        with source.open("x", encoding="utf8") as stream:
+            json.dump(batch, stream, ensure_ascii=False, indent=2)
+    if not archived or not steps.is_file():
+        index = suite.load_package("evidence").build_index(source, allow_empty_attempts=True)
+        publish(steps, index)
+    delivery = publish_stage_report(stage, run_id, cases, output)
+    if output.parent.name == "运行":
+        from ui_test_core.catalog_delivery import catalog_delivery
+
+        status = "blocked" if any(case["status"] == "blocked" for case in cases) else "observed"
+        catalog_delivery(output.parent.parent, run_id, stage, cases, delivery,
+                         started_at=batch.get("started_at"), ended_at=batch.get("ended_at"), status=status)
+        record = output / "stage.json"
+        if record.is_file():
+            delivery["stage_record"] = str(record)
+    if cases[0].get("native_replay_url"):
+        delivery["native_replay_url"] = cases[0]["native_replay_url"]
+    return dict(delivery, observations=str(source), step_evidence=str(steps))

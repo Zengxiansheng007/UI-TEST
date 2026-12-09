@@ -14,6 +14,11 @@ See the linked change records.
 
 ## Detailed Records
 
+### CR-20261209-085 - Chrome exploration choice
+
+- The main Packet uses one exploration stage. The current round selects Chrome or the existing Midscene child. An approved Chrome handoff reserves the run and returns to the main workflow after publication.
+- [Detail record](../entries/2026/2026-12/CR-20261209-085-chrome-exploration-route.md)
+
 - [CR-20261207-104](../entries/2026/2026-12/CR-20261207-104-web-exploration.md) · Route P0 to runExplorationStage, completed P1 to runP1Exploration and its handoff to reviewP1. Formal Playwright regression remains separate.
 
 - [CR-20261119-015 · 用例资产选择](../entries/2026/2026-11/CR-20261119-015-case-asset-selection.md)

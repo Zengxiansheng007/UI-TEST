@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-185 · Shared exploration observation](entries/2026/2026-12/CR-20261209-185-chrome-shared-observation.md)
+
 - [CR-20261207-102 · Midscene-led exploration](entries/2026/2026-12/CR-20261207-102-web-exploration.md)
 
 - [CR-20261127-075 · Unknown write pause](entries/2026/2026-11/CR-20261127-075-unknown-write.md) Explicit unknown captures respect scope and waiting cases have zero attempts.

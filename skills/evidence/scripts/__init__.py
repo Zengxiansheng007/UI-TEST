@@ -1,6 +1,7 @@
 """Project redacted step evidence from original Midscene or Playwright records."""
 import base64
 import hashlib
+from ui_test_core.artifact_layout import EXPLORATION_STAGES
 from pathlib import Path
 import re
 
@@ -99,7 +100,7 @@ def source_cases(doc):
                 or doc["run_result_hash"] != canonical_hash({k: v for k, v in doc.items() if k != "run_result_hash"})):
             raise ValueError("E_RUN_RESULT_INVALID")
         yield doc, doc["step_results"], "/step_results"
-    elif doc.get("stage") == "midscene" and doc.get("cases"):
+    elif doc.get("stage") in EXPLORATION_STAGES and doc.get("cases"):
         for i, case in enumerate(doc["cases"]):
             if case.get("run_id") != doc.get("run_id"):
                 raise ValueError("E_STEP_IDENTITY")
@@ -115,7 +116,7 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
     doc = loads_strict(raw.decode("utf-8"))
     rows, seen = [], set()
     for case, steps, prefix in source_cases(doc):
-        if (allow_empty_attempts and doc.get("stage") == "midscene" and steps == []
+        if (allow_empty_attempts and doc.get("stage") in EXPLORATION_STAGES and steps == []
                 and case.get("status") in {"blocked", "not-executed"}):
             continue  # The stage retains the stopping point; no observation exists for this attempt.
         if not isinstance(steps, list) or not steps:

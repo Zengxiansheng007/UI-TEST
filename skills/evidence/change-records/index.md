@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-385 · Chrome step evidence](entries/2026/2026-12/CR-20261209-385-chrome-step-evidence.md)
+
 ## Category Index
 
 [scripts-and-validation](categories/scripts-and-validation.md)

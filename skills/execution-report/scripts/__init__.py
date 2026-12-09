@@ -1,7 +1,7 @@
 """Public report interface for stage producers and read-only offline rebuilds."""
 from pathlib import Path
 from .generate_report import scan_sensitive
-from .observations import observation_cases
+from .observations import deliver_observations, observation_cases
 from .stage_report import publish_stage_report
 from ui_test_core.strict_json import load_strict_json
 
@@ -55,7 +55,7 @@ def rebuild(observations, session, destination):
             raise ValueError("E_EXPLORATION_ARCHIVE: expected observations.json")
         batch = load_strict_json(source)
         cases = observation_cases(batch, source.parent)
-        stage, run_id, evidence_root = "midscene", batch["run_id"], source.parent
+        stage, run_id, evidence_root = batch["stage"], batch["run_id"], source.parent
     else:
         from ui_test_core.stage_delivery import formal_cases
         cases = formal_cases(source)

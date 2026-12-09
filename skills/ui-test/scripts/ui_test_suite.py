@@ -35,7 +35,9 @@ def main(argv=None, *, quiet=False):
     flow = commands.add_parser("workflow")
     flow.add_argument("request", type=Path)
     flow.add_argument("--approved-sha256")
-    commands.add_parser("route").add_argument("packet", type=Path)
+    route = commands.add_parser("route")
+    route.add_argument("packet", type=Path)
+    route.add_argument("--executor", choices=("midscene", "chrome"))
     commands.add_parser("catalog")
     commands.add_parser("resolve").add_argument("name")
     for capability in ("assets", "experience", "repair"):
@@ -70,7 +72,8 @@ def main(argv=None, *, quiet=False):
             result = workflow(suite, args.request, args.approved_sha256)
         elif args.command == "route":
             from ui_test_core.routing import select_packet
-            result = select_packet(json.loads(args.packet.read_text(encoding="utf-8-sig")))
+            result = select_packet(json.loads(args.packet.read_text(encoding="utf-8-sig")),
+                                   exploration_executor=args.executor)
             if not result["ok"]:
                 parser.exit(2, json.dumps(result, ensure_ascii=True) + "\n")
         elif args.command == "resolve":
