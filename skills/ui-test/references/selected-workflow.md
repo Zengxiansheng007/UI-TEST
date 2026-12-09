@@ -37,4 +37,6 @@ Each reservation remains spent even if the worker stops before recording a resul
 
 Use `route PACKET.json --executor chrome` when selecting a child without dispatching a workflow. The business route remains `explore` and the child is `explore-chrome`. Use the confirmed choice only for the current run.
 
+For a complete P1 draft, resolve the Chrome child with the route command and use its P1 comparison before any workflow run reservation. Pass its `p1_handoff` to review. When it selects gaps, run only the Chrome plan it returns and finish the handoff from the published observations.
+
 For a workflow request, read `exploration_handoff` when the reason is `E_WORKFLOW_CHROME_HANDOFF_REQUIRED`. Give the resolved child the already-reserved run, plan, packet and the selected suite. Use that handoff once. Run no Node exploration runner for this selection. After the child returns observations, step evidence, stage record and report, use the same approved workflow request to read the delivery. An incomplete or unconfirmed handoff is a stop for inspection. Continue to script building or formal execution only on their separate prerequisites.

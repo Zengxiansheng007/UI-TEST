@@ -1,0 +1,13 @@
+# scripts-and-validation
+
+## Purpose
+
+Record changes to scripts-and-validation.
+
+## Outline
+
+- CR-20261209-089 · Offline P1 evidence comparison
+
+## Detailed Records
+
+- [CR-20261209-089](../entries/2026/2026-12/CR-20261209-089-chrome-p1.md)
