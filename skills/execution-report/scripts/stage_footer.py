@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 from urllib.parse import quote
 
+from ui_test_core.artifact_layout import EXPLORATION_STAGES
+
 
 def agent_footer(stage, run_id, cases, folder, origin, source_root=None, original_folder=None):
     project = folder.parent.parent if folder and folder.parent.name == "运行" else None
@@ -26,13 +28,21 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
     parts = ['<footer id="agent"><h2>阶段运行与原件</h2><p>阶段运行号 <code>' + escape(run_id) + '</code></p>']
     if folder:
         parts.append('<p>' + link(folder / "evidence-index.json", "本阶段证据索引", generated=True) + '</p>')
-    if stage == "midscene" and project:
+    if stage in EXPLORATION_STAGES and project:
         parts.append('<p>' + link(project / "index.html", "查看关联正式执行", fragment="#stage-" + quote(run_id, safe=""), generated=True) + '</p>')
     elif stage == "playwright":
         start = (original_folder or folder) / "start.json" if original_folder or folder else None
         if origin.get("kind") == "exploration":
-            parts.append('<p>来源探索 · ' + link(origin["report"], origin["stage_id"]) + ' · '
+            method = " · " + escape(origin["execution_method"]) if origin.get("execution_method") else ""
+            parts.append('<p>来源探索 · ' + link(origin["report"], origin["stage_id"]) + method + ' · '
                          + link(origin["observations"], "探索观察原件") + ' · ' + link(start, "阶段来源记录") + '</p>')
+            if origin.get("attempts"):
+                parts.append("<ul>")
+                for attempt in origin["attempts"]:
+                    identity = " / ".join(attempt[key] for key in ("case_id", "branch_id", "attempt_ref"))
+                    parts.append("<li>" + link(origin["report"], identity,
+                                               fragment="#" + quote(attempt["report_anchor"], safe="")) + "</li>")
+                parts.append("</ul>")
         else:
             status = "独立执行" if origin.get("kind") == "independent" else "来源未知"
             parts.append('<p>' + status + (' · ' + link(start, "阶段来源记录") if start and start.is_file() else '') + '</p>')

@@ -80,6 +80,23 @@ def test_shared_paths_protect_and_preview_leaves_originals(tmp_path):
     assert all((tmp_path/ref).read_bytes()==content for ref,content in originals.items())
 
 
+def test_exploration_recent_count_spans_routes_for_the_same_branch(tmp_path):
+    refs = {}
+    routes = [(1, "midscene"), (2, "explore-chrome"), (3, "midscene"), (4, "explore-chrome")]
+    for day, route in routes:
+        refs[day] = stage(tmp_path, f"run-{day}", route, f"2026-11-{day:02}T00:00:00Z", [("A", "main", 1)])
+    save(tmp_path / "governance-settings.json", dict(retention_days=0, recent_per_branch=2))
+
+    preview_path = publish_preview(tmp_path, now=NOW)
+    preview = json.loads(preview_path.with_suffix(".json").read_text("utf8"))
+    for day in refs:
+        row = preview["stages"][f"run-{day}"]
+        assert refs[day] in row["files"]
+        assert row["decision"] == ("retain" if day > 2 else "candidate")
+        if day > 2:
+            assert any(r.get("stage_category") == "探索" and r["rank"] == 5 - day for r in row["reasons"])
+
+
 def test_completed_cycle_reuses_original_despite_input_change(tmp_path):
     import pytest
     from scripts.ui_test_core.inventory_report import publish_inventory

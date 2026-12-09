@@ -14,6 +14,8 @@ See the linked change records.
 
 ## Detailed Records
 
+- [CR-20261209-288 · 双路线探索目录](../entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
+
 ### CR-20261209-085 - Chrome exploration choice
 
 - The main Packet uses one exploration stage. The current round selects Chrome or the existing Midscene child. An approved Chrome handoff reserves the run and returns to the main workflow after publication.

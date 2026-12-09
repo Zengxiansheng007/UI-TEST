@@ -10,7 +10,12 @@ from .file_lock import exclusive_file_lock
 
 
 RUN_PREFIXES = {"midscene": "m", "explore-chrome": "x", "playwright": "p"}
-EXPLORATION_STAGES = {"midscene", "explore-chrome"}
+EXPLORATION_METHODS = {"midscene": "explore-midscene", "explore-chrome": "explore-chrome"}
+EXPLORATION_STAGES = set(EXPLORATION_METHODS)
+
+
+def stage_category(stage):
+    return "探索" if stage in EXPLORATION_STAGES else stage
 
 
 def run_leaf(stage, run_id):

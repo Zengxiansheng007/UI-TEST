@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .artifact_inventory import ProjectInventory, private
-from ui_test_core.artifact_layout import checked_path
+from ui_test_core.artifact_layout import checked_path, stage_category
 from ui_test_core.asset_revision import encoded, replace
 from ui_test_core.file_lock import exclusive_file_lock
 from .inventory_report import refresh_navigation
@@ -68,13 +68,14 @@ def rank_stages(stages, now, count):
             continue
         for case in cases:
             if any(a["status"] not in {"not_executed", "not-executed"} for a in case["attempts"]):
-                key = (stage["stage_type"], case["case_id"], case["branch_id"])
+                key = (stage_category(stage["stage_type"]), case["case_id"], case["branch_id"])
                 by_branch[key].append((end, sid))
     recent = defaultdict(list)
     for (kind, case, branch), rows in sorted(by_branch.items()):
         for rank, (_, sid) in enumerate(sorted(set(rows), reverse=True)[:count], 1):
             recent[sid].append(reason("recent", f"{case} / {branch} · {kind} 最近第 {rank} 次已收尾执行",
-                                      case_id=case, branch_id=branch, stage_type=kind, rank=rank))
+                                      case_id=case, branch_id=branch, stage_type=stages[sid]["stage_type"],
+                                      stage_category=kind, rank=rank))
     return ends, running, recent
 
 

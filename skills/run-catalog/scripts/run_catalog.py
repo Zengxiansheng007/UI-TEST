@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from ui_test_core.artifact_layout import ProjectLayout
+from ui_test_core.artifact_layout import EXPLORATION_METHODS, ProjectLayout, stage_category
 from ui_test_core.codex_dispatch_state import publish, read
 from ui_test_core.file_lock import exclusive_file_lock
 from ui_test_core.path_planner import validate_existing_path_containment
@@ -41,6 +41,15 @@ CREATE VIEW IF NOT EXISTS run_attempts AS SELECT s.*, c.case_id,c.branch_id,c.ca
  a.rowid AS attempt_order,a.attempt_ref,coalesce(a.status,c.case_status,s.stage_status) AS status,a.version,a.execution_ref,a.evidence_ref
  FROM stages s LEFT JOIN cases c USING(stage_id) LEFT JOIN attempts a USING(stage_id,case_id,branch_id);
 """
+
+# A view keeps projection fields out of the durable identity and opens pre-feature catalogs.
+ROUTES_SQL = "CREATE VIEW IF NOT EXISTS stage_routes AS SELECT stages.*, " + " ".join(
+    "CASE " + " ".join(f"WHEN stage_type='{stage}' THEN '{value(stage)}'" for stage in EXPLORATION_METHODS)
+    + f" ELSE stage_type END AS {field}" + suffix
+    for field, value, suffix in (("stage_category", stage_category, ","),
+                                 ("execution_method", EXPLORATION_METHODS.__getitem__, " FROM stages;"))
+)
+STAGE_ORDER = "julianday(started_at) DESC,stage_id,case_id,branch_id,attempt_order"
 
 
 def project_zone(root):
@@ -100,7 +109,7 @@ def render_database_catalog(root, db):
                  USING(stage_id,case_id,branch_id,attempt_ref)"""
     else:
         sql = "SELECT *, NULL AS entry FROM run_attempts"  # Older indexes can be opened read-only.
-    rows = list(db.execute(sql + " ORDER BY local_date DESC,stage_id,case_id,branch_id,attempt_order"))
+    rows = list(db.execute(sql + " ORDER BY " + STAGE_ORDER))
     downstream = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='stage_origins' AND type='table'").fetchone():
         for parent, child, report in db.execute("SELECT exploration_id,stage_id,report_ref FROM stage_origins JOIN stages USING(stage_id)"):
@@ -142,7 +151,7 @@ def refresh_catalog(root):
     zone = project_zone(root)
     with exclusive_file_lock(root / ".catalog.lock"), closing(sqlite3.connect(root / "runs.sqlite3")) as db:
         db.row_factory = sqlite3.Row
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + ROUTES_SQL)
         with db:
             for table in ("attempts","cases","stages","legacy_artifacts","version_bindings","stage_origins","current_scripts",
                           "archive_history","archive_attempts"):

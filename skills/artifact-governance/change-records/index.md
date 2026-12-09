@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
+
 ## Category Index
 - [core-skill-md](categories/core-skill-md.md)
 - [scripts-and-validation](categories/scripts-and-validation.md)
