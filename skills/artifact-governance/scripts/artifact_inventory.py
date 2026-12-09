@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import url2pathname
 
 from ui_test_core.legacy_inventory import CONFIG as LEGACY_CONFIG
-from ui_test_core.artifact_layout import ProjectLayout
+from ui_test_core.artifact_layout import EXPLORATION_STAGES, ProjectLayout
 from ui_test_core.asset_revision import AssetCatalog
 from ui_test_core.case_contracts import canonical_hash
 from ui_test_core.migration_cleanup import classify_asset
@@ -251,8 +251,8 @@ class ProjectInventory:
                 scoped = {**owner,"step_id":step["step_id"]}
                 for ref in step.get("evidence_refs",[]):
                     self.bind(base,ref,scoped,"evidence")
-        elif stage["stage_type"] == "midscene":
-            if data.get("stage") == "midscene" and data.get("run_id") == stage["stage_id"]:
+        elif stage["stage_type"] in EXPLORATION_STAGES:
+            if data.get("stage") == stage["stage_type"] and data.get("run_id") == stage["stage_id"]:
                 cases = data.get("cases", [])
             else:
                 cases = [data["observation"]] if "observation" in data else []

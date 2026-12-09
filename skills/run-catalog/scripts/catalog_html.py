@@ -9,6 +9,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
+from ui_test_core.artifact_layout import EXPLORATION_METHODS, stage_category
+
 
 def label(value):
     return escape(str(value)) if value is not None else "未知"
@@ -30,8 +32,11 @@ def historical_link(path, title):
 
 
 def render_catalog(root, rows, legacy, downstream=None, current=(), archives=None):
-    fields = (("from","开始日自","date"),("to","开始日至","date"),("stage_type","阶段","text"),
+    fields = (("from","开始日自","date"),("to","开始日至","date"),("stage_category","阶段","text"),
+              ("execution_method","执行方式","text"),
               ("case_id","用例","text"),("branch_id","分支","text"),("status","状态","text"),("version","实际版本","text"))
+    rows = [{**dict(row), "stage_category": stage_category(row["stage_type"]),
+             "execution_method": EXPLORATION_METHODS.get(row["stage_type"], row["stage_type"])} for row in rows]
     html = ['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>项目运行目录</title>',
             '<style>body{font:16px system-ui;max-width:72rem;margin:2rem auto;padding:0 1rem}label, a{margin-right:1rem}label{display:inline-block}input{display:block;width:10rem}section,details{margin:1rem 0}summary{cursor:pointer}</style>',
             '<h1>项目运行目录</h1><p>更新时间 ' + datetime.now(timezone.utc).astimezone().isoformat() + '</p>']
@@ -63,7 +68,9 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
         history = (archives or {}).get(stage_id, [])
         report_link = historical_link(history[0]["reader"], "历史阶段报告") if history else link(root, stage["report_ref"], "阶段报告")
         milestone = "阶段收尾" if stage["ended_at"] else "执行中，尚无收尾记录"
-        html.append(f'<section id="stage-{label(stage_id)}"><h2>{label(stage_id)}</h2><p>登记进度 · {milestone} · {label(stage["stage_type"])} · {label(stage["stage_status"])} · '
+        route = (f'{label(stage["stage_category"])} · {label(stage["execution_method"])}'
+                 if stage["stage_type"] in EXPLORATION_METHODS else label(stage["stage_type"]))
+        html.append(f'<section id="stage-{label(stage_id)}"><h2>{label(stage_id)}</h2><p>登记进度 · {milestone} · {route} · {label(stage["stage_status"])} · '
                     f'{label(stage["started_at"])} 至 {label(stage["ended_at"])} · 项目开始日 {label(stage["local_date"])} '
                     + report_link + '</p>')
         states = {"online":"介质在线","offline":"介质离线","changed":"归档内容已变化","unavailable":"介质不可读"}
@@ -71,7 +78,7 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
             archive = next(items)
             html.append(f'<p>已释放 · {label(states[archive["media_status"]])} · 归档位置 {label(archive["archive_dir"])} '
                         f'· 清单 SHA-256 {label(checksum)} ' + historical_link(archive["reader"], "打开历史原件") + '</p>')
-        if stage["stage_type"] == "midscene":
+        if stage["stage_type"] in EXPLORATION_METHODS:
             related = []
             for child, ref in sorted((downstream or {}).get(stage_id, [])):
                 saved = (archives or {}).get(child, [])
@@ -82,7 +89,7 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
             html.append("<p>关联正式执行 · " + (" · ".join(related) if related else "尚无已登记来源") + "</p>")
         for row in records:
             attrs = ' '.join(f'data-{key}="{escape(str(row[key] or ""))}"' for key in
-                             ("local_date","stage_type","case_id","branch_id","status","version"))
+                             ("local_date","stage_type","stage_category","execution_method","case_id","branch_id","status","version"))
             attempt = "尝试 " + label(row["attempt_ref"]) if row["attempt_ref"] else "无尝试记录"
             historical = next((item for item in history if all(item[k] == row[k] for k in
                                ("case_id","branch_id","attempt_ref","version"))), None)
@@ -127,7 +134,7 @@ function filter() {
     for (const row of section.querySelectorAll('details')) {
       const day = row.dataset.local_date;
       row.hidden = Boolean((f.from && (!day || day < f.from)) || (f.to && (!day || day > f.to)) ||
-        ['stage_type','case_id','branch_id','status','version'].some(key => f[key] && f[key] !== row.dataset[key]));
+        ['stage_category','execution_method','case_id','branch_id','status','version'].some(key => f[key] && f[key] !== row.dataset[key]));
       visible ||= !row.hidden;
     }
     section.hidden = !visible;
