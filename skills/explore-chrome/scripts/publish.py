@@ -50,6 +50,16 @@ def validate_plan(raw, approved_sha256):
         if step["action"] == "fill" and (not isinstance(step.get("value"), str)
                                           or not isinstance(control.get("value"), str)):
             raise ValueError("E_CHROME_PLAN_INPUT: " + step_id)
+        target = step.get("target")
+        if target is not None:
+            if not isinstance(target, dict) or type(step.get("capture_viewport", False)) is not bool:
+                raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
+            strategy = target.get("strategy")
+            snapshot = strategy == "snapshot" and all(text(target.get(key)) for key in ("selector", "role", "name"))
+            viewport = (strategy == "viewport" and step["action"] == "click" and step.get("capture_viewport") is True
+                        and text(visible.get("before_text")) and visible["before_text"] != visible.get("text"))
+            if not (snapshot or viewport) or snapshot and step["action"] == "fill" and target["selector"] != control["selector"]:
+                raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
     if plan.get("stopped_before") is not None and plan["stopped_before"] not in ids:
         raise ValueError("E_CHROME_PLAN_STOP")
     return plan
@@ -70,22 +80,30 @@ def prepare(suite, project, plan_path, approved_sha256):
                 run_id=plan["run_id"], execution_method=STAGE)
 
 
-def image_evidence(output, case, step_id, row, *, failure):
-    image = row.get("image")
-    if image is None:
-        if not failure and row.get("action_tool") == "take_snapshot":
-            return []
-        return [dict(point="failure" if failure else "after", role="key" if failure else "normal",
-                     missing_reason=row.get("image_missing_reason") or "宿主未交付本步可保存的原图")]
+def image_source(output, image):
     relative = Path(image)
     path = (output / relative).resolve(strict=True)
     if relative.is_absolute() or not path.is_relative_to(output) or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
         raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
+    return relative, path
+
+
+def image_evidence(output, case, step_id, row, *, point, role):
+    image = row.get("image")
+    if image is None:
+        if point == "after" and row.get("action_tool") == "take_snapshot" and not row.get("image_missing_reason"):
+            return []
+        return [dict(point=point, role=role, missing_reason=row.get("image_missing_reason") or "宿主未交付本步可保存的原图")]
+    relative, path = image_source(output, image)
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    capture_id = str(uuid5(NAMESPACE_URL, json.dumps([case, step_id, relative.as_posix(), sha], sort_keys=True)))
+    owner = [case, step_id, relative.as_posix(), sha]
+    if point == "before":
+        owner.append(point)
+    capture_id = str(uuid5(NAMESPACE_URL, json.dumps(owner, sort_keys=True)))
     evidence = dict(stage=STAGE, **case, step_id=step_id, path=str(path), sha256=sha,
-                    capture_id=capture_id, point="failure" if failure else "after",
-                    role="key" if failure else "normal")
+                    capture_id=capture_id, point=point, role=role)
+    if text(row.get("image_receipt_ref")):
+        evidence["source_ref"] = row["image_receipt_ref"]
     receipts = output / "images"
     receipts.mkdir(exist_ok=True)
     (receipts / (capture_id + ".json")).write_text(json.dumps(evidence, ensure_ascii=False), encoding="utf8")
@@ -117,35 +135,85 @@ def matches_passed_expectations(spec, readback):
     return True
 
 
+def coordinate_image(output, case, step_id, locator):
+    coordinates = (locator.get(key) for key in ("x", "y", "image_x", "image_y", "device_pixel_ratio"))
+    if not all(type(value) in (int, float) and math.isfinite(value) and value >= 0 for value in coordinates):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    image, receipt = locator.get("viewport_image"), locator.get("viewport_receipt_ref")
+    if not text(image) or not text(receipt):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    _, source = image_source(output, image)
+    with source.open("rb") as stream:
+        header = stream.read(24)
+    if not header.startswith(b"\x89PNG\r\n\x1a\n") or header[12:16] != b"IHDR":
+        raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
+    width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+    ratio = locator["device_pixel_ratio"]
+    if (ratio <= 0 or locator["image_x"] >= width or locator["image_y"] >= height
+            or not math.isclose(locator["x"] * ratio, locator["image_x"], abs_tol=1e-6)
+            or not math.isclose(locator["y"] * ratio, locator["image_y"], abs_tol=1e-6)):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    return image_evidence(output, case, step_id, dict(image=image, image_receipt_ref=receipt), point="before", role="normal")
+
+
 def recorded_step(plan_step, row, binding, output, case):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
     locator, actor, readback = row.get("locator"), row.get("action_tool"), row.get("readback")
     if status not in STATUSES or status != "passed" and not text(row.get("reason")):
         raise ValueError("E_CHROME_STEP_RESULT: " + step_id)
-    if actor is not None and actor != TOOLS[action]:
+    target = plan_step.get("target") or {}
+    strategy = target.get("strategy", "snapshot")
+    expected_tool = "click_at" if strategy == "viewport" else TOOLS[action]
+    if actor is not None and actor != expected_tool:
         raise ValueError("E_CHROME_STEP_ACTOR: " + step_id)
-    if actor is not None or status == "passed":
-        if (not binding or not isinstance(locator, dict) or not text(locator.get("uid")) or
-                locator.get("pageId") != binding["pageId"] or not text(locator.get("snapshot_excerpt"))):
+    images = []
+    needs_locator = status == "passed" or actor is not None and (action != "read" or not target)
+    if locator is not None or needs_locator:
+        if (not binding or not isinstance(locator, dict) or locator.get("pageId") != binding["pageId"] or
+                locator.get("strategy", "snapshot") != strategy):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        if strategy == "viewport":
+            images.extend(coordinate_image(output, case, step_id, locator))
+            if row.get("image") and image_source(output, row["image"])[1] == Path(images[0]["path"]):
+                raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+        elif not text(locator.get("uid")) or not text(locator.get("snapshot_excerpt")):
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif target and (locator.get("selector") != target["selector"] or not text(locator.get("snapshot_receipt_ref"))):
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    if target and row.get("image") and (plan_step.get("capture_viewport") is not True or not text(row.get("image_receipt_ref"))):
+        raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+    if target and status != "passed" and not row.get("image") and not text(row.get("image_missing_reason")):
+        raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
     if status == "passed" and (actor is None or readback is None):
         raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+    if target and status == "passed" and not text(row.get("action_receipt_ref")):
+        raise ValueError("E_CHROME_ACTION_RECEIPT: " + step_id)
     verification = {}
+    if strategy == "viewport" and actor:
+        visible = plan_step["verify"]["visible"]
+        before = dict(selector=visible["selector"], actual=visible["before_text"], verification_actor="playwright")
+        if row.get("before_readback") != before:
+            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+        verification["before_readback"] = before
     if readback is not None:
         if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
                 readback.get("status") != status or not text(readback.get("actual_result")) or
                 status == "passed" and not matches_passed_expectations(plan_step["verify"], readback)):
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
-        verification = {key: readback[key] for key in ("verification_actor", "actual_result", "control",
-                        "control_result", "page_result", "interface_result") if key in readback}
+        verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
+                             "control_result", "page_result", "interface_result") if key in readback})
+    failure = status != "passed"
+    images.extend(image_evidence(output, case, step_id, row, point="failure" if failure else "after",
+                                 role="key" if failure else "normal"))
+    observation_method = "take_screenshot" if strategy == "viewport" else "take_snapshot"
     return dict(step_id=step_id, action=plan_step["intent"], expected_result=plan_step["expected_result"],
                 phase="control", status=status, reason=row.get("reason"), action_actor="chrome-devtools-mcp" if actor else None,
                 operation=action, target_actor="codex" if locator else None,
                 observation_actor="chrome-devtools-mcp" if locator else None,
-                observation_method="chrome-devtools-mcp.take_snapshot" if locator else None, action_tool=actor,
+                observation_method="chrome-devtools-mcp." + observation_method if locator else None, action_tool=actor,
                 locator=locator, action_receipt_ref=row.get("action_receipt_ref"),
-                images=image_evidence(output, case, step_id, row, failure=status != "passed"),
+                images=images,
                 **({"write_state": "write_outcome_unknown"} if status == "unknown" and actor and action != "read" else {}),
                 **verification)
 

@@ -37,6 +37,26 @@ async function bindChromePage(browser, selected, observeStep) {
   await assertCurrent();
   return {
     binding,
+    assertCurrent,
+    async assertTarget({selector,role,name}) {
+      await assertCurrent();
+      const scoped = page.locator(selector).and(page.getByRole(role,{name,exact:true}));
+      return await scoped.count() === 1 && await scoped.isVisible();
+    },
+    async assertBefore({selector,before_text}) {
+      await assertCurrent();
+      const target = page.locator(selector);
+      if (await target.count() !== 1 || !await target.isVisible() ||
+          (await target.innerText({timeout:1500})).trim() !== before_text) {
+        throw new Error('E_CHROME_PRECONDITION');
+      }
+      return {selector,actual:before_text,verification_actor:'playwright'};
+    },
+    async viewport() {
+      await assertCurrent();
+      return page.evaluate(() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+        scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scrollX,scrollY}));
+    },
     async begin(spec) {
       await assertCurrent();
       let finishAction, cancelAction;
@@ -50,7 +70,7 @@ async function bindChromePage(browser, selected, observeStep) {
           armed();
           return action;
         });
-        observation.catch(failed);
+        observation.then(() => failed(new Error('E_CHROME_OBSERVATION_NOT_ARMED')),failed);
       });
       return {
         async finish() {
