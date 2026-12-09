@@ -4,6 +4,7 @@ const {join} = require('node:path');
 const {tmpdir} = require('node:os');
 const {mkdtemp,rm} = require('node:fs/promises');
 const {runChromeStep} = require('../scripts/chrome_step.cjs');
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aoloAAAAASUVORK5CYII=','base64');
 
 test('fresh scoped snapshots select the exact named control after a redraw', async () => {
   const calls = [];
@@ -41,7 +42,6 @@ test('a wrong coordinate is a failed page assertion with original before and fai
   const output = await mkdtemp(join(tmpdir(),'chrome-viewport-'));
   t.after(() => rm(output,{recursive:true,force:true}));
   const calls = [];
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aoloAAAAASUVORK5CYII=','base64');
   const binding = {pageId:7,url:'http://127.0.0.1:8442/',timeOrigin:42,targetId:'tab-7'};
   const readback = {binding,status:'failed',verification_actor:'playwright',actual_result:'Red square selected',
     page_result:{status:'failed',actual:'Red square selected'},interface_result:{status:'not-required'}};
@@ -97,3 +97,45 @@ test('a missing visible target never dispatches and an unconfirmed write is atte
   assert.deepEqual(steps,['take_snapshot','fill']);
   assert.equal(cancelled,1);
 });
+
+for (const status of ['passed', 'failed']) {
+  for (const transition of ['after readback', 'during capture']) {
+    test(`a second navigation ${transition} cannot supply the ${status} step image`, async t => {
+      const output = await mkdtemp(join(tmpdir(),'chrome-page-change-'));
+      t.after(() => rm(output,{recursive:true,force:true}));
+      const binding = {pageId:7,url:'http://127.0.0.1:8442/',timeOrigin:42,targetId:'tab-7'};
+      let document = binding.url;
+      let current = document;
+      let screenshotCalls = 0;
+      const bound = {binding, assertTarget:async () => true,
+        async assertCurrent({afterAction = false} = {}) {
+          if (document !== current && !afterAction) throw new Error('E_CHROME_PAGE_CHANGED');
+          current = document;
+        },
+        begin:async () => ({async finish() {
+          await bound.assertCurrent({afterAction:true});
+          if (transition === 'after readback') document = binding.url + 'other';
+          return {binding,status,actual_result:'Independent readback'};
+        }, cancel:async () => {}})};
+      const step = {step_id:'open',action:'click',capture_viewport:true,
+        target:{strategy:'snapshot',selector:'#open',role:'button',name:'Open'},verify:{}};
+      const call = async name => {
+        if (name === 'take_snapshot') return {ref:'snapshot',text:'uid=1_1 button "Open"'};
+        if (name === 'click') {
+          document = binding.url + 'details';
+          return {ref:'click'};
+        }
+        screenshotCalls++;
+        if (transition === 'during capture') document = binding.url + 'other';
+        return {ref:'image', image:png};
+      };
+      const row = await runChromeStep({bound,step,call,tools:['take_snapshot','click','take_screenshot'],output});
+      assert.equal(row.status,status);
+      assert.equal(row.action_receipt_ref,'click');
+      assert.equal(row.readback.actual_result,'Independent readback');
+      assert.equal(row.image,undefined);
+      assert.equal(row.image_missing_reason,'原业务标签页或授权页面已无法确认');
+      assert.equal(screenshotCalls,transition === 'during capture' ? 1 : 0);
+    });
+  }
+}

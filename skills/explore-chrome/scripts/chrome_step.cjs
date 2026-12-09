@@ -26,14 +26,23 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   let viewport;
   let dispatched = false;
 
+  function missingImageReason(error) {
+    return error.code ? `当前视口原图不可用（${error.code}）` :
+      error.message === 'E_CHROME_PAGE_CHANGED' ? '原业务标签页或授权页面已无法确认' :
+      step.capture_viewport !== true ? '本步视口原图未获授权' :
+      !capabilities.has('take_screenshot') ? '宿主未提供 take_screenshot' : '宿主未保存可读取的原始视口图';
+  }
+
   async function capture(point) {
     if (!output || step.capture_viewport !== true) throw new Error('viewport authorization or output missing');
     if (!capabilities.has('take_screenshot')) throw new Error('take_screenshot unavailable');
-    await bound.assertCurrent({afterAction:dispatched});
+    // Only an unconfirmed action can rebind to the current scene. Completed readback already bound its document.
+    await bound.assertCurrent({afterAction:dispatched && !row.readback});
     const prefix = caseIndex === undefined ? '' : `case-${caseIndex}-`;
     const image = `${prefix}${step.step_id}-${point}.png`;
     const filePath = resolve(output,image);
     const result = await call('take_screenshot',{pageId,format:'png',fullPage:false});
+    await bound.assertCurrent();
     const png = result?.image;
     if (!result?.ref || result.error || !Buffer.isBuffer(png)) throw new Error('take_screenshot not confirmed');
     if (png.length < 24 || png.subarray(0,8).toString('hex') !== '89504e470d0a1a0a' || png.toString('ascii',12,16) !== 'IHDR') {
@@ -51,10 +60,7 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       row.image = evidence.image;
       row.image_receipt_ref = evidence.receipt;
     } catch (error) {
-      row.image_missing_reason = error.code ? `当前视口原图不可用（${error.code}）` :
-        error.message === 'E_CHROME_PAGE_CHANGED' ? '原业务标签页或授权页面已无法确认' :
-        step.capture_viewport !== true ? '本步视口原图未获授权' :
-        !capabilities.has('take_screenshot') ? '宿主未提供 take_screenshot' : '宿主未保存可读取的原始视口图';
+      row.image_missing_reason = missingImageReason(error);
     }
     return row;
   }
@@ -136,8 +142,8 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       const evidence = await capture('after');
       row.image = evidence.image;
       row.image_receipt_ref = evidence.receipt;
-    } catch {
-      row.image_missing_reason = '宿主未保存可读取的原始视口图';
+    } catch (error) {
+      row.image_missing_reason = missingImageReason(error);
     }
   }
   return row;

@@ -41,7 +41,30 @@ function businessSteps(steps) {
   }
 }
 
-function checkedAttempt(p0) {
+function businessUrl(value) {
+  if (!text(value)) return undefined;
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function archivedJson(project, binding) {
+  if (!binding || !/^[a-f0-9]{64}$/.test(binding.sha256) ||
+      binding.entry !== '版本/' + binding.sha256.slice(0, 32) + '.json') return undefined;
+  try {
+    const source = fs.realpathSync(path.join(project, binding.entry));
+    if (path.relative(project, source).split(path.sep).join('/') !== binding.entry) return undefined;
+    const original = fs.readFileSync(source);
+    return hash(original) === binding.sha256 ? JSON.parse(original) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function checkedAttempt(p0, approvedUrl) {
   if (p0.observations == null) return {plan: []}; // A written P0 may have no observation yet.
   if (path.basename(p0.observations) !== 'observations.json' ||
       ![p0.run_id, p0.branch_id, p0.attempt_ref].every(safeId) ||
@@ -73,23 +96,19 @@ function checkedAttempt(p0) {
     const binding = row.browser_binding;
     if (plan.run_id !== row.run_id || !selected || !binding || !Number.isInteger(binding.pageId)
         || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin) || !text(binding.targetId)
-        || !text(binding.url) || binding.url !== (selected.target_url ?? plan.target_url)) return context;
+        || businessUrl(binding.url) !== approvedUrl
+        || businessUrl(selected.target_url ?? plan.target_url) !== approvedUrl) return context;
     return {...context, plan: selected.steps, plan_sha256: archive.plan_sha256};
   }
 
   const binding = row.binding;
-  if (!binding || binding.node_id !== row.node_id || binding.source !== 'selected-plan.json' ||
-      !/^[a-f0-9]{64}$/.test(binding.sha256) || binding.entry !== '版本/' + binding.sha256.slice(0, 32) + '.json') {
+  if (!binding || binding.node_id !== row.node_id || binding.source !== 'selected-plan.json') {
     return context;
   }
   const project = path.resolve(path.dirname(observations), '..', '..');
-  const source = path.join(project, binding.entry);
-  if (!fs.existsSync(source) || path.relative(project, fs.realpathSync(source)).split(path.sep).join('/') !== binding.entry) {
-    return context;
-  }
-  const original = fs.readFileSync(source);
-  if (hash(original) !== binding.sha256) return context;
-  const {page_steps} = JSON.parse(original);
+  const scope = unique(binding.dependencies, item => item?.source === 'confirmed-scope.json');
+  if (businessUrl(archivedJson(project, scope)?.url) !== approvedUrl) return context;
+  const page_steps = archivedJson(project, binding)?.page_steps;
   return Array.isArray(page_steps) ? {...context, plan: page_steps, plan_sha256: binding.sha256} : context;
 }
 
@@ -259,11 +278,11 @@ function prepare(project, request, approvedSha256) {
     throw new Error('Supply the completed, versioned P1 draft, written P0 and approved round identity');
   }
 
-  const url = new URL(target_url);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid P1 target URL');
+  const approvedUrl = businessUrl(target_url);
+  if (!approvedUrl) throw new Error('Invalid P1 target URL');
   validateDraft(draft);
   businessSteps(p0.steps);
-  const {plan, row, observations, plan_sha256, route} = checkedAttempt(p0);
+  const {plan, row, observations, plan_sha256, route} = checkedAttempt(p0, approvedUrl);
   const entries = draft.steps.map(step => {
     const written = p0.steps.filter(prior => sameIntent(prior, step));
     const hit = written.find(({step_id}) => {

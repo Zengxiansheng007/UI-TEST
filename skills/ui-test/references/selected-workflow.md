@@ -41,7 +41,7 @@ For a complete P1 draft, resolve the Chrome child with the route command and use
 
 For a workflow request, read `exploration_handoff` when the reason is `E_WORKFLOW_CHROME_HANDOFF_REQUIRED`. Give the resolved child the already-reserved run, plan, packet and the selected suite. Use that handoff once. Run no Node exploration runner for this selection. After the child returns observations, step evidence, stage record and report, use the same approved workflow request to read the delivery. An incomplete or unconfirmed handoff is a stop for inspection. Continue to script building or formal execution only on their separate prerequisites.
 
-Keep each Chrome step's native operation within its Packet action and risk, and copy the Packet intent when present and the business postcondition. A structured JSON postcondition binds the corresponding `verify` object. The approved workflow input digest binds concrete locator fields and native input values.
+Keep each Chrome step's native operation within its Packet action and risk. Copy the Packet intent and business postcondition when supplied. A structured JSON postcondition binds the corresponding `verify` object. When a legacy step omits its postcondition, the expectation and checks in the approved Chrome plan apply. The approved workflow input digest binds that plan along with the concrete locator fields and native input values.
 
 ## Review a delivered P1 round
 

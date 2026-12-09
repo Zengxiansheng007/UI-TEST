@@ -140,3 +140,27 @@ def test_approved_select_uses_the_native_option_name_and_separate_business_value
     result = call(tmp_path, request)
     assert result["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED", result
     assert json.loads(Path(result["exploration_handoff"]["plan"]).read_bytes())["steps"] == steps
+
+
+def test_legacy_packet_without_inline_click_expectation_uses_the_approved_chrome_plan(tmp_path):
+    request, _ = prepare(tmp_path)
+    source_file = tmp_path / "source.json"
+    source = json.loads(source_file.read_bytes())
+    source["steps"].insert(0, dict(step_id="open", action="click", required=True,
+                                  risk_level="r0-read-only", intent="Open the fixture details"))
+    write(source_file, source)
+    verify = {"visible": {"selector": "#title", "text": "fixture title"}}
+    steps = [dict(step_id="open", action="click", intent="Open the fixture details",
+                  expected_result="Show the fixture details", verify=verify,
+                  target=dict(strategy="snapshot", selector="#open", role="button", name="Open details")),
+             dict(step_id="check", action="read", intent="Read the synthetic title",
+                  expected_result="Read back fixture title", verify=verify)]
+    chrome_steps = tmp_path / "chrome.json"
+    write(chrome_steps, dict(run_id="probe72", case_id="CASE-STAGES", branch_id="main", attempt_ref="1",
+                            target_url="http://127.0.0.1:8442/", approval_ref=request["scope"]["approval_ref"],
+                            steps=steps))
+    request["explore"] = dict(run_id="probe72", executor="chrome", steps=chrome_steps.name,
+                              files={p.name: sha(p) for p in (chrome_steps, source_file)})
+    result = call(tmp_path, request)
+    assert result["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED", result
+    assert json.loads(Path(result["exploration_handoff"]["plan"]).read_bytes())["steps"] == steps

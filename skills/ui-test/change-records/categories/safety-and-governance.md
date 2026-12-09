@@ -20,7 +20,7 @@
 
 ## Detailed Records
 
-- [CR-20261209-928 · Bind Chrome dispatch to the approved Packet steps](../entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
+- [CR-20261209-928 · Bind legacy Chrome expectations to the approved plan hash](../entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
 
 - [CR-20261207-104](../entries/2026/2026-12/CR-20261207-104-web-exploration.md) · Route P0 to runExplorationStage, completed P1 to runP1Exploration and its handoff to reviewP1. Formal Playwright regression remains separate.
 

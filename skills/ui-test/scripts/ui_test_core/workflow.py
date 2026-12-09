@@ -190,9 +190,12 @@ def confirm_chrome_steps(confirmed, approved):
                 action in CHROME_WRITES and risk not in {"r2-ui-write-test", "r3-high-impact"} or
                 planned.get("risk_level", risk) != risk or
                 intended is not None and planned["intent"] != intended or
-                not postcondition or planned["expected_result"] != postcondition):
+                postcondition is not None and planned["expected_result"] != postcondition):
             raise ValueError("E_WORKFLOW_CHROME_STEP_SCOPE: " + step["step_id"])
 
+        # A legacy non-assert step can rely on the expectation validated in the approved Chrome plan.
+        if postcondition is None:
+            continue
         # Packet stores structured postconditions as strings and may also use business prose.
         try:
             checks = json.loads(postcondition)

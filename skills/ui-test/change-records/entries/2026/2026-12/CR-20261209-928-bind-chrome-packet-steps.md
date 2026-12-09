@@ -44,3 +44,7 @@ The regressions use local synthetic data. The candidate carries no account, cred
 ## Risks And Follow-up
 
 Use the candidate-bound acceptance record for availability of host-provided browser tools.
+
+## Follow-up against 427621702fea774620aa96f3599dd5c60a20b354
+
+The main entry accepts an ordinary legacy step without an inline postcondition when the approved Chrome plan supplies its expectation and deterministic verification. It still checks any supplied postcondition and structured verification, intended action and risk before reserving a run. A controlled main-workflow regression covers a click followed by an assertion and verifies the saved handoff steps. The fixture uses synthetic local inputs.

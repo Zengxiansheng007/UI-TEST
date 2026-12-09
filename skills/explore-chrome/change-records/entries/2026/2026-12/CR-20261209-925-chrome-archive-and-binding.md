@@ -45,3 +45,9 @@ The regressions use local synthetic data. The candidate carries no account, cred
 ## Risks And Follow-up
 
 Use the candidate-bound acceptance record for availability of host-provided browser tools.
+
+## Follow-up against 427621702fea774620aa96f3599dd5c60a20b354
+
+Chrome P1 compares the normalized approved target URL to the Chrome P0 plan and browser binding or to Midscene P0's verified scope dependency. A historical page mismatch or absent URL leaves the matching written step as an evidence gap. A screenshot after completed readback stays bound to that document and is discarded if the identity changes across capture. An uncertain action can still collect the available scene from the original same-origin tab.
+
+Controlled regressions compared both sources against a different path, fragment, query, origin and port and checked same-page references and a legacy scope omission. Passed and failed readbacks each rejected a second navigation before or during image capture while retaining the readback and missing-image reason. The cases use synthetic values and loopback or reserved example addresses. The existing Midscene P1 offline entry has no approved current URL parameter.

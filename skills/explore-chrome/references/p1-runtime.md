@@ -10,7 +10,7 @@ Both sets of written steps require `step_id`, `condition`, `action` as business 
 node scripts/p1_exploration.cjs --project PROJECT prepare REQUEST.json --approved-sha256 SHA256
 ```
 
-The SHA-256 binds the approved request bytes. Start with the complete draft before opening Chrome, reserving an exploration run, or calling any browser tool. The comparator checks the archived attempt identity and selected plan digest. It verifies the selected plan's business conditions, object, operation, inputs and expectations against actual scoped Playwright readback. A shared placeholder or a successful tool reply alone cannot support a reference. Older custom archives without machine-verifiable plan and readback remain gaps.
+The SHA-256 binds the approved request bytes. Start with the complete draft before opening Chrome, reserving an exploration run, or calling any browser tool. The comparator checks the archived attempt, selected plan digest and approved target URL. Chrome P0 supplies the plan URL and its saved browser binding. Midscene P0 supplies the URL from the hash-verified archived `confirmed-scope.json` dependency. A different path, query, fragment, origin or port leaves a gap, as does missing page provenance in an older archive. The comparator verifies the selected plan's business conditions, object, operation, inputs and expectations against actual scoped Playwright readback. A shared placeholder or a successful tool reply alone cannot support a reference.
 
 When `next_action` is `review`, return `p1_handoff` to the requester or the main Skill. Only the P1 review handoff is written. The historical reference names the exact run, case, branch, attempt, step and original observations. No exploration run or report is created.
 
