@@ -240,6 +240,14 @@
       }
     },
     {
+      "name": "explore-chrome",
+      "kind": "capability",
+      "description": "Execute the current authorized exploration on the same page through official Chrome DevTools MCP with independent Playwright observations.",
+      "inputs": ["confirmed exploration steps", "bound Chrome business tab"],
+      "requires": ["current round authorization", "host-provided Chrome DevTools MCP and Playwright"],
+      "outputs": ["observations", "step evidence", "stage record", "offline report"]
+    },
+    {
       "name": "playwright-run",
       "kind": "capability",
       "description": "Execute selected formal pytest nodes and return their sealed Playwright stage report.",

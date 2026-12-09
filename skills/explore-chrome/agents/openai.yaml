@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chrome Web Exploration"
+  short_description: "Explore Web UI steps and P1 evidence gaps using Chrome DevTools MCP."
+  default_prompt: "Use $explore-chrome to explore the approved Web UI steps or compare a complete P1 draft with its selected P0 evidence."

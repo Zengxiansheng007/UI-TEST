@@ -1,0 +1,384 @@
+/** Compare a complete Chrome P1 draft with one selected P0 attempt offline. */
+const fs = require('node:fs');
+const path = require('node:path');
+const {createHash} = require('node:crypto');
+const {isDeepStrictEqual: equal, parseArgs} = require('node:util');
+
+const MIDSCENE = 'midscene';
+const CHROME = 'explore-chrome';
+const text = value => typeof value === 'string' && Boolean(value.trim());
+const safeId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value);
+const hash = data => createHash('sha256').update(data).digest('hex');
+const read = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
+const write = (filename, value) => fs.writeFileSync(filename, JSON.stringify(value, null, 2), {flag: 'wx'});
+const within = (root, filename) => {
+  const relative = path.relative(root, filename);
+  return Boolean(relative) && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+};
+const methods = {
+  aiTap: ['click', 'midscene'],
+  aiInput: ['fill', 'midscene'],
+  aiQuery: ['read', 'none'],
+  click: ['click', 'playwright'],
+};
+
+// Prose whitespace is cosmetic. Selectors, structured data and quoted literals remain exact.
+const layout = value => typeof value === 'string' ? value.trim().replace(/("[^"]*"|'[^']*'|\x60[^\x60]*\x60|“[^”]*”|‘[^’]*’)|[ \t\r\n]+/g,
+  (match, literal) => literal ?? ' ') : value;
+const sameIntent = (first, second) => ['condition', 'action', 'expected_result'].every(key =>
+  layout(first[key]) === layout(second[key]));
+
+function unique(rows, predicate) {
+  const matches = Array.isArray(rows) ? rows.filter(predicate) : [];
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function businessSteps(steps) {
+  if (!Array.isArray(steps) || new Set(steps.map(step => step?.step_id)).size !== steps.length ||
+      steps.some(step => !step || !safeId(step.step_id) ||
+        !['condition', 'action', 'expected_result'].every(key => text(step[key])))) {
+    throw new Error('Expected distinct step IDs, business conditions, actions and expected results');
+  }
+}
+
+function businessUrl(value) {
+  if (!text(value)) return undefined;
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function archivedJson(project, binding) {
+  if (!binding || !/^[a-f0-9]{64}$/.test(binding.sha256) ||
+      binding.entry !== '版本/' + binding.sha256.slice(0, 32) + '.json') return undefined;
+  try {
+    const source = fs.realpathSync(path.join(project, binding.entry));
+    if (path.relative(project, source).split(path.sep).join('/') !== binding.entry) return undefined;
+    const original = fs.readFileSync(source);
+    return hash(original) === binding.sha256 ? JSON.parse(original) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function checkedAttempt(p0, approvedUrl) {
+  if (p0.observations == null) return {plan: []}; // A written P0 may have no observation yet.
+  if (path.basename(p0.observations) !== 'observations.json' ||
+      ![p0.run_id, p0.branch_id, p0.attempt_ref].every(safeId) ||
+      !/^[a-f0-9]{64}$/.test(p0.observations_sha256)) {
+    throw new Error('Select an exact P0 observation archive and attempt');
+  }
+
+  const observations = fs.realpathSync(p0.observations);
+  const bytes = fs.readFileSync(observations);
+  if (hash(bytes) !== p0.observations_sha256) throw new Error('Selected P0 observations changed');
+  const archive = JSON.parse(bytes);
+  const row = unique(archive.cases, item => item.run_id === p0.run_id && item.case_id === p0.id &&
+    item.branch_id === p0.branch_id && item.attempt_ref === p0.attempt_ref);
+  if (![MIDSCENE, CHROME].includes(archive.stage) || archive.run_id !== p0.run_id || !row) {
+    throw new Error('Selected P0 evidence does not identify one exploration stage attempt');
+  }
+
+  const context = {route: archive.stage, row, observations, plan: []};
+  if (archive.stage === CHROME) {
+    const directory = path.dirname(observations);
+    const source = path.join(directory, 'chrome-plan.json');
+    if (archive.execution_method !== CHROME || !/^[a-f0-9]{64}$/.test(archive.plan_sha256) ||
+        !fs.existsSync(source) || fs.realpathSync(source) !== source) return context;
+    const original = fs.readFileSync(source);
+    if (hash(original) !== archive.plan_sha256) return context;
+    const plan = JSON.parse(original);
+    const selected = unique(plan.cases ?? [plan], item => ['case_id', 'branch_id', 'attempt_ref']
+      .every(key => item[key] === row[key]));
+    const binding = row.browser_binding;
+    if (plan.run_id !== row.run_id || !selected || !binding || !Number.isInteger(binding.pageId)
+        || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin) || !text(binding.targetId)
+        || businessUrl(binding.url) !== approvedUrl
+        || businessUrl(selected.target_url ?? plan.target_url) !== approvedUrl) return context;
+    return {...context, plan: selected.steps, plan_sha256: archive.plan_sha256};
+  }
+
+  const binding = row.binding;
+  if (!binding || binding.node_id !== row.node_id || binding.source !== 'selected-plan.json') {
+    return context;
+  }
+  const project = path.resolve(path.dirname(observations), '..', '..');
+  const scope = unique(binding.dependencies, item => item?.source === 'confirmed-scope.json');
+  if (businessUrl(archivedJson(project, scope)?.url) !== approvedUrl) return context;
+  const page_steps = archivedJson(project, binding)?.page_steps;
+  return Array.isArray(page_steps) ? {...context, plan: page_steps, plan_sha256: binding.sha256} : context;
+}
+
+function assertActual(kind, scope, wanted, selected, observed) {
+  if (kind === 'label' || kind === 'value') {
+    const control = observed.control_result;
+    if (selected.observe?.control?.selector === scope && selected.observe.control[kind] === wanted &&
+        control?.status === 'passed' && control.actual?.selector === scope && control.actual[kind] === wanted) return true;
+  }
+  if (kind === 'text') {
+    const result = observed.page_result;
+    if (selected.observe?.visible?.selector === scope && selected.observe.visible.text === wanted &&
+        result?.status === 'passed' && result.selector === scope && result.actual === wanted) return true;
+  }
+  const readback = observed.readback;
+  return selected.expect?.selector === scope && selected.expect[kind] === wanted &&
+    readback?.status === 'passed' && readback.key === kind && readback.actual === wanted;
+}
+
+function verified(verify, selected, observed, {chrome = false} = {}) {
+  if (verify.control && !['label', 'value']
+    .filter(key => Object.hasOwn(verify.control, key))
+    .every(key => assertActual(key, verify.control.selector, verify.control[key], selected, observed))) return false;
+  if (verify.visible && !assertActual('text', verify.visible.selector, verify.visible.text, selected, observed)) return false;
+  if (!verify.response) return true;
+
+  const expected = verify.response;
+  const planned = selected.observe?.response;
+  const actual = observed.interface_result;
+  return ['origin', 'pathname', 'method', 'object', 'business'].every(key => equal(expected[key], planned?.[key])) &&
+    actual?.status === 'passed' &&
+    (!chrome || actual.origin === expected.origin) &&
+    ['pathname', 'method', 'object'].every(key => equal(expected[key], actual[key])) &&
+    actual.field === expected.business.key && equal(actual.actual, expected.business.value);
+}
+
+function chromeViewport(selected, observed, row, observations) {
+  const locator = observed.locator;
+  const visible = selected.verify?.visible;
+  const before = observed.before_readback;
+  if (locator.strategy !== 'viewport' || !text(locator.viewport_image) || !text(locator.viewport_receipt_ref)
+      || !text(visible?.before_text) || visible.before_text === visible.text
+      || before?.selector !== visible.selector || before.actual !== visible.before_text
+      || before.verification_actor !== 'playwright' ||
+      !assertActual('text', visible.selector, visible.text, {observe: selected.verify}, observed)) return false;
+  const {x, y, image_x, image_y, device_pixel_ratio: ratio} = locator;
+  if (![x, y, image_x, image_y, ratio].every(value => Number.isFinite(value) && value >= 0) || ratio <= 0
+      || Math.abs(x * ratio - image_x) > 1e-6 || Math.abs(y * ratio - image_y) > 1e-6) return false;
+  const directory = path.dirname(observations);
+  const image = unique(observed.images, item => item.point === 'before' && item.stage === CHROME
+    && item.source_ref === locator.viewport_receipt_ref && item.step_id === observed.step_id
+    && ['case_id', 'branch_id', 'attempt_ref', 'run_id'].every(key => item[key] === row[key]));
+  if (!image || !/^[a-f0-9]{64}$/.test(image.sha256) ||
+      path.resolve(directory, locator.viewport_image) !== image.path) return false;
+  try {
+    const source = fs.realpathSync(image.path);
+    if (!within(directory, source)) return false;
+    const bytes = fs.readFileSync(source);
+    return hash(bytes) === image.sha256 && bytes.length >= 24 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+      && bytes.toString('ascii', 12, 16) === 'IHDR'
+      && image_x < bytes.readUInt32BE(16) && image_y < bytes.readUInt32BE(20);
+  } catch {
+    return false;
+  }
+}
+
+function provenChrome(step, selected, observed, row, observations) {
+  if (!selected || !observed || observed.status !== 'passed' || !text(observed.actual_result)
+      || observed.action_actor !== 'chrome-devtools-mcp' || observed.verification_actor !== 'playwright'
+      || !text(observed.action_receipt_ref) || observed.locator?.pageId !== row.browser_binding.pageId
+      || !sameIntent(step, {...selected, action: selected.intent}) || observed.action !== selected.intent
+      || observed.expected_result !== selected.expected_result || observed.operation !== selected.action
+      || step.chrome.action !== selected.action || !equal(step.data, selected.data) || step.business_object !== selected.business_object
+      || !equal(step.chrome.value, selected.value)) return false;
+  const {locator} = observed;
+  const viewport = selected.target?.strategy === 'viewport';
+  const tool = viewport ? 'click_at' : selected.action === 'read' ? 'take_snapshot' : selected.action;
+  if (observed.action_tool !== tool ||
+      (step.chrome.target && !equal(step.chrome.target, selected.target))) return false;
+  const visible = step.chrome.verify.visible;
+  const before = observed.before_readback;
+  if (visible && Object.hasOwn(visible, 'before_text') &&
+      (selected.verify?.visible?.before_text !== visible.before_text ||
+      before?.selector !== visible.selector || before.actual !== visible.before_text ||
+      before.verification_actor !== 'playwright')) return false;
+  if (viewport) {
+    if (!chromeViewport(selected, observed, row, observations)) return false;
+  } else if (!text(locator.uid) || !text(locator.snapshot_excerpt)
+      || !locator.snapshot_excerpt.split(/\s+/).includes('uid=' + locator.uid)
+      || (locator.selector ?? observed.control_result?.actual?.selector ?? observed.page_result?.selector) !== step.business_object
+      || (selected.action === 'click' && locator.selector !== step.business_object)) return false;
+  return verified(step.chrome.verify, {observe: selected.verify}, observed, {chrome: true});
+}
+
+function proven(step, selected, observed) {
+  if (!selected || !sameIntent(step, selected) || !observed || observed.action !== selected.action ||
+      observed.expected_result !== selected.expected_result || observed.operation !== selected.operation ||
+      observed.first_attempt || observed.takeover || observed.status !== 'passed' ||
+      observed.verification_actor !== 'playwright' || observed.write_state === 'write_outcome_unknown') return false;
+  if (!Object.hasOwn(methods, selected.operation)) return false;
+
+  const [action, actor] = methods[selected.operation];
+  if (step.chrome.action !== action || observed.action_actor !== actor ||
+      (action === 'read' && observed.observation_actor !== 'midscene') ||
+      !equal(step.data, selected.data) ||
+      (action === 'fill' && step.chrome.value !== selected.value)) return false;
+
+  const scope = step.business_object;
+  if (selected.business_object !== undefined && selected.business_object !== scope) return false;
+  const nativeTarget = selected.operation === 'click' && selected.target === scope;
+  const checkedField = selected.observe?.control?.selector === scope &&
+    observed.control?.selector === scope && !observed.control.gap &&
+    text(observed.control.label || observed.control.accessible_name);
+  const readTarget = action === 'read' && selected.business_object === scope &&
+    (selected.expect?.selector === scope || selected.observe?.visible?.selector === scope);
+  return (nativeTarget || checkedField || readTarget) && verified(step.chrome.verify, selected, observed);
+}
+
+function evidenceRef(observations, row, step_id, observations_sha256) {
+  return {observations, run_id: row.run_id, case_id: row.case_id, branch_id: row.branch_id,
+    attempt_ref: row.attempt_ref, step_id, observations_sha256};
+}
+
+function validateDraft(draft) {
+  businessSteps(draft.steps);
+  if (!draft.steps.length) throw new Error('Supply a completed P1 draft with business steps');
+  const prior = new Set();
+  for (const step of draft.steps) {
+    const {chrome, business_object: scope} = step;
+    const {control, visible} = chrome?.verify ?? {};
+    const controlKeys = control && ['label', 'value'].filter(key => Object.hasOwn(control, key));
+    if (!text(scope) || !['read', 'fill', 'click'].includes(chrome?.action) ||
+        !(controlKeys?.length || visible) ||
+        (control && (!text(control.selector) || controlKeys.some(key => typeof control[key] !== 'string'))) ||
+        (visible && (!text(visible.selector) || !text(visible.text))) ||
+        (chrome.target?.selector !== undefined && chrome.target.selector !== scope) ||
+        (chrome.action === 'fill' && (control?.selector !== scope || typeof chrome.value !== 'string' ||
+          typeof control.value !== 'string'))) {
+      throw new Error('Expected an exact Chrome action and scoped deterministic verification for ' + step.step_id);
+    }
+    if (step.requires !== undefined && (!Array.isArray(step.requires) || step.requires.some(id => !prior.has(id)))) {
+      throw new Error('P1 arrival requirements must name earlier steps in this draft');
+    }
+    prior.add(step.step_id);
+  }
+}
+
+function handoffPath(directory) {
+  return path.join(directory, 'p1-handoff.json');
+}
+
+function deliver(directory, selection, originals = {}) {
+  const target = handoffPath(directory);
+  const {draft, p0, entries} = selection;
+  const handoff = {schema: 'ui-test.p1-handoff.v1', draft, p0, entries, execution_method: CHROME};
+  if (!fs.existsSync(target)) write(target, handoff);
+  else if (!equal(read(target), handoff)) throw new Error('P1 handoff already contains a different delivery');
+  return {...originals, next_action: 'review', p1_handoff: target, execution_method: CHROME};
+}
+
+function prepare(project, request, approvedSha256) {
+  const bytes = fs.readFileSync(request);
+  if (hash(bytes) !== approvedSha256) throw new Error('P1 input differs from the reviewed request');
+  const {draft, p0, run_id, branch_id, attempt_ref, target_url, approval_ref} = JSON.parse(bytes);
+  if (draft?.status !== 'complete' || !safeId(draft.id) || !text(draft.version) || !safeId(p0?.id) ||
+      ![run_id, branch_id, attempt_ref].every(safeId) || !text(approval_ref)) {
+    throw new Error('Supply the completed, versioned P1 draft, written P0 and approved round identity');
+  }
+
+  const approvedUrl = businessUrl(target_url);
+  if (!approvedUrl) throw new Error('Invalid P1 target URL');
+  validateDraft(draft);
+  businessSteps(p0.steps);
+  const {plan, row, observations, plan_sha256, route} = checkedAttempt(p0, approvedUrl);
+  const entries = draft.steps.map(step => {
+    const written = p0.steps.filter(prior => sameIntent(prior, step));
+    const hit = written.find(({step_id}) => {
+      const selected = unique(plan, item => item.step_id === step_id);
+      const observed = unique(row?.steps, item => item.step_id === step_id);
+      return route === CHROME ? provenChrome(step, selected, observed, row, observations) : proven(step, selected, observed);
+    });
+    const p0_ref = hit ? {...evidenceRef(observations, row, hit.step_id, p0.observations_sha256), plan_sha256} : null;
+    return {step_id: step.step_id, classification: hit ? 'reference' : written.length ? 'insufficient-evidence' : 'new-branch',
+      p0_step_ids: written.map(prior => prior.step_id), p0_ref, execution: 'not-executed', current_ref: null, status: 'not-executed'};
+  });
+  const selected = new Set(entries.filter(entry => entry.classification !== 'reference').map(entry => entry.step_id));
+  for (const step of [...draft.steps].reverse()) {
+    if (selected.has(step.step_id)) for (const dependency of step.requires ?? []) selected.add(dependency);
+  }
+
+  const root = fs.realpathSync(project);
+  const reviews = path.join(root, 'P1评审');
+  fs.mkdirSync(reviews, {recursive: true});
+  if (fs.realpathSync(reviews) !== reviews) throw new Error('P1 review must stay in the project');
+  const directory = path.join(reviews, run_id);
+  fs.mkdirSync(directory);
+  const source = {id: p0.id, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations: observations ?? null};
+  const selection = {draft, p0: source, entries};
+  if (!selected.size) return deliver(directory, selection);
+
+  const steps = draft.steps.filter(step => selected.has(step.step_id)).map(step =>
+    ({...step.chrome, step_id: step.step_id, condition: step.condition, business_object: step.business_object,
+      intent: step.action, expected_result: step.expected_result, ...(step.data !== undefined && {data: step.data})}));
+  const planPath = path.join(directory, 'chrome-plan.json');
+  write(planPath, {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps});
+  const planDigest = hash(fs.readFileSync(planPath));
+  write(path.join(directory, 'p1-selection.json'), {...selection, plan_sha256: planDigest});
+  return {next_action: 'explore', execution_method: CHROME, review_id: run_id, chrome_plan: planPath,
+    plan_sha256: planDigest, entries, actions: steps.map(({step_id}) =>
+      ({step_id, execution: entries.find(item => item.step_id === step_id).classification === 'reference' ? 'arrival' : 'gap'}))};
+}
+
+function finish(project, reviewId, deliveryFilename) {
+  if (!safeId(reviewId)) throw new Error('Invalid P1 review ID');
+  const root = fs.realpathSync(project);
+  const directory = path.join(root, 'P1评审', reviewId);
+  if (fs.realpathSync(directory) !== directory) throw new Error('P1 review must stay in the project');
+  const selection = read(path.join(directory, 'p1-selection.json'));
+  const planPath = path.join(directory, 'chrome-plan.json');
+  const bytes = fs.readFileSync(planPath);
+  if (hash(bytes) !== selection.plan_sha256) throw new Error('P1 execution plan changed');
+  const plan = JSON.parse(bytes);
+  const delivery = read(deliveryFilename);
+  const observations = fs.realpathSync(delivery.observations);
+  if (!within(path.join(root, '运行'), observations) || path.basename(observations) !== 'observations.json') {
+    throw new Error('Current P1 evidence must be a project exploration archive');
+  }
+  const runDirectory = path.dirname(observations);
+  for (const name of ['step_evidence', 'stage_record', 'report_html']) {
+    if (!within(runDirectory, fs.realpathSync(delivery[name]))) throw new Error('Current P1 delivery path is outside its run');
+  }
+  const original = fs.readFileSync(observations);
+  const archive = JSON.parse(original);
+  const row = unique(archive.cases, item => item.run_id === plan.run_id && item.case_id === plan.case_id &&
+    item.branch_id === plan.branch_id && item.attempt_ref === plan.attempt_ref);
+  if (archive.stage !== CHROME || archive.run_id !== reviewId || !row || plan.run_id !== reviewId ||
+      archive.plan_sha256 !== selection.plan_sha256 || !Array.isArray(row.steps) ||
+      !equal(row.steps.map(item => item.step_id), plan.steps.slice(0, row.steps.length).map(item => item.step_id))) {
+    throw new Error('Current P1 evidence does not match the selected Chrome plan and attempt');
+  }
+  const currentDigest = hash(original);
+  for (const entry of selection.entries) {
+    const actual = row.steps.find(step => step.step_id === entry.step_id);
+    if (!actual) continue;
+    if (actual.action_actor === 'chrome-devtools-mcp') entry.execution = entry.classification === 'reference' ? 'arrival' : 'gap';
+    entry.current_ref = evidenceRef(observations, row, entry.step_id, currentDigest);
+    entry.status = actual.status;
+  }
+  return deliver(directory, selection, delivery);
+}
+
+if (require.main === module) {
+  try {
+    const {values, positionals} = parseArgs({
+      allowPositionals: true,
+      options: {project: {type: 'string'}, 'approved-sha256': {type: 'string'}},
+    });
+    let result;
+    if (positionals.length === 2 && positionals[0] === 'prepare') {
+      result = prepare(values.project, positionals[1], values['approved-sha256']);
+    } else if (positionals.length === 3 && positionals[0] === 'finish') {
+      result = finish(values.project, positionals[1], positionals[2]);
+    } else {
+      throw new Error('Expected prepare REQUEST or finish REVIEW_ID DELIVERY, with --project');
+    }
+    process.stdout.write(JSON.stringify(result) + '\n');
+  } catch (error) {
+    process.stderr.write(error.message + '\n');
+    process.exitCode = 2;
+  }
+}
+
+module.exports = {prepare, finish};

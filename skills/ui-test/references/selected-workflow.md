@@ -13,7 +13,7 @@ The caller reads the JSON status and reason even when the process exits normally
 | project, suite | Absolute project root and explicitly selected main Skill directory. |
 | scope | Approval reference under approval_ref, exact page, data, disclosure permissions, allowed actions and stage budgets. Keep the exploration authorization intact on continuation. |
 | plan | kind of source or packet, file naming the project-relative source. A source invokes the plan producer. The resulting Packet must route to explore and its run.run_id must equal explore.run_id. |
-| explore | Fresh run_id, project-relative Node runner, files mapping each reviewed project-relative input, helper and executable to its lowercase SHA-256. Include the planning material, runtime configuration and runner. |
+| explore | Fresh run_id and files mapping each reviewed project-relative input, helper and executable to its lowercase SHA-256. Omit executor for the default Midscene route or set executor to midscene. For Midscene supply runner, the project-relative Node runner. For executor chrome supply steps, the project-relative confirmed Chrome step plan. Include planning material and runtime configuration in files. |
 | build (optional) | For an authorized compilation after exploration, supply approval_ref, observations_sha256, checks, display_name, source, test_data, dependencies, module_registry and files. Include ui-test.project.yaml. Optional runtime_material is a reviewed local file reference. The script-build owner returns its versioned release and script digest. |
 | formal (optional) | Separate approval_ref, batch, checks, selected nodes, files and optionally the completed observations_sha256. Bind script, project configuration, hooks, dependencies and policy inputs. Each node record contains node (`file.py::test`), case_id and branch_id. Each check identifies case_id, branch_id, attempt_ref and step_id and gives expected fields for verify. |
 | formal permissions | Serial by default. Pass parallel_intent only for the separately authorized complete node set and include it in files. For an authorized R2 formal batch use r2_approved=true and a project-relative write_budget_ref in files. Keep the project's existing pytest write gates and stage budget. |
@@ -33,3 +33,26 @@ For new R2 dispatches, bind a UTF-8 JSON budget with the following exact structu
 ```
 
 Each reservation remains spent even if the worker stops before recording a result. Unversioned budgets remain readable for a previously completed workflow with the same approved request. A new dispatch needs a reviewed v1 file and its digest.
+## Chrome exploration handoff
+
+Use `route PACKET.json --executor chrome` when selecting a child without dispatching a workflow. The business route remains `explore` and the child is `explore-chrome`. Use the confirmed choice only for the current run.
+
+For a complete P1 draft, resolve the Chrome child with the route command and use its P1 comparison before any workflow run reservation. When it selects gaps, run only the Chrome plan it returns and finish the handoff from the published observations. An independent child returns after delivery. Continue a main workflow with the P1 review entry below.
+
+For a workflow request, read `exploration_handoff` when the reason is `E_WORKFLOW_CHROME_HANDOFF_REQUIRED`. Give the resolved child the already-reserved run, plan, packet and the selected suite. Use that handoff once. Run no Node exploration runner for this selection. After the child returns observations, step evidence, stage record and report, use the same approved workflow request to read the delivery. An incomplete or unconfirmed handoff is a stop for inspection. Continue to script building or formal execution only on their separate prerequisites.
+
+Keep each Chrome step's native operation within its Packet action and risk. Copy the Packet intent and business postcondition when supplied. A structured JSON postcondition binds the corresponding `verify` object. When a legacy step omits its postcondition, the expectation and checks in the approved Chrome plan apply. The approved workflow input digest binds that plan along with the concrete locator fields and native input values.
+
+## Review a delivered P1 round
+
+Use the selected main entry to open a delivered P1 handoff, including reference-only delivery.
+
+```text
+python scripts/ui_test_suite.py p1-review REVIEW_REQUEST.json
+```
+
+Supply a UTF-8 JSON object with `p1_handoff`, plus `edits` and `points` when presenting review questions. Read the selected review Skill's P1 reference for the complete proposal fields and evidence. Review displays the original and current references, revisions, actual differences and remaining gaps. To reopen, supply only the handoff path.
+
+If the engineer approves a Chrome point, pass its decision and the exact `approval_ref` in a subsequent request. Give only the immediate `exploration_handoff` to the resolved `explore-chrome` owner. Use its normal prepare, same-tab verification and publication steps with the returned plan and digest. Pass the sealed delivery through `chrome_result` in a new review request. If the outcome is unknown, preserve the stop and use the same result field with the reason. Treat a reopened claim as pending inspection.
+
+For a Midscene approval, use the same review entry's `reviewP1` function from the selected review package with the live page and approved agent described in that Skill. The main Skill reads the review result and chooses whether another authorized business stage can start.

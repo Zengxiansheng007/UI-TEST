@@ -11,6 +11,7 @@ async function readControl(page, {selector}) {
   const controls = ['input','select','textarea','button','a[href]','[contenteditable=true]',...roles.map(role => '[role="'+role+'"]')];
   const target = scoped.and(page.locator(controls.join(','))); // Never snapshot an entire form or dialog.
   if (await target.count() !== 1) return {selector,label:null,gap:gap+'（目标不是控件）'};
+  if (!await target.isVisible()) return {selector,label:null,gap:gap+'（目标不可见）'};
   try {
     const data = await target.evaluate(el => {
       const text = node => node?.textContent.trim();
@@ -42,6 +43,27 @@ async function readControl(page, {selector}) {
   } catch { return {selector,label:null,gap:gap+'（无法读取当前目标）'}; }
 }
 
+async function verifyControl(page, spec) {
+  if (!spec || !Object.hasOwn(spec, 'value') && !Object.hasOwn(spec, 'label')) return {};
+  const control = await readControl(page, spec);
+  const expected = {};
+  const actual = {selector:spec.selector};
+  if (Object.hasOwn(spec, 'label')) {
+    expected.label = spec.label;
+    actual.label = control.label || control.accessible_name || null;
+  }
+  if (Object.hasOwn(spec, 'value')) {
+    expected.value = spec.value;
+    actual.value = null;
+    if (!control.gap || control.role) {
+      try { actual.value = await page.locator(spec.selector).inputValue({timeout:bound(spec)}); }
+      catch { /* A missing or unreadable control cannot pass the value check. */ }
+    }
+  }
+  const status = Object.keys(expected).every(key => actual[key] === expected[key]) ? 'passed' : 'failed';
+  return {control,control_result:{status,expected,actual}};
+}
+
 async function readVisible(page, spec) {
   if (!spec) return noAssertion();
   const target = page.locator(spec.selector);
@@ -49,14 +71,14 @@ async function readVisible(page, spec) {
     const regex = new RegExp('^'+spec.text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$');
     await target.filter({hasText:regex}).waitFor({state:'visible',timeout:bound(spec)});
   } catch { /* The requested result may not appear. Inspect the currently scoped result once. */ }
-  const failure = (cause,reason) => ({status:'failed',expected:spec.text,cause,reason});
+  const failure = (cause,reason) => ({status:'failed',selector:spec.selector,expected:spec.text,cause,reason});
   try {
     const count = await target.count();
     if (count > 1) return failure('ambiguous','目标不唯一');
     if (!count) return failure('absent','未找到目标');
     if (!await target.isVisible()) return failure('hidden','目标不可见');
     const actual = await target.innerText({timeout:bound(spec)});
-    return actual.trim() === spec.text ? {status:'passed',actual} :
+    return actual.trim() === spec.text ? {status:'passed',selector:spec.selector,actual} :
       {...failure('mismatch','可见文字与预期不符'),actual};
   } catch { return failure('unavailable','当前目标无法读取'); }
 }
@@ -125,15 +147,20 @@ async function observeStep(page, spec, action) {
   const watch = spec.response && watchResponse(page,spec.response);
   try {
     await action();
-    const control = spec.control && await readControl(page,spec.control);
+    const {control:checkedControl,control_result} = await verifyControl(page,spec.control);
+    const control = checkedControl || spec.control && await readControl(page,spec.control);
     const page_result = await readVisible(page,spec.visible);
     const interface_result = watch ? await watch.finish() : noAssertion();
-    if (watch) Object.assign(interface_result,{method:spec.response.method,pathname:spec.response.pathname,object:spec.response.object});
-    const status = [page_result.status,interface_result.status].includes('failed') ? 'failed' :
+    if (watch) Object.assign(interface_result,{origin:spec.response.origin,method:spec.response.method,
+      pathname:spec.response.pathname,object:spec.response.object});
+    const status = [page_result.status,interface_result.status,control_result?.status].includes('failed') ? 'failed' :
       interface_result.status === 'insufficient' || (control?.gap && !spec.visible && !watch) ? 'blocked' : 'passed';
-    const actual_result = [control && ('字段 '+JSON.stringify(control)), '页面 '+(page_result.actual ?? page_result.reason ?? '无需核验'),
+    const actual_result = [control && ('字段 '+JSON.stringify(control)),
+      control_result && ('字段回读 '+JSON.stringify(control_result.actual)),
+      '页面 '+(page_result.actual ?? page_result.reason ?? '无需核验'),
       interface_result.reason || '接口无需核验'].filter(Boolean).join('。');
-    return {...(control && {control}),page_result,interface_result,status,actual_result,verification_actor:'playwright'};
+    return {...(control && {control}),...(control_result && {control_result}),
+      page_result,interface_result,status,actual_result,verification_actor:'playwright'};
   } finally { watch?.close(); }
 }
 module.exports = {observeStep};

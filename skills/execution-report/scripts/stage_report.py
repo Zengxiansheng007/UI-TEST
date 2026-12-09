@@ -117,7 +117,18 @@ def render_step(step, anchor, entries, winners):
     if step.get("phase"):
         roles = {"preparation": "前置准备", "test": "本轮测试", "control": "对照操作"}
         fields = [("步骤用途", roles.get(step["phase"], step["phase"])), ("动作执行方", step.get("action_actor")),
-                  ("模型观察", step.get("observation_actor")), ("核验方", step.get("verification_actor"))]
+                  ("定位方", step.get("target_actor")), ("定位来源", step.get("observation_method")),
+                  ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
+                  ("核验方", step.get("verification_actor"))]
+        if step.get("action_actor") == "chrome-devtools-mcp":
+            fields.extend((("MCP 操作", step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
+            locator = step.get("locator") or {}
+            if locator.get("strategy") == "viewport" and all(key in locator for key in ("x", "y", "image_x", "image_y")):
+                fields.append(("视口坐标", f"CSS ({locator['x']}, {locator['y']}) · 原图像素 ({locator['image_x']}, {locator['image_y']})"))
+            for key, label in (("control_result", "控件断言"), ("page_result", "页面断言"), ("interface_result", "网络断言")):
+                result = step.get(key)
+                if result and result.get("status") not in {None, "not-required"}:
+                    fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
     first, takeover = step.get("first_attempt"), step.get("takeover")
     if first and takeover:
@@ -143,7 +154,8 @@ def render_step(step, anchor, entries, winners):
 def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None):
     from .stage_footer import agent_footer
     footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder)
-    title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告"}[stage]
+    title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
+             "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage]
     contents, sections, diagnostics = [], [], []
     for index, case in enumerate(cases, 1):
         label = escaped(case.get("case_id") or case["node_id"])
@@ -159,7 +171,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             image_index.append(step_index)
         attempt = escaped(case.get("attempt_ref", ""))
         attempt_label = f" · 尝试 {attempt}" if attempt else ""
-        contents.append(f'<li><a href="#{anchor}">{label} · {escaped(case["node_id"])}{attempt_label}</a>'
+        node_label = " · " + escaped(case["node_id"]) if case.get("node_id") else ""
+        contents.append(f'<li><a href="#{anchor}">{label}{node_label}{attempt_label}</a>'
                         f'<ul>{"".join(links)}</ul></li>')
         identity = " · ".join(escaped(case[k]) for k in ("node_id", "session_id", "run_id", "attempt_ref") if case.get(k))
         last = next((step for step in reversed(case["steps"]) if recorded_action(step)), None)

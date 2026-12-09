@@ -1,0 +1,45 @@
+# Chrome P0 runtime and receipts
+
+## Prepare the current round
+
+Use the plan already reserved by the main workflow handoff. To start a standalone round, use the same selected suite and the project's local data root.
+
+```text
+python scripts/publish.py --suite MAIN --project PROJECT prepare PLAN.json --approved-sha256 SHA256
+```
+
+The approved bytes name `run_id`, `case_id`, `branch_id`, `attempt_ref`, `approval_ref`, `target_url` and ordered `steps`. Each step has `step_id`, `intent`, `action` of `read`, `fill` or `click`, `expected_result` and `verify`. Set the exact `value` for a fill. For a submission in the approved flow use one click and its required result. Optional `stopped_before` identifies the first step outside current authorization. For `verify` supply at least one scoped UI check, a `control` with `selector` and expected `label` or `value`, or `visible` with `selector` and exact `text`. Add `response` when a natural action response must be checked using the selected suite's `step_observation.cjs` contract.
+
+For a standalone batch, put `case_id`, `branch_id`, `attempt_ref`, ordered `steps` and optional `stopped_before` in each entry of an ordered `cases` array. Keep `run_id` and `approval_ref` at the top level. Supply the approved `target_url` at the top level for all cases or override it in the applicable case. Preparation saves the approved plan hash independently. Before opening the page, check the reserved plan against the preparation result's `plan_sha256`.
+
+## Bind and act
+
+- Use the [actual official tools](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md) advertised in this host. Confirm page ID using `list_pages`. On that page read only `({url: location.href, timeOrigin: performance.timeOrigin})` via `evaluate_script`. Compare the exact approved URL. Attach Playwright via CDP to the same already-open Chrome browser. Resolve the selected suite's `explore` directory and import its `scripts/step_observation.cjs`. Use the `observeStep` export from that script.
+- Call `await bindChromePage(browser, {pageId, url, timeOrigin}, observeStep)` from `scripts/chrome_page.cjs`. It matches the current document among existing same-URL pages and records the CDP target ID. Retain the bound object in a local session that stays open across MCP calls. After the approved action, Playwright may continue on a same-origin document in the same CDP target. Stop on pre-action document changes, navigation outside the approved origin, or loss of target identity.
+- Read a current `take_snapshot` with the confirmed page ID, match the exact visible control in its business context, and retain the bounded excerpt identifying its UID and label. For a write or visible check, arm `const step = await bound.begin(planStep.verify)` before the selected MCP business action. For a read step the snapshot is the MCP action, so arm the check before taking it. For a write use a named `fill` for input or native select and `click` for the confirmed button. Preserve the actual call reference if available. Immediately after the MCP call, use `await step.finish()` for the current tab's readback. If the call outcome is unknown, call `await step.cancel()` to remove listeners and stop. Do not retry or issue a direct request to fill evidence gaps.
+- Save the original authorized viewport from `take_screenshot` in the reserved run folder. If MCP cannot write the path, use a host-provided local copy of the tool's image if available. Keep the original failure and record the missing reason if no original can be saved. Preserve the readback's separate page and interface assertions.
+
+
+## Local Chrome step adapter
+
+For a step that supplies an approved `target`, import `runChromeStep` from `scripts/chrome_step.cjs`. Pass the bound Playwright document, the approved step, the actual MCP tool list, the serial local MCP bridge `call(name, args)` and the reserved output directory. Return `{ref,text,error}` from the bridge, with the original PNG in `image` as a Buffer for a screenshot. The reference identifies the actual host call. Keep raw tool output under the current data authorization.
+
+In a batch, pass the case's one-based `caseIndex` to give original screenshots distinct names when cases share step IDs.
+
+- For a snapshot step, use `target: {strategy: "snapshot", selector, role, name}`. The adapter observes the exact visible business control, uses the latest snapshot for the UID and retains the matched UID, role, name and call reference. The adapter requests a selector-scoped snapshot when the version advertises it. With a full-page snapshot API, process the extra snapshot text in the local bridge and keep it out of model input.
+- For a coordinate step, use `action: "click"`, `target: {strategy: "viewport"}`, explicit `capture_viewport: true` and approved distinct `verify.visible.before_text` and `verify.visible.text`. Supply `locateViewport({filePath,width,height})` to identify the single point in the authorized original PNG. Return image pixel coordinates. The adapter verifies the viewport mapping, retains image and CSS coordinates and invokes the actual `click_at` tool for the same page. If the host needs foreground rendering, bring the bound page to the front through the official tool before the step. Stop if the original, ability or viewport mapping is missing.
+- Check the returned row before any later step. Retain separate page and interface assertions, the original failure screenshot or reason, and the actual action reference when available. After independent readback, the adapter checks that document again before and after the screenshot call. If the document changes, it returns the readback and missing-image reason. A write result that remains unknown ends the attempt. Leave the remaining plan suffix unexecuted.
+
+Publish the returned rows using the same reserved plan. Scoped snapshot rows carry the selector and snapshot receipt in `locator`. A viewport row carries original-image and CSS coordinates, the original screenshot receipt, the before-state observation and the `click_at` receipt. The stage report lists independently observed assertion statuses and links to the originals.
+
+## Return the observed result
+
+```text
+python scripts/publish.py --suite MAIN --project PROJECT publish RECEIPT.json
+```
+
+The receipt contains `run_id`, `plan_sha256` from preparation, ISO timestamps with timezone offsets `started_at` and `ended_at`, `binding` from the verifier and `steps`. Optional `official_guides` lists only guides used with `name`, `version` and `reason`. Each attempted step is an ordered row with `step_id`, `status` (`passed`, `failed`, `blocked`, `unknown`), a `reason` for non-passing statuses, the available `locator`, `action_tool`, `action_receipt_ref` and independent `readback`. Use the adapter's row for a planned target. For earlier UID plans, the locator uses `pageId`, `uid` and `snapshot_excerpt`. Use `image` for an original saved under the reserved run folder, as a run-relative path, with `image_receipt_ref` for a planned target. Record `image_missing_reason` when no original can be retained. Never invent a call, return value or image. If the host fails before any step, use an empty step list and a top-level `reason` naming the missing capability. Supply a top-level `reason` also when stopping before the next authorized step without a failed action.
+
+For a batch receipt, place each case's `binding`, `steps` and optional `reason` alongside its `case_id`, `branch_id` and `attempt_ref` in `cases`, in approved order. An unstarted case has no binding, an empty step list and the reason. Publish once after the batch to get one report for all cases.
+
+Check that publication returns `report_html`, `stage_record`, `observations` and `step_evidence`. Inspect the stop boundary and same-tab identity in observations. If publication fails after the original is sealed, retry only publication with the same receipt. A subsequent preparation requires a separately confirmed run identity.

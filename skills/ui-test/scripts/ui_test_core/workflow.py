@@ -11,7 +11,7 @@ import sys
 
 from .artifact_layout import ProjectLayout, batch_stage_id, dispatch_task_ref
 from .codex_dispatch_state import publish
-from .routing import select_packet
+from .routing import select_exploration, select_packet
 
 
 def digest(content):
@@ -54,8 +54,8 @@ def invoke(argv, project, env):
     return subprocess.run(argv, cwd=project, env=env, stdout=sys.stderr, check=False).returncode
 
 
-def load_exploration(layout, run_id):
-    folder = layout.run_dir("midscene", run_id)
+def load_exploration(layout, run_id, stage="midscene"):
+    folder = layout.run_dir(stage, run_id)
     files = {key: folder / name for key, name in [
         ("observations", "observations.json"), ("evidence", "step-evidence.json"),
         ("stage", "stage.json"), ("report", "report.html")]}
@@ -66,7 +66,7 @@ def load_exploration(layout, run_id):
     raw = files["observations"].read_bytes()
     obs = json.loads(raw)
     if (record["stage_type"], record["stage_id"], obs["stage"], obs["run_id"]) != (
-            "midscene", run_id, "midscene", run_id):
+            stage, run_id, stage, run_id):
         raise ValueError("E_WORKFLOW_EXPLORATION_IDENTITY")
     delivery = {key: str(path) for key, path in files.items()}
     return dict(delivery, observations_sha256=digest(raw), status=record["status"]), obs
@@ -171,6 +171,40 @@ def finish_formal(suite, project, layout, trace, env, formal, obs, delivery, fin
     result["deliveries"]["playwright-run"]["summary"] = str(summary_path)
 
 
+CHROME_ACTIONS = {
+    "query": "read", "assert": "read", "verify": "read", "screenshot": "read", "observe-network": "read",
+    "fill": "fill", "select": "fill",
+    "navigate": "click", "module-ready": "click", "click": "click", "check": "click", "login": "click",
+    "submit": "click", "update": "click", "delete": "click", "approve": "click", "publish": "click",
+}
+CHROME_WRITES = {"fill", "select", "submit", "update", "delete", "approve", "publish"}
+
+
+def confirm_chrome_steps(confirmed, approved):
+    for planned, step in zip(confirmed, approved, strict=True):
+        action = step["action"]
+        postcondition = step.get("postcondition")
+        intended = step.get("intent")
+        risk = step["risk_level"]
+        if (CHROME_ACTIONS.get(action) != planned["action"] or
+                action in CHROME_WRITES and risk not in {"r2-ui-write-test", "r3-high-impact"} or
+                planned.get("risk_level", risk) != risk or
+                intended is not None and planned["intent"] != intended or
+                postcondition is not None and planned["expected_result"] != postcondition):
+            raise ValueError("E_WORKFLOW_CHROME_STEP_SCOPE: " + step["step_id"])
+
+        # A legacy non-assert step can rely on the expectation validated in the approved Chrome plan.
+        if postcondition is None:
+            continue
+        # Packet stores structured postconditions as strings and may also use business prose.
+        try:
+            checks = json.loads(postcondition)
+        except ValueError:
+            continue
+        if isinstance(checks, dict) and checks != planned["verify"]:
+            raise ValueError("E_WORKFLOW_CHROME_STEP_SCOPE: " + step["step_id"])
+
+
 def workflow(suite, request_path, approved_sha256):
     raw = request_path.read_bytes()
     fingerprint = digest(raw)
@@ -190,7 +224,10 @@ def workflow(suite, request_path, approved_sha256):
             raise ValueError("E_WORKFLOW_RUN_ID")
         layout = ProjectLayout(project)
         plan = request["plan"]
-        verify_files(project, exp["files"], [plan["file"], exp["runner"]])
+        executor = exp.get("executor")
+        _, method = select_exploration(executor)
+        runner_file = exp["steps"] if method == "explore-chrome" else exp["runner"]
+        verify_files(project, exp["files"], [plan["file"], runner_file])
         source = json.loads(path_in(project, plan["file"]).read_bytes())
         if plan["kind"] == "source":
             packet, missing = owned(suite, "plan", "build_plan").build(source)
@@ -200,11 +237,25 @@ def workflow(suite, request_path, approved_sha256):
             packet = source
         else:
             raise ValueError("E_WORKFLOW_PLAN_KIND")
-        choice = select_packet(packet)
+        choice = select_packet(packet, exploration_executor=executor)
         if not choice["ok"] or choice["route"] != "explore" or packet["state"] in {"blocked", "done"}:
             raise ValueError("E_WORKFLOW_PACKET_NOT_READY_FOR_EXPLORATION")
         if packet["run"]["run_id"] != run_id:
             raise ValueError("E_WORKFLOW_PACKET_IDENTITY")
+        stage = "midscene"
+        chrome_plan = None
+        if method == "explore-chrome":
+            stage = method
+            chrome = owned(suite, "explore-chrome", "publish")
+            chrome_plan = path_in(project, runner_file)
+            chrome_sha = exp["files"][runner_file]
+            confirmed = chrome.validate_plan(chrome_plan.read_bytes(), chrome_sha)
+            if ("cases" in confirmed or
+                    (confirmed["run_id"], confirmed["case_id"], confirmed["branch_id"], confirmed["approval_ref"]) !=
+                    (run_id, packet["case"]["case_id"], packet["branch"]["branch_id"], request["scope"]["approval_ref"])
+                    or [step["step_id"] for step in confirmed["steps"]] != [step["step_id"] for step in packet["steps"]]):
+                raise ValueError("E_WORKFLOW_CHROME_PLAN_IDENTITY")
+            confirm_chrome_steps(confirmed["steps"], packet["steps"])
         trace = project / "临时" / "workflow" / run_id
         path_in(project, str(trace.relative_to(project)))
         trace.mkdir(parents=True, exist_ok=True)
@@ -219,13 +270,24 @@ def workflow(suite, request_path, approved_sha256):
         if new:
             publish(trace / "explore-authorization.json", {"request_sha256": fingerprint, "binding_sha256": binding})
             publish(trace / "packet.json", packet)
-            code = invoke([shutil.which("node") or "node", str(path_in(project, exp["runner"]))], project, env)
+            if chrome_plan:
+                handoff = chrome.prepare(suite, project, chrome_plan, chrome_sha)
+                return dict(result, reason="E_WORKFLOW_CHROME_HANDOFF_REQUIRED",
+                            exploration_handoff={**handoff, "child_skill": choice["skill"],
+                                                 "packet": str(trace / "packet.json")})
+            code = invoke([shutil.which("node") or "node", str(path_in(project, runner_file))], project, env)
             publish(trace / "explore-exit.json", {"exit": code})
-        if not new and not (trace / "explore-exit.json").is_file():
+        if chrome_plan:
+            if not (layout.run_dir(stage, run_id) / "stage.json").is_file():
+                raise ValueError("E_WORKFLOW_EXPLORATION_EXIT_UNCONFIRMED: inspect current attempt before continuing")
+        elif not (trace / "explore-exit.json").is_file():
             raise ValueError("E_WORKFLOW_EXPLORATION_EXIT_UNCONFIRMED: inspect current attempt before continuing")
-        delivery, obs = load_exploration(layout, run_id)
+        delivery, obs = load_exploration(layout, run_id, stage)
+        if chrome_plan and obs.get("plan_sha256") != chrome_sha:
+            raise ValueError("E_WORKFLOW_CHROME_PLAN_IDENTITY")
         result["deliveries"]["explore"] = delivery
-        if json.loads((trace / "explore-exit.json").read_bytes())["exit"]:
+        delivery["execution_method"] = method
+        if not chrome_plan and json.loads((trace / "explore-exit.json").read_bytes())["exit"]:
             raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
         if any(step.get("write_state") in {"unknown", "write_unconfirmed", "write_unknown", "write_outcome_unknown"}
                or step.get("status") == "unknown" for case in obs["cases"] for step in case["steps"]):
@@ -235,7 +297,7 @@ def workflow(suite, request_path, approved_sha256):
                        for case in obs["cases"] if case["status"] == "blocked"]
             formal_review = (request.get("formal") or {}).get("reviewed_blockers")
             result["exploration_blockers"] = blocked
-            if not blocked or formal_review != blocked or request.get("build"):
+            if chrome_plan or not blocked or formal_review != blocked or request.get("build"):
                 raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
         if request.get("build"):
             result["deliveries"]["script-build"] = build_script(suite, request["build"], project, env, obs, delivery)

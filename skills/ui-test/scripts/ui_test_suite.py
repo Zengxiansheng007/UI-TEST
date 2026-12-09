@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 
@@ -35,7 +36,10 @@ def main(argv=None, *, quiet=False):
     flow = commands.add_parser("workflow")
     flow.add_argument("request", type=Path)
     flow.add_argument("--approved-sha256")
-    commands.add_parser("route").add_argument("packet", type=Path)
+    route = commands.add_parser("route")
+    route.add_argument("packet", type=Path)
+    route.add_argument("--executor", choices=("midscene", "chrome"))
+    commands.add_parser("p1-review").add_argument("request", type=Path)
     commands.add_parser("catalog")
     commands.add_parser("resolve").add_argument("name")
     for capability in ("assets", "experience", "repair"):
@@ -70,9 +74,19 @@ def main(argv=None, *, quiet=False):
             result = workflow(suite, args.request, args.approved_sha256)
         elif args.command == "route":
             from ui_test_core.routing import select_packet
-            result = select_packet(json.loads(args.packet.read_text(encoding="utf-8-sig")))
+            result = select_packet(json.loads(args.packet.read_text(encoding="utf-8-sig")),
+                                   exploration_executor=args.executor)
             if not result["ok"]:
                 parser.exit(2, json.dumps(result, ensure_ascii=True) + "\n")
+        elif args.command == "p1-review":
+            entry = suite.skill_path("review") / "scripts/p1_review.cjs"
+            review = subprocess.run(
+                ["node", str(entry), str(args.request), sys.executable, str(suite.skill_path("explore"))],
+                capture_output=True, encoding="utf8",
+            )
+            if review.returncode:
+                raise ValueError(review.stderr.strip() or "E_P1_REVIEW_EXECUTION")
+            result = json.loads(review.stdout)
         elif args.command == "resolve":
             result = dict(skill=str(suite.skill_path(args.name)), core_scripts=str(root / "scripts"))
         elif args.command in ("assets", "experience", "repair"):

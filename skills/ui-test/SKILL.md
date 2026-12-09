@@ -13,7 +13,7 @@ Open `index.html` at the project root to filter runs offline. The same rows are 
 
 Open 执行时入口 on an attempt to read its retained source, node and dependency hashes. For SQL use `run_attempts JOIN version_bindings USING(stage_id,case_id,branch_id,attempt_ref)`. An immutable verified release is used when available. Other project sources are retained by byte digest under `版本`. Historical records lacking an execution-time binding display a gap.
 
-For a formal run based on a completed project exploration, set `UI_TEST_EXPLORATION_RUN_ID` to its stage ID for that invocation. To declare an independent formal run set `UI_TEST_STAGE_ORIGIN=independent` instead. With neither declaration, the report records unknown origin. The exploration footer opens its project catalog entry, which lists all registered formal follow-ups.
+For a formal run based on a completed project exploration, set `UI_TEST_EXPLORATION_RUN_ID` to its stage ID for that invocation. Either route can be the source. The formal report links the recorded exploration and its case, branch and attempt entries. To declare an independent formal run set `UI_TEST_STAGE_ORIGIN=independent` instead. With neither declaration, the report records unknown origin. The exploration footer opens its project catalog entry, which lists all registered formal follow-ups.
 
 The project catalog lists 当前用例 by business name, case and branch. Verified active releases use their case directory's display name. For a handwritten script, explicitly select the current node in project-root `current-cases.json`, for example `{"cases":[{"case_id":"A","branch_id":"primary","display_name":"新增待办","node_id":"test_stage.py::test_add"}]}`. Use the source function or class-method node, including for parametrized functions. Refresh the catalog after changing the selection or name. A missing file, unresolved node or conflicting selection is shown for review. SQLite exposes the same entries in `current_scripts`.
 
@@ -117,7 +117,7 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
 - Keep credentials only in the private credential index or transient process memory. Never embed them in scripts, reports, screenshots, Memory, or final responses.
 - Treat execution experience as governed data. Every experience and lookup must keep independent `project_group`, `product`, `system`, `module`, `function`, `checkpoint`, `environment`, and `risk_level` fields. Read [references/experience-governance.md](references/experience-governance.md) before consuming or writing experience.
 - Default repair policy: prefer complete root-cause repair over minimal patching when the user asks to fix, adjust, review, or stabilize UI tests, plans, evidence, fallback, reports, or automation assets. A task is not complete until direct fixes, related steps/assertions/policy/evidence/fallback, validation, reports, and known downstream impacts are handled or explicitly documented as out of scope. If the user explicitly asks for a minimal change, follow that constraint.
-- For P0 use `runExplorationStage` with confirmed page steps. When the user asks to inspect an existing P1 review, read its handoff, review and observations without starting a stage. For a completed P1 draft that still needs exploration, use `runP1Exploration` with the selected P0 evidence. Follow the exploration delivery contract in the selected explore Skill. Codex orchestrates each confirmed step. Bind Midscene to the real business page for taps, input and selections. Attribute a scripted click to Playwright even if the model read the label. Verify the resulting state on the same page.
+- For Midscene P0 use `runExplorationStage` with confirmed page steps. For an explicit Chrome P0 round follow the selected child Skill's delivery contract. When asked to inspect an existing P1 review, read its handoff, review and observations without starting a stage. For a completed P1 draft, resolve the selected executor for the current round before opening a page. Use `runP1Exploration` for Midscene and follow the [Chrome handoff](references/selected-workflow.md#chrome-exploration-handoff) for Chrome. Codex orchestrates each confirmed step and verifies the result on the same page. Attribute a scripted click to Playwright even if the model read the label.
 - Use Playwright as deterministic verifier and bounded fallback. Do not let fallback silently convert an AI false positive into a clean pass; mark the step `degraded`.
 - Use Solution D evidence to distinguish visible UI success from API, contract, task-state, and downstream success.
 - Capture evidence for every step. Always capture a screenshot on UI-changing steps and every failure; save structured JSON for API, contract, task, downstream, and AI evidence.
@@ -143,7 +143,9 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
    - Allow automatic execution only for read-only navigation, query, and non-sensitive assertions.
    - Ask immediately before approved write actions. Never execute forbidden actions.
 
-5. **Execute Midscene-first**
+5. **Execute the selected exploration**
+
+   - For an explicit Chrome round, follow the [Chrome handoff](references/selected-workflow.md#chrome-exploration-handoff).
    - Announce each step and emit a heartbeat during model waits.
    - Set a per-step timeout and a total-flow timeout.
    - After `aiInput`, read the real input value.
@@ -180,9 +182,9 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
 - Read [references/workflow-contract.md](references/workflow-contract.md) when defining roles, phases, inputs, outputs, or completion criteria.
 - Read [references/execution-contracts.md](references/execution-contracts.md) when generating plans, evidence schemas, failure attribution, fallback logic, or Memory entries. 该引用同时规定执行治理契约：pytest 阶段结果、业务 write state、人工 PyCharm 验收和整体完成状态互不替代。
 - Read [references/reporting-and-promotion.md](references/reporting-and-promotion.md) when creating reports or deciding whether to promote a flow.
-- Use Midscene-only for exploratory observation, never for proving upstream/downstream completion.
+- Require evidence of upstream or downstream completion when a business assertion depends on it.
 - If the required model is unavailable, mark the affected exploration step blocked. Only an eligible per-step takeover may proceed. Separately requested deterministic regression keeps its existing route.
-- Call runP1Exploration from the selected explore stage entry and return p1_handoff. Compare the completed P1 draft with P0 evidence by condition, operation and expected result. Explore new branches and missing evidence, mark references separately, then review the draft. Preserve expected/actual differences. Ask the user before exploring any newly introduced, unverified point.
+- Pass the complete draft and the selected P0 originals to the current executor's P1 entry and return `p1_handoff` to review. Compare conditions, business object, action, input data, expected result and actual readback. Run only missing evidence, new branches and their required arrival steps. If every step is covered, proceed directly to review using the original references. Ask the user before exploring any newly introduced, unverified point from review.
 - Stop after three repetitions of the same unresolved failure and request the missing requirement, access, data, or environment change.
 - A reviewed POST signature can select a bounded sample of redacted evidence. Requests with an unknown or exhausted signature still reach the server normally.
 
@@ -210,6 +212,8 @@ Ask before private-page model export, any R2 write, global Skill installation, d
 
 For a multi-stage task, use the [workflow request and approval contract](references/selected-workflow.md) and run the main suite's `workflow` command. Check each returned delivery and stop reason. An explicit child task returns after that child's delivery. Continue to use the documented compatibility entry for any owner awaiting migration.
 
+Choose the exploration executor using the current round's instruction. Default to Midscene via `$explore`. For an explicit Chrome round, resolve and invoke `$explore-chrome` with the same Packet, confirmed order, data, expected results and authorization boundary. Handle the returned delivery or stop before deciding the next stage. A new round starts from the default when the user gives no choice.
+
 ## Selected installation
 
 Read [the capability catalog](references/capabilities.json) from this main Skill. Run `python scripts/ui_test_suite.py --suite <main-skill-directory> catalog` for its machine-readable entries. Set `UI_TEST_SUITE` to this absolute directory when invoking existing producers from another location. The installation manifest [suite-layout.json](references/suite-layout.json) maps relocated capability names to skill directories relative to this main Skill or absolute paths.
@@ -217,4 +221,4 @@ Read [the capability catalog](references/capabilities.json) from this main Skill
 Use the same launcher with `resolve <name-or-alias>` for the selected owner directory and shared Python scripts directory. Use the returned core scripts path as PYTHONPATH for a standalone Python producer.
 
 For a standalone project inventory, retention preview, approved archival, release or isolated restoration, resolve artifact-governance in the selected suite and return its operation result.
-收到 P1 探索交接后，按选定 review Skill 的 P1 评审说明调用 `reviewP1`，即使本次全部引用 P0 也进入评审。展示修订对照及原件引用，有预期分歧或新增待验项时逐项交给用户。将用户对具体新增项的答复传回同一个交接。
+收到 P1 探索交接后，按[主入口 P1 评审](references/selected-workflow.md#review-a-delivered-p1-round)打开本次交接，包括全部引用 P0 的交付。展示修订对照、原件引用和待验项，逐项收取用户答复。只把批准项交给本轮执行器，确认评审交付后由主入口决定接续阶段。

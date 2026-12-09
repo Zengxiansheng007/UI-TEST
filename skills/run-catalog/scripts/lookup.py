@@ -6,7 +6,31 @@ from pathlib import Path
 import sqlite3
 
 from ui_test_core.artifact_layout import ProjectLayout
-from .run_catalog import checked_ref, refresh_catalog
+from .run_catalog import STAGE_ORDER, checked_ref, refresh_catalog
+
+
+def chrome_plan(root, stage_id, row):
+    """Resolve the plan link for sealed Chrome records with no script binding."""
+    execution_ref = row["execution_ref"]
+    if not execution_ref:
+        return None
+    source = root / checked_ref(root, execution_ref)
+    if source.name != "observations.json" or not source.is_file():
+        return None
+    batch = json.loads(source.read_bytes())
+    digest = batch.get("plan_sha256")
+    if not digest or (batch.get("stage"), batch.get("run_id")) != ("explore-chrome", stage_id):
+        return None
+    plan_ref = source.with_name("chrome-plan.json").relative_to(root).as_posix()
+    plan = root / checked_ref(root, plan_ref)
+    if plan.is_file():
+        raw = plan.read_bytes()
+        if hashlib.sha256(raw).hexdigest() == digest:
+            identity = json.loads(raw)
+            keys = ("case_id", "branch_id", "attempt_ref")
+            if identity.get("run_id") == stage_id and all(identity.get(key) == row[key] for key in keys):
+                return {"plan_entry": plan_ref, "plan_sha256": digest}
+    return None
 
 
 def lookup(project, *, stage=None, case=None, branch=None, attempt=None, original=None):
@@ -28,12 +52,13 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
             raise ValueError("E_CATALOG_STAGE_IDENTITY")
         stage = identity["stage_id"]
     refresh_catalog(root)
-    sql = """SELECT * FROM run_attempts LEFT JOIN version_bindings
-             USING(stage_id,case_id,branch_id,attempt_ref)"""
+    sql = """SELECT records.*, stage_routes.stage_category, stage_routes.execution_method
+             FROM (SELECT * FROM run_attempts LEFT JOIN version_bindings USING(stage_id,case_id,branch_id,attempt_ref))
+             AS records JOIN stage_routes USING(stage_id)"""
     filters = {key: value for key, value in (("stage_id", stage), ("case_id", case),
                ("branch_id", branch), ("attempt_ref", attempt)) if value is not None}
     if filters:
-        sql += " WHERE " + " AND ".join(key + "=?" for key in filters)
+        sql += " WHERE " + " AND ".join("records." + key + "=?" for key in filters)
     matches = {}
 
     def require(ref, label, digest=None):
@@ -48,7 +73,8 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
 
     with closing(sqlite3.connect((root / "runs.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
-        for row in db.execute(sql + " ORDER BY stage_id,case_id,branch_id,attempt_order", tuple(filters.values())):
+        order = STAGE_ORDER.replace("julianday(started_at)", "julianday(records.started_at)")
+        for row in db.execute(sql + " ORDER BY " + order, tuple(filters.values())):
             sid = row["stage_id"]
             if sid not in matches:
                 folder = layout.run_dir(row["stage_type"], sid)
@@ -57,7 +83,12 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                 require(source, "stage original")
                 require(row["report_ref"], sid + ": report_ref")
                 matches[sid] = dict(stage_id=sid, stage_type=row["stage_type"], original=source,
+                                    stage_category=row["stage_category"], execution_method=row["execution_method"],
                                     report_ref=row["report_ref"], cases=[], attempts=[])
+                if (root / source).is_file():
+                    origin = json.loads((root / source).read_text(encoding="utf8")).get("origin")
+                    if origin:
+                        matches[sid]["origin"] = origin
             cases = matches[sid]["cases"]
             if row["case_id"] is not None:
                 owner = {k: row[k] for k in ("case_id", "branch_id", "case_status")}
@@ -70,7 +101,11 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
             item = {key: row[key] for key in fields}
             item["dependencies"] = json.loads(row["dependencies"] or "[]")
             key = "/".join(str(row[k]) for k in ("stage_id","case_id","branch_id","attempt_ref"))
-            require(row["entry"], key + ": version binding", row["sha256"])
+            plan = chrome_plan(root, sid, row) if row["stage_type"] == "explore-chrome" and not row["entry"] else None
+            if plan:
+                item.update(plan)
+            else:
+                require(row["entry"], key + ": version binding", row["sha256"])
             for dep in item["dependencies"]:
                 require(dep["entry"], key + ": dependency", dep["sha256"])
             for field in ("execution_ref", "evidence_ref"):
