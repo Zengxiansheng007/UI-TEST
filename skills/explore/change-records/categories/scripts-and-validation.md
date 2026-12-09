@@ -14,6 +14,11 @@ Track scripts-and-validation decisions for exploration.
 
 ## Detailed Records
 
+### CR-20261209-290 - Verified Chrome P0 reuse
+
+- Verify bound Chrome plan bytes, actor and business assertions and test no-effect reuse and missing proof.
+- [Detail record](../entries/2026/2026-12/CR-20261209-290-chrome-p0-reuse.md)
+
 ### CR-20261209-185 - Shared exploration observation
 
 - The Midscene producer delegates stage delivery to the report capability. Its existing readback helper additionally verifies declared visible control labels and values, and can arm a passive listener around a caller-owned Chrome action.

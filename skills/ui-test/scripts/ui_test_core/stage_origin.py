@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from .artifact_layout import ProjectLayout
+from .artifact_layout import EXPLORATION_METHODS, ProjectLayout
 from .codex_dispatch_state import read
 from .path_planner import validate_existing_path_containment
 
@@ -14,18 +14,42 @@ def capture_origin(project):
         raise ValueError("E_STAGE_ORIGIN_CONFLICT")
     if not upstream:
         return {"kind": "independent" if mode else "unknown"}
-    folder = project.run_dir("midscene", upstream)
+    candidates = [(stage, project.run_dir(stage, upstream)) for stage in EXPLORATION_METHODS]
+    existing = [(stage, folder) for stage, folder in candidates if folder.is_dir()]
+    if not existing:
+        raise ValueError("E_STAGE_ORIGIN_MISSING")
+    if len(existing) != 1:
+        raise ValueError("E_STAGE_ORIGIN_IDENTITY")
+    stage, folder = existing[0]
     files = {name: folder / name for name in ("observations.json", "report.html", "execution-summary.json")}
     for path in files.values():
         validate_existing_path_containment(project.root, path)
         if not path.is_file():
             raise ValueError("E_STAGE_ORIGIN_MISSING")
-    for name in ("observations.json", "execution-summary.json"):
-        data = read(files[name])
-        if (data.get("stage"), data.get("run_id")) != ("midscene", upstream):
+    observations = read(files["observations.json"])
+    summary = read(files["execution-summary.json"])
+    for data in (observations, summary):
+        if (data.get("stage"), data.get("run_id")) != (stage, upstream):
             raise ValueError("E_STAGE_ORIGIN_IDENTITY")
-    return dict(kind="exploration", stage_id=upstream, report=files["report.html"].relative_to(project.root).as_posix(),
-                observations=files["observations.json"].relative_to(project.root).as_posix())
+    def identity(case):
+        return case["case_id"], case.get("branch_id", case["case_id"]), case["attempt_ref"]
+
+    cases = observations.get("cases", [])
+    if [identity(case) for case in cases] != [identity(case) for case in summary.get("cases", [])]:
+        raise ValueError("E_STAGE_ORIGIN_IDENTITY")
+    seen, attempts = set(), []
+    for index, case in enumerate(cases, 1):
+        case_id, branch_id, attempt_ref = key = identity(case)
+        if case.get("run_id", upstream) != upstream or key in seen:
+            raise ValueError("E_STAGE_ORIGIN_IDENTITY")
+        seen.add(key)
+        if case.get("status") not in {"not_executed", "not-executed"}:
+            attempts.append(dict(case_id=case_id, branch_id=branch_id, attempt_ref=attempt_ref,
+                                 report_anchor=f"case-{index}"))
+    return dict(kind="exploration", stage_id=upstream, stage_type=stage, execution_method=EXPLORATION_METHODS[stage],
+                report=files["report.html"].relative_to(project.root).as_posix(),
+                observations=files["observations.json"].relative_to(project.root).as_posix(),
+                attempts=attempts)
 
 
 def recorded_origin(folder, stage, stage_id):

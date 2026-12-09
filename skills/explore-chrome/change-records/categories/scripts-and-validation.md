@@ -8,9 +8,12 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-09 | CR-20261209-089 | P1 scripts | changed | Reuse verified Midscene P0 originals in an independently callable Chrome P1 package. | applied |
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+- [CR-20261209-089 · Offline P1 evidence comparison](../entries/2026/2026-12/CR-20261209-089-chrome-p1.md)
 
 ### CR-20261209-087 - Live page evidence
 

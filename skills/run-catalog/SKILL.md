@@ -8,6 +8,7 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 给出项目根目录和查询条件。使用所选主 Skill 的套件目录解析本入口，将该主 Skill 的 scripts 目录加入 PYTHONPATH。用 Python 执行本入口的[运行查询命令](scripts/project_catalog.py)。
 
 - 只给项目目录时，重放该项目运行目录中的 start.json、事件与 stage.json，生成 runs.sqlite3 和可离线打开的 index.html。生产入口继续通过阶段开始、尝试登记和阶段封存保存原件。
+- 在离线目录按「探索」筛选两条路线，逐次显示 `explore-midscene` 或 `explore-chrome`。查询结果同时提供原阶段身份、阶段分类和执行方式。带已核对的计划摘要的 Chrome 原件提供该轮计划路径和摘要。
 - 给出原件时，在项目目录后加 `--original "运行/.../stage.json"`。接受项目内准确的 start.json 或 stage.json。按标识检索使用 `--stage`、`--case`、`--branch`、`--attempt`，可组合限定。
 - 逐次返回项目相对路径、历史版本、绑定的脚本或计划、依赖和阶段报告。多个匹配阶段列为候选供选择，找不到标识或原件则返回对应状态及缺项。对照哈希后按历史绑定打开文件。只给口头描述时先取得准确项目和标识。
 - 项目旧命令 project_catalog.py PROJECT 可继续刷新两个索引。交付结果后返回请求方。

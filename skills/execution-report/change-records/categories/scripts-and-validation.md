@@ -12,6 +12,8 @@ The selected report owner reads recorded observations or V5 sessions independent
 
 ## Detailed Records
 
+- [CR-20261209-288 · 双路线探索目录](../entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
+
 ### CR-20261209-285 - Chrome stage report
 
 - The common exploration publisher reads Chrome and historical Midscene originals, publishes the step index and produces one report per run. Chrome entries expose the source plan and tab-bound step attributions.
