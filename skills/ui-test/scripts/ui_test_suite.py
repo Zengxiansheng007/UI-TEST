@@ -62,6 +62,7 @@ def main(argv=None, *, quiet=False):
     report.add_argument("--batch-ref", help="published batch ID within the journal")
     source.add_argument("--stage-record", type=Path)
     report.add_argument("--start-module")
+    report.add_argument("--portable", type=Path, help="export an existing stage to a single HTML outside the project")
     report.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
@@ -101,7 +102,11 @@ def main(argv=None, *, quiet=False):
             result = suite.load_package("a2a-handoff").deliver(args)
         else:
             owner = suite.load_package("execution-report")
-            if args.stage_record is not None or args.start_module is not None:
+            if args.portable is not None:
+                if not args.stage_record or args.start_module is not None or args.output or args.batch_ref is not None:
+                    raise ValueError("E_STAGE_PORTABLE_SELECTOR")
+                result = owner.export_portable(args.stage_record, args.portable)
+            elif args.stage_record is not None or args.start_module is not None:
                 if not args.stage_record or not args.start_module or args.output or args.batch_ref is not None:
                     raise ValueError("E_STAGE_CLASSIFICATION_SELECTOR")
                 result = owner.correct_module(args.stage_record, args.start_module)

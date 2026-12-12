@@ -8,6 +8,8 @@ Changes affecting scripts-and-validation.
 
 ## Outline
 
+- [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
@@ -263,3 +265,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
 - Validation: See the linked record and #106 local receipts.
 - Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+### CR-20261212-108 - Portable HTML
+
+- Section changed: scripts-and-validation
+- Before: Daily reports depended on relative files.
+- After: Route an explicit portable HTML request to the selected report package without triggering a new stage.
+- Why: UI-TEST #108 requires one offline file on explicit request.
+- Impact: Original catalog, reports, attempts and archives remain unchanged.
+- Validation: See #108 local results in the detail record.
+- Detail record: [Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
