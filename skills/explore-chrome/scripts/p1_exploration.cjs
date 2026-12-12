@@ -170,8 +170,10 @@ function chromeViewport(selected, observed, row, observations) {
   }
 }
 
+const {verifiedResult} = require('./p1_facts.cjs');
+
 function provenChrome(step, selected, observed, row, observations) {
-  if (!selected || !observed || observed.status !== 'passed' || !text(observed.actual_result)
+  if (!selected || !observed || !verifiedResult(step,observed) || !text(observed.actual_result)
       || observed.action_actor !== 'chrome-devtools-mcp' || observed.verification_actor !== 'playwright'
       || !text(observed.action_receipt_ref) || observed.locator?.pageId !== row.browser_binding.pageId
       || !sameIntent(step, {...selected, action: selected.intent}) || observed.action !== selected.intent

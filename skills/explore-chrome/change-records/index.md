@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-414 · P1 引用原判和复核历史](entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
 - [CR-20261213-410 · 批次统计兼容验证](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · 核对执行摘要的完整、通过、中断、未启动、待审组、发生数、已确认额外缺陷和写入未知。保持封存原件和正式执行条件不变。
 
 - [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.
