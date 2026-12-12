@@ -20,7 +20,7 @@ from ui_test_core.stage_events import replay_stage
 
 PRIVATE = {"_private", ".git", ".codex", ".aws", ".ssh", "runtime-values", "storage-state.json",
            "storagestate.json", "credential-index.yaml", "runtime-value-index.yaml"}
-DEFAULT_ROOTS = ("用例", "运行", "临时", "版本")
+DEFAULT_ROOTS = ("用例", "运行", "临时", "版本", "report")
 LABELS = {"report":"阶段报告", "stage":"阶段记录", "execution":"执行记录", "evidence":"证据",
           "version":"脚本与版本", "asset":"共享资产", "legacy":"历史资料", "temporary":"临时文件",
           "cache":"缓存", "plan":"用例与计划", "related":"修复、恢复与交接", "unknown":"未识别文件"}
@@ -193,18 +193,43 @@ class ProjectInventory:
             row["category"]=role
         return path
 
-    def report(self, path, owner, cases=()):
+    def report(self, path, owner, cases=(), index=None):
         parsed = ReportReferences()
         parsed.feed(self.source(path).read_text("utf-8-sig", errors="replace"))
-        for meta in parsed.images:
+        base = urljoin(path.as_uri(), parsed.base or "")
+        images = [(meta, "path") for meta in parsed.images]
+        if index in self.files:
+            # The index stays with the stage. Its hrefs are relative to the delivered HTML.
+            data = load_strict_json(self.source(index))
+            if not isinstance(data, dict) or not isinstance(data.get("images", []), list):
+                self.issues.append(dict(**owner, path=self.files[index]["path"], reason="图片索引格式无法核实"))
+            elif data.get("images"):
+                if data.get("run_id") != owner["stage_id"] or data.get("stage") != self.stages[owner["stage_id"]]["stage_type"]:
+                    self.issues.append(dict(**owner, path=self.files[index]["path"], reason="图片索引与阶段身份不符"))
+                else:
+                    images.extend((entry, "href") for entry in data["images"])
+        for meta, key in images:
+            if not isinstance(meta, dict) or not isinstance(meta.get(key) or "", str):
+                self.issues.append(dict(**owner, path=self.files[path]["path"], reason="图片引用格式无法核实"))
+                continue
+            ref = meta.get(key)
+            if not ref:
+                continue
             fields = {k:meta[k] for k in ("case_id","branch_id","attempt_ref","step_id") if meta.get(k)}
             if fields.get("case_id") and not fields.get("branch_id"):
                 branches = {case["branch_id"] for case in cases if case["case_id"] == fields["case_id"]
                             and any(a["attempt_ref"] == fields.get("attempt_ref") for a in case["attempts"])}
                 if len(branches) == 1:
                     fields["branch_id"] = branches.pop()
-            self.bind(path.parent,meta.get("path"),{**owner,**fields},"evidence")
-        base = urljoin(path.as_uri(),parsed.base or "")
+            scoped = {**owner, **fields}
+            # Legacy metadata can contain a native absolute path with literal # or %.
+            if not Path(ref).is_absolute():
+                url = urlsplit(urljoin(base, ref))
+                if url.scheme != "file" or url.netloc not in {"", "localhost"}:
+                    self.issues.append(dict(**scoped, role="evidence", reason="图片引用不在本地项目"))
+                    continue
+                ref = url2pathname(url.path)
+            self.bind(path.parent, ref, scoped, "evidence")
         for raw in parsed.urls:
             url = urlsplit(urljoin(base,raw))
             if url.scheme=="file" and url.netloc in {"","localhost"}:
@@ -307,7 +332,7 @@ class ProjectInventory:
         report = self.bind(self.root,stage.get("report_ref"),owner,"report")
         summary["report_ref"] = self.files[report]["path"] if report else None
         if report:
-            self.report(report,owner,stage["cases"])
+            self.report(report, owner, stage["cases"], index=path.parent / "evidence-index.json")
         for name,role in (("execution-summary.json","execution"),("evidence-index.json","evidence")):
             candidate = path.parent/name
             if candidate in self.files:
