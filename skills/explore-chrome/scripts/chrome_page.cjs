@@ -1,5 +1,6 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
 const {inspectActions} = require('./row_target.cjs');
+const {inspectQuery} = require('./step_actions.cjs');
 const {inspectSelections} = require('./native_selection.cjs');
 
 async function documentIdentity(page) {
@@ -85,6 +86,31 @@ async function bindChromePage(browser, selected, observeStep) {
       async actionCandidates(target) {
         await assertCurrent();
         return scope.evaluate(inspectActions,target);
+      },
+      async queryView(target,expected) {
+        await assertCurrent();
+        const view=await scope.evaluate(inspectQuery,{target,expected});
+        await assertCurrent();
+        return view;
+      },
+      async dialogView() {
+        await assertCurrent();
+        const dialogs=scope.getByRole('dialog');
+        const count=await dialogs.count();
+        if (!count) return null;
+        if (count!==1 || !await dialogs.isVisible()) throw Error('E_CHROME_DIALOG_IDENTITY');
+        const title=await dialogs.evaluate(node=>{
+          const ids=node.getAttribute('aria-labelledby')?.trim();
+          if (!ids) return node.getAttribute('aria-label')?.trim() || '';
+          return ids.split(/\s+/).map(id=>{
+            const labels=document.querySelectorAll('#'+CSS.escape(id));
+            if (labels.length!==1 || !labels[0].checkVisibility({visibilityProperty:true,opacityProperty:true}))
+              throw Error('E_CHROME_DIALOG_IDENTITY');
+            return labels[0].innerText.trim();
+          }).join(' ');
+        });
+        await assertCurrent();
+        return title;
       },
       async selectionCandidates({target,value}) {
         await assertCurrent();

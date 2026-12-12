@@ -100,6 +100,40 @@ def valid_button_plan(step, target):
             and any("expected" not in field and not field.get("optional") for field in fields))
 
 
+def compound_step(step):
+    return ((step.get("target") or {}).get("strategy") == "query" or "from_step" in step
+            or "allowed_actions" in step or "dialog" in step["verify"])
+
+
+def valid_compound(step, previous):
+    target = step.get("target")
+    query = target.get("strategy") == "query"
+    key = "query" if query else "dialog"
+    verify = step["verify"]
+    check = verify.get(key)
+    expected = ["fill", "check", "click", "wait"] if query else ["click", "inspect"]
+    if (step["action"] != "click" or step.get("risk_level") != "r2-ui-write-test"
+            or type(step.get("max_actions")) is not int or step["max_actions"] != 1
+            or step.get("allowed_actions") != expected or "value" in step
+            or type(step.get("capture_viewport", False)) is not bool
+            or set(verify) != {key} or not isinstance(check, dict)
+            or set(check) != ({"text", "timeoutMs"} if query else {"text", "timeoutMs", "column"})
+            or type(check["timeoutMs"]) is not int or not 1 <= check["timeoutMs"] <= 60000
+            or not text(check["text"]) or check["text"].count("{value}") != 1):
+        return False
+    result = target.get("result") if query else target
+    if (not isinstance(result, dict) or result.get("strategy") != "row"
+            or not valid_button_plan(step, result) or any(f.get("optional") for f in result["fields"])):
+        return False
+    columns = [f["column"] for f in result["fields"] if "expected" not in f]
+    if query:
+        return (set(target) == {"strategy", "scope", "field", "name", "result"}
+                and "from_step" not in step and text(target["scope"]) and text(target["name"])
+                and target["field"] in columns)
+    return bool(previous and previous["step_id"] == step.get("from_step")
+                and previous.get("target", {}).get("result") == target and check["column"] in columns)
+
+
 def validate_case(plan):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
@@ -122,9 +156,13 @@ def validate_case(plan):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
         verify = step.get("verify")
-        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame"} or
+        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog"} or
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
+        if "query" in verify or "dialog" in verify or "from_step" in step or "allowed_actions" in step or isinstance(step.get("target"), dict) and compound_step(step):
+            if not isinstance(step.get("target"), dict) or not valid_compound(step, steps[len(ids)-2] if len(ids)>1 else None):
+                raise ValueError("E_CHROME_PLAN_ACTIONS: " + step_id)
+            continue
         control, visible = verify.get("control", {}), verify.get("visible", {})
         if step["action"] == "select":
             target = step.get("target")
@@ -341,6 +379,102 @@ def valid_button_locator(target, locator, evidence):
             and sum(c.get("owner") == candidate["owner"] for c in candidates) == 1)
 
 
+def validate_actions(step, row, binding):
+    target = step["target"]
+    query = target["strategy"] == "query"
+    result = target["result"] if query else target
+    children = row.get("subactions")
+    passed = row["status"] == "passed"
+    source = row.get("source")
+    operations = step["allowed_actions"]
+    error = "E_CHROME_STEP_ACTIONS: " + step["step_id"]
+
+    def require(ok):
+        if not ok:
+            raise ValueError(error)
+
+    require(isinstance(children, list) and len(children) <= len(operations))
+    require(not passed or query and len(children) == len(operations))
+    values = []
+    if source is not None:
+        require(isinstance(source, dict) and source.get("region") == result["source"]
+                and source.get("fields") == result["fields"] and binding and source.get("binding") == binding
+                and source.get("verification_actor") == "playwright")
+        values = source.get("values")
+    if children:
+        require(isinstance(values, list) and len(values) == len(result["fields"]) and
+                all(text(v) and v not in ("—", "–", "-") and v == f.get("expected", v)
+                    for v, f in zip(values, result["fields"])))
+    check = step["verify"]["query" if query else "dialog"]
+    column = target["field"] if query else check["column"]
+    names = [column, column, target["name"], result["scope"]] if query else [target["name"], column]
+    value = values[[field["column"] for field in result["fields"]].index(column)] if children else None
+    expected = check["text"].replace("{value}", value) if value else None
+    clicks = 0
+    for i, child in enumerate(children):
+        op = operations[i]
+        action = op in ("fill", "click")
+        require(isinstance(child, dict) and child.get("parent_step_id") == step["step_id"]
+                and child.get("operation") == op and child.get("sequence") == i+1
+                and child.get("target") == names[i] and child.get("scope") == target["scope"]
+                and child.get("actor") == ("chrome-devtools-mcp" if action else "playwright")
+                and child.get("tool") == (op if action else "readback")
+                and type(child.get("dispatched")) is bool)
+        reading = child.get("readback")
+        if reading is not None:
+            require(isinstance(reading, dict) and reading.get("binding") == binding and
+                    reading.get("verification_actor") == "playwright" and text(reading.get("actual_result")))
+        if action:
+            locator = child.get("locator")
+            require(isinstance(locator, dict) and locator.get("pageId") == binding["pageId"]
+                    and locator.get("strategy") == target["strategy"] and text(locator.get("uid"))
+                    and text(locator.get("snapshot_receipt_ref")) and text(locator.get("snapshot_excerpt"))
+                    and text(locator.get("basis")))
+            if child["dispatched"] or child.get("action_receipt_ref"):
+                require(re.fullmatch("[0-9a-f]{64}", str(child.get("claim"))))
+            if i+1 < len(children) or passed:
+                require(child["dispatched"] and text(child.get("action_receipt_ref")) and reading)
+            if op == "fill":
+                require(child.get("value") == value)
+            elif "claim" in child:
+                clicks += 1
+                require(row.get("action_tool") == "click" and row.get("locator") == locator and
+                        child.get("action_receipt_ref") == row.get("action_receipt_ref"))
+                if not query:
+                    require(locator.get("identity") == values)
+                else:
+                    before = child.get("before", {})
+                    require(before.get("value") == value and before.get("condition") != expected)
+        else:
+            require(not child["dispatched"] and not set(child).intersection({"action_receipt_ref", "claim", "locator"})
+                    and reading == children[i-1].get("readback"))
+            if reading is not None:
+                if op == "check" and (passed or len(children) > 2):
+                    require(reading.get("status") == "passed" and isinstance(reading.get("actual"), dict)
+                            and reading["actual"].get("value") == value)
+                if op in ("inspect", "wait"):
+                    require(reading == row.get("readback") and reading.get("status") == row["status"])
+    require(clicks == int(row.get("action_tool") == "click"))
+    if passed:
+        actual = (row.get("readback") or {}).get("actual")
+        require(isinstance(actual, dict) and actual.get("condition") == expected
+                and actual.get("value") == value and isinstance(actual.get("rows"), list)
+                and actual["rows"].count(values) == 1)
+    confirmation = row.get("confirmation")
+    if not query and (confirmation is not None or row.get("readback")):
+        require(len(children) == 2 and clicks == 1 and row.get("readback") and isinstance(confirmation, dict))
+        actual = row["readback"].get("actual")
+        require(confirmation == dict(actual=actual, expected=expected, identity_verified=actual == expected,
+                                     authorized=False, confirm_count=0)
+                and row["status"] == ("blocked" if actual == expected else "unknown"))
+    else:
+        require(confirmation is None)
+    return dict(source=source, subactions=children, action_count=clicks,
+                allowed_actions=operations, risk_level=step["risk_level"], max_actions=step["max_actions"],
+                **({"confirmation": confirmation} if confirmation is not None else {}),
+                **({"from_step": step["from_step"]} if not query else {}))
+
+
 def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
@@ -364,6 +498,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
         elif not text(locator.get("uid")) or not text(locator.get("snapshot_excerpt")):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif strategy == "query":
+            if not text(locator.get("snapshot_receipt_ref")):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
         elif strategy in ("row", "unique"):
             if not valid_button_locator(target, locator, row.get("target_evidence", {})):
                 raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
@@ -424,6 +561,8 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
         verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
                              "control_result", "page_result", "interface_result", "frame", "document",
                              "timing") if key in readback})
+    if compound_step(plan_step):
+        verification.update(validate_actions(plan_step, row, binding))
     failure = status != "passed"
     images.extend(image_evidence(output, case, step_id, row, point="failure" if failure else "after",
                                  role="key" if failure else "normal"))
@@ -450,6 +589,10 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
     before = planned[len(rows)]["step_id"] if len(rows) < len(planned) else None
     if plan.get("stopped_before") in {step["step_id"] for step in rows}:
         raise ValueError("E_CHROME_PLAN_STOP")
+    for idx, (approved, row) in enumerate(zip(planned, rows)):
+        if (approved.get("from_step") and row.get("action_tool") and
+                (not idx or row.get("source") != rows[idx-1].get("source"))):
+            raise ValueError("E_CHROME_STEP_ACTIONS: " + approved["step_id"])
     last = rows[-1] if rows else {}
     complete = before is None and last.get("status") == "passed"
     reason = receipt.get("reason") or last.get("reason")

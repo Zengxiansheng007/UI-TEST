@@ -1,0 +1,207 @@
+'use strict';
+const {createHash} = require('node:crypto');
+const {readFile,writeFile} = require('node:fs/promises');
+const {join,dirname} = require('node:path');
+const {isDeepStrictEqual:equal} = require('node:util');
+const {setTimeout:delay} = require('node:timers/promises');
+const {resolveButton} = require('./row_target.cjs');
+
+const sha = bytes=>createHash('sha256').update(bytes).digest('hex');
+const isCompound = step=>step.target?.strategy==='query' || step.from_step!==undefined ||
+  step.verify?.dialog!==undefined || step.allowed_actions!==undefined;
+
+// Load the reserved original for either entry. Never execute a caller's expanded
+// step list. The private per-case context is created only by this adapter.
+async function runReserved(options,execute) {
+  const {output,caseIndex,plan_sha256,bound} = options;
+  const raw = await readFile(join(output,'chrome-plan.json'));
+  const approval = JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
+  const plan = JSON.parse(raw.toString('utf8'));
+  if (sha(raw)!==plan_sha256 || approval.plan_sha256!==plan_sha256 ||
+      approval.run_id!==plan.run_id || !plan.approval_ref || approval.approval_ref!==plan.approval_ref)
+    throw Error('E_CHROME_PLAN_APPROVAL');
+  const current = plan.cases ? Number.isSafeInteger(caseIndex) && plan.cases[caseIndex-1] :
+    caseIndex===undefined && plan;
+  if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url || bound.frame)
+    throw Error('E_CHROME_PLAN_CASES');
+  const result = {binding:bound.binding,steps:[]};
+  const context = {
+    async reserve(step,operation,identity) {
+      // Independent of run, attempt and step names. An uncertain handoff
+      // consumes the same allowance as a successful one.
+      const name = step.target.name;
+      const key = sha(JSON.stringify([plan.approval_ref,identity,operation,name]));
+      const claim = {run_id:plan.run_id,step_id:step.step_id,operation,plan_sha256};
+      await writeFile(join(dirname(output),'.chrome-'+key+'.json'),JSON.stringify(claim),{flag:'wx'});
+      return key;
+    },
+  };
+  for (const step of current.steps) {
+    if (step.step_id===current.stopped_before) {
+      result.reason='到达原计划停点 '+step.step_id;
+      break;
+    }
+    const row = await execute({...options,step},context);
+    result.steps.push(row);
+    if (row.status!=='passed') {result.reason=row.reason;break;}
+    context.previous = {step,row};
+  }
+  return result;
+}
+
+// Runs only in the bound document. Store no page text outside the declared
+// field, button and required result. A pre-existing result cannot prove refresh.
+function inspectQuery({target,expected}) {
+  const visible = node=>node.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+    !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.getClientRects().length;
+  const nodes = (root,selector)=>[...root.querySelectorAll(selector)].filter(visible);
+  const name = node=>node.getAttribute('aria-label')?.trim() ||
+    (node.getAttribute('aria-labelledby') || '').split(/\s+/).map(id=>document.getElementById(id))
+      .filter(el=>el && visible(el)).map(el=>el.innerText.trim()).join(' ') ||
+    [...(node.labels||[])].filter(visible).map(el=>el.innerText.trim()).join(' ') || node.innerText.trim();
+  const areas = nodes(document,'form,section,fieldset,[role="search"],[role="region"]')
+    .filter(el=>name(el)===target.scope || nodes(el,':scope > :is(h1,h2,h3,h4,legend)').some(h=>name(h)===target.scope));
+  if (areas.length!==1) return null;
+  const [area]=areas;
+  const fields=nodes(area,'input:not([type]),input[type="text"],textarea').filter(el=>name(el)===target.field);
+  const buttons=nodes(area,'button,[role="button"]').filter(el=>name(el)===target.name);
+  if (fields.length!==1 || buttons.length!==1 || fields[0].readOnly ||
+      [...fields,...buttons].some(el=>el.matches(':disabled') || el.closest('[aria-disabled="true"]'))) return null;
+  const matches=nodes(area,'p,output,span,div,[role="status"]').filter(el=>el.innerText.trim()===expected);
+  const leaf=matches.filter(el=>!matches.some(other=>other!==el && el.contains(other)));
+  return {field:name(fields[0]),button:name(buttons[0]),value:fields[0].value,
+    condition:leaf.length===1 ? leaf[0].innerText.trim() : null,ambiguous:leaf.length>1};
+}
+
+async function until(timeout,read) {
+  const end=performance.now()+timeout;
+  do {
+    const value=await read();
+    if (value) return value;
+    await delay(Math.min(50,Math.max(0,end-performance.now())));
+  } while (performance.now()<end);
+  return null;
+}
+
+async function runActions({step,bound,call,capabilities,context,row,findTarget,lines}) {
+  const {binding}=bound;
+  const {pageId}=binding;
+  const {target,verify}=step;
+  const query=target.strategy==='query';
+  const resultTarget=query ? target.result : target;
+  const operations=query ? ['fill','check','click','wait'] : ['click','inspect'];
+  const stop=(reason,status='blocked')=>Object.assign(row,{status,reason});
+  const proof=(status,actual_result,actual)=>({binding,verification_actor:'playwright',status,actual_result,actual});
+  row.subactions=[];
+  if (!context || step.action!=='click' || step.max_actions!==1 || !equal(step.allowed_actions,operations) ||
+      step.risk_level!=='r2-ui-write-test' || resultTarget?.strategy!=='row')
+    return stop('缺少已保留的原步骤或动作授权不相符');
+  if (!capabilities.has('click') || !capabilities.has('take_snapshot') || query && !capabilities.has('fill'))
+    return stop('宿主未提供本步所需的 MCP 操作');
+  const child=(operation,name,locator)=> {
+    const dispatch=operation==='fill' || operation==='click';
+    const sub={parent_step_id:step.step_id,sequence:row.subactions.length+1,operation,
+      scope:target.scope,target:name,actor:dispatch?'chrome-devtools-mcp':'playwright',
+      tool:dispatch?operation:'readback',dispatched:false,...(locator && {locator})};
+    row.subactions.push(sub);
+    return sub;
+  };
+  let pending;
+  async function send(sub,args) {
+    sub.claim=await context.reserve(step,sub.operation,row.source.values);
+    pending=sub;
+    sub.dispatched=true;
+    if (sub.operation==='click') Object.assign(row,{action_tool:'click',locator:sub.locator});
+    const answer=await call(sub.operation,args);
+    if (answer?.ref) {
+      sub.action_receipt_ref=answer.ref;
+      if (sub.operation==='click') row.action_receipt_ref=answer.ref;
+    }
+    if (answer?.outcome==='not-dispatched') {
+      sub.dispatched=false;
+      pending=null;
+      return stop('宿主确认未派发');
+    }
+    if (!answer?.ref || answer.error) return stop('操作已发起，回执未知，停止重试','unknown');
+  }
+  try {
+    const original=await bound.actionCandidates(resultTarget);
+    const values=original.source;
+    row.source={region:resultTarget.source,fields:resultTarget.fields,values,binding,verification_actor:'playwright'};
+    if (!values || resultTarget.fields.some(({expected},i)=>!values[i] || ['—','–','-'].includes(values[i]) ||
+        expected!==undefined && expected!==values[i]))
+      return stop('前序原件缺少必要业务信息或状态不符，请核实本轮身份');
+    const column=name=>values[resultTarget.fields.findIndex(f=>f.column===name)];
+    if (query) {
+      const value=column(target.field);
+      if (!value) return stop('前序原件缺少查询值');
+      const expected=verify.query.text.replace('{value}',()=>value);
+      const scan=async()=>bound.queryView(target,expected);
+      const locate=async(role,name)=>{
+        const snapshot=await call('take_snapshot',{pageId,verbose:true});
+        if (!snapshot?.ref || snapshot.error || typeof snapshot.text!=='string') return null;
+        const hit=findTarget(snapshot.text,{role,name});
+        if (!hit || !equal((await bound.actionCandidates(resultTarget)).source,values)) return null;
+        const view=await scan();
+        if (!view || view.ambiguous || view.field!==target.field || view.button!==target.name) return null;
+        return {view,locator:{strategy:'query',pageId,...hit,snapshot_receipt_ref:snapshot.ref,
+          basis:target.scope+' / '+name+' ← '+resultTarget.source+' / '+target.field}};
+      };
+      const field=await locate('textbox',target.field);
+      if (!field) return stop('当前范围内无法唯一核实输入控件或前序身份');
+      const fill=child('fill',target.field,field.locator);
+      fill.value=value;
+      if (await send(fill,{pageId,uid:field.locator.uid,value})) return row;
+      const check=child('check',target.field);
+      const actual=await scan();
+      const correct=actual?.value===value;
+      fill.readback=check.readback=proof(correct?'passed':'failed',correct?'已核实填入值':'填入值未通过同页核验',actual);
+      pending=null;
+      if (!correct) return stop('填入值未通过同页核验','failed');
+      const button=await locate('button',target.name);
+      if (!button || button.view.value!==value || button.view.condition===expected)
+        return stop('当前查询入口、条件或刷新前基线无法确认');
+      const click=child('click',target.name,button.locator);
+      click.before=button.view;
+      if (await send(click,{pageId,uid:button.locator.uid})) return row;
+      const wait=child('wait',resultTarget.scope);
+      const refreshed=await until(verify.query.timeoutMs,async()=>{
+        const current=await scan();
+        if (current?.condition!==expected || current.value!==value) return null;
+        const list=await bound.actionCandidates(resultTarget);
+        if (!equal(list.source,values) || list.rows.filter(r=>equal(r,values)).length!==1) return null;
+        return {condition:current.condition,value,rows:list.rows};
+      });
+      row.readback=click.readback=wait.readback=proof(refreshed?'passed':'blocked',
+        refreshed?'已核实刷新条件和唯一业务行':'未证明本次刷新和唯一业务行',refreshed);
+      if (!refreshed) return stop(row.readback.actual_result);
+      row.status='passed';
+      return row;
+    }
+    const previous=context.previous;
+    if (!previous || previous.step.step_id!==step.from_step || !equal(previous.step.target.result,target) ||
+        !equal(previous.row.source?.values,values)) return stop('本轮查询与当前操作身份不一致');
+    const id=column(verify.dialog.column);
+    if (!id || await bound.dialogView()!==null) return stop('确认对象缺失或页面已存在弹窗');
+    row.target_evidence={target,attempts:[]};
+    const {locator,reason}=await resolveButton({bound,step,call,evidence:row.target_evidence,
+      arm:async()=>{},cancel:async()=>{},lines});
+    if (!locator || !equal(locator.identity,values)) return stop(reason || '派发前前序身份变化');
+    const click=child('click',target.name,locator);
+    if (await send(click,{pageId,uid:locator.uid})) return row;
+    const inspect=child('inspect',verify.dialog.column);
+    const expected=verify.dialog.text.replace('{value}',()=>id);
+    const actual=await until(verify.dialog.timeoutMs,()=>bound.dialogView());
+    const match=actual===expected;
+    row.confirmation={actual,expected,identity_verified:match,authorized:false,confirm_count:0};
+    const status=match?'blocked':'unknown';
+    const message=match?'已点击一次并核实确认对象，未获确认授权，停在弹窗':'未核实同一对象的确认弹窗，禁止重提';
+    row.readback=click.readback=inspect.readback=proof(status,message,actual);
+    return stop(message,status);
+  } catch(error) {
+    if (error.code==='EEXIST') return stop('本授权已预留或使用过该动作，禁止重提');
+    return pending ? stop('已可能派发，未完成独立回读，禁止重提','unknown') : stop('无法安全核对当前页面或保留动作次数');
+  }
+}
+
+module.exports={runReserved,isCompound,runActions,inspectQuery};
