@@ -104,6 +104,10 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
   const events=[['popup',popup],['framedetached',detached],['framenavigated',navigated]];
   const listen=page?.on && page?.off;
   if (listen) for (const [name,listener] of events) page.on(name,listener);
+  const endSurfaces=()=>{
+    if (listen) for (const [name,listener] of events) page.off(name,listener);
+    if (limits.size) coverage.limits=[...limits];
+  };
   let handle,drain;
   try {
     handle=await scope.evaluateHandle(monitor,channels);
@@ -131,6 +135,9 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
     },
     interrupt(closed) {
       coverage.gap='原生弹框阻塞页面，网页提示观察提前结束';
+      // Host listeners can be removed immediately even while a native
+      // prompt blocks the renderer. Keep only the original close observer.
+      endSurfaces();
       const partial=structuredClone(data);
       void closed.then(()=>this.close());
       return partial;
@@ -147,8 +154,7 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
         catch { gap(); }
         finally { await handle.dispose().catch(gap); }
       }
-      if (listen) for (const [name,listener] of events) page.off(name,listener);
-      if (limits.size) coverage.limits=[...limits];
+      endSurfaces();
       return data;
     }
   };

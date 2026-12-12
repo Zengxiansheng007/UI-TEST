@@ -23,7 +23,7 @@ Correct DOM text can be invisible. An unavailable channel cannot prove absence o
 
 | File | Section | Change Summary |
 |---|---|---|
-| SKILL.md, references/p0-runtime.md, scripts/chrome_page.cjs, chrome_step.cjs, feedback.cjs, feedback.py, step_actions.cjs, navigation.py, presentation.cjs, presentation.py, publish.py, write_chain.py, tests/read_fixture.cjs and test_coverage.py | Chrome evidence | Preserve scoped facts and distinguish critical failures from auxiliary gaps. |
+| SKILL.md, references/p0-runtime.md, scripts/chrome_page.cjs, chrome_step.cjs, feedback.cjs, feedback.py, step_actions.cjs, navigation.py, presentation.cjs, presentation.py, publish.py, write_chain.py, tests/read_fixture.cjs, test_coverage.py and native_dialog.test.cjs | Chrome evidence | Preserve scoped facts and distinguish critical failures from auxiliary gaps. |
 
 ## Decision And Alternatives
 
@@ -42,6 +42,7 @@ Existing plans retain the historical assertion shape. Extra source fields are op
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
 | Controlled behavior | pytest test_coverage.py | 8 passed after red checks | T06 red1-3 and green1-3 |
+| Integration | node --test native_dialog.test.cjs | Remove surface listeners immediately on a native stop while preserving the passive dialog observer | T06 red4 and green5 |
 | Package | validate_create_skill.py --require-change-records and sensitive scan | Tracked with candidate | T06 package and sensitive logs |
 
 ## Safety And Privacy
