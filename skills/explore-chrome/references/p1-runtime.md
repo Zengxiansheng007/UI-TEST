@@ -33,3 +33,13 @@ Check `p1_handoff`, the shared offline report and the original evidence. `classi
 普通字段无需图片证明值。颜色要求在初稿步骤标记 `evidence_required: "color"`，须另外核实对应原图和颜色，比较器不会从文本推断。纯视觉点击使用 `evidence_required: "visual-click"`，核对原 viewport 动作、前图及其摘要、位置映射和前后状态。
 
 `p0_ref` 保存原阶段、用例、版本、运行、分支、尝试、步骤、计划与观察摘要。原件没有单独版本号时以封存计划的 `sha256:` 加摘要标识实际版本。若传入 `p0.version`，必须与之相符。`fact` 记录已验证的值、原状态及采集缺项。原受阻结论保持不变。
+
+## 本轮只办理逐项获准的范围
+
+先用 `compare_only: true` 对照完整初稿。向用户展示缺口、必要抵达、目标、数据、风险和操作次数。收到用户明确答复后，在同一版请求顶层传 `approval_ref` 和 `approved_step_ids`。例如仅批准补查 B，B 必须先经过 A，则传 `["A","B"]`，并在 B 的 `requires` 中写 `["A"]`。清单只写这两步，按原初稿顺序执行。保留暂缓项在原初稿中。
+
+旧调用缺少逐项清单、清单为空、全覆盖或 `review_only: true` 时只交评审。不得把未批准前置自动加入清单。拒绝陌生编号、重复编号和多余引用。原件表明可能重提写入，或所需抵达不安全时，保留 `stop`，交还评审。事先检查只读抵达是否可靠，不重做成功或结果未知的提交。完整请求及摘要应与用户答复逐项核对。
+
+独立调用到交付结束。由主入口决定是否转交下一阶段。
+
+总入口的 Packet 按实际交回的 actions 和计划建立，保持原步骤 ID、意图、动作、结果和风险一致。复合步骤的 chrome 保持 P0 原父步骤参数、一次限额与 allowed_actions。需要前一步的弹窗操作同时填写 chrome.from_step 和该步的 requires。两入口均以 runChromeCase 消费预留的原计划，不能展开成新增的授权步骤。

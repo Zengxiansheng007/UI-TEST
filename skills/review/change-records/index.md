@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-103 · P1 approved actions](entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
 - [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - [CR-20261212-202 · Scoped P1 evidence](entries/2026/2026-12/CR-20261212-202-p1-facts.md)

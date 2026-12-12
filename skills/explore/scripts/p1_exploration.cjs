@@ -72,35 +72,85 @@ function proven(p1,selected,observed) {
       observed.page_result.actual===selected.observe.visible.text && observed.page_result.selector===selected.observe.visible.selector) &&
     (!selected.observe?.response || observed.interface_result?.status==='passed');
 }
-function classifyP1(p0,draft) {
+// A coverage gap is not permission to recreate the state of a previous submission.
+function unsafeStep(steps, selected, context) {
+  const required = new Set(steps.filter(s=>selected.has(s.step_id)).flatMap(s=>s.requires ?? []));
+  for (const step of steps) {
+    if (!selected.has(step.step_id)) continue;
+    const action = step.chrome ?? step;
+    const click = action.action === 'click' || ['aiTap','click'].includes(action.operation);
+    const query = action.target?.strategy === 'query';
+    const prior = context.row?.steps?.filter(old => {
+      const original = context.plan.find(s=>s.step_id===old.step_id);
+      return old.step_id === step.step_id || old.action === step.action ||
+        (text(step.business_object) && original?.business_object === step.business_object);
+    }) ?? [];
+    const dispatched = prior.some(old => ['unknown','outcome-unknown'].includes(old.status) ||
+      (old.risk_level === 'r2-ui-write-test' || context.plan.some(s=>s.step_id===old.step_id &&
+        s.risk_level === 'r2-ui-write-test')) && (old.status === 'passed' || old.action_receipt_ref) && !query ||
+      ['write_succeeded_verified','write_outcome_unknown'].includes(old.write_state) ||
+      (click && old.operation !== 'read' && (old.status === 'passed' || old.action_receipt_ref) &&
+        !query && action.phase !== 'preparation' && action.risk_level !== 'r0-read-only'));
+    if (dispatched || required.has(step.step_id) && !query &&
+        (action.risk_level === 'r2-ui-write-test' || click && action.phase !== 'preparation' &&
+          !['r0-read-only','r1-read-only-authenticated'].includes(action.risk_level)))
+      return {step_id:step.step_id, reason:'prior-write-or-unsafe-arrival'};
+  }
+}
+
+// An approved gap never confers permission to replay an earlier step.
+function selectApproved(steps, entries, ids, approvalRef) {
+  if (ids === undefined) ids = [];
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
+      ids.some(id => !steps.some(s => s.step_id === id)) || (ids.length && !text(approvalRef)))
+    throw Error('Expected distinct approved P1 steps and an approval reference');
+  const approved = new Set(ids);
+  const selected = new Set(entries.filter(e => e.classification !== 'reference' &&
+    approved.has(e.step_id)).map(e => e.step_id));
+  for (const step of [...steps].reverse()) {
+    if (!selected.has(step.step_id)) continue;
+    for (const id of step.requires ?? []) {
+      if (!approved.has(id)) throw Error('P1 prerequisite not approved: ' + id);
+      selected.add(id);
+    }
+  }
+  if (selected.size !== approved.size) throw Error('Unnecessary reference in approved P1 actions');
+  return selected;
+}
+
+function compareDraft(p0,draft) {
   if (!draft || draft.status!=='complete' || !text(draft.id) || !text(draft.version) || !text(p0?.id))
     throw Error('Supply the completed, versioned P1 draft and written P0 case');
   businessSteps(draft.steps); validateSteps(draft.steps); businessSteps(p0.steps);
   const context=archivedAttempt(p0,draft.target_url);
   if (draft.target_url && context.plan.length && context.route==='explore-chrome' &&
       new URL(draft.target_url).href!==new URL(context.row.browser_binding.url).href) context.plan=[];
-  return draft.steps.map(s=>classify(s,p0,context,(selected,observed)=>
+  const entries=draft.steps.map(s=>classify(s,p0,context,(selected,observed)=>
     context.route==='explore-chrome' ? provenChrome(s,selected,observed,context.row,context.observations,sameIntent)
       : proven(s,selected,observed)));
+  return {entries,context};
+}
+
+function classifyP1(p0,draft) {
+  return compareDraft(p0,draft).entries;
 }
 
 async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
   draft=structuredClone(draft);
   if (typeof runId!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId)) throw Error('Invalid P1 review ID');
-  const entries=classifyP1(p0,draft);
-  const selected=new Set(entries.filter(e=>e.classification!=='reference').map(e=>e.step_id));
+  const {entries,context}=compareDraft(p0,draft);
   const prior=new Set();
   for (const step of draft.steps) {
     if (step.requires!==undefined && (!Array.isArray(step.requires) || step.requires.some(id=>!prior.has(id))))
       throw Error('P1 arrival requirements must name earlier steps in this draft');
     prior.add(step.step_id);
   }
-  for (const step of [...draft.steps].reverse()) {
-    if (selected.has(step.step_id)) for (const id of step.requires || []) selected.add(id);
-  }
   for(const option of [stage.compare_only,stage.review_only])
     if(option!==undefined && typeof option!=='boolean') throw Error('Expected boolean P1 options');
   if (stage.compare_only === true) return {entries,next_action:'compare'};
+  const selected=selectApproved(draft.steps,entries,stage.review_only?[]:stage.approved_step_ids,stage.approval_ref);
+  const stop=unsafeStep(draft.steps,selected,context);
+  const approval={approval_ref:stage.approval_ref,step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
   const directory=path.resolve(outputRoot,'P1评审',runId);
   fs.mkdirSync(path.dirname(directory),{recursive:true});
   if (path.dirname(fs.realpathSync(path.dirname(directory)))!==fs.realpathSync(outputRoot)) throw Error('P1 handoff must stay in the project');
@@ -108,7 +158,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
   const p1_handoff=path.join(directory,'p1-handoff.json');
 
   let delivery={},interrupted;
-  if (!stage.review_only && selected.size) {
+  if (!stop && !stage.review_only && selected.size) {
     const {page,python,PlaywrightAgent,agentOptions,nativeReplay,maskSelectors,captureUnknown}=stage;
     try {
       delivery=await require('./exploration_stage.cjs').runExplorationStage({outputRoot,runId,page,python,
@@ -119,18 +169,22 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
       delivery=error.delivery;
       interrupted=error;
     }
-    const current=loadJson(delivery.observations).cases[0];
+    const bytes=fs.readFileSync(delivery.observations);
+    const currentDigest=createHash('sha256').update(bytes).digest('hex');
+    const current=JSON.parse(bytes).cases[0];
     for (const entry of entries) {
       const actual=current.steps.find(s=>s.step_id===entry.step_id);
       if (!actual) continue; // Preserve genuinely unexecuted dependencies after a stop.
-      entry.execution=entry.classification==='reference'?'arrival':'gap';
-      entry.current_ref=evidenceRef(delivery.observations,current,entry.step_id);
+      if (actual.action_actor && actual.action_actor!=='none' || actual.observation_actor==='midscene')
+        entry.execution=entry.classification==='reference'?'arrival':'gap';
+      entry.current_ref={...evidenceRef(delivery.observations,current,entry.step_id),
+        observations_sha256:currentDigest};
       entry.status=actual.status;
     }
   }
   const source={id:p0.id,steps:p0.steps,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
     observations:p0.observations?fs.realpathSync(p0.observations):null};
-  fs.writeFileSync(p1_handoff,JSON.stringify({schema:'ui-test.p1-handoff.v1',draft,p0:source,entries},null,2),{flag:'wx'});
+  fs.writeFileSync(p1_handoff,JSON.stringify({schema:'ui-test.p1-handoff.v1',draft,p0:source,entries,approval,stop},null,2),{flag:'wx'});
   delivery={...delivery,next_action:'review',p1_handoff};
   if (interrupted) throw Object.assign(interrupted,{delivery});
   return delivery;

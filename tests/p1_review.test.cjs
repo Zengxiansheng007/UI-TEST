@@ -46,7 +46,7 @@ test('reorder adjacent references against one P0 chronology and correct only the
 test('confirmed text and actual mismatch survive a proposal to change the expected result',async t=>{
  const {page,root,p0,calls}=await fixture(t);
  const draft={id:'P1',version:'1',status:'complete',steps:[step('new','#past')]};
- const {p1_handoff}=await runP1Exploration({outputRoot:root,runId:'failed',p0,draft,page});
+ const {p1_handoff}=await runP1Exploration({outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['new'],runId:'failed',p0,draft,page});
  const result=await reviewP1({p1_handoff,edits:[{step_id:'new',field:'expected_result',before:'date appears',after:'invalid'}]});
  assert.equal(result.draft.steps[0].expected_result,'date appears');assert.equal(result.conflicts[0].actual,'invalid');assert.equal(result.conflicts[0].ref.step_id,'new');assert.equal(result.conflicts[0].proposed,'invalid');assert.equal(result.next_action,'ask-user');assert.equal(calls.length,2);
 });
@@ -78,7 +78,7 @@ test('timeout and dependent unexecuted gap stay unresolved without replaying eit
  const {root,page,p0,calls}=await fixture(t);
  page.locator=()=>({click:async()=>{calls.push('#blocked');throw Object.assign(Error('timed out'),{name:'TimeoutError'});}});
  const draft={id:'P1',version:'1',status:'complete',steps:[step('reference'),step('blocked','#blocked'),{...step('unreached','#later'),requires:['blocked']}]};
- const {p1_handoff}=await runP1Exploration({outputRoot:root,runId:'blocked',p0,draft,page});
+ const {p1_handoff}=await runP1Exploration({outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['blocked', 'unreached'],runId:'blocked',p0,draft,page});
  const r=await reviewP1({p1_handoff});
  assert.deepEqual(r.unresolved.map(g=>g.step_id),['blocked','unreached']);assert.equal(r.unresolved[0].ref.step_id,'blocked');assert.equal(r.unresolved[1].ref,null);
  assert.equal(r.next_action,'ask-user');assert.equal(calls.length,2);assert.deepEqual(r.questions,[]);

@@ -6,6 +6,8 @@ Track safety and governance changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
+
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
@@ -96,3 +98,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: The main handoff and independent plan share this adapter and receipt.
 - Validation: Local synthetic checks. Browser results are tracked by the integration owner.
 - Detail record: [CR-20261212-201](../entries/2026/2026-12/CR-20261212-201-parent-actions.md)
+
+### CR-20261212-103 - P1 approved actions
+
+- Section changed: safety-and-governance
+- Before: All gaps and prerequisites were implicitly selected.
+- After: Execute only approved gaps and necessary arrivals, preserving the full draft.
+- Why: UI-TEST #103 C04, C10.
+- Impact: New P1 requests and review handoffs.
+- Validation: tests/p1_approval.test.cjs, see ticket receipt.
+- Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)

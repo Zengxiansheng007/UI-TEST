@@ -236,7 +236,19 @@ function validateDraft(draft) {
     const {control, visible} = chrome?.verify ?? {};
     const controlKeys = control && ['label', 'value'].filter(key => Object.hasOwn(control, key));
     const native = chrome?.action === 'select';
-    if (!text(scope) || !['read', 'fill', 'select', 'click'].includes(chrome?.action) ||
+    const compound = chrome?.target?.strategy === 'query' || chrome?.from_step !== undefined ||
+      chrome?.verify?.dialog !== undefined || chrome?.allowed_actions !== undefined;
+    if (compound) {
+      const query = chrome.target?.strategy === 'query';
+      const sequence = query ? ['fill','check','click','wait'] : ['click','inspect'];
+      const key = query ? 'query' : 'dialog';
+      if (!text(scope) || chrome.action !== 'click' || chrome.risk_level !== 'r2-ui-write-test' ||
+          chrome.max_actions !== 1 || !equal(chrome.allowed_actions, sequence) ||
+          !equal(Object.keys(chrome.verify ?? {}), [key]) || !text(chrome.verify[key]?.text) ||
+          (query ? chrome.from_step !== undefined : !prior.has(chrome.from_step) ||
+            !step.requires?.includes(chrome.from_step)))
+        throw Error('Invalid original compound P1 action or approval: ' + step.step_id);
+    } else if (!text(scope) || !['read', 'fill', 'select', 'click'].includes(chrome?.action) ||
         (native && (chrome.target?.heading !== scope || !text(chrome.value) ||
           typeof control?.value !== 'string' || control.selector !== undefined || visible || chrome.verify.response)) ||
         !(controlKeys?.length || visible) ||
@@ -254,6 +266,52 @@ function validateDraft(draft) {
   }
 }
 
+// A coverage gap is not permission to recreate the state of a previous submission.
+function unsafeStep(steps, selected, context) {
+  const required = new Set(steps.filter(s=>selected.has(s.step_id)).flatMap(s=>s.requires ?? []));
+  for (const step of steps) {
+    if (!selected.has(step.step_id)) continue;
+    const action = step.chrome ?? step;
+    const click = action.action === 'click' || ['aiTap','click'].includes(action.operation);
+    const query = action.target?.strategy === 'query';
+    const prior = context.row?.steps?.filter(old => {
+      const original = context.plan.find(s=>s.step_id===old.step_id);
+      return old.step_id === step.step_id || old.action === step.action ||
+        (text(step.business_object) && original?.business_object === step.business_object);
+    }) ?? [];
+    const dispatched = prior.some(old => ['unknown','outcome-unknown'].includes(old.status) ||
+      (old.risk_level === 'r2-ui-write-test' || context.plan.some(s=>s.step_id===old.step_id &&
+        s.risk_level === 'r2-ui-write-test')) && (old.status === 'passed' || old.action_receipt_ref) && !query ||
+      ['write_succeeded_verified','write_outcome_unknown'].includes(old.write_state) ||
+      (click && old.operation !== 'read' && (old.status === 'passed' || old.action_receipt_ref) &&
+        !query && action.phase !== 'preparation' && action.risk_level !== 'r0-read-only'));
+    if (dispatched || required.has(step.step_id) && !query &&
+        (action.risk_level === 'r2-ui-write-test' || click && action.phase !== 'preparation' &&
+          !['r0-read-only','r1-read-only-authenticated'].includes(action.risk_level)))
+      return {step_id:step.step_id, reason:'prior-write-or-unsafe-arrival'};
+  }
+}
+
+// An approved gap never confers permission to replay an earlier step.
+function selectApproved(steps, entries, ids, approvalRef) {
+  if (ids === undefined) ids = [];
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
+      ids.some(id => !steps.some(s => s.step_id === id)) || (ids.length && !text(approvalRef)))
+    throw Error('Expected distinct approved P1 steps and an approval reference');
+  const approved = new Set(ids);
+  const selected = new Set(entries.filter(e => e.classification !== 'reference' &&
+    approved.has(e.step_id)).map(e => e.step_id));
+  for (const step of [...steps].reverse()) {
+    if (!selected.has(step.step_id)) continue;
+    for (const id of step.requires ?? []) {
+      if (!approved.has(id)) throw Error('P1 prerequisite not approved: ' + id);
+      selected.add(id);
+    }
+  }
+  if (selected.size !== approved.size) throw Error('Unnecessary reference in approved P1 actions');
+  return selected;
+}
+
 function handoffPath(directory) {
   return path.join(directory, 'p1-handoff.json');
 }
@@ -261,7 +319,8 @@ function handoffPath(directory) {
 function deliver(directory, selection, originals = {}) {
   const target = handoffPath(directory);
   const {draft, p0, entries} = selection;
-  const handoff = {schema: 'ui-test.p1-handoff.v1', draft, p0, entries, execution_method: CHROME};
+  const handoff = {schema: 'ui-test.p1-handoff.v1', draft, p0, entries, ...(selection.approval && {approval:selection.approval}),
+    ...(selection.stop && {stop:selection.stop}), execution_method: CHROME};
   if (!fs.existsSync(target)) write(target, handoff);
   else if (!equal(read(target), handoff)) throw new Error('P1 handoff already contains a different delivery');
   return {...originals, next_action: 'review', p1_handoff: target, execution_method: CHROME};
@@ -270,7 +329,7 @@ function deliver(directory, selection, originals = {}) {
 function prepare(project, request, approvedSha256) {
   const bytes = fs.readFileSync(request);
   if (hash(bytes) !== approvedSha256) throw new Error('P1 input differs from the reviewed request');
-  const {draft, p0, compare_only, review_only, run_id, branch_id, attempt_ref, target_url, approval_ref} = JSON.parse(bytes);
+  const {draft, p0, compare_only, review_only, approved_step_ids, run_id, branch_id, attempt_ref, target_url, approval_ref} = JSON.parse(bytes);
   if (draft?.status !== 'complete' || !safeId(draft.id) || !text(draft.version) || !safeId(p0?.id) ||
       ![run_id, branch_id, attempt_ref].every(safeId) || !text(approval_ref)) {
     throw new Error('Supply the completed, versioned P1 draft, written P0 and approved round identity');
@@ -287,10 +346,9 @@ function prepare(project, request, approvedSha256) {
   const entries = draft.steps.map(step => classify(step,p0,context,(selected,observed) =>
     route === CHROME ? provenChrome(step,selected,observed,row,observations) : proven(step,selected,observed)));
   if (compare_only === true) return {entries,next_action:'compare'};
-  const selected = new Set(entries.filter(entry => entry.classification !== 'reference').map(entry => entry.step_id));
-  for (const step of [...draft.steps].reverse()) {
-    if (selected.has(step.step_id)) for (const dependency of step.requires ?? []) selected.add(dependency);
-  }
+  const selected = selectApproved(draft.steps, entries, review_only ? [] : approved_step_ids, approval_ref);
+  const stop = unsafeStep(draft.steps,selected,context);
+  const approval = {approval_ref, step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
 
   const root = fs.realpathSync(project);
   const reviews = path.join(root, 'P1评审');
@@ -299,8 +357,8 @@ function prepare(project, request, approvedSha256) {
   const directory = path.join(reviews, run_id);
   fs.mkdirSync(directory);
   const source = {id: p0.id, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations: observations ?? null};
-  const selection = {draft, p0: source, entries};
-  if (review_only || !selected.size) return deliver(directory, selection);
+  const selection = {draft, p0: source, entries, approval, stop};
+  if (stop || review_only || !selected.size) return deliver(directory, selection);
 
   const steps = draft.steps.filter(step => selected.has(step.step_id)).map(step =>
     ({...step.chrome, step_id: step.step_id, condition: step.condition, business_object: step.business_object,
@@ -354,7 +412,7 @@ function finish(project, reviewId, deliveryFilename) {
   for (const entry of selection.entries) {
     const actual = row.steps.find(step => step.step_id === entry.step_id);
     if (!actual) continue;
-    if (actual.action_actor === 'chrome-devtools-mcp') entry.execution = entry.classification === 'reference' ? 'arrival' : 'gap';
+    if (actual.action_actor === 'chrome-devtools-mcp' || actual.subactions?.some(s=>s.dispatched)) entry.execution = entry.classification === 'reference' ? 'arrival' : 'gap';
     entry.current_ref = evidenceRef(observations, row, entry.step_id, currentDigest);
     entry.status = actual.status;
   }
