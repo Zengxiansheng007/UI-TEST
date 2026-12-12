@@ -10,9 +10,21 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | CR-20261212-097 | safety-and-governance | fixed | Frame-bound Chrome readback | applied |
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
 ## Detailed Records
+
+### CR-20261212-097 - Frame-bound Chrome readback
+
+- Section changed: safety-and-governance
+- Before: Top-level locators and snapshot matching could not isolate an embedded business document.
+- After: Bind the approved frame across the MCP snapshot, Playwright readback and natural response. Validate the evidence at publication.
+- Why: UI-TEST #97, C05 and C18.
+- Impact: Same-page observations in Chrome and the shared Midscene callback.
+- Validation: Offline adapter, observer and receipt regressions. Host acceptance is tracked separately.
+- Detail record: [Frame-bound Chrome readback](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 
 - [CR-20261209-925 · Chrome approved page and evidence capture scope](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 
@@ -36,3 +48,5 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
 - Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
 - Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
+- [CR-20261212-097 · C05 review repair](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6) verifies the live child and snapshot document before UID dispatch.

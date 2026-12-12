@@ -3,9 +3,41 @@ const {writeFile} = require('node:fs/promises');
 
 const {resolveSelection,assessSelection} = require('./native_selection.cjs');
 
-function findTarget(snapshot, target) {
-  const matches = [];
+function scopedLines(snapshot, frame) {
+  const lines = [];
+  const stack = [];
+  let names = 0, documents = 0, roots = 0;
   for (const line of snapshot.split('\n')) {
+    const node = /^(\s*)uid=\S+ (\S+)/.exec(line);
+    if (!node) continue;
+    const depth = node[1].length;
+    while (depth <= stack.at(-1)?.depth) stack.pop();
+    const attributes = line.slice(node[0].length).trimStart();
+    if (node[2] === 'Iframe') {
+      // An accessibility name may come from aria-label instead of the DOM title.
+      const named = frame && attributes.startsWith(JSON.stringify(frame.title));
+      if (named) names++;
+      stack.push({depth,iframe:true,named});
+      continue;
+    }
+    if (frame && node[2] === 'RootWebArea') {
+      const owner = stack.at(-1);
+      const url = /^"(?:[^"\\]|\\.)*"\s+(?:focused\s+)?url=("(?:[^"\\]|\\.)*")(?:\s|$)/.exec(attributes)?.[1];
+      const sameURL = owner?.iframe && url === JSON.stringify(frame.url);
+      if (sameURL) documents++;
+      if (owner?.named) roots++;
+      stack.push({depth,active:owner?.named && sameURL});
+      continue;
+    }
+    if (frame ? stack.at(-1)?.active : !stack.length) lines.push(line);
+  }
+  if (frame && (names !== 1 || documents !== 1 || roots !== 1)) return [];
+  return lines;
+}
+
+function findTarget(snapshot, target, frame) {
+  const matches = [];
+  for (const line of scopedLines(snapshot,frame)) {
     const match = /^\s*uid=(\S+) ([\w-]+) "((?:[^"\\]|\\.)*)"(?:\s|$)/.exec(line);
     if (match?.[2] === target.role && match[3].replace(/\\(["\\])/g,'$1') === target.name) {
       matches.push({uid:match[1],snapshot_excerpt:match[0].trim()});
@@ -69,6 +101,7 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   if (missing) return stop('blocked',`宿主未提供 ${missing}`);
   const args = {pageId};
   try {
+    if (step.verify.frame) bound = await bound.forFrame(step.verify.frame);
     if (step.verify.visible?.before_text !== undefined) row.before_readback = await bound.assertBefore(step.verify.visible);
     if (step.action === 'select') {
       await bound.assertCurrent();
@@ -108,10 +141,10 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       row.locator = {strategy:'viewport',pageId,x,y,image_x:point.x,image_y:point.y,device_pixel_ratio:viewport.dpr,
         viewport_image:source.image,viewport_receipt_ref:source.receipt};
     } else {
-      if (step.action === 'read') armed = await bound.begin(step.verify);
       await bound.assertCurrent();
       if (!await bound.assertTarget(step.target)) return stop('blocked','确认范围内没有唯一的可见业务目标');
-      const scoped = capabilities.get('take_snapshot').inputSchema?.properties?.selector;
+      const scoped = !bound.frame && capabilities.get('take_snapshot').inputSchema?.properties?.selector;
+      if (step.action === 'read') armed = await bound.begin(step.verify);
       const snapshot = await call('take_snapshot',{pageId,...(scoped && {selector:step.target.selector})});
       if (snapshot?.error || !snapshot?.ref || typeof snapshot.text !== 'string') {
         return stop('blocked','当前控件快照不可用');
@@ -120,18 +153,19 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
         row.action_tool = action;
         row.action_receipt_ref = snapshot.ref;
       }
-      const selected = findTarget(snapshot.text,step.target);
+      const selected = findTarget(snapshot.text,step.target,bound.frame);
       if (!selected) return stop(step.action === 'read' ? 'failed' : 'blocked','当前快照没有唯一的业务目标');
-      row.locator = {strategy:'snapshot',pageId,selector:step.target.selector,...selected,snapshot_receipt_ref:snapshot.ref};
+      row.locator = {strategy:'snapshot',pageId,selector:step.target.selector,...(bound.frame && {frame:bound.frame}),...selected,snapshot_receipt_ref:snapshot.ref};
       args.uid = selected.uid;
       if (step.action === 'fill') args.value = step.value;
     }
-    armed ??= await bound.begin(step.verify);
     await bound.assertCurrent();
     if (viewport && JSON.stringify(viewport) !== JSON.stringify(await bound.viewport())) {
       return stop('blocked','视口在定位后变化，原图坐标已失效');
     }
-  } catch {
+    armed ??= await bound.begin(step.verify);
+  } catch (error) {
+    if (error.message === 'E_CHROME_FRAME_IDENTITY') return stop('blocked','未能确认本步唯一的目标框架及文档');
     return stop('blocked','执行前无法确认当前目标、视口或核验订阅');
   }
 

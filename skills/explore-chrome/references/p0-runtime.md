@@ -34,6 +34,29 @@ Inspect `selection_result` for independently read selected text and value, and `
 - Save the original authorized viewport from `take_screenshot` in the reserved run folder. If MCP cannot write the path, use a host-provided local copy of the tool's image if available. Keep the original failure and record the missing reason if no original can be saved. Preserve the readback's separate page and interface assertions.
 
 
+## Same-document evidence
+
+For an embedded target, use the step adapter with a snapshot target and add `verify.frame`. Use the visible iframe owner's unique selector, title and exact approved URL. A supplied `timeOrigin` must also match. Playwright records the observed document identity and rechecks the same frame before dispatch and after readback. Require exactly one live child with the approved URL, including hidden peers. In the full MCP snapshot require a unique Iframe name matching the title and one nested RootWebArea with the approved URL. Stop if the name and document identify different subtrees or the root is missing or ambiguous. Never substitute a same-name field from another frame or infer the available options of an unopened field.
+
+For navigation, declare the next required control or visible region. For a fresh query, check both the actual filter and result identifying that object. For example, the following synthetic step expects a new result for T-02.
+
+```json
+{
+  "frame": {"selector":"#frame","title":"Task panel","url":"http://127.0.0.1:8442/panel"},
+  "control": {"selector":"#filter","label":"Task ID","value":"T-02"},
+  "visible": {"selector":"#result","text":"T-02 ready","require_change":true,"timeoutMs":3000},
+  "response": {
+    "origin":"http://127.0.0.1:8442","pathname":"/query","method":"POST","timeoutMs":3000,
+    "object":{"source":"json","key":"id","value":"T-02"},
+    "business":{"key":"accepted","value":true}
+  }
+}
+```
+
+Use `visible.require_change` when the case needs fresh evidence. The baseline records the visible text or the absence of a visible result. An uncertain baseline blocks dispatch. A result identical to the old text cannot prove change. Supply `before_text` to additionally require a specific prior value. A generic toast alone cannot identify a query or write.
+
+The response window starts before the single action. It stays open until its original deadline even after a successful response, to detect duplicate matches. The default is 3000 ms. Use only an attributable signature. Exclude background traffic, other objects, redirected requests, responses to earlier requests and other frames. Record uncertainty when the signature cannot distinguish a background operation. Stop on ambiguous or missing evidence. Never retry to obtain a result. The observer records `timing.started_at` and elapsed milliseconds for the tool return, UI check, matched request and readable response where available. Inspect `document`, `frame`, `page_result.baseline`, `interface_result.matches` and the separate assertion outcomes in the step record.
+
 ## Local Chrome step adapter
 
 For a step that supplies an approved `target`, import `runChromeStep` from `scripts/chrome_step.cjs`. Pass the bound Playwright document, the approved step, the actual MCP tool list, the serial local MCP bridge `call(name, args)` and the reserved output directory. Return `{ref,text,error}` from the bridge, with the original PNG in `image` as a Buffer for a screenshot. The reference identifies the actual host call. Keep raw tool output under the current data authorization.

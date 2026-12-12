@@ -5,6 +5,28 @@ async function documentIdentity(page) {
   return page.evaluate(() => ({url:location.href,timeOrigin:performance.timeOrigin}));
 }
 
+async function childDocument(page, spec) {
+  if (!spec?.selector || !spec.title || !spec.url) throw new Error('E_CHROME_FRAME_IDENTITY');
+  const owner = page.locator(spec.selector);
+  if (await owner.count() !== 1 || !await owner.isVisible() ||
+      await owner.getAttribute('title',{timeout:1500}) !== spec.title)
+    throw new Error('E_CHROME_FRAME_IDENTITY');
+  const handle = await owner.elementHandle({timeout:1500});
+  try {
+    const scope = await handle.contentFrame();
+    if (!scope) throw new Error('E_CHROME_FRAME_IDENTITY');
+    // The snapshot can omit a hidden peer. Require the bound document to be
+    // the only child with this URL even when the snapshot shows a single match.
+    const peers = page.frames().filter(item => item !== page.mainFrame() && item.url() === spec.url);
+    if (peers.length !== 1 || peers[0] !== scope) throw new Error('E_CHROME_FRAME_IDENTITY');
+    const identity = await documentIdentity(scope);
+    if (identity.url !== spec.url || !Number.isFinite(identity.timeOrigin) ||
+        spec.timeOrigin !== undefined && spec.timeOrigin !== identity.timeOrigin)
+      throw new Error('E_CHROME_FRAME_IDENTITY');
+    return {scope,frame:{selector:spec.selector,title:spec.title,...identity}};
+  } finally { await handle.dispose(); }
+}
+
 async function bindChromePage(browser, selected, observeStep) {
   if (!Number.isInteger(selected.pageId) || selected.pageId < 0 ||
       !Number.isFinite(selected.timeOrigin) || typeof selected.url !== 'string' || typeof observeStep !== 'function')
@@ -36,7 +58,7 @@ async function bindChromePage(browser, selected, observeStep) {
   const binding = {...selected,targetId};
   let document = {url:binding.url,timeOrigin:binding.timeOrigin};
   const approvedOrigin = new URL(binding.url).origin;
-  const assertCurrent = async ({afterAction=false}={}) => {
+  const checkPage = async ({afterAction=false}={}) => {
     const target = await targetInfo();
     if (target?.type !== 'page' || target.targetId !== targetId) throw new Error('E_CHROME_PAGE_CHANGED');
     const current = await documentIdentity(page);
@@ -45,69 +67,85 @@ async function bindChromePage(browser, selected, observeStep) {
       throw new Error('E_CHROME_PAGE_CHANGED');
     document = current;
   };
-  await assertCurrent();
-  return {
-    binding,
-    assertCurrent,
-    async selectionCandidates({target,value}) {
-      await assertCurrent();
-      return page.evaluate(inspectSelections,{target,value});
-    },
-    async assertTarget({selector,role,name}) {
-      await assertCurrent();
-      const scoped = page.locator(selector).and(page.getByRole(role,{name,exact:true}));
-      return await scoped.count() === 1 && await scoped.isVisible();
-    },
-    async assertBefore({selector,before_text}) {
-      await assertCurrent();
-      const target = page.locator(selector);
-      if (await target.count() !== 1 || !await target.isVisible() ||
-          (await target.innerText({timeout:1500})).trim() !== before_text) {
-        throw new Error('E_CHROME_PRECONDITION');
-      }
-      return {selector,actual:before_text,verification_actor:'playwright'};
-    },
-    async viewport() {
-      await assertCurrent();
-      return page.evaluate(() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
-        scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scrollX,scrollY}));
-    },
-    async begin(spec) {
-      await assertCurrent();
-      let finishAction, cancelAction;
-      const action = new Promise((resolve,reject) => {
-        finishAction = resolve;
-        cancelAction = reject;
-      });
-      let observation;
-      await new Promise((armed, failed) => {
-        observation = observeStep(page,spec,() => {
-          armed();
-          return action;
+  await checkPage();
+  async function forFrame(spec) {
+    await checkPage();
+    return verifier(await childDocument(page,spec));
+  }
+  return verifier({scope:page});
+
+  function verifier({scope,frame}) {
+    const assertCurrent = async options => {
+      await checkPage(frame ? {} : options);
+      if (frame && (await childDocument(page,frame)).scope !== scope) throw new Error('E_CHROME_FRAME_IDENTITY');
+    };
+    return {
+      binding,frame,forFrame,assertCurrent,
+      async selectionCandidates({target,value}) {
+        await assertCurrent();
+        return scope.evaluate(inspectSelections,{target,value});
+      },
+      async assertTarget({selector,role,name}) {
+        await assertCurrent();
+        const scoped = scope.locator(selector).and(scope.getByRole(role,{name,exact:true}));
+        return await scoped.count() === 1 && await scoped.isVisible();
+      },
+      async assertBefore({selector,before_text}) {
+        await assertCurrent();
+        const target = scope.locator(selector);
+        if (await target.count() !== 1 || !await target.isVisible() ||
+            (await target.innerText({timeout:1500})).trim() !== before_text) {
+          throw new Error('E_CHROME_PRECONDITION');
+        }
+        return {selector,actual:before_text,verification_actor:'playwright'};
+      },
+      async viewport() {
+        await assertCurrent();
+        return page.evaluate(() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+          scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scrollX,scrollY}));
+      },
+      async begin(spec) {
+        if (spec.frame && !frame) return (await forFrame(spec.frame)).begin(spec);
+        if (frame && (!spec.frame || Object.keys(spec.frame).some(key => spec.frame[key] !== frame[key])))
+          throw new Error('E_CHROME_FRAME_IDENTITY');
+        await assertCurrent();
+        const before = document;
+        let finishAction, cancelAction;
+        const action = new Promise((resolve,reject) => {
+          finishAction = resolve;
+          cancelAction = reject;
         });
-        observation.then(() => failed(new Error('E_CHROME_OBSERVATION_NOT_ARMED')),failed);
-      });
-      return {
-        async finish() {
-          try {
-            await assertCurrent({afterAction:true});
-          } catch (error) {
-            cancelAction(error);
+        let observation;
+        await new Promise((armed, failed) => {
+          observation = observeStep(page,spec,() => {
+            armed();
+            return action;
+          },{scope});
+          observation.then(() => failed(new Error('E_CHROME_OBSERVATION_NOT_ARMED')),failed);
+        });
+        return {
+          async finish() {
+            const returnedAt = performance.now();
+            try {
+              await assertCurrent({afterAction:true});
+            } catch (error) {
+              cancelAction(error);
+              await observation.catch(() => {});
+              throw error;
+            }
+            finishAction({returnedAt});
+            const result = await observation;
+            await assertCurrent();
+            return {...result,binding,document:{before,after:document},...(frame && {frame})};
+          },
+          async cancel() {
+            cancelAction(new Error('E_CHROME_ACTION_UNCONFIRMED'));
             await observation.catch(() => {});
-            throw error;
-          }
-          finishAction();
-          const result = await observation;
-          await assertCurrent();
-          return {...result,binding};
-        },
-        async cancel() {
-          cancelAction(new Error('E_CHROME_ACTION_UNCONFIRMED'));
-          await observation.catch(() => {});
-        },
-      };
-    },
-  };
+          },
+        };
+      },
+    };
+  }
 }
 
 module.exports = {bindChromePage};

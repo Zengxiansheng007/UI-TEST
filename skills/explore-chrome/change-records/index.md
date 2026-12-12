@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-097 · Frame-bound Chrome readback](entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 - [CR-20261212-096 · Native selection by heading](entries/2026/2026-12/CR-20261212-096-native-selection.md)
 
 - [CR-20261209-925 · Chrome archives, page identity and same-tab evidence](entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
@@ -23,3 +25,5 @@
 
 - Live capture availability depends on the current browser host and approved viewport data.
 - See the individual detail records for validation limits.
+
+- [CR-20261212-097 · C05 review repair](entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6)
