@@ -14,6 +14,10 @@ async function sample(scenario) {
   };
   if (scenario === 'early') plan.stopped_before = 'title';
   if (scenario === 'stop' || scenario === 'stop-pass') plan.stopped_before = 'details';
+  if (scenario.startsWith('view-')) {
+    plan.steps[1].presentation={readable:true,stored:{selector:'#original',value:'Expected format'},
+      selection:{selector:'#channel',label:'Inbox',value:'station'}};
+  }
   const actions = [];
   let checks = 0;
   const bound = {
@@ -23,10 +27,17 @@ async function sample(scenario) {
       if (scenario==='lost' && ++checks===5) throw new Error('E_CHROME_PRECONDITION');
       return {selector,actual:before_text,verification_actor:'playwright'};
     },
+    async presentation(visible,request) {
+      const mode=scenario.slice(5);
+      return {selector:visible.selector,text:'Expected format',at_ms:11,rectangles:2,
+        obscured:+(mode==='cover'),transparent:+(mode==='transparent'),clipped:+(mode==='clip'),
+        stored:{selector:'#original',value:mode==='storage'?'other':'Expected format'},
+        selection:{selector:'#channel',label:'Inbox',value:mode==='code'?'broadcast':'station'}};
+    },
     async begin({visible:{selector,text}}) {
       return {
         async cancel(){},async finish() {
-          const fail = scenario==='end' ? selector==='#details' : !['pass','stop-pass'].includes(scenario) && selector==='#format';
+          const fail = scenario==='end' ? selector==='#details' : !scenario.startsWith('view-') && !['pass','stop-pass'].includes(scenario) && selector==='#format';
           const actual = fail ? 'Actual '+selector : text;
           const status = fail ? 'failed' : 'passed';
           const page_result = {selector,status,actual,...(fail && {cause:'mismatch',expected:text})};

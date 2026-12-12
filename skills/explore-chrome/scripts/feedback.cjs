@@ -5,11 +5,22 @@
 function monitor(channels) {
   const started_ms=performance.now();
   let next=0, previous=new Map(), closed=false, wake;
-  const baseline=[], events=[], ids=new WeakMap();
+  const baseline=[], events=[], ids=new WeakMap(), limits=new Set();
+  const frames=new WeakSet();
   function scan(initial=false) {
     if (closed) return;
     const at_ms=performance.now();
     const current=new Map();
+    // No descendant document is searched. Record only the surface type.
+    for (const el of document.querySelectorAll('iframe,canvas')) {
+      if (!el.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
+      if (el.localName==='canvas') limits.add('canvas');
+      else {
+        if (!initial && !frames.has(el)) limits.add('dynamic-frame');
+        frames.add(el);
+        limits.add(el.contentDocument ? 'frame' : 'cross-origin-frame');
+      }
+    }
     for (const [channel,rule] of channels.entries()) {
       for (const node of document.querySelectorAll(rule.selector)) {
         if (current.has(node)) continue; // One node matching multiple channels.
@@ -56,7 +67,7 @@ function monitor(channels) {
         for (const name of transitions) document.removeEventListener(name,refresh,true);
         wake?.();
       }
-      const result={ended_ms:performance.now()};
+      const result={ended_ms:performance.now(),limits:[...limits]};
       if (selector) {
         try {
           const targets=document.querySelectorAll(selector);
@@ -76,12 +87,27 @@ const defaults=[
   ['notification','.notification,[role="status"]'],['modal','dialog,[role="dialog"],[role="alertdialog"]']
 ].map(([kind,selector])=>({kind,selector,severity:'unknown'}));
 
-async function watchFeedback(scope,binding,document,frame,step) {
+async function watchFeedback(scope,binding,document,frame,step,page) {
   const channels=step.feedback?.channels ?? defaults;
   const data={binding,document,frame:frame??null,step_id:step.step_id,channels,baseline:[],events:[],actions:[],
     coverage:{started_ms:null,ended_ms:null}};
   const coverage=data.coverage;
   const gap=()=>{coverage.gap='同页提示监听不可用或原文档已离开，不能证明全程无错';};
+  const limits=new Set();
+  const popup=()=>limits.add('popup');
+  const detached=child=>{
+    if (child===scope || child.parentFrame?.()===scope || scope===page) limits.add('detached-frame');
+  };
+  const navigated=child=>{
+    if (child===scope || child===page.mainFrame?.()) limits.add('document');
+  };
+  const events=[['popup',popup],['framedetached',detached],['framenavigated',navigated]];
+  const listen=page?.on && page?.off;
+  if (listen) for (const [name,listener] of events) page.on(name,listener);
+  const endSurfaces=()=>{
+    if (listen) for (const [name,listener] of events) page.off(name,listener);
+    if (limits.size) coverage.limits=[...limits];
+  };
   let handle,drain;
   try {
     handle=await scope.evaluateHandle(monitor,channels);
@@ -103,20 +129,32 @@ async function watchFeedback(scope,binding,document,frame,step) {
       try {
         const at_ms=await handle.evaluate(m=>m.mark());
         if (tool==='take_screenshot') data.image_ms=at_ms;
+        else if (tool==='image_received') data.image_end_ms=at_ms;
         else data.actions.push({tool,at_ms});
       } catch { gap(); }
+    },
+    interrupt(closed) {
+      coverage.gap='原生弹框阻塞页面，网页提示观察提前结束';
+      // Host listeners can be removed immediately even while a native
+      // prompt blocks the renderer. Keep only the original close observer.
+      endSurfaces();
+      const partial=structuredClone(data);
+      void closed.then(()=>this.close());
+      return partial;
     },
     async close() {
       if (handle) {
         try {
           const end=await handle.evaluate((m,selector)=>m.stop(selector),step.verify.visible?.selector);
           coverage.ended_ms=end.ended_ms;
+          for (const limit of end.limits) limits.add(limit);
           if (end.status_target) data.status_target=end.status_target;
           await drain;
         }
         catch { gap(); }
         finally { await handle.dispose().catch(gap); }
       }
+      endSurfaces();
       return data;
     }
   };

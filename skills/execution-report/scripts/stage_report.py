@@ -101,6 +101,26 @@ def chrome_facts(step, review=None):
     """Use sealed case observations only. Raw network records stay in the index."""
     if step.get("operation") == "read":
         yield "操作类型", "只读观察" if recorded_action(step) else "只读，未执行"
+    if step.get("navigation_recovery"):
+        rule = step["navigation_recovery"]
+        yield "只读恢复", f'首次步骤 {rule["from_step"]} · 对象 {rule["object"]["text"]} · 原计划限一次'
+    display = step.get("presentation")
+    if display:
+        def value(raw):
+            return json.dumps(raw, ensure_ascii=False).replace(" ", "␠")
+        yield "可读性", {True: "采样未见遮挡、透明或截断", False: "不可完整阅读", None: "证据不足"}[step["readable"]]
+        yield "原文格式", "相符" if step["displayed_as_expected"] else "不符"
+        yield "展示值（␠ 为空格）", value(display["text"])
+        yield "画面采样", (f'{display["at_ms"]} ms · {display["rectangles"]} 个文字区域 · '
+                        f'透明 {display["transparent"]} · 遮挡 {display["obscured"]} · 截断 {display["clipped"]}')
+        for key, title in (("stored", "保存内容"), ("selection", "下拉文案和编码")):
+            if key in display:
+                for field in ("label", "value"):
+                    if field in display[key]:
+                        verdict = ("缺证" if display[key][field] is None else "相符"
+                                   if step["presentation_expected"][key][field] == display[key][field] else "不符")
+                        yield title, (f'{verdict} · {field} · 应为 {value(step["presentation_expected"][key][field])} · '
+                                      f'实为 {value(display[key][field])}')
     feedback = step.get("feedback")
     if feedback:
         coverage = feedback["coverage"]
@@ -109,6 +129,8 @@ def chrome_facts(step, review=None):
         yield "网页提示观察", (f'页面 {feedback["binding"]["pageId"]} · {frame} · 文档 {document["timeOrigin"]} · '
                              f'{coverage["started_ms"]} 至 {coverage["ended_ms"]} ms · '
                              + ("要求无报错" if feedback["expectation"] == "no-error" else "观察额外提示"))
+        if "image_end_ms" in feedback:
+            yield "取图返回", f'{feedback["image_end_ms"]} ms · 以原图可见内容为准'
         yield "结束方式", {"complete": "已收尾", "cancelled": "取消或异常结束", "timeout": "回读超时"}[coverage["termination"]]
         for action in feedback["actions"]:
             yield "提示观察期间的动作", f'{action["tool"]} · {action["at_ms"]} ms'
@@ -123,6 +145,8 @@ def chrome_facts(step, review=None):
     for item in step.get("findings", []):
         label = {"pending": "待确认", "failed": "明确失败", "insufficient": "证据不足", "note": "附注"}
         parts = [item["impact"], item["recommendation"], item.get("image_missing_reason")]
+        if item.get("image_receipt_ref"):
+            parts.append("提示持续期间取图 " + item["image_receipt_ref"])
         if "duration_ms" in item:
             parts.append(f'可证实持续 {item["duration_ms"]} ms')
         parts.append(item["occurrence_id"])
@@ -355,7 +379,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder, stage_folder)
     title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
              "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage]
-    contents, sections, diagnostics = [], [], []
+    contents, sections, diagnostics, gaps = [], [], [], []
     for index, case in enumerate(cases, 1):
         label = escaped(case.get("case_id") or case["node_id"])
         if case.get("branch_id") and case["branch_id"] != case.get("case_id"):
@@ -366,6 +390,18 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
                                                 chrome=stage == "explore-chrome", review=anomaly_review)
+            if stage == "explore-chrome" and step.get("feedback"):
+                data = step["feedback"]
+                cov = data["coverage"]
+                if cov.get("gap") or cov.get("limits"):
+                    duration = (f'{cov["started_ms"]} 至 {cov["ended_ms"]} ms' if cov["ended_ms"] is not None
+                                else f'自 {cov["started_ms"]} ms 起，结束时点未知' if cov["started_ms"] is not None
+                                else "本步全段未覆盖")
+                    detail = next((f for f in step.get("findings", []) if f["source"] == "网页提示观察"), None)
+                    if detail:
+                        gaps.append(f'<li><a href="#{anchor}-step-{position}">{label} · {escaped(step["step_id"])}</a>'
+                                    f' · 网页提示 · {duration} · {escaped(detail["impact"])} · '
+                                    f'{escaped(detail["recommendation"])}</li>')
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
@@ -404,6 +440,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         count_label = f"{count} 条用例 · {attempted} 次尝试"
     if summary:
         count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
+    limits = f'<section><h2>监测覆盖缺口 · {len(gaps)} 步</h2><ul>{"".join(gaps)}</ul></section>' if gaps else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     from .review_report import review_section
     return install_image_viewer(
@@ -412,7 +449,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         f'content="width=device-width, initial-scale=1"><title>{title}</title><style>{css}</style></head>'
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
         f'</header><nav aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol></nav>'
-        f'{review_section(anomaly_review, cases)}{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
+        f'{limits}{review_section(anomaly_review, cases)}{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
         f'</details>{footer}</main></body></html>')
 
 

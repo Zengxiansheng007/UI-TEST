@@ -6,6 +6,10 @@ Track references and assets changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
+- 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
+
 - 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
 
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
@@ -187,6 +191,16 @@ Track references and assets changes in `explore-chrome`.
 - Validation: T04 controlled write cases, HTML publication and package checks.
 - Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
 
+### CR-20261213-405 - Native dialogs
+
+- Section changed: references-and-assets, original Chrome step.
+- Before: Web feedback alone could not prove a native prompt's ownership.
+- After: Bind the native choice to the reserved plan and the triggering receipt.
+- Why: Prevent implicit choices and duplicate submissions.
+- Impact: Browser events, independent verification and publication retain different responsibilities.
+- Validation: Controlled action and publication tests, isolated synthetic Chrome check.
+- Detail record: [CR-20261213-405](../entries/2026/2026-12/CR-20261213-405-native-dialog.md)
+
 ### CR-20261213-407 - Verified writes
 
 - Section changed: references-and-assets
@@ -196,3 +210,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: Chrome reserved case execution and stage publication.
 - Validation: T07 adapter, evidence, publication and package checks.
 - Detail record: [Verified writes](../entries/2026/2026-12/CR-20261213-407-verified-write.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: references-and-assets
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)

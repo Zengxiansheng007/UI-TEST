@@ -4,6 +4,10 @@
 
 - [CR-20261213-410 · 批次统计兼容验证](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · 核对执行摘要的完整、通过、中断、未启动、待审组、发生数、已确认额外缺陷和写入未知。保持封存原件和正式执行条件不变。
 
+- [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.
+
+- [CR-20261213-405 · Native dialogs](entries/2026/2026-12/CR-20261213-405-native-dialog.md) · Bind each choice to the reserved original step.
+
 - [CR-20261213-407 · Verified writes](entries/2026/2026-12/CR-20261213-407-verified-write.md) · Recheck each approved effect and retain independent display failures.
 
 - [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Distinguish script and console observations, required detail results, missing proof and conflicting writes.

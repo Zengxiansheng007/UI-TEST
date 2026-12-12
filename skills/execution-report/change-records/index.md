@@ -4,6 +4,8 @@
 
 - [CR-20261213-410 · 混批首版与原步骤](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。
 
+- [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.
+
 - [CR-20261213-411 · 更新原阶段报告的复核结论](entries/2026/2026-12/CR-20261213-411-review-decisions.md) · 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
 
 - [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Show request timing, transport, receipt values and required checks on the original step.
