@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-410 · 批末复核交接](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。
+
 - [CR-20261212-408 · 受阻保留与独立换窗](entries/2026/2026-12/CR-20261212-408-independent-window.md)
 
 - [CR-20261212-102 · 未启动原因与阶段来源](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。

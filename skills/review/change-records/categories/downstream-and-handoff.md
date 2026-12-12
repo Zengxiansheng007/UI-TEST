@@ -6,6 +6,10 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | downstream-and-handoff | changed | 按获准目标判定写入未知 | validated |
+
 - [CR-20261212-113 · Row evidence review](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
@@ -23,6 +27,16 @@ Record changes to downstream-and-handoff.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-410 - 按获准目标判定写入未知
+
+- Section changed: downstream-and-handoff
+- Before: 首版缺少待审与风险汇总。
+- After: 独立核实发送或送达后，不因上一层受理未核单独新增写入未知。显式未知、必验项未知及同层冲突继续阻止通过。不要据此推定其他层成功。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
 
 ### CR-20261213-411 - 按组答复并保留改判历史
 

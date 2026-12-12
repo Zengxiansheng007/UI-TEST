@@ -40,3 +40,7 @@ Chrome 混批同时核对 cases 和 findings。未启动例只追查原因，核
 ## Validation
 
 Run the tests in this Skill's tests directory against the selected installation. Inspect source pointers, attempt identity and any missing-evidence reason in the returned JSON.
+
+### 按获准目标判定写入未知
+
+独立核实发送或送达后，不因上一层受理未核单独新增写入未知。显式未知、必验项未知及同层冲突继续阻止通过。不要据此推定其他层成功。 交付中断时仅核对本批原件后重发，禁止重新派发。

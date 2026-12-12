@@ -6,6 +6,10 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | downstream-and-handoff | changed | 批次统计兼容验证 | validated |
+
 - 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
 
 - 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
@@ -46,6 +50,16 @@ Record changes to downstream-and-handoff.
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
+
+### CR-20261213-410 - 批次统计兼容验证
+
+- Section changed: downstream-and-handoff
+- Before: 首版缺少待审与风险汇总。
+- After: 核对执行摘要的完整、通过、中断、未启动、待审组、发生数、已确认额外缺陷和写入未知。保持封存原件和正式执行条件不变。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
 
 ### CR-20261212-403 - Chrome transient feedback
 

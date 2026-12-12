@@ -6,6 +6,10 @@ Changes affecting core-skill-md.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 批末复核交接 | validated |
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
@@ -17,6 +21,16 @@ Changes affecting core-skill-md.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261213-410 - 批末复核交接
+
+- Section changed: core-skill-md
+- Before: 首版缺少待审与风险汇总。
+- After: Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
 
 - [CR-20261209-591](../entries/2026/2026-12/CR-20261209-591-p1-review-route.md) · Open and continue P1 review from the selected suite.
 

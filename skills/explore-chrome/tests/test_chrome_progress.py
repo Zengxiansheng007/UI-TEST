@@ -47,7 +47,10 @@ def test_report_counts_and_disposition(tmp_path, monkeypatch, scenario, complete
     delivery = chrome["seal"](suite, tmp_path, proof)
     html = Path(delivery["report_html"]).read_text(encoding="utf8")
     summary = json.loads(Path(delivery["execution_summary"]).read_bytes())
-    assert summary["summary"] == {"completed": complete, "passed": passed}
+    assert summary["summary"] == dict(completed=complete, passed=passed,
+                                      interrupted=int(not complete and scenario != "early"),
+                                      not_started=int(scenario == "early"), pending_groups=0,
+                                      pending_occurrences=0, confirmed_defects=0, unknown_writes=0)
     assert f"执行完整 {complete} · 最终通过 {passed}" in html
     if complete and not passed:
         assert "执行完整，存在失败" in html

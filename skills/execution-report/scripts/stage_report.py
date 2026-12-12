@@ -449,11 +449,12 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         f'content="width=device-width, initial-scale=1"><title>{title}</title><style>{css}</style></head>'
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
         f'</header><nav aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol></nav>'
-        f'{limits}{review_section(anomaly_review)}{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
+        f'{limits}{review_section(anomaly_review, cases)}{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
         f'</details>{footer}</main></body></html>')
 
 
-def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None):
+def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None,
+                         anomaly_review=None):
     """Call only after the stage adapter has checked source identity and finalized evidence."""
     from .generate_report import scan_sensitive
 
@@ -468,7 +469,8 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         source_root, original_folder = output.parent.parent, output
     images = DailyImages(report.parent, original_folder or source_root or output, output)
     html_document = render_stage_html(stage, run_id, cases, folder=report.parent, origin=origin, stage_folder=output,
-                                      source_root=source_root, images=images, original_folder=original_folder)
+                                      source_root=source_root, images=images, original_folder=original_folder,
+                                      anomaly_review=anomaly_review)
     local_io_path(output).mkdir(parents=True, exist_ok=True)
     if owner:
         import hashlib
@@ -489,7 +491,7 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         if path == index:
             payload["images"] = images.entries
         if path == summary and (progress := chrome_summary(stage, cases)):
-            payload["summary"] = progress
+            payload["summary"] = anomaly_review["summary"] if anomaly_review else progress
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     if owner:
