@@ -68,11 +68,12 @@ async function runChromeStep(options) {
 
 async function execute(options,context) {
   const {step,call}=options;
-  let monitor,row;
+  let monitor,row,endSignals;
   // One observation covers the parent step, including a compound fill and click.
   async function dispatch(bound,tool,args,armed) {
     monitor ??= await bound.watchFeedback?.(step);
     await monitor?.mark(tool);
+    endSignals ??= bound.beginSignals?.(step);
     armed?.markDispatched?.();
     return call(tool,args);
   }
@@ -84,6 +85,10 @@ async function execute(options,context) {
     row=await perform({...options,call:observedCall,dispatch},context);
     return row;
   } finally {
+    if (endSignals) {
+      const technical=endSignals();
+      if (row) row.technical=technical;
+    }
     if (monitor) {
       const feedback=await monitor.close();
       if (row) {

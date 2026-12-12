@@ -6,6 +6,8 @@ Track report reader behavior and its executable verification.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
 
 - [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
@@ -139,3 +141,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: execution-report candidate
 - Validation: portable-green
 - Detail record: [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: scripts-and-validation
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Show request timing, transport, receipt values and required checks on the original step.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)

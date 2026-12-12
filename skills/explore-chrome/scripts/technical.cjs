@@ -1,0 +1,63 @@
+// Observe only the selected Page. No script text, URLs, stack traces or arbitrary IDs leave the listener.
+function beginSignals(page,scope,spec) {
+  const signals=[], pairs=new Map();
+  const id=spec.response?.object?.value;
+  const started=performance.now();
+  const coverage={script:'page',network:spec.response?'object':'status-only'};
+  const current=scope===page?page.mainFrame?.():scope;
+  const sameFrame=req=>{
+    try {return req.frame()===current;} catch {return false;}
+  };
+  const requests=new Set();
+  function request(req) {
+    if (sameFrame(req)) requests.add(req);
+  }
+  function transport(req) {
+    if (requests.has(req)) add(/ABORTED|CANCELLED|CANCELED/i.test(req.failure()?.errorText)?'cancelled':'failed','');
+  }
+  function response(res) {
+    if (requests.has(res.request()) && res.status()>=400) add('http','',res.status());
+  }
+  function add(channel,text,http) {
+    const offset_ms=performance.now()-started;
+    // An explicit event identity is required to pair channels. Never collapse
+    // recurring exceptions by message, component or time proximity alone.
+    const eventId=/\[event:([a-zA-Z0-9_-]{1,64})\]/.exec(text)?.[1];
+    const linked=typeof id==='string' && text.split(id).some((left,i,parts)=>
+      i+1<parts.length && !/[a-zA-Z0-9_-]/.test(left.slice(-1)+parts[i+1].slice(0,1)));
+    const key=eventId && JSON.stringify([eventId,linked,text]);
+    const group=key && pairs.get(key);
+    if (group && !group.channels.includes(channel) &&
+        (channel==='pageerror' || group.channels.includes('pageerror'))) {
+      group.channels.push(channel);
+      group.offsets_ms.push(offset_ms);
+      pairs.delete(key);
+      return;
+    }
+    const item={channels:[channel],offsets_ms:[offset_ms],linked,...(http && {http_status:http})};
+    signals.push(item);
+    if (key) pairs.set(key,item);
+  }
+  const log=msg=>{
+    const channel=msg.type();
+    if (['error','warning','log','info','debug'].includes(channel)) add(channel,msg.text());
+  };
+  const error=exception=>add('pageerror',String(exception.message??''));
+  const listeners={console:log,pageerror:error};
+  if (!spec.response) Object.assign(listeners,{request,response,requestfailed:transport});
+  const stop=()=>{
+    for (const [type,handler] of Object.entries(listeners)) page.off?.(type,handler);
+    return {signals,coverage,elapsed_ms:performance.now()-started};
+  };
+  try {
+    if (typeof page.off!=='function' || typeof page.on!=='function') throw Error('listener support missing');
+    for (const [type,handler] of Object.entries(listeners)) page.on(type,handler);
+  } catch {
+    stop();
+    coverage.script='unavailable';
+    if (!spec.response) coverage.network='unavailable';
+  }
+  return stop;
+}
+
+module.exports={beginSignals};

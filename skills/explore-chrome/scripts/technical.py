@@ -1,0 +1,137 @@
+"""Project approved write requirements and bounded technical facts into findings."""
+import math
+
+
+def require(value):
+    if not value:
+        raise ValueError("E_CHROME_TECHNICAL")
+
+
+def elapsed(value):
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+def valid_required(write):
+    if "required" not in write:
+        return True
+    fields = write["required"]
+    return (isinstance(fields, list) and bool(fields) and all(isinstance(f, str) for f in fields)
+            and len(set(fields)) == len(fields) and
+            (fields == ["unchanged"] if write["level"] == "rejected" else
+             set(fields) <= {"attachments", "audience"}))
+
+
+def validate_events(spec, receipt, timing):
+    events = receipt["events"]
+    require(isinstance(events, list) and type(receipt.get("matches")) is int
+            and len(events) == receipt["matches"] and valid_required(spec["write"]))
+    previous = timing.get("dispatch_ms")
+    require(elapsed(previous))
+    fields = spec["write"].get("required", [])
+    for event in events:
+        require(isinstance(event, dict) and
+                set(event) <= {"start_ms", "response_ms", "end_ms", "http_status", "transport", "accepted", "required"})
+        started = event.get("start_ms")
+        require(elapsed(started) and previous <= started < spec["response"].get("timeoutMs", 3000))
+        previous = started
+        require(event.get("transport") in ("pending", "failed", "finished", "cancelled"))
+        if event["transport"] != "pending":
+            require(elapsed(event.get("end_ms")) and event["end_ms"] >= started)
+        else:
+            require("end_ms" not in event)
+        if "response_ms" in event:
+            require(elapsed(event["response_ms"]) and started <= event["response_ms"] <= event.get("end_ms", math.inf)
+                    and type(event.get("http_status")) is int and 100 <= event["http_status"] <= 599)
+        else:
+            require("http_status" not in event and "accepted" not in event)
+        if "accepted" in event:
+            require(type(event["accepted"]) is bool and (not event["accepted"] or 200 <= event["http_status"] < 300))
+        if "required" in event:
+            require("accepted" in event and isinstance(event["required"], dict)
+                    and set(event["required"]) <= set(fields)
+                    and all(type(v) is bool for v in event["required"].values()))
+    if receipt["status"] in ("passed", "failed"):
+        require(len(events) == 1 and events[0].get("accepted") is receipt.get("actual")
+                and events[0].get("http_status") == receipt.get("http_status"))
+    if not fields:
+        return {}
+    values = events[0].get("required", {}) if len(events) == 1 else {}
+    return {field: "unknown" if field not in values else "passed" if values[field] else "failed"
+            for field in fields}
+
+
+def collect_technical(planned, rows, recorded, binding, identity, finding):
+    """Preserve each channel and occurrence, without changing the business verdict."""
+    for approved, row, step in zip(planned, rows, recorded):
+        data = row.get("technical")
+        receipt = step.get("interface_result") or {}
+        if "technical" not in row:
+            require("events" not in receipt)
+            continue
+        require(isinstance(data, dict) and set(data) == {"signals", "coverage", "elapsed_ms"}
+                and isinstance(data["signals"], list) and elapsed(data["elapsed_ms"]) and binding)
+        coverage = data["coverage"]
+        require(isinstance(coverage, dict) and set(coverage) == {"script", "network"}
+                and coverage["script"] in ("page", "unavailable") and
+                coverage["network"] in ("object", "status-only", "unavailable"))
+        step["technical"] = data
+        occurrences = []
+
+        def add(status, source, impact, recommendation, **fields):
+            occurrences.append(finding(identity, step, f"technical/{len(occurrences)+1}",
+                                       status, source, impact, recommendation, **fields))
+
+        strict = approved.get("feedback", {}).get("expectation") == "no-error"
+        for index, signal in enumerate(data["signals"]):
+            require(isinstance(signal, dict) and set(signal) <= {"linked", "channels", "offsets_ms", "http_status"}
+                    and type(signal.get("linked")) is bool)
+            channels, offsets = signal.get("channels"), signal.get("offsets_ms")
+            require(isinstance(channels, list) and 1 <= len(channels) <= 2 and
+                    all(c in ("pageerror", "error", "log", "info", "warning", "debug",
+                              "failed", "cancelled", "http") for c in channels) and
+                    (len(channels) == 1 or "pageerror" in channels and len(set(channels)) == 2) and
+                    isinstance(offsets, list) and len(offsets) == len(channels) and
+                    all(elapsed(t) and t <= data["elapsed_ms"] for t in offsets) and offsets == sorted(offsets))
+            if "http" in channels:
+                require(type(signal.get("http_status")) is int and 400 <= signal["http_status"] <= 599)
+            else:
+                require("http_status" not in signal)
+            related = signal["linked"] or "pageerror" in channels
+            required_failure = strict and signal["linked"] and ("pageerror" in channels or "error" in channels)
+            source = "页面脚本" if "pageerror" in channels else (
+                "未归属网络" if channels[0] in ("http", "failed", "cancelled") else "控制台")
+            add("failed" if required_failure else "pending" if related else "note", source,
+                "违反无报错预期" if required_failure else "本步对象或脚本出现异常，影响待核" if related else "未见本步业务关联线索",
+                "核对组件影响" if related else "保留附注", signal_index=index, channels=channels)
+        for capability, state in coverage.items():
+            if state == "unavailable":
+                add("insufficient" if strict else "note", capability, "辅助监测不可用", "保留覆盖缺口")
+        if "write_result" in step:
+            require("events" in receipt)
+        if coverage["network"] != "unavailable":
+            require((coverage["network"] == "object") == ("response" in approved["verify"]))
+        for index, event in enumerate(receipt.get("events", [])):
+            transport = event["transport"]
+            if transport in ("failed", "cancelled") or event.get("http_status", 0) >= 400:
+                impact = {"failed": "传输失败", "cancelled": "请求取消"}.get(transport, "HTTP 异常")
+                add("note" if step["status"] == "passed" else "insufficient", "自然请求",
+                    impact, "对照同对象业务结果", request_index=index)
+        write = step.get("write_result")
+        if write:
+            if write["acceptance"] == "rejected":
+                negative = write["level"] == "rejected"
+                add("note" if negative and step["status"] == "passed" else "insufficient" if negative else "failed",
+                    "业务回执", "预期拒绝" if negative else "正向保存遭拒", "保留原输入与拒绝依据")
+            if step.get("write_state") == "write_outcome_unknown":
+                add("insufficient", "写入结果", "受理证据冲突" if write["acceptance"] == "conflict" else "结果未知",
+                    "仅只读对账，禁止重提")
+            page = step["page_result"]
+            if page["status"] == "failed" and page.get("cause") == "mismatch":
+                add("failed", "页面回读", "页面结果与预期不符", "核对本步页面展示")
+            for key, result in write.get("required", {}).items():
+                if result != "passed":
+                    add("failed" if result == "failed" else "insufficient",
+                        "业务明细", key + (" 不符合预期" if result == "failed" else " 缺少依据"),
+                        "核对必验结果", field=key)
+        if occurrences:
+            step.setdefault("findings", []).extend(occurrences)

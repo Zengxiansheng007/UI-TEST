@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Track individual natural write requests through HTTP response, completion, transfer failure or cancellation.
+
 - [CR-20261212-311 · Stage evidence review](entries/2026/2026-12/CR-20261212-311-evidence-review.md)
 
 - [CR-20261212-103 · P1 approved actions](entries/2026/2026-12/CR-20261212-103-approved-actions.md)

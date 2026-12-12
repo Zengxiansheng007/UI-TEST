@@ -14,6 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 
 feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
+technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
 findings_pass = feedback["findings_pass"]
 STAGE = "explore-chrome"
 TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
@@ -175,7 +176,8 @@ def valid_write_plan(step):
     return (step["action"] == "click" and type(count) is int and count == 1 and "control" not in verify
             and target.get("strategy") in ("row", "snapshot", "unique") and target.get("role") == "button"
             and level in ("accepted", "rejected", "sent", "delivered", "feedback")
-            and not set(write) - {"level", "allow_receipt_only", "rejected_text"}
+            and not set(write) - {"level", "allow_receipt_only", "rejected_text", "required"}
+            and technical["valid_required"](write)
             and type(alone) is bool and text(identity)
             and response["business"]["key"] == "accepted" and response["business"]["value"] is (level != "rejected")
             and (visible.get("require_change") is True if visible else alone and level in ("accepted", "rejected"))
@@ -234,21 +236,33 @@ def write_evidence(spec, row):
         observed = "rejected"
     elif scoped and level in ("accepted", "rejected"):
         observed = level
-    if (natural != "unknown" and observed not in ("unknown", natural)
+    required = (technical["validate_events"](spec, receipt, result["timing"])
+                if "events" in receipt or "required" in write else {})
+    replies = {event["accepted"] for event in receipt.get("events", []) if type(event.get("accepted")) is bool}
+    ambiguous = "events" in receipt and receipt.get("matches", 0) > 1
+    if (len(replies) > 1 or natural != "unknown" and observed not in ("unknown", natural)
             or natural == "rejected" and scoped and level in ("sent", "delivered")):
         observed = "conflict"
+    elif ambiguous:
+        observed = "unknown"
     elif observed == "unknown" and write["allow_receipt_only"]:
         observed = natural
     expected = dict(object_id=identity, level=level, acceptance=observed, sent="unknown", delivered="unknown",
                     feedback=actual, feedback_status="recorded" if current else "unverified")
     verdict = "unknown"
-    if scoped and level in ("sent", "delivered") and observed != "conflict":
+    if not ambiguous and scoped and level in ("sent", "delivered") and observed != "conflict":
         expected[level], verdict = "verified", "passed"
     elif observed in ("accepted", "rejected"):
         if level == "feedback":
             verdict = "passed" if current else "unknown"
         elif level in ("accepted", "rejected") or observed == "rejected":
             verdict = "passed" if level == observed else "failed"
+    if required:
+        expected["required"] = required
+        if "unknown" in required.values():
+            verdict = "unknown"
+        elif verdict == "passed" and "failed" in required.values():
+            verdict = "failed"
     if row.get("dispatch_outcome") == "unconfirmed":
         verdict = "unknown"
     if result.get("write_result") != expected or status != verdict:
@@ -948,6 +962,12 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
     recorded = [recorded_step(step, row, binding, output, identity, require_origin=require_origin)
                 for step, row in zip(planned, rows)]
     reached = before is None and last.get("status") == "passed"
+    # A conclusive refusal or required-detail failure can finish the planned
+    # attempt. This changes completeness only, never pass or write authority.
+    if (not legacy_stop and before is None and recorded and last.get("status") == "failed"
+            and recorded[-1].get("dispatch_count") == 1 and last.get("action_receipt_ref")
+            and recorded[-1].get("write_result", {}).get("acceptance") in ("accepted", "rejected")):
+        reached = True
     if "read_guard" in plan:
         reached = guarded_reads(plan, rows, recorded)
         if (not legacy_stop and before and before == plan.get("stopped_before")
@@ -964,6 +984,7 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                                or any(pic.get("capture_id") for pic in item["images"])):
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
     feedback["collect_feedback"](planned, rows, recorded, binding, identity)
+    technical["collect_technical"](planned, rows, recorded, binding, identity, feedback["finding"])
     passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
     if not reason:
@@ -1100,7 +1121,8 @@ def seal(suite, project, receipt_path):
             raise ValueError("E_CHROME_RECEIPT_IDENTITY")
         batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None)
         if archived is not None and batch != archived and any(
-                case["stopped_before"] and case["attempt_progress"] == "complete" for case in batch["cases"]):
+                case["attempt_progress"] == "complete" and (case["stopped_before"]
+                    or case["steps"] and case["steps"][-1].get("write_result")) for case in batch["cases"]):
             # Compare the previous stop projection only for re-delivery of a sealed record.
             batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
                                 legacy_stop=True)

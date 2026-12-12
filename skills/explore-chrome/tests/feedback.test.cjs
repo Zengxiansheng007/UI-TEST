@@ -39,6 +39,7 @@ async function sample(variant='observe'){
     getByRole(){},locator(){return {and(){return this;},count:async()=>1,
       isVisible:async()=>true,innerText:async()=>done?'T-02 completed':'waiting'};}
   };
+  if(variant!=='withoutListeners') Object.setPrototypeOf(page,new (require('node:events').EventEmitter)());
   const step={step_id:'check',action:'click',intent:'check',expected_result:'T-02 completed',
     target:{strategy:'snapshot',selector:'#go',name:'check',role:'button'},
     feedback:{expectation:variant==='strict'?'no-error':'observe',source:'origin',
@@ -103,3 +104,11 @@ for (const [variant,status,termination] of [
   assert.equal(row.feedback.events.length,variant==='persistent'?1:2);
 });
 }
+
+if(process.env.NODE_TEST_CONTEXT)test('missing auxiliary listeners cannot suppress the approved click or DOM observations',async()=>{
+  const {row}=await sample('withoutListeners');
+  assert.equal(row.status,'passed');
+  assert.equal(row.action_receipt_ref,'once');
+  assert.equal(row.feedback.events[0].text,'flash');
+  assert.deepEqual(row.technical.coverage,{script:'unavailable',network:'unavailable'});
+});

@@ -6,6 +6,8 @@ Track safety-and-governance decisions for exploration.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
 
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
@@ -73,3 +75,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: New P1 requests and review handoffs.
 - Validation: tests/p1_approval.test.cjs, see ticket receipt.
 - Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: safety-and-governance
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Track individual natural write requests through HTTP response, completion, transfer failure or cancellation.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
