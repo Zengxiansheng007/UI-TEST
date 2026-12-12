@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-413 · 重发保留复核登记](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
 - [CR-20261213-410 · 混批首版与原步骤](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。
 
 - [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.

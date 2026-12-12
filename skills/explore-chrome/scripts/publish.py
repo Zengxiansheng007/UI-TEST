@@ -1188,6 +1188,11 @@ def seal(suite, project, receipt_path):
         if archived is not None:
             existing = existing_delivery(output)
             if existing is not None:
+                if (output / "anomaly-decisions.json").exists() or "anomaly_review" in json.loads(
+                        (output / "stage.json").read_bytes()):
+                    view = suite.load_package("review").review_anomalies(original)
+                    if view.get("sync_required"):
+                        raise ValueError("E_REVIEW_SYNC_REQUIRED")
                 return existing
             if approved is None:
                 raise ValueError("E_CHROME_LEGACY_DELIVERY_INCOMPLETE")

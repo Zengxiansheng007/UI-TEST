@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-413 | safety-and-governance | changed | 答复后更新登记并核对恢复来源 | applied |
 | 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 按获准目标判定写入未知 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -90,3 +91,13 @@ Record changes to safety-and-governance.
 - Impact: New P1 requests and review handoffs.
 - Validation: tests/p1_approval.test.cjs, see ticket receipt.
 - Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+### CR-20261213-413 - 答复后更新登记并核对恢复来源
+
+- Section changed: safety-and-governance
+- Before: 项目查询缺少异常复核版本，重发或登记中断可能留下旧统计。
+- After: 复用同一套裁决与身份核验。对照阶段、原件摘要、日常报告、跨模块链接和执行摘要。登记中断保留答复并提示未同步。
+- Why: UI-TEST #114 T13，N11、N12、N14、N17。
+- Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
+- Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
+- Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)

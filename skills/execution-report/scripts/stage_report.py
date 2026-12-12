@@ -492,6 +492,8 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             payload["images"] = images.entries
         if path == summary and (progress := chrome_summary(stage, cases)):
             payload["summary"] = anomaly_review["summary"] if anomaly_review else progress
+            if anomaly_review and anomaly_review.get("registration"):
+                payload["anomaly_review"] = anomaly_review["registration"]
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     if owner:

@@ -26,6 +26,8 @@ def catalog_delivery(root, stage_id, stage_type, cases, delivery, *, started_at,
                                           evidence_ref=relative(row.get("evidence_source"))))
     record = dict(stage_id=stage_id, stage_type=stage_type, started_at=started_at, ended_at=ended_at,
                   status=status, report_ref=relative(delivery["report_html"]), cases=list(grouped.values()))
+    if stage_type == "explore-chrome" and delivery.get("anomaly_review"):
+        record["anomaly_review"] = delivery["anomaly_review"]
     if delivery.get("report_owner"):
         record["report_owner"] = delivery["report_owner"]
     if stage_type == "playwright":

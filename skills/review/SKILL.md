@@ -7,6 +7,10 @@ description: Use when reviewing, recording or correcting scoped user decisions o
 
 先判断用户要求复核哪类材料。异常查回、失败归因、P1 评审分别返回，不相互转入。Python 入口均使用本次选定的主 Skill，将其 scripts 目录加入 PYTHONPATH，UI_TEST_SUITE 指向该主 Skill 目录。
 
+## 从项目查回本批
+
+只给项目、模块、用例或运行号时，先在同套件 run-catalog 的 scripts 目录执行 `python -B project_catalog.py PROJECT --read-only --review pending`。用 `--module`、`--case`、`--date` 组合过滤。已知准确运行号直接用 `--read-only --stage 运行号`，改判时保留已处理的批次。多批匹配列出候选与差异，待选定后以项目中的 original 进入本批复核。核对 review.summary、review.revision、missing 和 review.unsynced。报告或登记未同步时注明具体缺口。仅索引落后可补登，无需重复登记答复。不得向相似批次应用答复。
+
 ## Chrome 探索批末异常复核
 
 1. 用户要集中查看 Chrome 探索待确认项时，从本 Skill 根目录执行 `python -B scripts/inspect_steps.py --anomalies <本批运行目录、stage.json、observations.json 或已登记 HTML 路径>`。程序入口为 `selected_suite().load_package("review").review_anomalies(source)`。未指明唯一批次时先请用户选择，不以相同文案猜测。

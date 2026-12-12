@@ -1,6 +1,7 @@
 """Replay scoped replies against a single sealed batch. Only extra findings are reviewable."""
 import hashlib
 import json
+import sqlite3
 
 from ui_test_core.stage_origin import report_path
 from ui_test_core.suite import selected_suite
@@ -126,7 +127,7 @@ def review_anomalies(source):
         registered = load_strict_json(original.parent / "stage.json").get("anomaly_review")
         if registered:
             version = registered["revision"]
-            if (version > view["revision"] or registered["source_sha256"] != view["source_sha256"]
+            if (type(version) is not int or not 0 <= version <= view["revision"] or registered["source_sha256"] != view["source_sha256"]
                     or registered["history_sha256"] != _digest(view["history"][:version])):
                 raise ValueError("E_REVIEW_JOURNAL_CONFLICT")
         if view["history"] and registered != _registration(view):
@@ -185,6 +186,12 @@ def _sync(source, answer):
         reporter = selected_suite().load_package("execution-report")
         reporter.refresh_review(original, view, _registration(view))
         view.pop("sync_required", None)
+        try:
+            selected_suite().load_package("run-catalog").refresh_catalog(root)
+        except (OSError, sqlite3.Error) as exc:
+            # The reply and daily report are already durable. Never retry the business action.
+            view.update(sync_required=True, unsynced=["runs.sqlite3", "index.html"],
+                        catalog_error=type(exc).__name__)
         return view
 
 
@@ -196,3 +203,51 @@ def decide_anomalies(source, reply):
 
 def sync_anomalies(source):
     return _sync(source, None)
+
+
+def catalog_review(stage):
+    """Read effective counts through the same reply validation used by review."""
+    original = stage.with_name("observations.json")
+    root = stage.parents[2]
+    evidence = stage.with_name("step-evidence.json")
+    summary = stage.with_name("execution-summary.json")
+    for path in (original, evidence, summary):
+        validate_existing_path_containment(root, path)
+    batch = load_strict_json(original)
+    if not all("attempt_progress" in c for c in batch["cases"]):
+        return None  # No review contract in historical attempts.
+    view = review_anomalies(stage)
+    _check_registration(original, view)
+    if load_strict_json(evidence).get("source_sha256") != view["source_sha256"]:
+        raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+    unsynced = ["stage.json", "report"] if view.get("sync_required") else []
+    try:
+        if not report_path(stage.parent, "explore-chrome", view["run_id"]).is_file():
+            unsynced.append("report")
+    except ValueError as exc:
+        if str(exc) != "E_STAGE_REPORT_DIGEST":
+            raise
+        unsynced.append("report")
+    try:
+        saved = load_strict_json(summary)
+        if (saved.get("run_id") != view["run_id"] or saved.get("stage") != "explore-chrome"
+                or saved.get("summary") != view["summary"]
+                or (view["history"] and saved.get("anomaly_review") != _registration(view))):
+            unsynced.append(summary.name)
+    except (OSError, ValueError, AttributeError):
+        unsynced.append(summary.name)
+    record = load_strict_json(stage)
+    entries = record["report_owner"].get("entry_refs", [])
+    if entries:
+        from importlib import import_module
+        package = selected_suite().load_package("execution-report")
+        redirect = import_module(package.__name__ + ".module_report").redirect
+        target = root / record["report_ref"]
+        allowed = {redirect(root, target, corrected=c).encode() for c in (False, True)}
+        for ref in entries:
+            entry = root / ref
+            validate_existing_path_containment(root, entry)
+            if (entry.parent.parent != root / "report" or entry.suffix != ".html" or
+                    not entry.is_file() or entry.read_bytes() not in allowed):
+                unsynced.append("E_REVIEW_REPORT_LINK")
+    return dict(view, unsynced=list(dict.fromkeys(unsynced)))
