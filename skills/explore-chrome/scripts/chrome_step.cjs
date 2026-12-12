@@ -47,7 +47,17 @@ function findTarget(snapshot, target, frame) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewport}) {
+const {runReserved,isCompound,runActions} = require('./step_actions.cjs');
+
+async function runChromeCase(options) {
+  return runReserved(options,execute);
+}
+
+async function runChromeStep(options) {
+  return execute(options);
+}
+
+async function execute({bound,step,call,tools,output,caseIndex,locateViewport},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -96,6 +106,12 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       row.image_missing_reason = missingImageReason(error);
     }
     return row;
+  }
+
+  if (isCompound(step)) {
+    await runActions({step,bound,call,capabilities,context,row,findTarget,lines:text=>scopedLines(text)});
+    if (row.status!=='passed') return stop(row.status,row.reason);
+    return complete();
   }
 
   const missing = needs.find(tool => !capabilities.has(tool));
@@ -201,6 +217,8 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
     return stop(step.action === 'read' ? 'blocked' : 'unknown',reason);
   }
   if (row.readback.status !== 'passed') return stop(row.readback.status,row.readback.actual_result);
+  return complete();
+  async function complete() {
   row.status = 'passed';
   if (step.capture_viewport === true) {
     try {
@@ -214,4 +232,6 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   return row;
 }
 
-module.exports = {runChromeStep};
+}
+
+module.exports = {runChromeStep,runChromeCase};

@@ -86,3 +86,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: Both entry paths share the original plan and delivery contract. No browser or host permissions added.
 - Validation: Local controlled regressions. Official Chrome trial recorded separately by the integration owner.
 - Detail record: [CR-20261212-098](../entries/2026/2026-12/CR-20261212-098-row-action.md)
+
+### CR-20261212-201 - Parent actions
+
+- Section changed: safety-and-governance
+- Before: One receipt did not explain the scope and sequence of a lookup and an entry click.
+- After: Preserve independent readback, one-use action claims and the dialog stop under the original parents.
+- Why: UI-TEST #101, C13.
+- Impact: The main handoff and independent plan share this adapter and receipt.
+- Validation: Local synthetic checks. Browser results are tracked by the integration owner.
+- Detail record: [CR-20261212-201](../entries/2026/2026-12/CR-20261212-201-parent-actions.md)
