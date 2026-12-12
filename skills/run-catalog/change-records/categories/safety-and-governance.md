@@ -8,7 +8,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-413 | safety-and-governance | changed | 按项目、模块与待审状态查回本批 | applied |
+| 2026-12-13 | CR-20261213-413 | safety-and-governance | changed | 按项目、模块与待审状态查回本批 | validated |
 
 ## Detailed Records
 

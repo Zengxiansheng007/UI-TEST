@@ -8,7 +8,7 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-413 | core-skill-md | changed | 答复后更新登记并核对恢复来源 | applied |
+| 2026-12-13 | CR-20261213-413 | core-skill-md | changed | 答复后更新登记并核对恢复来源 | validated |
 | 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 按获准目标判定写入未知 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |

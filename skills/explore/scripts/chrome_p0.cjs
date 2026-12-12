@@ -97,8 +97,10 @@ function verifiedViewport(selected, observed, row, observations) {
       && image_x < bytes.readUInt32BE(16) && image_y < bytes.readUInt32BE(20));
 }
 
+const {verifiedResult} = require('./p1_facts.cjs');
+
 function provenChrome(p1, selected, observed, row, observations, sameIntent) {
-  if (!selected || !observed || observed.status !== 'passed' || !text(observed.actual_result)
+  if (!selected || !observed || !verifiedResult(p1,observed) || !text(observed.actual_result)
       || observed.action_actor !== 'chrome-devtools-mcp' || observed.verification_actor !== 'playwright'
       || !text(observed.action_receipt_ref) || observed.locator?.pageId !== row.browser_binding.pageId) return false;
   const viewport = selected.target?.strategy === 'viewport';

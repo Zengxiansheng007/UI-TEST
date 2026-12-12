@@ -8,7 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-413 | downstream-and-handoff | changed | 重发保留复核登记 | applied |
+| 2026-12-13 | CR-20261213-413 | downstream-and-handoff | changed | 重发保留复核登记 | validated |
 | 2026-12-13 | CR-20261213-410 | downstream-and-handoff | changed | 混批首版与原步骤 | validated |
 
 - 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied

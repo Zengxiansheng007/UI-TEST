@@ -8,7 +8,7 @@ Track changes to the published run catalog and query behavior.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-413 | scripts-and-validation | changed | 按项目、模块与待审状态查回本批 | applied |
+| 2026-12-13 | CR-20261213-413 | scripts-and-validation | changed | 按项目、模块与待审状态查回本批 | validated |
 | 2026-12-12 | CR-20261212-102 | 多例计划登记与缺证定位 | fixed | 查询沿用证据核查，损坏的受阻记录必须列为缺证。 | applied |
 
 - [CR-20261212-109 · Catalog lookup and replay](../entries/2026/2026-12/CR-20261212-109-catalog-replay.md)

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | applied |
+| Status | validated |
 | Target Skill | explore-chrome |
 | Change Type | changed |
 | Scope | scripts-and-validation / safety-and-governance / downstream-and-handoff |
@@ -41,13 +41,15 @@
 
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
-| 查回及恢复 | pytest skills/run-catalog/tests/test_review_catalog.py | 先红后绿，覆盖多批选择、故障及重发 | 本机 T13 red、green 日志 |
-| 离线样本 | 核对 T10 重定位副本与合成近似批次 | 真实 SQLite，受控答复，未操作页面 | 本机 T13 验收目录 |
-| 包检查 | validate_create_skill.py skills/explore-chrome --require-change-records | 见本机验证结果 | T13 validate.log |
+| 查回及恢复 | pytest skills/run-catalog/tests/test_review_catalog.py | 先红后绿，覆盖多批选择、故障及重发 | T13 green3.log，新增 4 项通过 |
+| 离线样本 | 核对 T10 重定位副本与合成近似批次 | 真实 SQLite，受控答复，未操作页面 | T13 q-results/repeated.json、final-read.json |
+| 包检查 | validate_create_skill.py skills/explore-chrome --require-change-records | P0、P1、P2 均为零，候选校验通过 | T13 validate.log |
+
+另核对原有登记 5 项、复核与报告 16 项、Chrome 离线进度 11 项，全部通过。初次聚合回归超时后分组验证。详见 T13 lookup.log、review-report.log 和 chrome.log。
 
 ## Safety And Privacy
 
-本地隔离资料，不保存业务正文或答复内容到登记索引。变更敏感数据检查见 T13 validate.log。未调用模型或外部服务。
+本地隔离资料，不保存业务正文或答复内容到登记索引。敏感数据候选行 0，见 T13 sensitive.log。未调用模型或外部服务。
 
 ## Risks And Follow-up
 
