@@ -82,12 +82,15 @@ async function watchDialogs(page,binding,step) {
     async check(result,call,tools) {
       if (trigger && result?.ref) trigger.receipt=result.ref;
       const spec=step.native_dialog;
-      if (!record && (observed || spec || result?.dialog)) await received(interrupted);
+      const dialog=result?.structuredContent?.dialog ?? result?.dialog;
+      if (!record && (observed || spec || dialog)) await received(interrupted);
       if (!record && observed) opening(observed);
-      if (!record) return !spec && !result?.dialog;
+      if (!record) return !spec && !dialog;
+      if (result?.dialog && (result.dialog.type!==dialog.type || result.dialog.message!==dialog.message))
+        return false;
       const capable=tools.some(tool=>(tool.name??tool)==='handle_dialog');
-      if (!record.matched || !capable || !trigger.receipt || result.error || record.additional ||
-          record.closed_at || result.dialog?.type!==spec.type || result.dialog.message!==spec.message ||
+      if (!record.matched || !capable || !trigger.receipt || result.error || result.isError || record.additional ||
+          record.closed_at || dialog?.type!==spec.type || dialog.message!==spec.message ||
           !['accept','dismiss'].includes(spec.choice)) return false;
       const args={pageId:binding.pageId,action:spec.choice};
       if (spec.type==='prompt' && spec.choice==='accept') args.promptText=spec.prompt_text;
@@ -97,7 +100,7 @@ async function watchDialogs(page,binding,step) {
       record.requested_at=new Date().toISOString();
       const answer=await call('handle_dialog',args).catch(()=>null);
       if (answer?.ref) record.receipt=answer.ref;
-      if (!record.receipt || answer.error || !await received(completed) ||
+      if (!record.receipt || answer.error || answer.isError || !await received(completed) ||
           record.result!==spec.choice || record.additional || record.frame_mismatch) return false;
       record.handler='chrome-devtools-mcp';
       return true;

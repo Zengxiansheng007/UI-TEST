@@ -10,7 +10,7 @@ const {tmpdir}=require('node:os');
 const {createHash}=require('node:crypto');
 
 const url='http://127.0.0.1:9000/task',message='Review T-02';
-async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false,passiveOnly=false}={}) {
+async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false,passiveOnly=false,format}={}) {
   const root=await mkdtemp(join(tmpdir(),'dialog-review-'));
   t.after(()=>rm(root,{force:true,recursive:true}));
   const output=join(root,'run');
@@ -54,7 +54,11 @@ async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false
         }
       };
       if(delay)setImmediate(open);else open();
-      return {ref:'trigger',dialog:{type:'confirm',message}};
+      const dialog={type:'confirm',message};
+      if (format==='mcp') return {ref:'trigger',structuredContent:{dialog},isError:false};
+      if (format==='plain') return {ref:'trigger',text:'Open dialog'};
+      if (format==='conflict') return {ref:'trigger',dialog,structuredContent:{dialog:{...dialog,message:'T-99'}}};
+      return {ref:'trigger',dialog};
     }
     assert.equal(tool,'handle_dialog');
     assert.deepEqual(args,{pageId:2,action:'accept'});
@@ -113,4 +117,13 @@ test('a missing CDP opening cannot strand the stop or grant a choice', {timeout:
   assert.equal(row.native_dialog.type,'confirm');
   assert.equal(row.native_dialog.matched,false);
   assert.deepEqual(f.history,['take_snapshot','click']);
+});
+
+test('the official structured MCP result works directly and missing or contradictory evidence cannot authorize',async t=>{
+  for(const format of ['mcp','plain','conflict']){
+    const f=await fixture(t,{choice:'accept',format});
+    const row=await f.run();
+    assert.equal(row.status,format==='mcp'?'passed':'blocked');
+    assert.equal(row.native_dialog.count,format==='mcp'?1:0);
+  }
 });
