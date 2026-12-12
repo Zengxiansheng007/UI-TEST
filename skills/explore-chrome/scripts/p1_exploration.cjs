@@ -94,7 +94,7 @@ function checkedAttempt(p0, approvedUrl) {
         || businessUrl(binding.url) !== approvedUrl
         || businessUrl(selected.target_url ?? plan.target_url) !== approvedUrl) return context;
     return {...context, case_version:selected.case_version, plan: selected.steps, plan_sha256: archive.plan_sha256,
-      caseIndex:(plan.cases ?? [plan]).indexOf(selected)};
+      approval_ref:plan.approval_ref,caseIndex:(plan.cases ?? [plan]).indexOf(selected)};
   }
 
   const binding = row.binding;
@@ -284,7 +284,7 @@ function validateDraft(draft) {
 }
 
 // A coverage gap is not permission to recreate the state of a previous submission.
-function unsafeStep(steps, selected, context) {
+function unsafeStep(steps, selected, context, approvalRef) {
   const required = new Set(steps.filter(s=>selected.has(s.step_id)).flatMap(s=>s.requires ?? []));
   for (const step of steps) {
     if (!selected.has(step.step_id)) continue;
@@ -295,10 +295,15 @@ function unsafeStep(steps, selected, context) {
     if (action.action === 'read') continue;
     const response = action.verify?.response;
     const prior = context.row?.steps?.filter(old => {
-      // An explicit negative tool receipt still has a receipt reference.
-      // Exclude it only after checking this exact sealed attempt.
-      if (context.route===CHROME && context.plan_sha256 && old.dispatch_outcome==='not-dispatched' &&
-          old.dispatch_count===0 && old.status==='blocked') {
+      // A claim consumes the old allowance even when a pre-click check
+      // stopped the action. Only a newly approved guarded write can use
+      // proof of non-dispatch. Never infer that proof from empty fields.
+      const preflight=text(old.claim) && old.guard_before?.authorized===true &&
+        old.guard_before.remaining===1 && !old.action_tool && !old.action_receipt_ref &&
+        old.dispatch_outcome===undefined && text(approvalRef) && approvalRef!==context.approval_ref &&
+        action.write_guard && action.verify?.write;
+      if (context.route===CHROME && context.plan_sha256 && old.dispatch_count===0 &&
+          old.status==='blocked' && (old.dispatch_outcome==='not-dispatched' || preflight)) {
         context.unused ??= unusedWrites(path.dirname(context.observations),context.plan_sha256);
         if (context.unused.some(([i,id])=>i===context.caseIndex && id===old.step_id)) return false;
       }
@@ -390,14 +395,14 @@ function scanClaims(reviews, steps, selected, url) {
   }
 }
 
-function checkProposal(project,p0,step,targetUrl) {
+function checkProposal(project,p0,step,targetUrl,approvalRef) {
   const url = businessUrl(targetUrl);
   if (!url) throw Error('Invalid proposal URL');
   // Pure observations cannot replay a submission. Legacy cross-route review
   // handoffs may lack the archive digest required to authorize a new click.
   if (pureRead(step.chrome)) return;
   const selected = new Set([step.step_id]);
-  return unsafeStep([step],selected,checkedAttempt(p0,url)) ||
+  return unsafeStep([step],selected,checkedAttempt(p0,url),approvalRef) ||
     priorClaim(project,[step],selected,url);
 }
 
@@ -473,7 +478,7 @@ function prepare(project, request, approvedSha256) {
     // A completed request may be reopened for review. Never reissue the action plan.
     return {next_action:'review',p1_handoff:target,execution_method:CHROME};
   }
-  const stop = unsafeStep(draft.steps,selected,context) ||
+  const stop = unsafeStep(draft.steps,selected,context,approval_ref) ||
     priorClaim(root,draft.steps,selected,approvedUrl);
   fs.mkdirSync(directory);
   for (const entry of entries) {

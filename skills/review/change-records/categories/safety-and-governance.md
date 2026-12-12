@@ -8,6 +8,11 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-420 | safety-and-governance | fixed | 向 Chrome 补探核对传入本次批准 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-418 | safety-and-governance | fixed | 核验原件版本与引用 | validated |
 
 
@@ -35,6 +40,17 @@ Record changes to safety-and-governance.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-420 - 向 Chrome 补探核对传入本次批准
+
+- Section changed: safety-and-governance
+- Before: 补探提议检查缺少本次批准引用，不能区分原授权与新批准。
+- After: 沿用提议现有批准引用，交由同一 Chrome 检查器对照原授权和派发证据。原授权次数及原始证据不变。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 420-p1-green.log、420-original-readonly.log，详见详情。
+- Detail record: [CR-20261213-420](../entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
+
 
 ### CR-20261213-418 - 核验原件版本与引用
 

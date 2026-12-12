@@ -339,7 +339,7 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       if(method===CHROME){
         if(!nonempty(approval_ref)) fail('Supply the exact approval reference for this Chrome action');
         const {checkProposal}=require(path.join(chromeDir,'scripts/p1_exploration.cjs'));
-        const stop=checkProposal(root,h.p0,p.step,p.target_url);
+        const stop=checkProposal(root,h.p0,p.step,p.target_url,approval_ref);
         if(stop){
           state.stop=stop;
           Object.assign(p,{status:'blocked',reason:stop.reason});

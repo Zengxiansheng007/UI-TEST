@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-420 · 核实预留后受阻的写入是否已派发](entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
+
 - [CR-20261213-419 · 复核登录、批内前置与已证实未派发的写入](entries/2026/2026-12/CR-20261213-419-review-followup.md)
 
 - [CR-20261213-418 · 写入防重与交接核验](entries/2026/2026-12/CR-20261213-418-review-fixes.md)

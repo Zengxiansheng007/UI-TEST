@@ -133,3 +133,67 @@ def test_reordered_send_row_needs_same_id_status_and_latest_same_row_button(tmp_
     changed = case("row-shift")
     assert changed["clicks"] == ["送审", "审核"]
     assert publish(tmp_path, changed)["attempt_progress"] == "interrupted"
+
+
+@pytest.mark.parametrize("mode", ["revoked", "rollback"])
+def test_reserved_but_undispatched_write_requires_new_authority_and_verified_history(tmp_path, monkeypatch, mode):
+    data = case(mode)
+    plan, receipt = data["plan"], data["result"]
+    main = Path(__file__).resolve().parents[2] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    source = tmp_path / "approved.json"
+    source.write_bytes(json.dumps(plan).encode())
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    output = Path(publisher["prepare"](suite, tmp_path, source, digest)["output"])
+    receipt.update(run_id=plan["run_id"], plan_sha256=digest, started_at="2026-12-13T10:00:00Z",
+                   ended_at="2026-12-13T10:00:05Z")
+    path = output / "chrome-receipt.json"
+    path.write_bytes(json.dumps(receipt).encode())
+    original = Path(publisher["seal"](suite, tmp_path, path)["observations"])
+    first, stopped = json.loads(original.read_bytes())["cases"][0]["steps"]
+    assert first["status"] == "passed" and first["dispatch_count"] == 1
+    assert stopped["claim"] and stopped["guard_before"]["changed"] and stopped["dispatch_count"] == 0
+    assert not stopped.get("action_tool") and not stopped.get("dispatch_outcome")
+    prior = [dict(step_id=s["step_id"], condition="ready", action=s["intent"], business_object=s["target"]["selector"],
+                  expected_result=s["expected_result"]) for s in plan["steps"]]
+    p0 = dict(id=plan["case_id"], branch_id=plan["branch_id"], attempt_ref="1", run_id=plan["run_id"],
+              steps=prior, observations=str(original), observations_sha256=hashlib.sha256(original.read_bytes()).hexdigest())
+
+    def prepare(run, n=1, approval="fresh", arrival=False, guarded=True):
+        s = plan["steps"][n]
+        verify = dict(s["verify"], visible=dict(selector="#state", text=s["expected_result"], require_change=True))
+        chrome = dict(action="click", target=s["target"], risk_level=s["risk_level"], max_actions=1,
+                      write_guard=s["write_guard"], verify=verify)
+        if not guarded:
+            chrome.pop("write_guard")
+        steps = [dict(prior[n], chrome=chrome)]
+        if arrival:
+            steps.append(dict(step_id="read", action="Read", condition="ready", expected_result="done",
+                              business_object="#state", requires=[s["step_id"]],
+                              chrome=dict(action="read", verify=dict(visible=dict(selector="#state", text="done")))))
+        request = dict(run_id=run, target_url=plan["target_url"], p0=p0, approval_ref=approval,
+                       draft=dict(id="branch", version="1", status="complete", steps=steps),
+                       branch_id="primary", attempt_ref="2", approved_step_ids=[item["step_id"] for item in steps])
+        file = tmp_path / (run + ".json")
+        file.write_bytes(json.dumps(request).encode())
+        entry = Path(__file__).parents[1] / "scripts/p1_exploration.cjs"
+        return json.loads(subprocess.check_output(
+            ["node", str(entry), "prepare", str(file), "--project", str(tmp_path),
+             "--approved-sha256", hashlib.sha256(file.read_bytes()).hexdigest()], timeout=60))
+
+    assert prepare("success", n=0)["next_action"] == "review"
+    assert prepare("consumed", approval=plan["approval_ref"])["next_action"] == "review"
+    assert prepare("unguarded", guarded=False)["next_action"] == "review"
+    assert prepare("unsafe", arrival=True)["next_action"] == "review"
+    raw = path.read_bytes()
+    path.write_bytes(b"{}")
+    assert prepare("missing")["next_action"] == "review"
+    path.write_bytes(raw)
+    approved = prepare("fresh")
+    assert approved["next_action"] == "explore"
+    renewed = json.loads(Path(approved["chrome_plan"]).read_bytes())
+    assert renewed["approval_ref"] == "fresh"
+    assert [s["step_id"] for s in renewed["steps"]] == ["w1"]
+    assert renewed["steps"][0]["write_guard"] == plan["steps"][1]["write_guard"]

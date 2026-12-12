@@ -8,6 +8,11 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-420 | safety-and-governance | fixed | 核实预留后受阻的写入是否已派发 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-419 | safety-and-governance | fixed | 复核登录、批内前置与已证实未派发的写入 | validated |
 
 
@@ -62,6 +67,17 @@ Track safety and governance changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
 ## Detailed Records
+
+### CR-20261213-420 - 核实预留后受阻的写入是否已派发
+
+- Section changed: safety-and-governance
+- Before: 点击前核对发现变化时已消耗原授权，但未派发。补探会将该预留视为已提交，阻断独立的新批准。
+- After: 按同一原计划、用例和步骤向发布器复核未派发。原批准不可重用，需独立新批准和写入前提核对。已派发、结果未知、缺证或用写入抵达其他步骤仍受阻。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 420-claim-red.log（修复前）、420-chain-green.log、420-p1-green.log、420-original-readonly.log，详见详情。
+- Detail record: [CR-20261213-420](../entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
+
 
 ### CR-20261213-419 - 复核登录、批内前置与已证实未派发的写入
 
