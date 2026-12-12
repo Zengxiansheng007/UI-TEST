@@ -45,17 +45,19 @@ test('a wrong coordinate is a failed page assertion with original before and fai
   const binding = {pageId:7,url:'http://127.0.0.1:8442/',timeOrigin:42,targetId:'tab-7'};
   const readback = {binding,status:'failed',verification_actor:'playwright',actual_result:'Red square selected',
     page_result:{status:'failed',actual:'Red square selected'},interface_result:{status:'not-required'}};
-  const bound = {binding,assertCurrent:async () => {},assertBefore:async () => ({actual:'No icon selected'}),
+  const bound = {binding,assertCurrent:async () => {},assertBefore:async () => ({actual:'No icon selected',selector:'#visual-result',verification_actor:'playwright'}),
+    visualTarget:async()=>({scope:'Palette',count:1,hit:true,bounds:[0,0,0.5,0.5]}),
     viewport:async () => ({width:0.5,height:0.5,dpr:2,scale:1,scrollX:0,scrollY:0}),
     begin:async () => ({finish:async () => readback,cancel:async () => {}})};
   const call = async (name,args) => {
     calls.push({name,args});
     return {ref:`tool/${calls.length}`,image:name === 'take_screenshot' ? png : undefined};
   };
-  const step = {step_id:'wrong-icon',action:'click',target:{strategy:'viewport'},capture_viewport:true,
+  const step = {step_id:'wrong-icon',action:'click',target:{strategy:'viewport',name:'Green check',scope:'Palette'},allow_click_at:true,capture_viewport:true,
     verify:{visible:{selector:'#visual-result',before_text:'No icon selected',text:'Green check selected'}}};
   const row = await runChromeStep({bound,step,call,tools:['take_screenshot','click_at'],output,
-    locateViewport:async () => ({x:0.5,y:0.5})});
+    host:{source:'chrome-devtools-mcp',version:'fixture'},
+    locateViewport:async () => ({x:0.5,y:0.5,scope:'Palette',name:'Green check',count:1})});
   assert.equal(row.status,'failed');
   assert.equal(row.locator.viewport_image,'wrong-icon-before.png');
   assert.equal(row.locator.viewport_receipt_ref,'tool/1');
@@ -67,11 +69,17 @@ test('a wrong coordinate is a failed page assertion with original before and fai
 });
 
 test('missing coordinate capability stays blocked with a concrete missing-image reason', async () => {
-  const step = {step_id:'icon',action:'click',capture_viewport:true,target:{strategy:'viewport'}};
-  const row = await runChromeStep({bound:{binding:{pageId:7}},step,tools:[],
+  const step = {step_id:'icon',action:'click',capture_viewport:true,allow_click_at:true,
+    target:{strategy:'viewport',scope:'Palette',name:'Green check'},
+    verify:{visible:{selector:'output',before_text:'Idle',text:'Green'}}};
+  const bound = {binding:{pageId:7},assertBefore:async()=>({actual:'Idle',verification_actor:'playwright',selector:'output'})};
+  const row = await runChromeStep({bound,step,tools:[],host:{source:'chrome-devtools-mcp',version:'fixture'},
     call:async () => assert.fail('unavailable MCP was called')});
-  assert.deepEqual(row,{step_id:'icon',status:'blocked',reason:'宿主未提供 click_at',
-    image_missing_reason:'宿主未提供 take_screenshot'});
+  assert.equal(row.status,'blocked');
+  assert.equal(row.image_missing_reason,'宿主未提供 take_screenshot');
+  assert.equal(row.action_tool,undefined);
+  assert.match(row.reason,/click_at/);
+  assert.deepEqual(row.visual_evidence.host.tools,[]);
 });
 
 test('a missing visible target never dispatches and an unconfirmed write is attempted once', async () => {

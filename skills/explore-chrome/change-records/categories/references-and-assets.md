@@ -6,6 +6,8 @@ Track references and assets changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
+
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
 - 2026-12-12 · CR-20261212-098 · Bind a button to the current business row · applied
@@ -77,3 +79,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: Both entry paths share the original plan and delivery contract. No browser or host permissions added.
 - Validation: Local controlled regressions. Official Chrome trial recorded separately by the integration owner.
 - Detail record: [CR-20261212-098](../entries/2026/2026-12/CR-20261212-098-row-action.md)
+
+### CR-20261212-099 - Distinguish scoped icons and canvas targets
+
+- Section changed: references-and-assets
+- Before: An image point alone could not establish the owner or distinguish an icon from a canvas.
+- After: Check the approved region and single target, then use its UID or the separately authorized canvas route.
+- Why: UI-TEST #99, C02, C09 and C16.
+- Impact: Record host capabilities, original image, before and after observations, or the stop reason.
+- Validation: Controlled package checks and separate local Chrome trial by the integration owner.
+- Detail record: [CR-20261212-099](../entries/2026/2026-12/CR-20261212-099-visual-target.md)
