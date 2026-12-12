@@ -65,6 +65,9 @@ def observation_cases(batch, output):
                     expected["branch_id"] = identity[1]
                 verify_capture(image, expected, output)
     cases = [project_case(case) for case in cases]
+    if stage == "explore-chrome":
+        from .chrome_order import project_orders
+        project_orders(cases, output)
     for case in cases:
         case.update(execution_source=str(source), evidence_source=str(source))
         case["evidence_index"] = {"source": str(source), "case_id": case["case_id"],
@@ -107,6 +110,9 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
         raise ValueError("E_STAGE_PRODUCT_REQUIRED: 请确认产品目录，保留观察原件后继续交付")
     if not archived or not steps.is_file():
         index = suite.load_package("evidence").build_index(source, allow_empty_attempts=True)
+        if stage == "explore-chrome":
+            from .chrome_order import add_order_evidence
+            add_order_evidence(index, cases)
         publish(steps, index)
     delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"))
     if output.parent.name == "运行":

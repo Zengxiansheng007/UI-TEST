@@ -8,6 +8,23 @@ from .stage_report import publish_stage_report
 from ui_test_core.strict_json import load_strict_json
 
 
+def verify_order_source(index, original):
+    """Independently rederive the optional report excerpts before comparing a submitted index."""
+    import hashlib
+    from .chrome_order import add_order_evidence, project_orders
+    from ui_test_core.strict_json import loads_strict
+
+    raw = original.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != index["source_sha256"]:
+        raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+    batch = loads_strict(raw.decode("utf8"))
+    if batch.get("stage") != "explore-chrome":
+        raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+    cases = batch["cases"]
+    project_orders(cases, original.resolve().parent)
+    add_order_evidence(index, cases)
+
+
 def rebuild_batch(task, batch_id, destination):
     """Read a terminal dispatch journal without reserving runs or invoking its controller."""
     from ui_test_core.stage_delivery import batch_location, formal_batch_cases

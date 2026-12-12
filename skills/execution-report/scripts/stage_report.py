@@ -93,9 +93,80 @@ def case_pictures(stage, case, anchor, images):
     return rows, {group: ref for group, (_, ref) in winners.items()}
 
 
-def render_step(step, anchor, entries, winners):
+def chrome_facts(step):
+    """Use sealed case observations only. Raw network records stay in the index."""
+    if step.get("operation") == "read":
+        yield "操作类型", "只读观察" if recorded_action(step) else "只读，未执行"
+    if "review_order" in step:
+        order = step["review_order"]
+        if order:
+            first, second, last = order["refs"]
+            yield "查询前行序", f'{order["before"]}（{first}、{second}）'
+            yield "查询后行序", f'{order["after"]}（{last}）'
+            if order.get("indexed"):
+                yield "行序原件", f'末尾「本轮步骤证据」中查看本次尝试的 {step["step_id"]} → row_order.snapshots（原行按 LF 拼接，UTF-8 摘要）'
+        else:
+            yield "行序证据", "缺少可核对的查询前后快照，无法证明换序"
+    source = step.get("source") or {}
+    if isinstance(source, dict) and source.get("values"):
+        yield "对象来源", source["region"] + " · " + "，".join(
+            f'{field["column"]}={value}' for field, value in zip(source["fields"], source["values"]))
+    if step.get("from_step"):
+        yield "前序步骤", step["from_step"]
+    locator = step.get("locator") or {}
+    target = (step.get("target_evidence") or {}).get("target") or {}
+    if target.get("strategy") == "row":
+        yield "行内操作", target["name"]
+    if locator.get("basis"):
+        yield "定位依据", locator["basis"]
+    if locator.get("uid"):
+        yield "实际目标", f'页面 {locator["pageId"]} · UID {locator["uid"]} · {locator.get("snapshot_receipt_ref", "")}'
+    for i, attempt in enumerate((step.get("target_evidence") or {}).get("attempts", []), 1):
+        for values, comparison in zip(attempt.get("rows", []), attempt.get("comparison", [])):
+            if comparison["different"]:
+                yield f"第 {i} 次定位排除", " / ".join(values) + " · 不同字段 " + "、".join(comparison["different"])
+        if attempt.get("reason"):
+            yield f"第 {i} 次定位", attempt["reason"]
+    for item in step.get("subactions", []):
+        readback = item.get("readback") or {}
+        actual = readback.get("actual") or {}
+        detail = [item["operation"], item["target"], item.get("value"),
+                  item["actor"] + "." + item["tool"],
+                  "派发 1 次" if item["dispatched"] else "只读观察" if item["actor"] == "playwright" else "未派发",
+                  item.get("action_receipt_ref"), readback.get("actual_result")]
+        if isinstance(actual, dict):
+            detail.extend([actual.get("value"), actual.get("condition")])
+        yield f'{item["parent_step_id"]} · 子动作 {item["sequence"]}', " · ".join(str(x) for x in detail if x)
+    if "dispatch_count" in step or "action_count" in step:
+        count = step.get("dispatch_count", step.get("action_count"))
+        operation = step.get("operation")
+        label = {"read": "业务写入", "click": "业务点击"}.get(operation, "操作")
+        yield label, f"派发 {count} 次"
+    if step.get("prior_receipt_ref"):
+        yield "前序动作回执", step["prior_receipt_ref"]
+    write = step.get("write_result") or step.get("prior_write")
+    if write:
+        labels = {"accepted": "已受理", "rejected": "明确拒绝", "conflict": "证据矛盾"}
+        yield "前序写入" if step.get("prior_write") else "写入结果", " · ".join([
+            write["object_id"], labels.get(write["acceptance"], "受理未知"),
+            "发送已核实" if write["sent"] == "verified" else "发送未知",
+            "送达已核实" if write["delivered"] == "verified" else "送达未知"])
+    receipt = step.get("interface_result") or {}
+    if (write and receipt.get("matches") == 1 and receipt.get("status") in {"passed", "failed"}
+            and receipt.get("response_object") == write["object_id"] and receipt.get("field") == "accepted"
+            and type(receipt.get("actual")) is bool):
+        disposition = "已受理" if receipt["actual"] else "明确拒绝"
+        yield "同对象回执", f'{write["object_id"]} · {disposition} · 自然响应 1 条'
+    page = step.get("page_result") or {}
+    if page.get("actual"):
+        yield "同页核验", page["actual"]
+
+
+def render_step(step, anchor, entries, winners, *, chrome=False):
     action = step.get("action") or step.get("step_id") or "步骤"
     title = escaped(action)
+    if chrome and step.get("step_id"):
+        title = escaped(step["step_id"]) + " · " + title
     key_images, ordinary, index, related = [], [], [], set()
     for ref, group, image, caption, picture, available in entries:
         label = escaped(caption)
@@ -133,7 +204,8 @@ def render_step(step, anchor, entries, winners):
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
                   ("核验方", step.get("verification_actor"))]
         if step.get("action_actor") == "chrome-devtools-mcp":
-            fields.extend((("MCP 操作", step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
+            tool_label = "MCP 只读观察" if chrome and step.get("operation") == "read" else "MCP 操作"
+            fields.extend(((tool_label, step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
             locator = step.get("locator") or {}
             if locator.get("strategy") == "viewport" and all(key in locator for key in ("x", "y", "image_x", "image_y")):
                 fields.append(("视口坐标", f"CSS ({locator['x']}, {locator['y']}) · 原图像素 ({locator['image_x']}, {locator['image_y']})"))
@@ -142,6 +214,9 @@ def render_step(step, anchor, entries, winners):
                 if result and result.get("status") not in {None, "not-required"}:
                     fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
+    if chrome:
+        explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
+                                for label, value in chrome_facts(step))
     first, takeover = step.get("first_attempt"), step.get("takeover")
     if first and takeover:
         facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
@@ -182,7 +257,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         links, rows, image_index = [], [], []
         entries, winners = case_pictures(stage, case, anchor, images)
         for position, step in enumerate(case["steps"], 1):
-            link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners)
+            link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
+                                                chrome=stage == "explore-chrome")
             links.append(link)
             rows.append(row)
             image_index.append(step_index)

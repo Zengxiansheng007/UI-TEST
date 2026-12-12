@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- [CR-20261212-113 · Row evidence review](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
 
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
@@ -53,3 +55,13 @@ Record changes to downstream-and-handoff.
 - Impact: New P1 requests and review handoffs.
 - Validation: tests/p1_approval.test.cjs, see ticket receipt.
 - Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+### CR-20261212-113 - Row evidence review
+
+- Section changed: downstream-and-handoff
+- Before: A valid additional snapshot excerpt caused an index mismatch.
+- After: Derive the excerpt from the observation and scoped original snapshots before comparison.
+- Why: #113 independent evidence review.
+- Impact: Old indexes retain the original verification path.
+- Validation: Review entry tests and rejection of a changed row order.
+- Detail record: [Review](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)

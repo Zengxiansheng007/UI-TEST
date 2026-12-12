@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
@@ -64,3 +66,17 @@ Record changes to downstream-and-handoff.
 - Impact: Each stage retains one body, identity and evidence set.
 - Validation: See the shared-report regression and offline receipts.
 - Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+### CR-20261212-113 - Linked feedback
+
+- Section changed: downstream-and-handoff
+- Before: Linked actions assumed a dialog and reports omitted the query source.
+- After: Present step identity, child observations, row comparisons and distinct business conclusions in the Chrome report.
+- Why: UI-TEST #113, C21 and R02.
+- Impact: Keep the original click allowance and one report per stage.
+- Validation: See controlled CLI and script checks in the ticket evidence.
+- Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- CR-20261212-113 review repair · Show query row order from scoped snapshots and label reads explicitly. [Record](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- CR-20261212-113 second review · [Bind filtered row excerpts to the original query](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md).
