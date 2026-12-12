@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-416 · 按归档时点重算历史答复](entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
 - [CR-20261213-413 · 答复后更新登记并核对恢复来源](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
 
 - [CR-20261213-414 · P1 引用原判和复核历史](entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)

@@ -4,7 +4,7 @@ from pathlib import Path
 from ui_test_core.strict_json import loads_strict
 from ui_test_core.suite import selected_suite
 
-from .decisions import catalog_review, decide_anomalies, review_anomalies, sync_anomalies, write_outcome_unknown
+from .decisions import archived_review, catalog_review, decide_anomalies, review_anomalies, sync_anomalies, write_outcome_unknown
 
 
 # A timeout or a denied action alone cannot identify which component caused it.

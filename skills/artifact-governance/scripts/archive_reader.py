@@ -191,13 +191,18 @@ class ReportReader(HTMLParser):
         self.parts.append("<!--"+value+"-->")
 
 
-def verify_attempt(files, source, case, attempt, stage_index, durable):
+def verify_attempt(files, source, case, attempt, stage_index, durable, plans):
     sid = source["stage_id"]
     key = files.key("",attempt.get("execution_ref"))
     result = files.json(key)
     files.key("",attempt.get("evidence_ref"))
     binding = attempt.get("binding") or {}
-    if not binding or binding.get("version") != attempt.get("version"):
+    version = attempt.get("version")
+    if not binding and plans:
+        binding = plans.get((case["case_id"], case["branch_id"], attempt["attempt_ref"], key))
+        if binding and not version:
+            version = binding["version"]
+    if not binding or binding.get("version") != version:
         raise ValueError("E_ARCHIVE_VERSION_BINDING " + case["case_id"])
     for item in [binding,*binding.get("dependencies",[])]:
         if files.row("",item["entry"])["sha256"] != item["sha256"]:
@@ -365,6 +370,10 @@ def archive_view(folder, manifest):
             target = resolver.link_target(entry["href"])[0]
             if durable_review_image(target, files.roots[0] / run, entry["sha256"]):
                 durable[key] = target
+    plans, review = {}, None
+    if source["stage_type"] == "explore-chrome":
+        from .archive_review import verify_review
+        plans, review = verify_review(files, run, source, summary, durable)
     results = []
     unused = list(summary["cases"])
     for case in source["cases"]:
@@ -378,7 +387,7 @@ def archive_view(folder, manifest):
                 raise ValueError("E_ARCHIVE_CASE_RESULT " + case["case_id"])
             unused.remove(matches[0])
             if attempt:
-                verify_attempt(files,source,case,attempt,index["cases"][summary["cases"].index(matches[0])],durable)
+                verify_attempt(files,source,case,attempt,index["cases"][summary["cases"].index(matches[0])],durable,plans)
             results.append(dict(case_id=case["case_id"],branch_id=case["branch_id"],status=status,
                                 attempt_ref=attempt["attempt_ref"] if attempt else None))
     if unused:
@@ -395,15 +404,28 @@ def archive_view(folder, manifest):
         raise ValueError("E_ARCHIVE_REPORT_CASES")
     remaining = list(reader.cases)
     for item in results:
+        expected_status = item["status"]
+        if review:
+            position = next(i for i, row in enumerate(summary["cases"])
+                            if row["case_id"] == item["case_id"] and row["branch_id"] == item["branch_id"]
+                            and (not item["attempt_ref"] or row["attempt_ref"] == item["attempt_ref"]))
+            expected_status = review["labels"][position]
         labels = {item["case_id"], item["case_id"] + " / " + item["branch_id"]}
         matched = next((c for c in remaining if c["label"].strip() in labels and
-                        c["status"].split(" · ",1)[0].strip().replace("-","_")==item["status"].replace("-","_")), None)
+                        c["status"].split(" · ",1)[0].strip().replace("-","_")==expected_status.replace("-","_")), None)
         if matched is None:
             raise ValueError("E_ARCHIVE_REPORT_RESULT " + item["case_id"])
         remaining.remove(matched)
     info = ['<aside id="archive-info"><h2>阶段归档原件</h2><p>阶段 '+escape(sid)+'</p>']
     if origin.get("kind")=="exploration":
         info.append('<p>来源探索 <a href="related.html">'+escape(origin["stage_id"])+'</a> · <a href="'+files.row("",origin["observations"])["archived_ref"]+'">探索观察原件</a></p>')
+    if review:
+        counts = review["summary"]
+        if (not owner.get("sha256") or f'执行完整 {counts["completed"]} · 最终通过 {counts["passed"]}' not in html
+                or (review["revision"] and f'人工复核 · 第 {review["revision"]} 版' not in html)):
+            raise ValueError("E_ARCHIVE_REVIEW_REPORT " + sid)
+        info.append(f'<p>归档时原判待审 {review["original_groups"]} 组，{review["original_occurrences"]} 次 · '
+                    f'答复历史 {review["revision"]} 次 · 仅供历史查阅，不授权任何操作。</p>')
     for child in manifest.get("downstream",[]):
         info.append("<p>关联正式执行 " + escape(child) + "</p>")
     info.append("<ul>")
@@ -414,7 +436,10 @@ def archive_view(folder, manifest):
         info.append(f'<li><a href="{archived}"{download}>{escape(ref)}</a> · {escape("，".join(filter(None,users)))}</li>')
     info.append("</ul></aside>")
     body = html.replace("</body>","".join(info)+"</body>",1) if "</body>" in html else html+"".join(info)
-    return body.encode("utf8"), dict(stage_id=sid,cases=results,images=reader.images,origin=origin), related
+    checks = dict(stage_id=sid, cases=results, images=reader.images, origin=origin)
+    if review:
+        checks["review"] = review
+    return body.encode("utf8"), checks, related
 
 
 def verify_archive(archive_dir):

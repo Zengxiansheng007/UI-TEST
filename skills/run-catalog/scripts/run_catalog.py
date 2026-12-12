@@ -99,7 +99,14 @@ def chrome_bindings(root, stage):
         approved = json.loads(raw)
     except (OSError, ValueError):
         return {}  # An unusable plan does not prevent replay of the other runs.
-    if not isinstance(approved, dict) or approved.get("run_id") != stage["stage_id"]:
+    return chrome_plan_bindings(stage, batch, approved, digest, observation.relative_to(root))
+
+
+def chrome_plan_bindings(stage, batch, approved, digest, observation):
+    """Match the historical plan with each observed attempt, without opening project paths."""
+    if (not isinstance(approved, dict) or approved.get("run_id") != stage["stage_id"]
+            or batch.get("run_id") != stage["stage_id"] or batch.get("plan_sha256") != digest
+            or batch.get("stage") != "explore-chrome"):
         return {}
 
     def identities(rows):
@@ -112,8 +119,9 @@ def chrome_bindings(root, stage):
     if not isinstance(cases, list) or not isinstance(observed, list):
         return {}
     seen = identities(observed)
-    source = observation.relative_to(root).as_posix()
-    return {(*key, source): dict(source=plan.name, entry=plan.relative_to(root).as_posix(),
+    source = observation.as_posix()
+    plan = observation.with_name("chrome-plan.json")
+    return {(*key, source): dict(source=plan.name, entry=plan.as_posix(),
                                  sha256=digest, node_id=key[0], dependencies=[], version="sha256:" + digest)
             for key, count in identities(cases).items() if count == 1 and seen[key] == 1}
 

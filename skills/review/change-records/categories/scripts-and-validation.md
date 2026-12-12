@@ -10,6 +10,7 @@ Record changes to scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-416 | scripts-and-validation | changed | 按归档时点重算历史答复 | applied |
 | 2026-12-13 | CR-20261213-413 | scripts-and-validation | changed | 答复后更新登记并核对恢复来源 | validated |
 | 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 按获准目标判定写入未知 | validated |
 
@@ -138,3 +139,13 @@ Record changes to scripts-and-validation.
 - Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
 - Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
 - Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261213-416 - 按归档时点重算历史答复
+
+- Section changed: scripts-and-validation
+- Before: 已裁决的 Chrome 批次在离线环境缺少复核核验。
+- After: 归档复用现有原判分组、答复顺序与裁决计数。仅使用已核对的观察及索引，不写回答复。
+- Why: UI-TEST #114 T16，N12、N14、N17。
+- Impact: 仅隔离归档核验，沿用原判及操作授权。
+- Validation: 本机 T16 隔离归档恢复和离线回归，见详情。
+- Detail record: [CR-20261213-416](../entries/2026/2026-12/CR-20261213-416-archive-review.md)

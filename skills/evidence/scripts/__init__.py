@@ -62,7 +62,7 @@ def chrome_write_summary(case, step, pointer):
             "evidence_ref": safe_identity(pointer.lstrip("/") + "/interface_result")}
 
 
-def pictures(step, owner, root, formal_refs=None):
+def pictures(step, owner, root, formal_refs=None, *, archived_image=None):
     if formal_refs is not None:
         # Apply the same sealed-step bindings as the formal report before opening any image.
         items = formal_step(step, root, {"evidence_refs": formal_refs}).get("images", [])
@@ -72,10 +72,10 @@ def pictures(step, owner, root, formal_refs=None):
     for ref in step.get("evidence_refs", []):
         if ref not in seen and Path(ref).suffix.lower() in {".png", ".gif", ".jpg", ".jpeg", ".webp", ".bmp"}:
             items.append({"path": ref, "sha256": step.get("screenshot_sha256") if ref == step.get("screenshot_ref") else None})
-    return picture_rows(items, owner, root)
+    return picture_rows(items, owner, root, archived_image=archived_image)
 
 
-def picture_rows(items, owner, root):
+def picture_rows(items, owner, root, *, archived_image=None):
     rows = []
     for img in items:
         if not isinstance(img, dict) or any(img.get(k, v) != v for k, v in owner.items()):
@@ -96,6 +96,14 @@ def picture_rows(items, owner, root):
             continue
         if not isinstance(ref, str) or ref.startswith(("//", "\\")) or ".." in Path(ref).parts:
             raise ValueError("E_IMAGE_SCOPE")
+        if archived_image:
+            # The archive owns the path mapping. Never resolve an original drive on this host.
+            relative, digest = archived_image(ref, owner, img)
+            if (SENSITIVE.search(relative) or re.search(r"[?#=]", relative)
+                    or (img.get("sha256") and img["sha256"].removeprefix("sha256:") != digest)):
+                raise ValueError("E_IMAGE_ARCHIVE_MISMATCH")
+            rows.append({"path": relative, "sha256": digest})
+            continue
         candidate = root / ref
         if candidate.drive.casefold() != root.drive.casefold() or not candidate.is_relative_to(root):
             raise ValueError("E_IMAGE_SCOPE")
@@ -212,7 +220,17 @@ def chrome_case_attempted(case, prefix):
 def build_index(source, *, run_root=None, allow_empty_attempts=False):
     source = Path(source).resolve()
     root = Path(run_root or source.parent).resolve()
-    raw = source.read_bytes()
+    return _project_index(source.read_bytes(), source.name, root, allow_empty_attempts)
+
+
+def archived_chrome_index(raw, archived_image):
+    """Project sealed bytes using only the verified archive image resolver."""
+    if not callable(archived_image) or loads_strict(raw.decode("utf8")).get("stage") != "explore-chrome":
+        raise ValueError("E_ARCHIVED_CHROME_REQUIRED")
+    return _project_index(raw, "observations.json", None, False, archived_image)
+
+
+def _project_index(raw, source_name, root, allow_empty_attempts, archived_image=None):
     doc = loads_strict(raw.decode("utf-8"))
     rows, seen, cases = [], set(), []
     for case, steps, prefix in source_cases(doc):
@@ -249,7 +267,7 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
                 if field in case or field in doc:
                     capture_owner[field] = case.get(field, doc.get(field))
             formal_refs = doc["evidence_refs"] if doc.get("schema_version") == "ui-test.run-result.v5" else None
-            images = pictures(step, capture_owner, root, formal_refs)
+            images = pictures(step, capture_owner, root, formal_refs, archived_image=archived_image)
             if images and step.get("status") in {"not_executed", "not-executed"}:
                 raise ValueError("E_UNEXECUTED_IMAGE")
             network = network_summary(step.get("network_evidence"), owner, case.get("session_id", doc.get("session_id")))
@@ -270,5 +288,5 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
                          "status": status if status in {"passed", "failed", "blocked", "degraded", "observed",
                                                         "not-executed", "not_executed", "timeout"} else "unknown",
                          "diagnostic": reason if isinstance(reason, str) and reason in DIAGNOSTICS else None})
-    return {"schema_version": VERSION, "source_name": safe_identity(source.name), "source_sha256": hashlib.sha256(raw).hexdigest(),
+    return {"schema_version": VERSION, "source_name": safe_identity(source_name), "source_sha256": hashlib.sha256(raw).hexdigest(),
             "steps": rows, **({"cases": cases} if cases else {})}
