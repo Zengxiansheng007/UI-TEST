@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
 
+navigation = runpy.run_path(str(Path(__file__).with_name("navigation.py")))
+presentation = runpy.run_path(str(Path(__file__).with_name("presentation.py")))
 feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
 chain = runpy.run_path(str(Path(__file__).with_name("write_chain.py")))
 technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
@@ -298,6 +300,8 @@ def validate_case(plan, *, archived=False):
                 not all(text(step.get(k)) for k in ("intent", "expected_result"))):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
+        if "presentation" in step:
+            presentation["validate"](step, guard)
         if "feedback" in step:
             feedback["validate_spec"](step["feedback"])
             if "source" in step["feedback"]:
@@ -368,6 +372,8 @@ def validate_case(plan, *, archived=False):
         if guard and "write_guard" not in step and (step["action"] != "read" or not target or target["strategy"] != "snapshot"
                       or set(verify) != {"visible"} or "before_text" in visible):
             raise ValueError("E_CHROME_READ_PLAN")
+    if any("navigation_recovery" in step for step in steps):
+        navigation["validate"](steps)
     if any("write_guard" in step for step in steps) or (
             not archived and sum("write" in step["verify"] for step in steps) > 1):
         chain["validate"](steps)
@@ -696,6 +702,8 @@ def readback_checks(plan_step, row, binding, *, require_origin):
     step_id, action = plan_step["step_id"], plan_step["action"]
     readback, locator, status = row["readback"], row.get("locator"), row["status"]
     verification = {}
+    if "presentation" in plan_step:
+        verification.update(presentation["reconcile"](plan_step, readback))
     required_frame = plan_step["verify"].get("frame")
     frame = readback.get("frame")
     if required_frame is not None or frame is not None:
@@ -895,7 +903,9 @@ def guarded_reads(plan, rows, recorded):
                     page.get("cause") == "mismatch" and page.get("selector") == visible["selector"] and
                     page.get("expected") == visible["text"] and isinstance(page.get("actual"), str) and
                     page["actual"].strip() != visible["text"])
-        observed = item["status"] == "passed" or mismatch
+        visual_failure = ("presentation" in step and item["status"] == "failed" and page.get("status") == "passed"
+                          and page.get("actual") == visible["text"] and page.get("selector") == visible["selector"])
+        observed = item["status"] == "passed" or mismatch or visual_failure
         if observed:
             ref = item["action_receipt_ref"]
             target, locator = step["target"], item["locator"] or {}
@@ -909,12 +919,13 @@ def guarded_reads(plan, rows, recorded):
         bound = row.get("guard_after") == expected
         if bound:
             item["guard_after"] = expected
-        if more and not (bound and observed and (not mismatch or step.get("display_only") is True)):
+        if more and not (bound and observed and item.get("source_valid", True)
+                         and (item["status"] == "passed" or step.get("display_only") is True)):
             raise ValueError("E_CHROME_STEP_AFTER_FAILURE")
         item["read_verified"] = observed and bound
         if more:
             item["disposition"] = "continue"
-            item["decision_reason"] = ("仅展示文字不符，" if mismatch else "本步符合预期，") + (
+            item["decision_reason"] = ("可读性不符，" if visual_failure else "仅展示文字不符，" if mismatch else "本步符合预期，") + (
                 f'同页对象 {guard["text"]} 已复核，按批准顺序继续只读检查 {rows[index+1]["step_id"]}')
         elif item["read_verified"] and len(rows) == len(plan["steps"]):
             item["disposition"] = "finish"
@@ -941,7 +952,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         raise ValueError("E_CHROME_RECEIPT_CASES")
     if [step["step_id"] for step in rows] != [step["step_id"] for step in planned[:len(rows)]]:
         raise ValueError("E_CHROME_STEP_ORDER")
-    if "read_guard" not in plan and any(step["status"] != "passed" for step in rows[:-1]):
+    recovery = any("navigation_recovery" in s for s in planned)
+    if "read_guard" not in plan and not recovery and any(step["status"] != "passed" for step in rows[:-1]):
         raise ValueError("E_CHROME_STEP_AFTER_FAILURE")
     before = planned[len(rows)]["step_id"] if len(rows) < len(planned) else None
     if plan.get("stopped_before") in {step["step_id"] for step in rows}:
@@ -967,6 +979,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         validate_case(plan)
     recorded = [recorded_step(step, row, binding, output, identity, require_origin=require_origin)
                 for step, row in zip(planned, rows)]
+    if recovery:
+        navigation["reconcile"](planned, rows, recorded, binding)
     reached = before is None and last.get("status") == "passed"
     # A conclusive refusal or required-detail failure can finish the planned
     # attempt. This changes completeness only, never pass or write authority.

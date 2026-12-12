@@ -88,7 +88,7 @@ def check(plan, rows, recorded, binding, identity, finding, guarded_reads):
             verified = item["status"] == "passed"
             if "read_guard" in plan:
                 verified = guarded_reads({**plan, "steps": [step]}, [row], [item])
-            nonblocking = verified and (item["status"] == "passed" or step.get("display_only") is True)
+            nonblocking = verified and item.get("source_valid", True) and (item["status"] == "passed" or step.get("display_only") is True)
             require(not more or nonblocking)
             complete = at_end and verified
             if more:

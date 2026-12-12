@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.
+
 - [CR-20261213-407 · Verified writes](entries/2026/2026-12/CR-20261213-407-verified-write.md) · Recheck each approved effect and retain independent display failures.
 
 - [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Distinguish script and console observations, required detail results, missing proof and conflicting writes.
