@@ -1,4 +1,5 @@
 """Read only row identities already present in the approved same-case observations."""
+import hashlib
 import json
 import re
 
@@ -32,9 +33,10 @@ def snapshot_rows(text, binding, target, approved):
         if region is None:
             continue
         if role == "row":
-            row = (depth, uid, name)
+            # The exact original line is eligible only if it contains no extra attributes.
+            row = (depth, uid, name, line if not attrs else None)
         if row and role == "button" and name == target["name"] and row[2] in approved:
-            result.append((row[1], approved[row[2]], uid))
+            result.append((row[1], approved[row[2]], uid, row[3]))
     if (root and regions == 1 and len(result) == len(approved)
             and len({item[0] for item in result}) == len(result)
             and len({item[1] for item in result}) == len(result)):
@@ -50,7 +52,7 @@ def review_order(case, query, action, calls):
     approved = {" ".join(values): i for i, values in enumerate(rows)}
     if len(approved) != len(rows):
         return None
-    refs, orders = [], []
+    refs, orders, snapshots = [], [], []
     previous = -1
     for step, operation in ((query["subactions"][0], "fill"), (query, "click"), (action, "click")):
         locator = step["locator"]
@@ -70,18 +72,48 @@ def review_order(case, query, action, calls):
         previous = clicked
         refs.append(snap_ref)
         orders.append(order)
+        lines = [item[3] for item in order]
+        if len(lines) == 2 and all(lines):
+            snapshots.append({
+                "ref": snap_ref, "source_step_id": action["step_id"] if step is action else query["step_id"],
+                "point": "after" if step is action else "before",
+                "snapshot_sha256": hashlib.sha256(snap["text"].encode("utf8")).hexdigest(),
+                "excerpt_sha256": hashlib.sha256("\n".join(lines).encode("utf8")).hexdigest(),
+                "rows": lines,
+            })
     if (orders[0] != orders[1] or [entry[1] for entry in orders[2]] != list(range(len(rows)))
             or not any(uid == action["locator"]["uid"] and rows[i] == action["locator"]["identity"]
-                       for _, i, uid in orders[2])):
+                       for _, i, uid, _ in orders[2])):
         return None
 
     def summary(order):
-        return " → ".join(uid + " · " + " ".join(rows[i]) for uid, i, _ in order)
+        return " → ".join(uid + " · " + " ".join(rows[i]) for uid, i, _, _ in order)
 
-    return {"before": summary(orders[1]), "after": summary(orders[2]), "refs": refs}
+    order = {"before": summary(orders[1]), "after": summary(orders[2]), "refs": refs}
+    if len(snapshots) == 3:
+        order["evidence"] = {"stage": "explore-chrome", "pageId": binding["pageId"], "snapshots": snapshots}
+    return order
+
+
+def add_order_evidence(index, cases):
+    """Bind the limited two-row excerpts to the original query in this attempt only."""
+    def identity(case, step):
+        return (case["run_id"], case["case_id"], case.get("branch_id", case["case_id"]),
+                case["attempt_ref"], step["step_id"])
+
+    rows = {identity(row, row): row for row in index["steps"]}
+    for case in cases:
+        for step in case["steps"]:
+            evidence = (step.get("review_order") or {}).get("evidence")
+            if evidence:
+                rows[identity(case, step)]["row_order"] = evidence
+                step["review_order"]["indexed"] = True
 
 
 def project_orders(cases, output):
+    # Never trust a display projection supplied inside an original observation.
+    for case in cases:
+        case["steps"] = [{k: v for k, v in step.items() if k != "review_order"} for step in case["steps"]]
     pairs = [(case, i, query, action) for case in cases
              for i, (query, action) in enumerate(zip(case["steps"], case["steps"][1:]))
              if (query.get("locator") or {}).get("strategy") == "query"

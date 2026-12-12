@@ -103,6 +103,8 @@ def chrome_facts(step):
             first, second, last = order["refs"]
             yield "查询前行序", f'{order["before"]}（{first}、{second}）'
             yield "查询后行序", f'{order["after"]}（{last}）'
+            if order.get("indexed"):
+                yield "行序原件", f'末尾「本轮步骤证据」中查看本次尝试的 {step["step_id"]} → row_order.snapshots（原行按 LF 拼接，UTF-8 摘要）'
         else:
             yield "行序证据", "缺少可核对的查询前后快照，无法证明换序"
     source = step.get("source") or {}

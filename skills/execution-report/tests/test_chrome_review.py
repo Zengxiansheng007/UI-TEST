@@ -1,5 +1,8 @@
 """Controlled MCP samples. No live browser, requests or page content outside the approved rows."""
+import hashlib
 import json
+
+import pytest
 from scripts.ui_test_core.suite import selected_suite
 
 
@@ -58,6 +61,31 @@ def test_reconstruct_row_order_only_from_attributed_snapshots(tmp_path):
     assert "查询前行序" in html and "查询后行序" in html
     assert "1_60 · Q-1 已审" in html and "1_60 · Q-2 已审" in html
     assert "只读观察" in html and "PRIVATE-MARKER" not in html and "mcp-calls.json" not in html
+    delivery = report.deliver_observations(selected_suite(), batch, output, require_product=False)
+    index = json.loads((output / "step-evidence.json").read_bytes())
+    group = index["steps"][0]["row_order"]
+    assert group["stage"] == "explore-chrome" and group["pageId"] == 2
+    assert [snap["source_step_id"] for snap in group["snapshots"]] == ["find", "find", "publish"]
+    for snap, pos in zip(group["snapshots"], [0, 2, 4], strict=True):
+        text = calls[pos]["text"]
+        assert snap["ref"] == calls[pos]["ref"]
+        assert snap["snapshot_sha256"] == hashlib.sha256(text.encode()).hexdigest()
+        assert snap["rows"] == [line for line in text.splitlines() if ' row "Q-' in line]
+        assert snap["excerpt_sha256"] == hashlib.sha256("\n".join(snap["rows"]).encode()).hexdigest()
+    assert group["snapshots"][0]["rows"][0].strip() == 'uid=1_60 row "Q-1 已审"'
+    assert group["snapshots"][2]["rows"][0].strip() == 'uid=1_60 row "Q-2 已审"'
+    assert all("row_order" not in x for x in index["steps"][1:])
+    assert "PRIVATE-MARKER" not in json.dumps(index)
+    assert "row_order" not in (output / "observations.json").read_text("utf8")
+    assert "row_order" in (output / "report.html").read_text("utf8")
+    assert delivery["step_evidence"] == str(output / "step-evidence.json")
+    reviewer = selected_suite().load_package("review")
+    assert reviewer.review_file(output / "step-evidence.json")["findings"] == []
+    group["snapshots"][0]["rows"].reverse()
+    changed = output / "forged.json"
+    changed.write_text(json.dumps(index), "utf8")
+    with pytest.raises(ValueError, match="E_REVIEW_ORIGINAL_MISMATCH"):
+        reviewer.review_file(changed)
     calls[2]["args"]["pageId"] = 4
     path.write_text(json.dumps(calls), "utf8")
     assert "缺少可核对的查询前后快照" in render("mismatch")

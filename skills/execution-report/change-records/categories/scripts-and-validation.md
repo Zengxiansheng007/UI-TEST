@@ -88,3 +88,5 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - CR-20261212-113 review repair · Show query row order from scoped snapshots and label reads explicitly. [Record](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- CR-20261212-113 second review · [Bind filtered row excerpts to the original query](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md).
