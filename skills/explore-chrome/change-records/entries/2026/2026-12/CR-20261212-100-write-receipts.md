@@ -57,3 +57,7 @@ Only selected business fields enter the evidence. No request interception, repla
 Synthetic event tests cannot establish actual host behavior. Keep the serial browser trial and independent review separate.
 
 Refs: UI-TEST #94, #100.
+
+## Non-boolean receipt review
+
+At e39a21c a string, number or null for accepted stopped publication after one dispatch. Preserve the original scalar and mark the interface insufficient. The controlled submit to recorded_step checks include all three values and the boolean controls. All 12 publication tests passed. See #100 green-nonboolean.log. No browser action or retry is needed.

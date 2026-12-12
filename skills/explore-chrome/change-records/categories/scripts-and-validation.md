@@ -101,3 +101,4 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: Chrome caller and passive observer, opt-in only.
 - Validation: Controlled events and publication checks in the ticket evidence.
 - Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+- Review repair CR-20261212-100: non-boolean acceptance preserves uncertainty and the original field. Publication tests 12/12.

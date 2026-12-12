@@ -40,6 +40,21 @@ def test_write_rows_round_trip_without_inventing_a_page_assertion(tmp_path, mode
                                     "write-check", require_origin=True)
 
 
+@pytest.mark.parametrize("mode,raw", [("stringFlag", "true"), ("numericFlag", 1), ("nullFlag", None)])
+def test_non_boolean_write_flag_publishes_unknown_once(tmp_path, mode, raw):
+    plan, row, binding = sample(mode)
+    publisher["validate_case"](plan)
+    step = plan["steps"][0]
+    actual = publisher["recorded_step"](step, row, binding, tmp_path, plan, require_origin=True)
+    assert actual["dispatch_count"] == 1
+    assert actual["status"] == actual["write_result"]["acceptance"] == "unknown"
+    assert actual["write_state"] == "write_outcome_unknown"
+    receipt = actual["interface_result"]
+    assert receipt["status"] == "insufficient"
+    assert receipt["response_object"] == "T-02"
+    assert type(receipt["actual"]) is type(raw) and receipt["actual"] == raw
+
+
 def test_receipt_only_requires_authority_and_matching_identity(tmp_path):
     plan, row, binding = sample("accepted")
     step = plan["steps"][0]

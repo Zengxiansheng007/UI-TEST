@@ -56,6 +56,8 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
 module.exports = {submit,accepted,refused};
 if (require.main===module) {
   const samples={accepted:{},refused:{level:'rejected',body:refused},denied:{body:refused},
+    stringFlag:{body:{id:'T-02',accepted:'true'}},numericFlag:{body:{id:'T-02',accepted:1}},
+    nullFlag:{body:{id:'T-02',accepted:null}},
     contradiction:{feedback:'T-02 已拒绝'},missing:{body:null},blocked:{ready:false,calls:0},
     feedback:{level:'feedback',feedback:'操作成功',body:{}}};
   const mode = process.argv[2];

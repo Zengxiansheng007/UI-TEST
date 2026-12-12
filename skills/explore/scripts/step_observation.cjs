@@ -157,6 +157,8 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       }
       if (!body || !Object.hasOwn(body,key) || !scalar(body[key])) return {...insufficient('缺少可核验的业务字段'),...identity};
       const actual = body[key];
+      if (write && typeof actual !== 'boolean')
+        return {...insufficient('受理字段不是布尔值'),http_status,field:key,expected:value,actual,...identity};
       if (write && !res.ok() && actual !== false)
         return {...insufficient('HTTP 状态不能证明业务成功'),http_status,...identity};
       return {status:actual === value ? 'passed':'failed',http_status,field:key,expected:value,actual,...identity,
