@@ -12,6 +12,14 @@ Changes affecting scripts-and-validation.
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-102 | 未启动原因与阶段来源 | fixed | 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。 | applied |
 
+- [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+- [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
+
 - CR-20261207-104 · Web exploration routing
 
 - [CR-20261127-076 · Formal write budget](../entries/2026/2026-11/CR-20261127-076-formal-budget.md)
@@ -252,3 +260,44 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 The approved node and phase limit restricts protected writes before the click. See the [change and controlled regression evidence](../entries/2026/2026-11/CR-20261127-076-formal-budget.md).
 
 CR-20261127-076 also covers a denied reservation followed by an interrupted worker in the same serial report.
+
+
+### CR-20261212-096 - Native selection by heading
+
+- Section changed: scripts-and-validation
+- Before: The legacy select-to-fill conversion required a write classification for a business selection.
+- After: Preserve the Packet select action and approved risk through the Chrome workflow handoff.
+- Why: UI-TEST #96, C01 and C15.
+- Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
+- Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
+- Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: scripts-and-validation
+- Before: Consumers assumed a stage-local report.html.
+- After: Resolve workflow and exploration history through the original stage registration. Expose an offline pending-classification command.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+### CR-20261212-108 - Portable HTML
+
+- Section changed: scripts-and-validation
+- Before: Daily reports depended on relative files.
+- After: Route an explicit portable HTML request to the selected report package without triggering a new stage.
+- Why: UI-TEST #108 requires one offline file on explicit request.
+- Impact: Original catalog, reports, attempts and archives remain unchanged.
+- Validation: See #108 local results in the detail record.
+- Detail record: [Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+### CR-20261212-107 - Shared reports
+
+- Section changed: scripts-and-validation
+- Before: Only the first delivered case determined one directory.
+- After: Use ordered dispatch nodes to retain case order independently of receipt arrival, preserving attempts.
+- Why: #107 requires shared access despite out-of-order completion.
+- Impact: Each stage retains one body, identity and evidence set.
+- Validation: See the shared-report regression and offline receipts.
+- Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)

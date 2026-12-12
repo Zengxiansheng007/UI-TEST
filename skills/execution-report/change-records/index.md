@@ -6,6 +6,18 @@
 
 - [CR-20261212-101 · Chrome progress and failed expectations](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md) · 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。
 
+- [CR-20261212-313 · Stage evidence review](entries/2026/2026-12/CR-20261212-313-evidence-review.md)
+
+- [CR-20261212-113 · Linked feedback](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- [CR-20261212-107 · Shared reports](entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+- [CR-20261212-108 · Portable HTML](entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+- [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- [CR-20261212-105 · Daily stage screenshots](entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
 - [CR-20261209-285 · Chrome stage report](entries/2026/2026-12/CR-20261209-285-chrome-stage-report.md)

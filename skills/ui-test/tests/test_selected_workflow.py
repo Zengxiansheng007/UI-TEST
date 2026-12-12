@@ -82,7 +82,7 @@ def test_continuation_and_interrupted_inputs(tmp_path):
     partial = call(tmp_path, request)
     assert partial.get("reason") == "E_WORKFLOW_FORMAL_MISSING", partial
     exp = partial["deliveries"]["explore"]
-    assert Path(exp["report"]).is_file() and len(list(tmp_path.rglob("report.html"))) == 1
+    assert Path(exp["report"]).is_file() and len(list(tmp_path.glob("report/*/*.html"))) == 1
     formal["observations_sha256"] = exp["observations_sha256"]
     request["formal"] = formal
     formal["checks"][0]["expected"]["visible_text"] = ["wrong value"]
@@ -92,8 +92,8 @@ def test_continuation_and_interrupted_inputs(tmp_path):
     complete = call(tmp_path, request)
     assert complete["status"] == "completed", complete
     result = complete["deliveries"]["playwright-run"]
-    assert Path(result["report"]).is_file() and len(list(tmp_path.rglob("report.html"))) == 2
-    summary = json.loads(Path(result["report"]).with_name("execution-summary.json").read_bytes())
+    assert Path(result["report"]).is_file() and len(list(tmp_path.glob("report/*/*.html"))) == 2
+    summary = json.loads(Path(result["summary"]).read_bytes())
     row, = summary["cases"]
     assert row["case_id"] == "CASE-STAGES" and row["run_result_hash"] and row["status"] == "passed"
     before = Path(result["task"]).read_bytes()

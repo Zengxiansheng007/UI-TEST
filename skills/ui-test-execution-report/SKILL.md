@@ -16,7 +16,7 @@ Generate governed UI automation execution reports from already collected run evi
 ## Operating Rules
 
 - The human HTML report is the primary review artifact.
-- Delivery must be a self-contained single HTML: embed actual bitmap bytes as data URIs and inline all viewer CSS/JavaScript. Image paths are provenance only; never require colleagues to access the originating drive, a sidecar folder, a signed URL, or a remote resource. Verify a copy of only the HTML in an empty directory with networking disabled. See [standalone delivery checks](references/standalone-html.md).
+- Daily stage HTML reads verified local screenshots using relative URLs. Keep its stage evidence with the report and check it offline after retiring temporary inputs. Explicit historical diagnostics retain the [standalone viewer checks](references/standalone-html.md).
 - Deliver the shared stage report with key screenshots visible and ordinary images grouped under their observed steps. Evidence and API references belong in the source index. Explicit historical diagnostics retain their detailed step-table layout.
 - Do not include passwords, tokens, cookies, authorization headers, private keys, production data, or raw sensitive payloads.
 - Missing screenshots or JSON must be explicit in the relevant step cell, with the missing reason and expected attachment ID/path.

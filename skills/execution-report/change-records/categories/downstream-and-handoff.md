@@ -6,6 +6,18 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
+
+- [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+- [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- [CR-20261212-105 · Daily stage screenshots](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-102 | 阶段交付区分计划与尝试 | fixed | 旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。 | applied |
@@ -41,3 +53,67 @@ Record changes to downstream-and-handoff.
 - [Detail record](../entries/2026/2026-12/CR-20261209-285-chrome-stage-report.md)
 
 - [CR-20261207-101](../entries/2026/2026-12/CR-20261207-101-web-exploration.md) · Display each actor, first blockage, takeover and subsequent read in the existing offline stage report.
+
+### CR-20261212-105 - Daily stage screenshots
+
+- Section changed: downstream-and-handoff
+- Before: Daily reports relied on embedded screenshot bytes.
+- After: Verified originals are addressed relative to the daily report.
+- Why: Preserve offline review after temporary inputs retire.
+- Impact: The daily report relies on the stage image set. Historical diagnostics remain readable.
+- Validation: CLI publication, local viewer, provenance and missing-image regression.
+- [Detail record](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: downstream-and-handoff
+- Before: Consumers assumed a stage-local report.html.
+- After: Resolve one report path from the first business case. Keep the summary, image index and originals in the stage folder. Check the new report and every available image before switching the registration.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+### CR-20261212-108 - Portable HTML
+
+- Section changed: downstream-and-handoff
+- Before: Daily reports depended on relative files.
+- After: Export only indexed, digest-checked daily screenshots in the original stage layout. Identify gaps by step and capture point.
+- Why: UI-TEST #108 requires one offline file on explicit request.
+- Impact: Original catalog, reports, attempts and archives remain unchanged.
+- Validation: See #108 local results in the detail record.
+- Detail record: [Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+### CR-20261212-107 - Shared reports
+
+- Section changed: downstream-and-handoff
+- Before: Only the first delivered case determined one directory.
+- After: Resolve start modules from approved cases, create checked links and retarget them after correction.
+- Why: #107 requires shared access despite out-of-order completion.
+- Impact: Each stage retains one body, identity and evidence set.
+- Validation: See the shared-report regression and offline receipts.
+- Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+### CR-20261212-113 - Linked feedback
+
+- Section changed: downstream-and-handoff
+- Before: Linked actions assumed a dialog and reports omitted the query source.
+- After: Present step identity, child observations, row comparisons and distinct business conclusions in the Chrome report.
+- Why: UI-TEST #113, C21 and R02.
+- Impact: Keep the original click allowance and one report per stage.
+- Validation: See controlled CLI and script checks in the ticket evidence.
+- Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- CR-20261212-113 review repair · Show query row order from scoped snapshots and label reads explicitly. [Record](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- CR-20261212-113 second review · [Bind filtered row excerpts to the original query](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md).
+
+### CR-20261212-313 - Stage evidence review
+
+- Section changed: downstream-and-handoff
+- Before: 便携缺件说明可能采用被改写的用例或步骤。
+- After: 日常报告保存外层原始身份，导出核对每处图片与执行缺图。归类和打包共用登记及摘要核对。
+- Why: #94 / #95 review
+- Impact: execution-report candidate
+- Validation: portable-green
+- Detail record: [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)

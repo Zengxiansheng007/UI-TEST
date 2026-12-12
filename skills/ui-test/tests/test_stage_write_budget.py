@@ -242,12 +242,12 @@ def test_case(case, ui_test_execution_context):
     identity=['--ui-run-id','RUN-STAGES'] if count == 1 else ['--ui-batch-id','BATCH-STAGES']
     outcome=pytester.runpytest_subprocess(str(runner),'-q',*identity,'--ui-r2-approved','--ui-execution-origin','codex-cli')
     outcome.assert_outcomes(failed=count)
-    report, = list((pytester.path/"evidence").rglob("report.html"))
+    report, = pytester.path.glob("report/*/*.html")
     assert report.resolve().as_uri() in outcome.stdout.str()
     document = report.read_text(encoding="utf8")
     from scripts.ui_test_core.stage_delivery import publish_session
     session_file, = (pytester.path / "evidence/sessions").glob("*.json")
-    delivered = publish_session(session_file)
+    delivered = publish_session(session_file, project_root=pytester.path)
     assert delivered["report_url"] == report.resolve().as_uri()
     summary = json.loads(Path(delivered["execution_summary"]).read_text(encoding="utf8"))
     by_node = {case["node_id"]: case for case in summary["cases"]}

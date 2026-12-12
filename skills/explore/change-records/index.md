@@ -2,6 +2,18 @@
 
 ## Latest Changes
 
+- [CR-20261212-311 · Stage evidence review](entries/2026/2026-12/CR-20261212-311-evidence-review.md)
+
+- [CR-20261212-103 · P1 approved actions](entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+- [CR-20261212-100 · Object-bound write receipts, invalid flags and fresh refusals](entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+
+- [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- [CR-20261212-202 · Scoped P1 evidence](entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+- [CR-20261212-097 · Step-scoped passive observation](entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 - [CR-20261209-926 · Chrome reference provenance](entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
 
 - [CR-20261209-290 · Reuse verified Chrome P0 in Midscene P1](entries/2026/2026-12/CR-20261209-290-chrome-p0-reuse.md)

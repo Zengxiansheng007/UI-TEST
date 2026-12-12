@@ -6,6 +6,22 @@ Track safety and governance changes in `explore-chrome`.
 
 ## Outline
 
+- [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
+
+- 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
+
+- 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
+
+- 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
+
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- 2026-12-12 · CR-20261212-098 · Bind a button to the current business row · applied
+
+- 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-102 | 未启动例与核对后零派发 | fixed | 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。 | applied |
@@ -13,6 +29,7 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | CR-20261212-097 | safety-and-governance | fixed | Frame-bound Chrome readback | applied |
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
 ## Detailed Records
@@ -37,6 +54,17 @@ Track safety and governance changes in `explore-chrome`.
 - Validation · Controlled adapter, publication and report regressions.
 - Detail record · [Guarded read-only checks](../entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
+### CR-20261212-097 - Frame-bound Chrome readback
+
+- Section changed: safety-and-governance
+- Before: Top-level locators and snapshot matching could not isolate an embedded business document.
+- After: Bind the approved frame across the MCP snapshot, Playwright readback and natural response. Validate the evidence at publication.
+- Why: UI-TEST #97, C05 and C18.
+- Impact: Same-page observations in Chrome and the shared Midscene callback.
+- Validation: Offline adapter, observer and receipt regressions. Host acceptance is tracked separately.
+- Detail record: [Frame-bound Chrome readback](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
+
 - [CR-20261209-925 · Chrome approved page and evidence capture scope](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 
 ### CR-20261209-087 - Live page evidence
@@ -48,3 +76,96 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: The optional step adapter provides normalized evidence to the current Chrome host.
 - Validation: See the [detail record](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
 - Detail record: [Live page evidence](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
+
+
+### CR-20261212-096 - Native selection by heading
+
+- Section changed: safety-and-governance
+- Before: Plans required a technical target and missing field labels blocked value-only evidence.
+- After: Match a unique visible native dropdown under the approved heading and retain separate selection and label evidence.
+- Why: UI-TEST #96, C01 and C15.
+- Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
+- Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
+- Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
+- [CR-20261212-097 · C05 review repair](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6) verifies the live child and snapshot document before UID dispatch.
+
+### CR-20261212-202 - Scoped P1 evidence
+
+- Section changed: safety-and-governance
+- Before: A locator change or a blocked label could discard a proven value. The two routes disagreed on missing images.
+- After: Compare historical control values independently of image availability and carry the scoped proof into review.
+- Why: UI-TEST #102, C10 and C12.
+- Impact: P1 comparison and review only. No browser action or new run during comparison.
+- Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
+- Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: safety-and-governance
+- Before: Consumers assumed a stage-local report.html.
+- After: Preserve case attribution, resolve repeat deliveries through the registration, and verify same-stage P1 links.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+### CR-20261212-098 - Bind a button to the current business row
+
+- Section changed: safety-and-governance
+- Before: Technical targeting could not disambiguate same-name actions from a current business record.
+- After: Match the visible identity, current ownership and fresh snapshot before dispatch. Keep exclusions.
+- Why: UI-TEST #98, C14 and C17.
+- Impact: Both entry paths share the original plan and delivery contract. No browser or host permissions added.
+- Validation: Local controlled regressions. Official Chrome trial recorded separately by the integration owner.
+- Detail record: [CR-20261212-098](../entries/2026/2026-12/CR-20261212-098-row-action.md)
+
+### CR-20261212-201 - Parent actions
+
+- Section changed: safety-and-governance
+- Before: One receipt did not explain the scope and sequence of a lookup and an entry click.
+- After: Preserve independent readback, one-use action claims and the dialog stop under the original parents.
+- Why: UI-TEST #101, C13.
+- Impact: The main handoff and independent plan share this adapter and receipt.
+- Validation: Local synthetic checks. Browser results are tracked by the integration owner.
+- Detail record: [CR-20261212-201](../entries/2026/2026-12/CR-20261212-201-parent-actions.md)
+
+### CR-20261212-099 - Distinguish scoped icons and canvas targets
+
+- Section changed: safety-and-governance
+- Before: An image point alone could not establish the owner or distinguish an icon from a canvas.
+- After: Check the approved region and single target, then use its UID or the separately authorized canvas route.
+- Why: UI-TEST #99, C02, C09 and C16.
+- Impact: Record host capabilities, original image, before and after observations, or the stop reason.
+- Validation: Controlled package checks include the nested-region review repair. The integration owner records the local Chrome trial separately.
+- Detail record: [CR-20261212-099](../entries/2026/2026-12/CR-20261212-099-visual-target.md)
+
+### CR-20261212-100 - Object-bound write receipts
+
+- Section changed: safety-and-governance
+- Before: No object-specific acknowledgement contract for a single approved write.
+- After: Verify matching identity and preserve negative or uncertain outcomes.
+- Why: UI-TEST #100 C19 and C20.
+- Impact: Chrome caller and passive observer, opt-in only.
+- Validation: Controlled events and publication checks in the ticket evidence.
+- Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+
+### CR-20261212-103 - P1 approved actions
+
+- Section changed: safety-and-governance
+- Before: All gaps and prerequisites were implicitly selected.
+- After: Execute only approved gaps and necessary arrivals, preserving the full draft.
+- Why: UI-TEST #103 C04, C10.
+- Impact: New P1 requests and review handoffs.
+- Validation: tests/p1_approval.test.cjs, see ticket receipt.
+- Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+### CR-20261212-113 - Linked feedback
+
+- Section changed: safety-and-governance
+- Before: Linked actions assumed a dialog and reports omitted the query source.
+- After: Bind a single write to the current query and record later read-only feedback independently.
+- Why: UI-TEST #113, C21 and R02.
+- Impact: Keep the original click allowance and one report per stage.
+- Validation: See controlled CLI and script checks in the ticket evidence.
+- Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)

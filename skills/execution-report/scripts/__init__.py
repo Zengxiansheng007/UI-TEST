@@ -1,9 +1,28 @@
 """Public report interface for stage producers and read-only offline rebuilds."""
 from pathlib import Path
 from .generate_report import scan_sensitive
+from .module_report import correct_module
+from .portable_report import export_portable
 from .observations import deliver_observations, observation_cases
 from .stage_report import publish_stage_report
 from ui_test_core.strict_json import load_strict_json
+
+
+def verify_order_source(index, original):
+    """Independently rederive the optional report excerpts before comparing a submitted index."""
+    import hashlib
+    from .chrome_order import add_order_evidence, project_orders
+    from ui_test_core.strict_json import loads_strict
+
+    raw = original.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != index["source_sha256"]:
+        raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+    batch = loads_strict(raw.decode("utf8"))
+    if batch.get("stage") != "explore-chrome":
+        raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+    cases = batch["cases"]
+    project_orders(cases, original.resolve().parent)
+    add_order_evidence(index, cases)
 
 
 def rebuild_batch(task, batch_id, destination):
@@ -26,7 +45,9 @@ def rebuild_batch(task, batch_id, destination):
     record = load_strict_json(original / "stage.json")
     if (record["stage_type"], record["stage_id"], record["status"]) != ("playwright", stage_id, batch["status"]):
         raise ValueError("E_STAGE_BATCH_IDENTITY")
-    cases = formal_batch_cases(batch_id, batch)
+    # Legacy records bound their attempts in dispatch journal order, including parallel groups.
+    legacy_order = "entry_refs" not in record.get("report_owner", {})
+    cases = formal_batch_cases(batch_id, batch, journal_order=legacy_order)
     # The published stage independently binds every selected case and its original attempts.
     attempts = {}
     for case in cases:

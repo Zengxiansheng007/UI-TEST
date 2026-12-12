@@ -7,6 +7,32 @@ from .codex_dispatch_state import read
 from .path_planner import validate_existing_path_containment
 
 
+def report_path(folder, stage, run_id):
+    """Resolve the sealed registration or the historical colocated report."""
+    record = folder / "stage.json"
+    root = folder.parent.parent
+    validate_existing_path_containment(root, record)
+    report = folder / "report.html"
+    if record.is_file():
+        saved = read(record)
+        if (saved["stage_type"], saved["stage_id"]) != (stage, run_id):
+            raise ValueError("E_STAGE_REPORT_IDENTITY")
+        ref = Path(saved["report_ref"])
+        if ref.is_absolute() or ".." in ref.parts or ref.drive:
+            raise ValueError("E_STAGE_REPORT_REFERENCE")
+        report = root / ref
+        validate_existing_path_containment(root, report)
+        if report.is_file() and saved.get("report_owner"):
+            import hashlib
+            if hashlib.sha256(report.read_bytes()).hexdigest() != saved["report_owner"]["sha256"]:
+                raise ValueError("E_STAGE_REPORT_DIGEST")
+        if report != folder / "report.html" and (
+                report.parent.parent != root / "report" or report.suffix != ".html"):
+            raise ValueError("E_STAGE_REPORT_REFERENCE")
+    validate_existing_path_containment(root, report)
+    return report
+
+
 def capture_origin(project):
     upstream = os.environ.get("UI_TEST_EXPLORATION_RUN_ID")
     mode = os.environ.get("UI_TEST_STAGE_ORIGIN")
@@ -22,6 +48,7 @@ def capture_origin(project):
         raise ValueError("E_STAGE_ORIGIN_IDENTITY")
     stage, folder = existing[0]
     files = {name: folder / name for name in ("observations.json", "report.html", "execution-summary.json")}
+    files["report.html"] = report_path(folder, stage, upstream)
     for path in files.values():
         validate_existing_path_containment(project.root, path)
         if not path.is_file():

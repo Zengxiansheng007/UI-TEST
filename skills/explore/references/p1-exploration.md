@@ -4,7 +4,7 @@
 
 ```js
 const delivery = await runP1Exploration({
-  outputRoot, runId, page, PlaywrightAgent,
+  outputRoot, runId, page, PlaywrightAgent, approval_ref, approved_step_ids,
   draft: {id:'P1', version:'1.0', status:'complete', steps:p1Steps},
   p0: {id:'P0', steps:p0Steps, observations:p0Delivery.observations,
        run_id:'p0-original', branch_id:'P0', attempt_ref:'1'}
@@ -18,3 +18,21 @@ P0 运行应在页面步骤中写明 condition 和 expected_result。对照时�
 选定的 P0 可来自 Chrome。P0 的已封存页面计划和 Midscene P1 初稿均以 business_object 登记精确业务控件及其限定范围。Chrome 计划使用 intent 保存业务动作文字，并保留 condition、expected_result、输入值和独立断言。读取时校验同次尝试、原计划哈希、实际 MCP 动作和同页 Playwright 读值。MCP 的 fill 可以证明与同一控件及数据的 aiInput 对应的业务结果。坐标点击引用需要动作前原图、原图哈希、对应坐标以及独立核对的前后状态。涉及自然响应时同时核对来源和业务对象。条件、数据、字段或原件无法绑定时保留缺口。原 Midscene P0 的查法沿用既有契约。
 
 返回 next_action 为 review，并交付 p1_handoff 绝对路径。JSON 的 schema 为 ui-test.p1-handoff.v1，保留 draft、p0 尝试标识和 entries。每条 entry 的 classification 为 reference、new-branch 或 insufficient-evidence。p0_step_ids 指向匹配的书面步骤，p0_ref 仅在核实原证据后填写。execution 为 not-executed、arrival 或 gap，后两者的 current_ref 指向本次 observations.json 和准确步骤。status 取自本次观察，未执行时为 not-executed。只引用 P0 的步骤可向评审显示“引用 P0，本轮未执行”。有缺口时沿用常规 stage 报告、观察和步骤证据，原 P0 材料保持不变。没有缺口时仅在项目 P1评审 目录新增交接文件，无需 page 或模型，亦无新增运行。
+
+## 离线核对事实
+
+在请求顶层传 `compare_only: true`，读取 `entries` 后停止。此次比对不创建评审目录、运行、尝试或报告。要把含缺口的完整初稿一并交评审，可改传 `review_only: true`，只写评审交接。走实际执行时移除两项。全覆盖只写交接，转交评审。需要实际补探时先核对授权范围。
+
+对照完整初稿与原步骤，保留原条件、业务动作、输入和预期。使用原始计划与独立回读核对具体字段。旧版 `business_object` 可以是原选择器。字段定位变化时，用 `field_identity` 指定原回读可证实的角色、稳定 id 或 test_id 及必要容器，例如 `{"id":"region","role":"combobox"}`。原计划缺少业务条件及对象的旧下拉框，仅在条件是绑定页面的完整 URL、另有定位依据、同一字段身份和独立选项及值时，才可引用选值。标签必验时显式提供 `control.label`，不从选项推断标签。不同对象或输入、缺少回读、写入结果未知均保留缺口。原生单选计划以标题标识业务对象。Chrome 步骤使用 select 及 target.heading，Midscene 对照原回读控件。将要核对的页面完整 URL 写入 draft.target_url。
+
+普通字段无需图片证明值。颜色要求在初稿步骤标记 `evidence_required: "color"`，须另外核实对应原图和颜色，比较器不会从文本推断。纯视觉点击使用 `evidence_required: "visual-click"`，核对原 viewport 动作、前图及其摘要、位置映射和前后状态。
+
+`p0_ref` 保存原阶段、用例、版本、运行、分支、尝试、步骤、计划与观察摘要。原件没有单独版本号时以封存计划的 `sha256:` 加摘要标识实际版本。若传入 `p0.version`，必须与之相符。`fact` 记录已验证的值、原状态及采集缺项。原受阻结论保持不变。
+
+## 本轮只办理逐项获准的范围
+
+先用 `compare_only: true` 对照完整初稿。向用户展示缺口、必要抵达、目标、数据、风险和操作次数。收到用户明确答复后，在同一版请求顶层传 `approval_ref` 和 `approved_step_ids`。例如仅批准补查 B，B 必须先经过 A，则传 `["A","B"]`，并在 B 的 `requires` 中写 `["A"]`。清单只写这两步，按原初稿顺序执行。保留暂缓项在原初稿中。
+
+旧调用缺少逐项清单、清单为空、全覆盖或 `review_only: true` 时只交评审。不得把未批准前置自动加入清单。拒绝陌生编号、重复编号和多余引用。原件表明可能重提写入，或所需抵达不安全时，保留 `stop`，交还评审。事先检查只读抵达是否可靠，不重做成功或结果未知的提交。完整请求及摘要应与用户答复逐项核对。
+
+独立调用到交付结束。由主入口决定是否转交下一阶段。

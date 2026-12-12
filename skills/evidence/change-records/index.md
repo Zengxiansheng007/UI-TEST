@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-113 · Chrome response evidence](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
 - [CR-20261212-102 · 混批步骤证据与缺口](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 核查已绑定的步骤材料，缺少核对证据时指出原件内的具体缺口。
 
 - [CR-20261209-385 · Chrome step evidence](entries/2026/2026-12/CR-20261209-385-chrome-step-evidence.md)

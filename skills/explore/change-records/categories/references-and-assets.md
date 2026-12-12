@@ -6,6 +6,14 @@ Track references-and-assets decisions for exploration.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-097 | references-and-assets | fixed | Step-scoped passive observation | applied |
+
+- 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
+
 - CR-20261207-102 · Midscene-led exploration
 
 - CR-20261127-075 · Case-scoped write pause.
@@ -13,6 +21,17 @@ Track references-and-assets decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261212-097 - Step-scoped passive observation
+
+- Section changed: references-and-assets
+- Before: Listeners stopped admitting new requests immediately after UI inspection.
+- After: Keep one bounded request window, reject duplicate events and compare the approved UI baseline and current condition.
+- Why: UI-TEST #97, C05 and C18.
+- Impact: Same-page observations in Chrome and the shared Midscene callback.
+- Validation: Offline adapter, observer and receipt regressions. Host acceptance is tracked separately.
+- Detail record: [Step-scoped passive observation](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 
 - [CR-20261209-926 · Chrome reference provenance](../entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
 
@@ -26,3 +45,23 @@ Track references-and-assets decisions for exploration.
 - [CR-20261127-075](../entries/2026/2026-11/CR-20261127-075-unknown-write.md) Explicit unknown captures respect scope and waiting cases have zero attempts.
 
 - [CR-20261127-077](../entries/2026/2026-11/CR-20261127-077-archive-index.md)
+
+### CR-20261212-202 - Scoped P1 evidence
+
+- Section changed: references-and-assets
+- Before: A locator change or a blocked label could discard a proven value. The two routes disagreed on missing images.
+- After: Compare historical control values independently of image availability and carry the scoped proof into review.
+- Why: UI-TEST #102, C10 and C12.
+- Impact: P1 comparison and review only. No browser action or new run during comparison.
+- Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
+- Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+### CR-20261212-103 - P1 approved actions
+
+- Section changed: references-and-assets
+- Before: All gaps and prerequisites were implicitly selected.
+- After: Execute only approved gaps and necessary arrivals, preserving the full draft.
+- Why: UI-TEST #103 C04, C10.
+- Impact: New P1 requests and review handoffs.
+- Validation: tests/p1_approval.test.cjs, see ticket receipt.
+- Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)

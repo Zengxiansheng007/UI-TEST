@@ -31,6 +31,9 @@ def review_file(source, *, run_root=None, original=None):
             if original.resolve().parent != source.parent.resolve():
                 raise ValueError("E_REVIEW_ORIGINAL_REQUIRED")
         index = evidence.build_index(original, run_root=run_root)
+        if any(isinstance(row, dict) and "row_order" in row for row in supplied.get("steps", [])):
+            report = selected_suite().load_package("execution-report")
+            report.verify_order_source(index, Path(original))
         comparable = index
         if ("cases" in index and "cases" not in supplied
                 and all(case.get("dispatch_count") is None for case in index["cases"])):

@@ -7,8 +7,9 @@ from urllib.parse import quote
 from ui_test_core.artifact_layout import EXPLORATION_STAGES
 
 
-def agent_footer(stage, run_id, cases, folder, origin, source_root=None, original_folder=None):
-    project = folder.parent.parent if folder and folder.parent.name == "运行" else None
+def agent_footer(stage, run_id, cases, folder, origin, source_root=None, original_folder=None, stage_folder=None):
+    stage_folder = stage_folder or folder
+    project = stage_folder.parent.parent if stage_folder and stage_folder.parent.name == "运行" else None
 
     def link(path, title, *, fragment="", generated=False):
         if not folder or not path:
@@ -22,12 +23,15 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
         if target.drive != folder.drive:
             url = target.as_uri() + fragment
         else:
-            url = "./" + quote(Path(os.path.relpath(target, folder)).as_posix(), safe="/") + fragment
+            ref = Path(os.path.relpath(target, folder))
+            if project and folder != stage_folder and target.is_relative_to(project):
+                ref = Path(os.path.relpath(project, folder)) / target.relative_to(project)
+            url = "./" + quote(ref.as_posix(), safe="/") + fragment
         return f'<a href="{escape(url,quote=True)}">{escape(title)}</a>'
 
     parts = ['<footer id="agent"><h2>阶段运行与原件</h2><p>阶段运行号 <code>' + escape(run_id) + '</code></p>']
     if folder:
-        parts.append('<p>' + link(folder / "evidence-index.json", "本阶段证据索引", generated=True) + '</p>')
+        parts.append('<p>' + link(stage_folder / "evidence-index.json", "本阶段证据索引", generated=True) + '</p>')
     if stage in EXPLORATION_STAGES and project:
         parts.append('<p>' + link(project / "index.html", "查看关联正式执行", fragment="#stage-" + quote(run_id, safe=""), generated=True) + '</p>')
     elif stage == "playwright":
@@ -62,9 +66,14 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
             for dep in binding["dependencies"]:
                 parts.append('<p>项目依赖 ' + link(dep["entry"], dep["source"]) + ' · ' + escape(dep["sha256"]) + '</p>')
         elif stage == "explore-chrome":
-            run_folder = (original_folder or folder)
+            run_folder = original_folder or stage_folder
+            if run_folder:
+                parts.append('<p>' + link(run_folder / "step-evidence.json", "本轮步骤证据") + '</p>')
             parts.append('<p>' + link(run_folder / "chrome-plan.json" if run_folder else None, "本轮确认的 Chrome 计划") + '</p>')
         else:
             parts.append('<p>' + ("未执行，无实际版本" if case.get("status") in {"not_executed","not-executed"} else "缺少执行时版本绑定") + '</p>')
-        parts.append('<p>' + link(case.get("execution_source"), "执行原件") + ' · ' + link(case.get("evidence_source"), "证据索引") + '</p>')
+        original = link(case.get("execution_source"), "执行原件")
+        if stage != "explore-chrome" or case.get("evidence_source") != case.get("execution_source"):
+            original += ' · ' + link(case.get("evidence_source"), "证据索引")
+        parts.append('<p>' + original + '</p>')
     return "".join(parts) + "</footer>"

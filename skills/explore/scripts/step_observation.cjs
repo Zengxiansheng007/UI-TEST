@@ -44,8 +44,8 @@ async function readControl(page, {selector}) {
 }
 
 async function verifyControl(page, spec) {
-  if (!spec || !Object.hasOwn(spec, 'value') && !Object.hasOwn(spec, 'label')) return {};
   const control = await readControl(page, spec);
+  if (!Object.hasOwn(spec, 'value') && !Object.hasOwn(spec, 'label')) return {control};
   const expected = {};
   const actual = {selector:spec.selector};
   if (Object.hasOwn(spec, 'label')) {
@@ -64,26 +64,62 @@ async function verifyControl(page, spec) {
   return {control,control_result:{status,expected,actual}};
 }
 
-async function readVisible(page, spec) {
-  if (!spec) return noAssertion();
-  const target = page.locator(spec.selector);
-  try {
-    const regex = new RegExp('^'+spec.text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$');
-    await target.filter({hasText:regex}).waitFor({state:'visible',timeout:bound(spec)});
-  } catch { /* The requested result may not appear. Inspect the currently scoped result once. */ }
+async function visibleState(scope, spec, timeout) {
+  const target = scope.locator(spec.selector);
   const failure = (cause,reason) => ({status:'failed',selector:spec.selector,expected:spec.text,cause,reason});
   try {
     const count = await target.count();
     if (count > 1) return failure('ambiguous','目标不唯一');
     if (!count) return failure('absent','未找到目标');
     if (!await target.isVisible()) return failure('hidden','目标不可见');
-    const actual = await target.innerText({timeout:bound(spec)});
-    return actual.trim() === spec.text ? {status:'passed',selector:spec.selector,actual} :
+    const actual = (await target.innerText({timeout})).trim();
+    return actual === spec.text ? {status:'passed',selector:spec.selector,actual} :
       {...failure('mismatch','可见文字与预期不符'),actual};
   } catch { return failure('unavailable','当前目标无法读取'); }
 }
 
-function watchResponse(page, spec) {
+async function beforeChange(scope, spec) {
+  if (!spec?.require_change && spec?.before_text === undefined) return;
+  const state = await visibleState(scope,spec,bound(spec));
+  if (['ambiguous','unavailable'].includes(state.cause) ||
+      spec.before_text !== undefined && state.actual !== spec.before_text)
+    throw new Error('E_CHROME_PRECONDITION');
+  return state.actual === undefined ? {state:state.cause} : {state:'visible',actual:state.actual};
+}
+
+async function waitForCheck(spec, elapsed, inspect, ready) {
+  const remaining = () => Math.max(0,bound(spec)-elapsed());
+  let last;
+  while (remaining() > 0) {
+    const result = await inspect(Math.max(1,Math.ceil(remaining())));
+    if (remaining() <= 0) break;
+    if (ready(result)) return result;
+    last = result;
+    // Re-read only the named UI element. No request is ever made by the verifier.
+    await new Promise(done => setTimeout(done,Math.min(25,remaining())));
+  }
+  return last;
+}
+
+function timedOut(spec) {
+  return {status:'failed',selector:spec.selector,cause:'timeout',reason:'未在本步时限内完成回读'};
+}
+
+async function readVisible(scope, spec, baseline, elapsed, rejectedText) {
+  if (!spec) return noAssertion();
+  return await waitForCheck(spec,elapsed,async timeout => {
+    const result = await visibleState(scope,spec,timeout);
+    if (!baseline) return result;
+    if (result.status === 'passed' && result.actual === baseline.actual)
+      return {...result,status:'failed',cause:'unchanged',reason:'仍为动作前的结果，未核实本次变化',baseline};
+    return {...result,baseline};
+  // A fresh refusal is conclusive page evidence even when it contradicts the
+  // expected text. The passive response window still checks for duplicate events.
+  },result => result.status === 'passed' || (baseline && textValue(rejectedText) &&
+    result.actual === rejectedText && result.actual !== baseline.actual)) ?? {...timedOut(spec),expected:spec.text,baseline};
+}
+
+function watchResponse(page, spec, frame, timing, elapsed, write) {
   const scalar = v => typeof v === 'boolean' || typeof v === 'string' || Number.isFinite(v) || v === null;
   if (!textValue(spec.origin) || new URL(spec.origin).origin !== spec.origin || !spec.pathname?.startsWith('/') ||
       !/^[A-Z]+$/.test(spec.method) || !['query','json'].includes(spec.object?.source) ||
@@ -93,74 +129,134 @@ function watchResponse(page, spec) {
       !Number.isInteger(bound(spec)) || bound(spec)<1 || bound(spec)>60000)
     throw new TypeError('Invalid passive response expectation');
   const pending = new Set();
-  let resolve;
-  const first = new Promise(done => { resolve = done; });
+  let started;
+  let closed = false, result, responses = 0;
+  const expired = () => closed || started === undefined || elapsed() >= bound(spec);
   const insufficient = reason => ({status:'insufficient',reason:'接口证据不足（'+reason+'）'});
   const request = req => {
     try {
       const url = new URL(req.url());
-      if (req.frame() !== page.mainFrame() || req.redirectedFrom() || req.method() !== spec.method ||
+      const at = req.timing?.().startTime;
+      if (expired() || req.frame() !== frame || (at > 0 && at < started) ||
+          req.redirectedFrom() || req.method() !== spec.method ||
           url.origin !== spec.origin || url.pathname !== spec.pathname) return;
       const {source,key,value} = spec.object;
       const body = source === 'json' ? JSON.parse(req.postData()) : undefined;
       const match = source === 'query' ? url.searchParams.getAll(key).length === 1 && url.searchParams.get(key) === value :
         body && Object.hasOwn(body,key) && body[key] === value;
-      if (match) pending.add(req);
+      if (match) {
+        pending.add(req);
+        timing.request_ms ??= elapsed();
+      }
     } catch { /* Traffic with no attributable frame or object stays outside this assertion. */ }
   };
-  const response = async res => {
-    if (!pending.has(res.request())) return;
+  const inspect = async res => {
     const http_status = res.status();
     try {
-      if (!res.ok()) return resolve({status:'failed',http_status,reason:'接口返回非成功 HTTP 状态'});
+      if (!write && !res.ok()) return {status:'failed',http_status,reason:'接口返回非成功 HTTP 状态'};
       const body = await res.json();
       const {key,value} = spec.business;
-      if (!body || !Object.hasOwn(body,key) || !scalar(body[key])) return resolve(insufficient('缺少可核验的业务字段'));
+      const identity = {};
+      if (write) {
+        const field = spec.object.key;
+        if (!body || !Object.hasOwn(body,field) || !scalar(body[field]))
+          return {...insufficient('响应缺少对象标识'),http_status};
+        identity.response_object = body[field];
+        if (body[field] !== spec.object.value)
+          return {...insufficient('响应对象与本步不符'),http_status,...identity};
+      }
+      if (!body || !Object.hasOwn(body,key) || !scalar(body[key])) return {...insufficient('缺少可核验的业务字段'),...identity};
       const actual = body[key];
-      resolve({status:actual === value ? 'passed':'failed',http_status,field:key,expected:value,actual,
-        reason:actual === value ? '接口业务结果符合预期':'接口业务结果不符'});
-    } catch { resolve(insufficient('响应业务字段不可读')); }
+      if (write && typeof actual !== 'boolean')
+        return {...insufficient('受理字段不是布尔值'),http_status,field:key,expected:value,actual,...identity};
+      if (write && !res.ok() && actual !== false)
+        return {...insufficient('HTTP 状态不能证明业务成功'),http_status,...identity};
+      return {status:actual === value ? 'passed':'failed',http_status,field:key,expected:value,actual,...identity,
+        reason:actual === value ? '接口业务结果符合预期':'接口业务结果不符'};
+    } catch { return insufficient('响应业务字段不可读'); }
   };
-  page.on('request',request);
-  page.on('response',response);
+  const response = async res => {
+    const req = res.request();
+    if (expired() || !pending.has(req)) return;
+    // Some Playwright transports populate timing only when the response arrives.
+    const at = req.timing?.().startTime;
+    if (at > 0 && at < started) { pending.delete(req); return; }
+    if (++responses !== 1) return;
+    const observed = await inspect(res);
+    if (!expired()) {
+      result = observed;
+      timing.response_ms = elapsed();
+    }
+  };
+  let timer, finishWindow;
+  const deadline = new Promise(done => { finishWindow = done; });
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    page.off('request',request);
+    page.off('response',response);
+    finishWindow();
+  }
+  try {
+    page.on('request',request);
+    page.on('response',response);
+    timer = setTimeout(close,Math.max(0,bound(spec)-elapsed()));
+  } catch (error) { close(); throw error; }
   return {
-    async finish() {
-      // Stop admitting requests at the end of the action/UI observation. Only await already observed requests.
-      page.off('request',request);
-      if (pending.size !== 1) return insufficient(pending.size ? '有多个同对象请求，归属不唯一':'本步未观察到该对象的请求');
-      let timer;
-      try {
-        return await Promise.race([first,new Promise(done => { timer = setTimeout(() => done(insufficient('未收到可读响应')),bound(spec)); })]);
-      } finally { clearTimeout(timer); }
+    markDispatched() {
+      started ??= Date.now();
+      timing.dispatch_ms ??= elapsed();
     },
-    close() { page.off('request',request); page.off('response',response); }
+    async finish() {
+      // A second matching request can arrive after the first successful response.
+      await deadline;
+      const verdict = pending.size > 1 || responses > 1 ? insufficient('有多个同对象事件，归属不唯一') :
+        !pending.size ? insufficient('本步未观察到该对象的请求') : result ?? insufficient('未收到可读响应');
+      return {...verdict,matches:pending.size};
+    },
+    close,
   };
 }
 
-
-async function observeStep(page, spec, action) {
+async function observeStep(page, spec, action, {scope=page,onArmed}={}) {
   if (typeof action !== 'function' || !spec || ![spec.control,spec.visible,spec.response].some(Boolean))
     throw new TypeError('Expected a business action and scoped observations');
-  if (spec.control && !textValue(spec.control.selector) || spec.visible &&
-      (!textValue(spec.visible.selector) || !textValue(spec.visible.text) || !Number.isInteger(bound(spec.visible)) || bound(spec.visible)<1))
+  if ([spec.control,spec.visible].some(part => part && (!textValue(part.selector) ||
+      !Number.isInteger(bound(part)) || bound(part)<1 || bound(part)>60000)) ||
+      spec.visible && (!textValue(spec.visible.text) || typeof (spec.visible.require_change ?? false) !== 'boolean'))
     throw new TypeError('Invalid scoped UI observation');
-  const watch = spec.response && watchResponse(page,spec.response);
+  if (spec.frame && scope === page) throw new Error('E_CHROME_FRAME_IDENTITY');
+  const baseline = await beforeChange(scope,spec.visible);
+  const timing = {started_at:new Date().toISOString()};
+  const start = performance.now();
+  const elapsed = () => performance.now() - start;
+  const watch = spec.response && watchResponse(page,spec.response,scope === page ? page.mainFrame() : scope,timing,elapsed,spec.write);
   try {
-    await action();
-    const {control:checkedControl,control_result} = await verifyControl(page,spec.control);
-    const control = checkedControl || spec.control && await readControl(page,spec.control);
-    const page_result = await readVisible(page,spec.visible);
+    // The Chrome host may still need to recheck the row and reserve a write.
+    // Midscene supplies the actual action here and needs no extra handshake.
+    if (onArmed) onArmed(() => watch?.markDispatched());
+    else watch?.markDispatched();
+    const receipt = await action();
+    timing.action_return_ms = (receipt?.returnedAt ?? performance.now()) - start;
+    // A filter observed before a delayed redraw may no longer describe the resulting list.
+    const page_result = await readVisible(scope,spec.visible,baseline,elapsed,spec.write?.rejected_text);
+    const checked = spec.control && (await waitForCheck(spec.control,elapsed,
+      timeoutMs => verifyControl(scope,{...spec.control,timeoutMs}),
+      result => result.control_result?.status !== 'failed') ?? {control_result:timedOut(spec.control)});
+    const {control,control_result} = checked ?? {};
+    timing.ui_checked_ms = elapsed();
     const interface_result = watch ? await watch.finish() : noAssertion();
     if (watch) Object.assign(interface_result,{origin:spec.response.origin,method:spec.response.method,
       pathname:spec.response.pathname,object:spec.response.object});
     const status = [page_result.status,interface_result.status,control_result?.status].includes('failed') ? 'failed' :
       interface_result.status === 'insufficient' || (control?.gap && !spec.visible && !watch) ? 'blocked' : 'passed';
     const actual_result = [control && ('字段 '+JSON.stringify(control)),
-      control_result && ('字段回读 '+JSON.stringify(control_result.actual)),
-      '页面 '+(page_result.actual ?? page_result.reason ?? '无需核验'),
+      control_result && ('字段回读 '+(control_result.reason ?? JSON.stringify(control_result.actual))),
+      '页面 '+(page_result.actual ?? page_result.reason ?? '无需核验'),page_result.cause === 'unchanged' && page_result.reason,
       interface_result.reason || '接口无需核验'].filter(Boolean).join('。');
     return {...(control && {control}),...(control_result && {control_result}),
-      page_result,interface_result,status,actual_result,verification_actor:'playwright'};
+      timing,page_result,interface_result,status,actual_result,verification_actor:'playwright'};
   } finally { watch?.close(); }
 }
 module.exports = {observeStep};

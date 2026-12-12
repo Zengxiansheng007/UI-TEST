@@ -10,7 +10,7 @@ from ui_test_core.suite import selected_suite
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
-    for option in ("stage", "case", "branch", "attempt", "original"):
+    for option in ("stage", "case", "branch", "attempt", "original", "date", "category", "method", "status", "version"):
         parser.add_argument("--" + option)
     args = parser.parse_args()
     if not args.project.is_dir():

@@ -7,7 +7,7 @@ from .artifact_inventory import ProjectInventory, LEGACY_CONFIG
 from ui_test_core.asset_revision import digest, encoded, replace
 from ui_test_core.file_lock import exclusive_file_lock
 from .retention_preview import build_preview
-from .stage_archive import archive_root, identity, load_approval, local_file, stage_directory, stage_signature
+from .stage_archive import archive_root, changed_files, identity, load_approval, local_file, stage_directory, stage_signature
 from .archive_reader import verify_archive
 from ui_test_core.strict_json import load_strict_json
 
@@ -154,7 +154,9 @@ def release(project, approval_id):
                     row["reasons"] = observed.get("reasons") or [dict(reason="阶段缺失或已不可核实")]
                     continue
                 if stage_signature(current,sid) != stage_signature(preview,sid):
-                    raise ValueError("E_RELEASE_STAGE_CHANGED: 内容、引用或使用方已变更，请重新预演选择")
+                    row["reasons"] = changed_files(preview, current, sid) or [
+                        dict(reason="E_RELEASE_STAGE_CHANGED: 内容、引用或使用方已变更，请重新预演选择")]
+                    continue
                 unknown = [issue for issue in current["issues"] if not issue.get("stage_id") and not issue.get("legacy_batch")
                            and not issue.get("asset_id") and not current["files"].get(issue.get("path"),{}).get("required_stages")]
                 if unknown:

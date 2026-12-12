@@ -46,7 +46,10 @@ for (const point of ['failure', 'blocked', 'timeout', 'closed']) {
         assert.notEqual(prior.sha256,scene.sha256);
         assert.equal(scene.width,640);
         assert.equal(scene.height,360);
-        assert.ok(html.includes(fs.readFileSync(scene.path).toString('base64')));
+        assert.ok(!html.includes('data:image/'));
+        const url = new URL('./' + path.relative(path.dirname(delivery.report_html), scene.path).split(path.sep).join('/'), delivery.report_url);
+        assert.ok([...html.matchAll(/<img [^>]*src="([^"]+)"/g)].some(([, src]) =>
+          src.startsWith('./') && new URL(src, delivery.report_url).href === url.href));
       }
     } finally {await browser.close();}
   });

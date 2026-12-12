@@ -17,6 +17,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-105 · Daily stage screenshots](entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
 - [CR-20261124-037 · 阶段异常与尝试归属](entries/2026/2026-11/CR-20261124-037-stage-outcomes.md)
 
 | Date | Change ID | Summary | Status |

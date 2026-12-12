@@ -123,7 +123,7 @@ def test_chrome_cli_publishes_one_batch_report_with_the_two_attempts(tmp_path):
     result = subprocess.run(command + ["publish", str(receipt_file)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     delivery = json.loads(result.stdout)
-    assert list(tmp_path.rglob("report.html")) == [Path(delivery["report_html"])]
+    assert list(tmp_path.glob("report/*/*.html")) == [Path(delivery["report_html"])]
     html = Path(delivery["report_html"]).read_text(encoding="utf8")
     evidence = json.loads(Path(delivery["step_evidence"]).read_bytes())
     assert {"CASE-1", "CASE-2"} == {row["case_id"] for row in evidence["steps"]}
@@ -175,7 +175,7 @@ def test_negative_coordinate_receipt_seals_originals_and_keeps_the_suffix_unexec
     from ui_test_core.suite import selected_suite
     suite = selected_suite(main)
     publisher["publish_image_receipts"](output, batch, archived=False)
-    report = suite.load_package("execution-report").deliver_observations(suite, batch, output)
+    report = suite.load_package("execution-report").deliver_observations(suite, batch, output, require_product=False)
     html = Path(report["report_html"]).read_text(encoding="utf8")
     assert "CSS (0.5, 0.5) · 原图像素 (0.5, 0.5)" in html
     if status == "failed":
@@ -389,3 +389,66 @@ def test_rebuild_counts_legacy_checks_and_labels_reservations(tmp_path, monkeypa
     index = json.loads(Path(delivery["evidence_index"]).read_bytes())["cases"]
     assert index[1]["planned_attempt_ref"] == "reserved" and "attempt_ref" not in index[1]
     assert source.read_bytes() == raw
+
+
+@pytest.mark.parametrize("mode", ["value", "required", "ambiguous"])
+def test_business_selection_delivery_retains_separate_facts_and_rejects_forged_results(tmp_path, monkeypatch, mode):
+    main = Path(__file__).resolve().parents[2] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    required = mode == "required"
+    expected = {"value": "2", **({"label": "Dropdown"} if required else {})}
+    step = dict(step_id="choose", action="select", risk_level="r0-read-only", target={"heading": "Dropdown"},
+                value="Option 2", intent="Choose under Dropdown", expected_result="Option 2 with value 2",
+                verify={"control": expected})
+    plan = dict(run_id="choose-run", case_id="choose", branch_id="main", attempt_ref="1", approval_ref="reviewed",
+                target_url=BINDING["url"], steps=[step])
+    plan_file = tmp_path / "plan.json"
+    raw = json.dumps(plan).encode()
+    plan_file.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    handoff = publisher["prepare"](suite, tmp_path, plan_file, digest)
+    with pytest.raises(FileExistsError):
+        publisher["prepare"](suite, tmp_path, plan_file, digest)
+    status = {"value": "passed", "required": "failed", "ambiguous": "blocked"}[mode]
+    row = dict(step_id="choose", status=status, image_missing_reason="Synthetic sample")
+    selector = "section > select"
+    evidence = dict(heading="Dropdown", heading_count=1, candidates=["1_2"], snapshot_receipt_ref="snapshot-call",
+                    controls=[dict(selector=selector, enabled=True, options=1)])
+    if mode == "ambiguous":
+        evidence["candidates"].append("1_6")
+        row.update(selection_evidence=evidence, reason="Two candidates")
+    else:
+        selected = dict(selected=["Option 2"], value="2")
+        row.update(action_tool="fill", action_receipt_ref="fill-call",
+                   locator=dict(**evidence, pageId=3, uid="1_2", selector=selector, option="Option 2", option_uid="1_5",
+                                strategy="snapshot", snapshot_excerpt='uid=1_1 heading "Dropdown"\nuid=1_2 combobox\nuid=1_5 option "Option 2"'),
+                   readback=dict(binding=BINDING, verification_actor="playwright", status=status,
+                                 control=dict(role="combobox", selector=selector, label=None, state=dict(selected=["Option 2"])),
+                                 control_result=dict(status=status, actual=dict(selector=selector, value="2", label=None)),
+                                 selection_result=dict(status="passed", expected=selected, actual=selected.copy()),
+                                 label_result=dict(status="failed" if required else "missing", required=required,
+                                                   actual=None, **({"expected": "Dropdown"} if required else {})),
+                                 actual_result="Option 2 value 2, label missing"))
+        if required:
+            row["reason"] = "Required label missing"
+    payload = dict(run_id=plan["run_id"], plan_sha256=digest, binding=BINDING, steps=[row],
+                   started_at="2026-12-12T10:00:00+00:00", ended_at="2026-12-12T10:00:01+00:00")
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(json.dumps(payload), encoding="utf8")
+    delivery = publisher["seal"](suite, tmp_path, receipt)
+    assert Path(delivery["observations"]).parent == Path(handoff["output"])
+    observed = json.loads(Path(delivery["observations"]).read_bytes())["cases"][0]["steps"][0]
+    assert observed["status"] == status
+    assert observed["operation"] == "select"
+    if mode == "ambiguous":
+        assert observed["selection_evidence"]["candidates"] == ["1_2", "1_6"]
+        assert observed["action_actor"] is None
+    else:
+        assert observed["selection_result"]["status"] == "passed"
+        assert observed["label_result"]["status"] == ("failed" if required else "missing")
+        assert "label missing" in Path(delivery["report_html"]).read_text(encoding="utf8")
+        row["readback"]["selection_result"]["actual"]["value"] = "1"
+        with pytest.raises(ValueError, match="E_CHROME_STEP_VERIFICATION"):
+            build_batch(Path(handoff["output"]), plan, digest, payload)

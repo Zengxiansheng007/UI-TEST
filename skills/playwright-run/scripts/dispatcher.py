@@ -188,11 +188,17 @@ def report_interruption(task, batch_ref, batch, reason):
     from ui_test_core.stage_origin import recorded_origin
     from ui_test_core.artifact_layout import batch_stage_id
 
-    layout = ProjectLayout.from_evidence(batch.get("evidence_root", task)) or ProjectLayout(task.parent)
+    layout = ProjectLayout.from_evidence(batch.get("evidence_root", task))
+    if not layout:
+        if not batch.get("project"):
+            raise ValueError("E_STAGE_PRODUCT_REQUIRED: 请确认产品目录")
+        layout = ProjectLayout(batch["project"])
     stage_id = batch_stage_id(dispatch_task_ref(task), batch_ref)
     output = layout.reserve_run("playwright", stage_id)
-    if (output / "report.html").exists() and not batch.get("interruption_report"):
-        print(f"Previously delivered report: {(output / 'report.html').as_uri()}")
+    from ui_test_core.stage_origin import report_path
+    previous = report_path(output, "playwright", stage_id)
+    if previous.exists() and not batch.get("interruption_report"):
+        print(f"Previously delivered report: {previous.as_uri()}")
         return  # Preserve a finished delivery when its evidence is subsequently damaged.
     rows = {row["node_id"]: row for row in batch["runs"]}
     sessions = {}
@@ -215,6 +221,9 @@ def report_interruption(task, batch_ref, batch, reason):
     _, engine = report_engine()
     delivery = engine.publish_stage_report("playwright", stage_id, cases, output,
                                            origin=recorded_origin(output, "playwright", stage_id))
+    from ui_test_core.catalog_delivery import catalog_delivery
+    catalog_delivery(layout.root, stage_id, "playwright", cases, delivery,
+                     started_at=batch.get("started_at"), ended_at=None, status="unknown")
     batch["interruption_report"] = True
     print(f"UI-Test stage report: {delivery['report_url']}")
 

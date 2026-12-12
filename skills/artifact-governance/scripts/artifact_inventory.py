@@ -20,7 +20,7 @@ from ui_test_core.stage_events import replay_stage
 
 PRIVATE = {"_private", ".git", ".codex", ".aws", ".ssh", "runtime-values", "storage-state.json",
            "storagestate.json", "credential-index.yaml", "runtime-value-index.yaml"}
-DEFAULT_ROOTS = ("用例", "运行", "临时", "版本")
+DEFAULT_ROOTS = ("用例", "运行", "临时", "版本", "report")
 LABELS = {"report":"阶段报告", "stage":"阶段记录", "execution":"执行记录", "evidence":"证据",
           "version":"脚本与版本", "asset":"共享资产", "legacy":"历史资料", "temporary":"临时文件",
           "cache":"缓存", "plan":"用例与计划", "related":"修复、恢复与交接", "unknown":"未识别文件"}
@@ -29,6 +29,11 @@ LABELS = {"report":"阶段报告", "stage":"阶段记录", "execution":"执行�
 def private(path):
     return any(p.casefold() in PRIVATE or p.casefold() == ".env" or p.casefold().startswith(".env.")
                for p in path.parts)
+
+
+def capture_key(owner, image):
+    return (*(owner.get(k) for k in ("stage_id", "case_id", "branch_id", "attempt_ref", "step_id")),
+            image.get("capture_id"), image.get("sha256"))
 
 
 class ReportReferences(HTMLParser):
@@ -51,11 +56,17 @@ class ReportReferences(HTMLParser):
                 self.urls.append(value)
 
 
+def durable_review_image(path, folder, sha256):
+    return (path.parent == folder / "review-images"
+            and path.stem == sha256.removeprefix("sha256:")[:32])
+
+
 class ProjectInventory:
     def __init__(self, project, archived_files=None):
         self.root = Path(project).resolve(strict=True)
         self.archived_files = archived_files or {}  # Only verified, previously released paths supplied by recovery.
         self.files, self.stages, self.issues = {}, {}, []
+        self.durable_captures = set()
         self.versions = defaultdict(list)
         self.related = defaultdict(list)
         settings = self.settings("governance-settings.json")
@@ -193,18 +204,46 @@ class ProjectInventory:
             row["category"]=role
         return path
 
-    def report(self, path, owner, cases=()):
+    def report(self, path, owner, cases=(), index=None):
         parsed = ReportReferences()
         parsed.feed(self.source(path).read_text("utf-8-sig", errors="replace"))
-        for meta in parsed.images:
+        base = urljoin(path.as_uri(), parsed.base or "")
+        images = [(meta, "path") for meta in parsed.images]
+        if index in self.files:
+            # The index stays with the stage. Its hrefs are relative to the delivered HTML.
+            data = load_strict_json(self.source(index))
+            if not isinstance(data, dict) or not isinstance(data.get("images", []), list):
+                self.issues.append(dict(**owner, path=self.files[index]["path"], reason="图片索引格式无法核实"))
+            elif data.get("images"):
+                if data.get("run_id") != owner["stage_id"] or data.get("stage") != self.stages[owner["stage_id"]]["stage_type"]:
+                    self.issues.append(dict(**owner, path=self.files[index]["path"], reason="图片索引与阶段身份不符"))
+                else:
+                    images.extend((entry, "href") for entry in data["images"])
+        for meta, key in images:
+            if not isinstance(meta, dict) or not isinstance(meta.get(key) or "", str):
+                self.issues.append(dict(**owner, path=self.files[path]["path"], reason="图片引用格式无法核实"))
+                continue
+            ref = meta.get(key)
+            if not ref:
+                continue
             fields = {k:meta[k] for k in ("case_id","branch_id","attempt_ref","step_id") if meta.get(k)}
             if fields.get("case_id") and not fields.get("branch_id"):
                 branches = {case["branch_id"] for case in cases if case["case_id"] == fields["case_id"]
                             and any(a["attempt_ref"] == fields.get("attempt_ref") for a in case["attempts"])}
                 if len(branches) == 1:
                     fields["branch_id"] = branches.pop()
-            self.bind(path.parent,meta.get("path"),{**owner,**fields},"evidence")
-        base = urljoin(path.as_uri(),parsed.base or "")
+            scoped = {**owner, **fields}
+            # Legacy metadata can contain a native absolute path with literal # or %.
+            if not Path(ref).is_absolute():
+                url = urlsplit(urljoin(base, ref))
+                if url.scheme != "file" or url.netloc not in {"", "localhost"}:
+                    self.issues.append(dict(**scoped, role="evidence", reason="图片引用不在本地项目"))
+                    continue
+                ref = url2pathname(url.path)
+            target = self.bind(path.parent, ref, scoped, "evidence")
+            if (target and key == "href" and meta.get("sha256") and meta.get("capture_id")
+                    and durable_review_image(target, index.parent, meta["sha256"])):
+                self.durable_captures.add(capture_key(scoped, meta))
         for raw in parsed.urls:
             url = urlsplit(urljoin(base,raw))
             if url.scheme=="file" and url.netloc in {"","localhost"}:
@@ -265,7 +304,11 @@ class ProjectInventory:
                     scoped={**owner,"step_id":step.get("step_id")}
                     images = step.get("images") or ([step["ui_evidence"]] if step.get("ui_evidence") else [])
                     for image in images:
-                        self.bind(base,image.get("path"),scoped,"evidence")
+                        # Only a registered full-size copy with matching owner and digest
+                        # can stand in for the temporary capture listed in observations.
+                        if not (stage.get("report_owner")
+                                and capture_key(scoped, image) in self.durable_captures):
+                            self.bind(base, image.get("path"), scoped, "evidence")
                         capture_id = image.get("capture_id")
                         if isinstance(capture_id, str) and re.fullmatch(r"[0-9a-f-]{36}",capture_id):
                             self.bind(base,"images/" + capture_id + ".json",scoped,"evidence")
@@ -291,10 +334,22 @@ class ProjectInventory:
         origin = stage.get("origin") or {}
         if origin.get("kind") == "exploration":
             summary["origin"] = dict(kind="exploration",stage_id=origin["stage_id"])
-            for key in ("report", "observations"):
-                linked = self.bind(self.root,origin.get(key),dict(**owner,linked_stage_id=origin["stage_id"]),"evidence")
-                if key=="report" and linked:
-                    self.report(linked,dict(**owner,linked_stage_id=origin["stage_id"]))
+            upstream = dict(**owner, linked_stage_id=origin["stage_id"])
+            linked = self.bind(self.root, origin.get("report"), upstream, "evidence")
+            observations = self.bind(self.root, origin.get("observations"), upstream, "evidence")
+            if linked:
+                self.report(linked, upstream)
+            # Keep the original link and the sealed record. A corrected body has
+            # its own relative dependencies, all owned by this downstream stage too.
+            if linked and observations:
+                record = observations.with_name("stage.json")
+                if record in self.files:
+                    saved = load_strict_json(self.source(record))
+                    if saved.get("report_ref") != origin["report"]:
+                        self.bind(self.root, str(record), upstream, "evidence")
+                        body = self.bind(self.root, saved.get("report_ref"), upstream, "evidence")
+                        if body:
+                            self.report(body, upstream)
         self.bind(self.root,path.as_posix(),owner,"stage")
         if native:
             start = path.parent / "start.json"
@@ -307,7 +362,7 @@ class ProjectInventory:
         report = self.bind(self.root,stage.get("report_ref"),owner,"report")
         summary["report_ref"] = self.files[report]["path"] if report else None
         if report:
-            self.report(report,owner,stage["cases"])
+            self.report(report, owner, stage["cases"], index=path.parent / "evidence-index.json")
         for name,role in (("execution-summary.json","execution"),("evidence-index.json","evidence")):
             candidate = path.parent/name
             if candidate in self.files:

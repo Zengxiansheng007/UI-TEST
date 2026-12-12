@@ -60,7 +60,10 @@ def main(argv=None, *, quiet=False):
     source.add_argument("--session", type=Path)
     source.add_argument("--task-ref", type=Path, help="original formal dispatch journal")
     report.add_argument("--batch-ref", help="published batch ID within the journal")
-    report.add_argument("--output", required=True, type=Path)
+    source.add_argument("--stage-record", type=Path)
+    report.add_argument("--start-module")
+    report.add_argument("--portable", type=Path, help="export an existing stage to a single HTML outside the project")
+    report.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
         root = activate(args.suite)
@@ -99,7 +102,17 @@ def main(argv=None, *, quiet=False):
             result = suite.load_package("a2a-handoff").deliver(args)
         else:
             owner = suite.load_package("execution-report")
-            if args.task_ref or args.batch_ref is not None:
+            if args.portable is not None:
+                if not args.stage_record or args.start_module is not None or args.output or args.batch_ref is not None:
+                    raise ValueError("E_STAGE_PORTABLE_SELECTOR")
+                result = owner.export_portable(args.stage_record, args.portable)
+            elif args.stage_record is not None or args.start_module is not None:
+                if not args.stage_record or not args.start_module or args.output or args.batch_ref is not None:
+                    raise ValueError("E_STAGE_CLASSIFICATION_SELECTOR")
+                result = owner.correct_module(args.stage_record, args.start_module)
+            elif not args.output:
+                raise ValueError("E_STAGE_OUTPUT_REQUIRED")
+            elif args.task_ref or args.batch_ref is not None:
                 if not args.task_ref or not args.batch_ref:
                     raise ValueError("E_STAGE_BATCH_SELECTOR: supply --task-ref and --batch-ref together")
                 result = owner.rebuild_batch(args.task_ref, args.batch_ref, args.output)

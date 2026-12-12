@@ -8,6 +8,14 @@
 
 - [CR-20261212-102 · 未启动原因与阶段来源](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。
 
+- [CR-20261212-107 · Shared reports](entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+- [CR-20261212-108 · Portable HTML](entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+- [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- [CR-20261212-096 · Native selection by heading](entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
 - [CR-20261209-928 · Bind Chrome dispatch to the approved Packet and plan](entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
 
 - [CR-20261209-591 · Open and continue P1 review from the selected suite](entries/2026/2026-12/CR-20261209-591-p1-review-route.md)

@@ -8,17 +8,68 @@ Use the plan already reserved by the main workflow handoff. To start a standalon
 python scripts/publish.py --suite MAIN --project PROJECT prepare PLAN.json --approved-sha256 SHA256
 ```
 
-The approved bytes name `run_id`, `case_id`, `branch_id`, `attempt_ref`, `approval_ref`, `target_url` and ordered `steps`. Each step has `step_id`, `intent`, `action` of `read`, `fill` or `click`, `expected_result` and `verify`. Set the exact `value` for a fill. For a submission in the approved flow use one click and its required result. Optional `stopped_before` identifies the first step outside current authorization. For `verify` supply at least one scoped UI check, a `control` with `selector` and expected `label` or `value`, or `visible` with `selector` and exact `text`. Add `response` when a natural action response must be checked using the selected suite's `step_observation.cjs` contract.
+The approved bytes name `run_id`, `case_id`, `branch_id`, `attempt_ref`, `approval_ref`, `target_url` and ordered `steps`. Each step has `step_id`, `intent`, `action` of `read`, `fill`, `select` or `click`, `expected_result` and `verify`. Set the exact `value` for a fill. For a submission in the approved flow use one click and its required result. Optional `stopped_before` identifies the first step outside current authorization. For legacy actions supply at least one scoped UI check in `verify`, a `control` with `selector` and expected `label` or `value`, or `visible` with `selector` and exact `text`. Add `response` when a natural action response must be checked using the selected suite's `step_observation.cjs` contract.
 
 For a standalone batch, put `case_id`, `branch_id`, `attempt_ref`, ordered `steps` and optional `stopped_before` in each entry of an ordered `cases` array. Keep `run_id` and `approval_ref` at the top level. Supply the approved `target_url` at the top level for all cases or override it in the applicable case. Preparation saves the approved plan hash independently. Before opening the page, check the reserved plan against the preparation result's `plan_sha256`.
+
+## Business selection under a heading
+
+For an approved native, single-choice dropdown, use the same business plan for either entry. Example step
+
+```json
+{"step_id":"choose","action":"select","risk_level":"r0-read-only","intent":"Choose Option 2 under Dropdown","target":{"heading":"Dropdown"},"value":"Option 2","expected_result":"Option 2 with value 2","verify":{"control":{"value":"2"}}}
+```
+
+Keep the original risk and a single selection per authorized step. The main Packet retains `select` and its own approved risk, intent and postcondition. Keep the heading and option in the independently approved Chrome plan. The main entry supplies the reservation. For standalone preparation use the approved run once. Optional `max_actions` must equal one. Never execute `stopped_before` or its suffix.
+
+Pass the step unchanged to `runChromeStep`. The [selection adapter](../scripts/native_selection.cjs) uses the full current snapshot locally, matches the exact heading, unique combobox and option within its subtree, and compares the visible native field and menu ownership on the bound document. It retains a scoped excerpt and uses the current UID for a single MCP `fill` with the option text. The generated selector is local readback evidence only. Ambiguity, a hidden or disabled target, an unavailable option, or an unsupported widget stops before selection. Keep candidate evidence and the unexecuted suffix.
+
+Inspect `selection_result` for independently read selected text and value, and `label_result` for the associated label. Add `verify.control.label` only when the label itself is required. A missing optional label is a collection gap. A missing required label fails that check while preserving the measured selection. Stop on unknown dispatch without repeating the action.
+
+## Row actions and unique buttons
+
+Use this target on one approved click when the business object is identified by the visible record from the current attempt. Pass the original step to the same adapter through either entry. Keep the subsequent result check separate.
+
+```json
+{"strategy":"row","role":"button","name":"Send","scope":"Approved","source":"Created this round","fields":[{"column":"Reference","optional":true},{"column":"Full name"},{"column":"Status","expected":"Approved"}]}
+```
+
+The [button resolver](../scripts/row_target.cjs) reads the one visible source and one region by exact accessible label or heading on the bound main document. Use an approved current record with named fields (`data-field` or adjacent definition terms), or structured strong/output values in the confirmed field order. Keep at least one required identity field plus the expected state. The optional reference may be omitted from comparison only when unavailable throughout the list. A visible conflicting number, ambiguous name and state, missing source, or uncertain button ownership blocks the click. The adapter supports ordinary HTML tables with unambiguous headers. It checks a shared row or explicit fixed-column links, the hit point, and the actual action within the current MCP snapshot. Do not substitute vertical alignment, a guessed index, or a coordinate click.
+
+For an anonymous action that is itself the entire approved target use `{"strategy":"unique","role":"button","name":"Delete"}`. Two visible buttons of that name block even when one is covered. Never downgrade a record-specific action to this strategy.
+
+Retain `target_evidence.attempts` with the source values in field order, row differences, button associations and the reason or selected UID. When the bound list or viewport changes before dispatch, the adapter discards that locator and permits one fresh read-only comparison against the original record. Never retry a possibly dispatched click. Capture the authorized original viewport or retain its absence reason. Keep raw approved field values in the local run only.
 
 ## Bind and act
 
 - Use the [actual official tools](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md) advertised in this host. Confirm page ID using `list_pages`. On that page read only `({url: location.href, timeOrigin: performance.timeOrigin})` via `evaluate_script`. Compare the exact approved URL. Attach Playwright via CDP to the same already-open Chrome browser. Resolve the selected suite's `explore` directory and import its `scripts/step_observation.cjs`. Use the `observeStep` export from that script.
 - Call `await bindChromePage(browser, {pageId, url, timeOrigin}, observeStep)` from `scripts/chrome_page.cjs`. It matches the current document among existing same-URL pages and records the CDP target ID. Retain the bound object in a local session that stays open across MCP calls. After the approved action, Playwright may continue on a same-origin document in the same CDP target. Stop on pre-action document changes, navigation outside the approved origin, or loss of target identity.
-- Read a current `take_snapshot` with the confirmed page ID, match the exact visible control in its business context, and retain the bounded excerpt identifying its UID and label. For a write or visible check, arm `const step = await bound.begin(planStep.verify)` before the selected MCP business action. For a read step the snapshot is the MCP action, so arm the check before taking it. For a write use a named `fill` for input or native select and `click` for the confirmed button. Preserve the actual call reference if available. Immediately after the MCP call, use `await step.finish()` for the current tab's readback. If the call outcome is unknown, call `await step.cancel()` to remove listeners and stop. Do not retry or issue a direct request to fill evidence gaps.
+- Read a current `take_snapshot` with the confirmed page ID, match the exact visible control in its business context, and retain the bounded excerpt identifying its UID and label. For a write or visible check, arm `const step = await bound.begin(planStep.verify)` before the selected MCP business action. For a read step the snapshot is the MCP action, so arm the check before taking it. For a write use a named `fill` for input or native select and `click` for the confirmed button. Preserve the actual call reference if available. Immediately after the MCP call, use `await step.finish()` for the current tab's readback. For a planned write use the adapter to finish the existing read-only observation if the call outcome is unknown. For other actions cancel the observation on an unknown call and stop. Do not retry or issue a direct request to fill evidence gaps.
 - Save the original authorized viewport from `take_screenshot` in the reserved run folder. If MCP cannot write the path, use a host-provided local copy of the tool's image if available. Keep the original failure and record the missing reason if no original can be saved. Preserve the readback's separate page and interface assertions.
 
+
+## Same-document evidence
+
+For an embedded target, use the step adapter with a snapshot target and add `verify.frame`. Use the visible iframe owner's unique selector, title and exact approved URL. A supplied `timeOrigin` must also match. Playwright records the observed document identity and rechecks the same frame before dispatch and after readback. Require exactly one live child with the approved URL, including hidden peers. In the full MCP snapshot require a unique Iframe name matching the title and one nested RootWebArea with the approved URL. Stop if the name and document identify different subtrees or the root is missing or ambiguous. Never substitute a same-name field from another frame or infer the available options of an unopened field.
+
+For navigation, declare the next required control or visible region. For a fresh query, check both the actual filter and result identifying that object. For example, the following synthetic step expects a new result for T-02.
+
+```json
+{
+  "frame": {"selector":"#frame","title":"Task panel","url":"http://127.0.0.1:8442/panel"},
+  "control": {"selector":"#filter","label":"Task ID","value":"T-02"},
+  "visible": {"selector":"#result","text":"T-02 ready","require_change":true,"timeoutMs":3000},
+  "response": {
+    "origin":"http://127.0.0.1:8442","pathname":"/query","method":"POST","timeoutMs":3000,
+    "object":{"source":"json","key":"id","value":"T-02"},
+    "business":{"key":"accepted","value":true}
+  }
+}
+```
+
+Use `visible.require_change` when the case needs fresh evidence. The baseline records the visible text or the absence of a visible result. An uncertain baseline blocks dispatch. A result identical to the old text cannot prove change. Supply `before_text` to additionally require a specific prior value. A generic toast alone cannot identify a query or write.
+
+The response window starts before the single action. It stays open until its original deadline even after a successful response, to detect duplicate matches. The default is 3000 ms. Use only an attributable signature. Exclude background traffic, other objects, redirected requests, responses to earlier requests and other frames. Record uncertainty when the signature cannot distinguish a background operation. Stop on ambiguous or missing evidence. Never retry to obtain a result. The observer records `timing.started_at` and elapsed milliseconds for the tool return, UI check, matched request and readable response where available. Inspect `document`, `frame`, `page_result.baseline`, `interface_result.matches` and the separate assertion outcomes in the step record.
 
 ## Local Chrome step adapter
 
@@ -27,7 +78,7 @@ For a step that supplies an approved `target`, import `runChromeStep` from `scri
 In a batch, pass the case's one-based `caseIndex` to give original screenshots distinct names when cases share step IDs.
 
 - For a snapshot step, use `target: {strategy: "snapshot", selector, role, name}`. The adapter observes the exact visible business control, uses the latest snapshot for the UID and retains the matched UID, role, name and call reference. The adapter requests a selector-scoped snapshot when the version advertises it. With a full-page snapshot API, process the extra snapshot text in the local bridge and keep it out of model input.
-- For a coordinate step, use `action: "click"`, `target: {strategy: "viewport"}`, explicit `capture_viewport: true` and approved distinct `verify.visible.before_text` and `verify.visible.text`. Supply `locateViewport({filePath,width,height})` to identify the single point in the authorized original PNG. Return image pixel coordinates. The adapter verifies the viewport mapping, retains image and CSS coordinates and invokes the actual `click_at` tool for the same page. If the host needs foreground rendering, bring the bound page to the front through the official tool before the step. Stop if the original, ability or viewport mapping is missing.
+- For an unnamed icon or a pure visual target follow [icons and canvas](#icons-and-canvas). Never substitute one action strategy for the other.
 - Check the returned row before any later step. Retain separate page and interface assertions, the original failure screenshot or reason, and the actual action reference when available. After independent readback, the adapter checks that document again before and after the screenshot call. If the document changes, it returns the readback and missing-image reason. A write result that remains unknown ends the attempt. Leave the remaining plan suffix unexecuted.
 
 Publish the returned rows using the same reserved plan. Scoped snapshot rows carry the selector and snapshot receipt in `locator`. A viewport row carries original-image and CSS coordinates, the original screenshot receipt, the before-state observation and the `click_at` receipt. The stage report lists independently observed assertion statuses and links to the originals.
@@ -40,6 +91,17 @@ After checking the reserved bytes and page, call `await runChromeCase({plan,boun
 
 On delivery compare the per-attempt `attempt_progress` with whole-case `progress` and `final_passed`. The verified last approved read completes the case, including the read immediately before an explicit stop. A failure anywhere in the approved prefix prevents a pass. A passing prefix still leaves the unauthorized suffix unexecuted and blocks formal handoff. A later successful attempt cannot erase earlier failure. Any such failure still requires review by the main workflow before a formal handoff.
 
+## Icons and canvas
+
+For two dropdowns with the same placeholder, use the approved headings and [native selection](#business-selection-under-a-heading). Inspect the heading, selected UID and option in each snapshot excerpt. A placeholder alone cannot identify the control.
+
+For a top-level, uniquely labelled region, give the verified business name of the icon or point. Use a single approved `click` with `verify.visible` including distinct `before_text` and `text`. Set `capture_viewport: true` only for an approved, safe image. Keep credentials, unapproved screen data and hidden DOM out of model input. Use only a local image review within the approved boundary. No external model is needed.
+
+- An unnamed button with an icon uses `{"strategy":"icon","scope":"Inbox","name":"Refresh"}`. Use the ordinary snapshot route for a named node. Require one hittable button in the current named section and a matching current region and button UID in the full snapshot. Use the nearest enclosing region in the snapshot. Exclude nested regions. If image alt text names the button, stop the unnamed route and recheck the named target. Image confirmation precedes the snapshot. Dispatch one official `click` with the current page ID and UID.
+- For a point drawn on a canvas without an actionable node use `{"strategy":"viewport","scope":"Palette","name":"Green check"}` and include `allow_click_at: true` in that exact approved step only. An unspecified or false grant permits no coordinate click. A visible canvas inside a button cannot use this route. No coordinate fallback for a missing UID, failed node action, uncertain ownership or inaccessible control.
+- Pass `host: {source,version}` with the actual MCP package/source and observed version, plus its live tools list to the adapter. Keep the local host evidence. Pass `locateViewport({filePath,width,height})` to inspect the authorized original PNG. Return `{scope,name,count}` based on the objects actually identified in the image, plus image pixel `x,y` for a canvas. Do not echo the planned values to simulate identification. Zero or multiple matches, different scope, unavailable original, unverified precondition, failed hit test or any viewport change blocks dispatch. The [visual checks](../scripts/visual_target.cjs) support main-document sections labelled with `aria-label` and role regions. Keep the visible target isolated within the named area.
+- Preserve `visual_evidence` including host inventory, viewport and original receipt, `before_readback`, the action receipt and separate same-page readback. The canvas locator records image pixels and actual CSS coordinates calculated by dividing each axis by the device pixel ratio. Never add document scroll offsets. If the current host lacks `click_at`, report the stop and mark the positive case unverified. Playwright only observes. Keep earlier receipts for reading, never run an old unscoped coordinate plan.
+
 ## Return the observed result
 
 ```text
@@ -51,3 +113,42 @@ The receipt contains `run_id`, `plan_sha256` from preparation, ISO timestamps wi
 For a batch receipt, place each case's `binding`, `steps` and optional `reason` alongside its `case_id`, `branch_id` and `attempt_ref` in `cases`, in approved order. An unstarted case has no binding, an empty step list and a nonempty reason. Its approved attempt_ref is a reservation only. Publication records not_executed and zero dispatches. Once target verification starts, keep the bound step, its stop reason and the scoped candidates even if no action was sent. A stop reason and a missing image alone do not document a check. Preserve an explicit empty candidates list for a confirmed absence or missing_capability for the specific unavailable host tool. The adapter records ambiguous snapshot excerpts with candidate_receipt_ref or visible match ordinals within the approved scope. For an explicit host refusal retain the action receipt and dispatch_outcome of not-dispatched. An uncertain action still counts as attempted and must not be repeated. dispatch_count counts business actions, including planned read snapshots, independently of auxiliary observations, requests and successful writes. If actual step material is missing, report the gap without replacing it with an empty reservation. Publish once after the batch to get one report for all cases.
 
 Check that publication returns `report_html`, `stage_record`, `observations` and `step_evidence`. Inspect the stop boundary and same-tab identity in observations. If publication fails after the original is sealed, retry only publication with the same receipt. A subsequent preparation requires a separately confirmed run identity.
+
+## Parent steps, query and confirmation
+
+For an approved search and one entry click, use the same two original steps for either route. Keep the Packet action `click`, the exact intent and postcondition, and `r2-ui-write-test`. Both the main workflow digest and the independently approved plan bind the original steps with their business scope, input source and permitted child operations. Use a separate approval for each independently permitted trial. Never change the approval reference to repeat an action.
+
+The query target contains `strategy: "query"`, `scope` (named form or region), `field` (visible textbox name and source column), `name` (search button), and `result` (the full approved row target described above, with all columns required). Set `max_actions: 1` for one use of each authorized action and `allowed_actions: ["fill","check","click","wait"]`. Use `verify.query` with an exact `text` pattern such as `Current search: {value}` and a `timeoutMs` from 1 to 60000. The actual value comes from the current creation record. Leave out technical locators and literal overrides. A missing or ambiguous control is a positioning stop. Ask for missing business information only when the prior result cannot provide it.
+
+For an entry that leads to an unapproved confirmation, use the exact same row target as the search result. Set `from_step` to the immediately preceding query's ID, `max_actions: 1` and `allowed_actions: ["click","inspect"]`. Set `verify.dialog` to the identity `column`, exact dialog title `text` with one `{value}` and `timeoutMs`. Only the entry click is allowed. The independent dialog readback either verifies the identity and stops with `blocked`, or leaves the effect unknown. Keep the dialog open. No confirmation, cancellation, resend or dependent action is performed.
+
+Use `await runChromeCase({bound,call,tools,output,plan_sha256,caseIndex})` from [the step adapter](../scripts/chrome_step.cjs) with the preparation result. Omit `caseIndex` for a single case. The [action adapter](../scripts/step_actions.cjs) reads the reserved bytes in order. It takes a fresh full snapshot before each dispatch and records the scoped excerpt. Playwright checks values and the changed condition, matching row and confirmation on that document. Use the returned `binding`, `steps` and optional `reason` as the case receipt. Preserve `source`, ordered `subactions`, and any `confirmation` in the original observations. A readback is an observation with no dispatch. Inspect original locator and action references separately.
+
+Claims in the project's run directory survive run and attempt changes. Each is consumed before handing off to MCP, including unknown outcomes. Keep these files during reconciliation. This supports the reserved workflow only. It cannot control another project root or direct use of host tools. Never restart a case to repair publication. Use the captured receipt again.
+
+## Confirm one business write
+
+Use an approved single click with a snapshot, row or unique button. Add this to the approved step as `verify` when the case explicitly accepts a same-object acknowledgement. The observer reads only natural traffic. Do not send a request or trigger a second submission.
+
+```json
+{
+  "write":{"level":"accepted","allow_receipt_only":true},
+  "response":{"origin":"http://127.0.0.1:8442","pathname":"/api/accept","method":"POST",
+    "object":{"source":"json","key":"id","value":"T-02"},
+    "business":{"key":"accepted","value":true},"timeoutMs":6000}
+}
+```
+
+Require a nonempty approved object ID, a unique matching request and the same identifier field and value in its response. An absent identifier, a different ID, HTTP status alone and duplicate events do not prove acceptance. Use a boolean `accepted` field whose false value explicitly means refusal in the approved business contract. Set `level` to `rejected` and `business.value` to false for a negative test. Other response formats need their own reviewed contract.
+
+With `allow_receipt_only: false` or a `sent`, `delivered` or `feedback` expectation, include `visible` with a selector, exact text and `require_change: true`. For object state, require the full ID in the expected text and specify the precise state for that level. Add `write.rejected_text` for a distinct object-specific refusal. For feedback, preserve the observed text separately even if generic. A feedback-only observation cannot establish the write. Inspect `readback.write_result` for acceptance, sent, delivered and feedback. Preserve page and response facts together on disagreement.
+
+For a standalone approved write use `runChromeStep` even when the page assertion is omitted. Review `dispatch_count` and any `dispatch_outcome`. A blocked step has zero effects. Count a possible dispatch once and let only the existing observation finish. If the tool receipt or business result is uncertain, preserve the screenshot or reason and stop dependent steps without switching executor. For a later read-only feedback step, cite the original write receipt and independently inspect the current page. Never subscribe again to a prior step's response. Retry only publication with the identical sealed original.
+
+## Review a single write after a query
+
+Use `runChromeCase` for the reserved sequence. Keep the original query. If the approved entry directly submits once, use its exact result row as the next target, set `from_step` to the query ID, `allowed_actions: ["click"]`, `max_actions: 1`, and the single-write verification contract above. The receipt object ID must match the current query source. Keep the confirmation branch separate. Do not confirm a dialog without approval. When permitted, preserve the viewport before submission and after verification.
+
+For a following feedback step use `action: "read"`, `risk_level: "r0-read-only"`, the immediately preceding write ID in `from_step`, a named snapshot target identifying the page, and only `verify.visible` on the same feedback selector. Omit action budgets and write observers. The feedback records its own page result. It cites the preceding tool receipt and original conclusion without upgrading it. An unknown write stops the attempt before this dependent step.
+
+From either start module open the unique stage report. Check the attempt and step IDs, original data, excluded candidates, child actions, binding and dispatch count. Use the final index to compare the plan, step evidence and original observations. Keep raw tool calls and response logs outside step prose.

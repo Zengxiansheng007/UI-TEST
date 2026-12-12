@@ -1,6 +1,6 @@
 ---
 name: execution-report
-description: Use when rebuilding an offline stage report from Chrome or Midscene observations, a published Playwright dispatch batch, or a sealed standalone pytest session with its original attempts and screenshots.
+description: Use when exporting a requested standalone HTML from a registered daily report or rebuilding an offline stage report from Chrome or Midscene observations, a published Playwright dispatch batch, or a sealed standalone pytest session with its original attempts and screenshots.
 ---
 
 # Rebuild a stage report
@@ -13,6 +13,12 @@ For a standalone pytest session, use `execution-report --session <evidence/sessi
 
 The [report reader](scripts/__init__.py) loads the producer for the selected input. Both stages use the [shared stage renderer](scripts/stage_report.py).
 
+## Daily images
+
+Keep the published report with its stage evidence. Open it offline at the returned path. Do not distribute a detached HTML as a self-contained report. Ordinary images expand within each step. Key states remain visible and alternate captures remain available through the evidence index.
+
+The [daily image resolver](scripts/daily_images.py) reuses durable originals in the owning stage. Mark a short-lived capture with `temporary: true` or its known `expires_at`. The resolver preserves temporary, external, cross-volume and approved embedded pixels in `review-images/` before publication. Check `images` in the index for the original reference, owner, step, SHA-256 and HTML-relative URL or the missing reason. Keep the original capture identities and masking. Never substitute pixels or a new browser run.
+
 ## Validation
 
 Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. Return those three artifacts and finish.
@@ -20,3 +26,23 @@ Read the returned HTML, execution summary and evidence index. Verify the stage I
 ## Safety and escalation
 
 For missing, ambiguous or conflicting inputs, return the diagnostic and request the named original or selected installation. The output directory must be new. An offline rebuild consumes recorded evidence and performs no business actions.
+
+## 发布和更正日常报告
+
+实际阶段收尾（含受阻、失败、未知）交付一次 `report_url`。正文位于所选产品的 `report/<业务起步模块>/日期-主题-阶段-短号.html`，摘要、证据索引、原图及 `stage.json` 保持在原阶段。用 `stage.json` 的 `report_ref` 相对产品根目录找到正文，按正文目录解析图片，按原阶段解析证据。引用历史资料或 P1 全覆盖时仅交回原链接。
+
+产品不明时保留观察原件、封存会话或派发日志，先问所属产品。本次任务的产品根目录可提供 UTF-8 无 BOM 的 `report-owner.json`，按批准的业务信息填写。单一主题可用 `{"start_module":"消息管理","topic":"发送消息"}`。逐例指定时用 `{"cases":[{"case_id":"A","branch_id":"main","start_module":"消息管理","topic":"发送消息"}]}`。探索用例也可直接声明这两个字段。首例的起步模块决定归属，不从公共登录、菜单路径或结果页推断。缺失和冲突都先在“待归类”交付，报告说明原因。
+
+确认模块后执行 `python ui_test_suite.py --suite <ui-test> execution-report --stage-record <原运行目录/stage.json> --start-module 消息管理`。按[归属核验](scripts/module_report.py)检查阶段、摘要、图片及正文，成功后切换原记录、刷新项目目录并为旧链接保留跳转。切换中断可重发同一更正命令。正文或图片冲突先核实原件。历史同名报告、缺件及脚本通过原登记或已配置的历史目录查询，保持原位。显式离线重建和历史诊断输出不增项目登记。
+
+## 跨模块批次
+
+在获准清单中逐例核对业务起步模块。按用例和分支提供归属，例如 `{"cases":[{"case_id":"A","branch_id":"main","start_module":"消息管理"},{"case_id":"B","branch_id":"main","start_module":"公告管理"}]}`。先完成的用例和失败顺序均不改变首例归属。首例待归类期间，仍可从其他已确认模块打开报告。
+
+交付原阶段的唯一 `report_ref`。其余模块目录下的 HTML 是相对跳转，禁用脚本时点击文中链接。按产品根目录解析 `report_owner.entry_refs`。更正后重新打开各入口，核对同一阶段号、用例及末尾的版本、尝试和证据索引。仅依据登记的来源查回探索，有多次关联正式执行时从探索末尾进入项目目录。保留独立执行和来源未知的原标记。入口内容冲突时核实原件后再重试，保留无关历史文件。
+
+## 按需打包单文件报告
+
+仅在用户明确要求携带一份报告时，按日常链接与项目登记的 `report_ref` 核定唯一原阶段。无法确定时先请用户选定。使用所选主套件的脚本运行 `python ui_test_suite.py --suite <ui-test> execution-report --stage-record <原阶段/stage.json> --portable <项目外已有目录/审阅.html>`。目标使用新的本地 HTML 文件，同内容可重复导出，异名阶段或内容有变时另选文件名。核对返回的 `missing` 和 HTML 中每一处缺图，再交付单文件链接。额外材料仅按点名和授权另行处理。
+
+[导出器](scripts/portable_report.py)只读当前登记的日常正文、图片索引和阶段内审阅图。正文、索引或身份冲突时保留原件，先核对登记。执行时缺图、导出时丢图或内容不符时交付标有“证据不全”的副本，保留原结果和各次尝试。单文件可在空目录离线展开普通图、核对关键图及索引图，放大后按 Esc 返回。单文件不替代正式归档、原图和日常登记，不触发业务操作。

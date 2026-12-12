@@ -38,6 +38,30 @@ def network_summary(fact, owner, session):
             "evidence_ref": safe_identity(fact.get("evidence_ref"))}
 
 
+def chrome_write_summary(case, step, pointer):
+    """Use only a same-document, uniquely matched passive response from this write."""
+    binding, document = case.get("browser_binding") or {}, step.get("document") or {}
+    receipt, write = step.get("interface_result") or {}, step.get("write_result") or {}
+    timing = step.get("timing") or {}
+    request, response = timing.get("request_ms"), timing.get("response_ms")
+    identity = {key: binding.get(key) for key in ("url", "timeOrigin")}
+    status, obj = receipt.get("http_status"), write.get("object_id")
+    if (not binding.get("targetId") or not identity["url"] or not identity["timeOrigin"]
+            or document.get("before") != identity or document.get("after") != identity
+            or type(binding.get("pageId")) is not int or (step.get("locator") or {}).get("pageId") != binding["pageId"]
+            or step.get("action_actor") != "chrome-devtools-mcp" or step.get("verification_actor") != "playwright"
+            or step.get("action_tool") != "click" or type(step.get("dispatch_count")) is not int
+            or step["dispatch_count"] != 1 or type(request) not in (int, float)
+            or type(response) not in (int, float) or not 0 <= request <= response
+            or type(receipt.get("matches")) is not int or receipt["matches"] != 1
+            or receipt.get("status") not in {"passed", "failed"} or receipt.get("field") != "accepted"
+            or type(receipt.get("actual")) is not bool or type(status) is not int or not 100 <= status <= 599
+            or not obj or receipt.get("response_object") != obj or (receipt.get("object") or {}).get("value") != obj):
+        return None
+    return {"source": "page-response", "status": status,
+            "evidence_ref": safe_identity(pointer.lstrip("/") + "/interface_result")}
+
+
 def pictures(step, owner, root, formal_refs=None):
     if formal_refs is not None:
         # Apply the same sealed-step bindings as the formal report before opening any image.
@@ -125,12 +149,27 @@ def chrome_case_attempted(case, prefix):
         if ([step.get("step_id") for step in steps] != ids[:len(steps)]
                 or case.get("stopped_before") != (ids[len(steps)] if len(steps) < len(ids) else None)):
             raise gap
-    if any("dispatch_outcome" in step and (step["dispatch_outcome"] != "not-dispatched"
-            or step.get("status") != "blocked" or not step.get("action_receipt_ref")
-            or step.get("action_tool") not in {"click", "click_at", "fill"}) for step in steps):
-        raise gap
-    count = sum(step.get("action_tool") is not None and step.get("dispatch_outcome") != "not-dispatched"
-                for step in steps)
+    count = 0
+    for step in steps:
+        outcome = step.get("dispatch_outcome")
+        if "dispatch_outcome" in step:
+            refused = (outcome == "not-dispatched" and step.get("status") == "blocked"
+                       and step.get("action_receipt_ref") and step.get("action_tool") in {"click", "click_at", "fill"})
+            uncertain = (outcome == "unconfirmed" and step.get("status") == "unknown"
+                         and step.get("action_tool") == "click" and step.get("dispatch_count") == 1)
+            if not (refused or uncertain):
+                raise gap
+        if "subactions" in step:
+            children = step["subactions"]
+            if not isinstance(children, list) or any(not isinstance(child, dict)
+                    or type(child.get("dispatched")) is not bool for child in children):
+                raise gap
+            count += sum(child["dispatched"] for child in children)
+        elif step.get("from_step") and step.get("operation") == "read":
+            if step.get("dispatch_count") != 0:
+                raise gap
+        else:
+            count += int(step.get("action_tool") is not None and outcome != "not-dispatched")
     if "dispatch_count" in case and (type(case["dispatch_count"]) is not int or case["dispatch_count"] != count):
         raise gap
     unstarted = case.get("status") in {"not-executed", "not_executed"}
@@ -150,7 +189,9 @@ def chrome_case_attempted(case, prefix):
                 raise gap
             if step.get("action_tool") is None and not (
                     candidates is not None or step.get("locator") or step.get("guard_before")
-                    or step.get("missing_capability") in ("take_snapshot", "take_screenshot", "click_at", "click", "fill")
+                    or step.get("selection_evidence", {}).get("candidates") is not None
+                    or step.get("target_evidence", {}).get("attempts") or step.get("visual_evidence", {}).get("host")
+                    or step.get("subactions") or step.get("missing_capability") in ("take_snapshot", "take_screenshot", "click_at", "click", "fill")
                     or (step.get("verification_actor") == "playwright" and step.get("actual_result"))
                     or any(image.get("capture_id") for image in step.get("images", []))):
                 raise gap
@@ -159,7 +200,7 @@ def chrome_case_attempted(case, prefix):
     legacy = case.get("status") == "blocked" and plan and "dispatch_count" not in case
     allowed = {"run_id", "case_id", "branch_id", "attempt_ref", "status", "reason", "stopped_before",
                "planned_steps", "browser_binding", "steps", "dispatch_count", "attempted",
-               "attempt_progress", "progress", "final_passed"}
+               "attempt_progress", "progress", "final_passed", "start_module", "topic"}
     if (not (unstarted or legacy) or case.get("browser_binding") is not None or set(case) - allowed
             or case.get("attempted", False) is not False or case.get("final_passed", False) is not False
             or case.get("attempt_progress", "not_started") != "not_started"
@@ -212,6 +253,9 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
             if images and step.get("status") in {"not_executed", "not-executed"}:
                 raise ValueError("E_UNEXECUTED_IMAGE")
             network = network_summary(step.get("network_evidence"), owner, case.get("session_id", doc.get("session_id")))
+            if (doc.get("stage") == "explore-chrome" and formal_refs is None
+                    and "network_evidence" not in step and step.get("write_result")):
+                network = chrome_write_summary(case, step, f"{prefix}/{i}")
             reason = step.get("reason")
             # Existing checkpoint observations can carry a separately evidenced diagnosis.
             attribution = step.get("failure_attribution")

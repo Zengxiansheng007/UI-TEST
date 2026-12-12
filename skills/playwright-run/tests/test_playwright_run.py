@@ -38,9 +38,9 @@ def test_selected_formal_entry_owns_one_plugin_and_one_report(tmp_path):
     assert run.returncode == 0, (run.stdout, run.stderr)
     batch = json.loads((tmp_path / "formal.json").read_bytes())["batches"]["local"]
     assert batch["mode"] == "serial" and batch["nodes"] == ["test_local.py::test_selected"]
-    report, = tmp_path.rglob("report.html")
+    report, = tmp_path.glob("report/*/*.html")
     assert report.as_uri().encode() in run.stdout and "test_selected" in report.read_text(encoding="utf8")
-    summary = json.loads(report.with_name("execution-summary.json").read_bytes())
+    summary = json.loads(next(tmp_path.glob("运行/p*/execution-summary.json")).read_bytes())
     assert summary["cases"][0]["run_result_hash"] and summary["cases"][0]["status"] == "passed"
     terminal, = tmp_path.rglob("terminal.json")
     assert batch["runs"][0]["node_result"]["terminal_ref"].endswith(terminal.parent.name + "/terminal.json")
