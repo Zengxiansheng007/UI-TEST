@@ -66,3 +66,27 @@ def test_html_does_not_conceal_conflicting_replies(tmp_path, monkeypatch):
     assert '自然请求 1' in html and '自然请求 2' in html
     assert '受理为真' in html and '受理为假' in html and 'HTTP 200' in html
     assert '禁止重提' in html
+
+
+@pytest.mark.parametrize('mode', ['partial', 'denied'])
+def test_conclusive_last_write_may_be_complete_and_failed(tmp_path, mode):
+    plan, receipt = case(mode)
+    actual = publisher['build_case'](tmp_path, plan, receipt, 'technical', require_origin=True)
+    assert actual['attempt_progress'] == 'complete'
+    assert actual['status'] == 'blocked'
+    assert actual['steps'][0]['status'] == 'failed'
+    plan['steps'].append(dict(plan['steps'][0], step_id='MORE'))
+    stopped = publisher['build_case'](tmp_path, plan, receipt, 'technical', require_origin=True)
+    assert stopped['attempt_progress'] == 'interrupted'
+
+    legacy = publisher['build_case'](tmp_path, dict(plan, steps=plan['steps'][:1]),
+                                     receipt, 'technical', require_origin=True, legacy_stop=True)
+    assert legacy['attempt_progress'] == 'interrupted'
+
+
+@pytest.mark.parametrize('mode', ['missing', 'conflict', 'server'])
+def test_uncertain_terminal_dispatch_stays_interrupted(tmp_path, mode):
+    plan, receipt = case(mode)
+    actual = publisher['build_case'](tmp_path, plan, receipt, 'technical', require_origin=True)
+    assert actual['attempt_progress'] == 'interrupted'
+    assert actual['steps'][0]['write_state'] == 'write_outcome_unknown'

@@ -962,6 +962,12 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
     recorded = [recorded_step(step, row, binding, output, identity, require_origin=require_origin)
                 for step, row in zip(planned, rows)]
     reached = before is None and last.get("status") == "passed"
+    # A conclusive refusal or required-detail failure can finish the planned
+    # attempt. This changes completeness only, never pass or write authority.
+    if (not legacy_stop and before is None and recorded and last.get("status") == "failed"
+            and recorded[-1].get("dispatch_count") == 1 and last.get("action_receipt_ref")
+            and recorded[-1].get("write_result", {}).get("acceptance") in ("accepted", "rejected")):
+        reached = True
     if "read_guard" in plan:
         reached = guarded_reads(plan, rows, recorded)
         if (not legacy_stop and before and before == plan.get("stopped_before")
@@ -1115,7 +1121,8 @@ def seal(suite, project, receipt_path):
             raise ValueError("E_CHROME_RECEIPT_IDENTITY")
         batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None)
         if archived is not None and batch != archived and any(
-                case["stopped_before"] and case["attempt_progress"] == "complete" for case in batch["cases"]):
+                case["attempt_progress"] == "complete" and (case["stopped_before"]
+                    or case["steps"] and case["steps"][-1].get("write_result")) for case in batch["cases"]):
             # Compare the previous stop projection only for re-delivery of a sealed record.
             batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
                                 legacy_stop=True)
