@@ -14,6 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 
 feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
+native = runpy.run_path(str(Path(__file__).with_name("native_dialog.py")))
 findings_pass = feedback["findings_pass"]
 STAGE = "explore-chrome"
 TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
@@ -294,6 +295,8 @@ def validate_case(plan):
         if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog", "write"} or
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
+        if "native_dialog" in step:
+            native["validate"](step)
         if linked_result(step):
             if not isinstance(step.get("target"), dict) or not valid_link(step, steps[len(ids)-2] if len(ids)>1 else None):
                 raise ValueError("E_CHROME_PLAN_ACTIONS: " + step_id)
@@ -829,6 +832,7 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
     elif compound_step(plan_step):
         verification.update(validate_actions(plan_step, row, binding))
+    verification.update(native["evidence"](plan_step, row, binding))
     failure = status != "passed"
     point = "failure" if failure else "after"
     if not failure and linked_result(plan_step):
@@ -964,6 +968,14 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                                or any(pic.get("capture_id") for pic in item["images"])):
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
     feedback["collect_feedback"](planned, rows, recorded, binding, identity)
+    for item in recorded:
+        dialog = item.get("native_dialog")
+        if dialog:
+            actor = dialog["handler"] or "未处理"
+            detail = f'{dialog["type"]} · {actor} · {dialog.get("result", "未证实关闭")} · {dialog["count"]} 次处理调用'
+            item.setdefault("findings", []).append(feedback["finding"](
+                identity, item, "native/dialog", "note", "浏览器原生弹框", detail,
+                "回查原步骤的触发、授权和开闭记录", image_missing_reason=dialog["image_missing_reason"]))
     passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
     if not reason:

@@ -68,24 +68,50 @@ async function runChromeStep(options) {
 
 async function execute(options,context) {
   const {step,call}=options;
-  let monitor,row;
+  let monitor,row,dialogs,stopped=false,sequence=0;
+  const state={get stopped(){return stopped;},get record(){return dialogs?.record;}};
+  const check=async promise=>{
+    if(!dialogs || dialogs.record) return promise;
+    return Promise.race([promise,dialogs.interrupted.then(()=>{stopped=true;throw Error('E_CHROME_DIALOG');})]);
+  };
   // One observation covers the parent step, including a compound fill and click.
   async function dispatch(bound,tool,args,armed) {
+    dialogs ??= await bound.watchDialogs?.(step);
     monitor ??= await bound.watchFeedback?.(step);
     await monitor?.mark(tool);
+    dialogs?.mark(tool,++sequence);
     armed?.markDispatched?.();
-    return call(tool,args);
+    let answer;
+    try { answer=await call(tool,args); }
+    catch (error) {
+      if (!dialogs?.record) throw error;
+      stopped=true;
+      return {error:true};
+    }
+    if(dialogs && !await dialogs.check(answer,call,options.tools)) {
+      stopped=true;
+      return {...answer,error:true};
+    }
+    return answer;
   }
   const observedCall=async(tool,args)=>{
     if (tool==='take_screenshot') await monitor?.mark(tool);
     return call(tool,args);
   };
   try {
-    row=await perform({...options,call:observedCall,dispatch},context);
+    row=await perform({...options,call:observedCall,dispatch,state,check},context);
+    if (dialogs?.record) row.native_dialog=dialogs.record;
+    if (stopped) {
+      const unknown=!!step.verify.write || !dialogs?.record?.trigger.receipt || !dialogs?.record?.matched || dialogs.record.handler!==null;
+      row.status=unknown?'unknown':'blocked';
+      row.reason=unknown?'原生弹框控制权或操作结果未核实，可能已产生效果，禁止重提':'原生弹框未获准处理，保留现场，禁止重提';
+      row.image_missing_reason='原生弹框阻塞页面，未取网页原图';
+    }
     return row;
   } finally {
+    await dialogs?.close();
     if (monitor) {
-      const feedback=await monitor.close();
+      const feedback=stopped ? monitor.interrupt() : await monitor.close();
       if (row) {
         const read=row.readback;
         const timeout=read && ['visible','control'].some(key=>{
@@ -100,7 +126,7 @@ async function execute(options,context) {
   }
 }
 
-async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,locateViewport},context) {
+async function perform({bound,step,call,dispatch,state,check,tools,output,caseIndex,host,locateViewport},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -144,6 +170,7 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
   async function stop(status,reason,captureOptions) {
     await armed?.cancel();
     Object.assign(row,{status,reason});
+    if (state.stopped) return row;
     try {
       const evidence = await capture('failure',captureOptions);
       row.image = evidence.image;
@@ -292,6 +319,12 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
   }
 
   if (step.action !== 'read') {
+    if (step.native_dialog) {
+      if (isCompound(step) || !context || !bound.watchDialogs || step.action!=='click' || step.max_actions!==1)
+        return stop('blocked','缺少已保留的原生弹框计划或观察能力');
+      try { row.dialog_claim=await context.reserve(step,action,[step.native_dialog.object]); }
+      catch { return stop('blocked','入口已预留或无法保留本次次数，禁止重提'); }
+    }
     if (linkedWrite) {
       try {
         row.claim=await context.reserve(step,action,row.source.values);
@@ -309,6 +342,7 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
         if (write) row.dispatch_count = 0;
         return stop('blocked','宿主确认操作未发生');
       }
+      if (state.stopped) return stop('unknown','原生弹框停点');
       if (result?.error || !result?.ref) {
         if (!write) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
         row.dispatch_outcome = 'unconfirmed';
@@ -319,7 +353,7 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
     }
   }
   try {
-    const result = await armed.finish();
+    const result = await check(armed.finish());
     row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : write ? assessWrite(step.verify,result) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :
