@@ -45,6 +45,11 @@ def observation_cases(batch, output):
     if scan_sensitive(batch):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     source = output / "observations.json"
+    if stage == "explore-chrome":
+        from ui_test_core.suite import selected_suite
+        evidence = selected_suite().load_package("evidence")
+        cases = [case if evidence.chrome_case_attempted(case, f"/cases/{i}/steps")
+                 else dict(case, status="not_executed") for i, case in enumerate(cases)]
     identities = set()
     legacy_owners = Counter((case["case_id"], case["attempt_ref"]) for case in cases)
     for case in cases:
@@ -106,7 +111,8 @@ def deliver_observations(suite, batch, output, *, archived=False):
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 
-        status = "blocked" if any(case["status"] == "blocked" for case in cases) else "observed"
+        stopped = {"blocked", "not_executed", "not-executed"} if stage == "explore-chrome" else {"blocked"}
+        status = "blocked" if any(case["status"] in stopped for case in cases) else "observed"
         catalog_delivery(output.parent.parent, run_id, stage, cases, delivery,
                          started_at=batch.get("started_at"), ended_at=batch.get("ended_at"), status=status)
         record = output / "stage.json"

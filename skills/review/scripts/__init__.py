@@ -31,7 +31,12 @@ def review_file(source, *, run_root=None, original=None):
             if original.resolve().parent != source.parent.resolve():
                 raise ValueError("E_REVIEW_ORIGINAL_REQUIRED")
         index = evidence.build_index(original, run_root=run_root)
-        if index != supplied:
+        comparable = index
+        if ("cases" in index and "cases" not in supplied
+                and all(case.get("dispatch_count") is None for case in index["cases"])):
+            # Older Chrome indexes sealed only step rows. Still compare all old fields and source digest.
+            comparable = {key: value for key, value in index.items() if key != "cases"}
+        if comparable != supplied:
             raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
     else:
         index = evidence.build_index(source, run_root=run_root)
@@ -45,4 +50,5 @@ def review_file(source, *, run_root=None, original=None):
                                    "recorded_diagnostic": step["diagnostic"]},
                          "confidence": "recorded-diagnostic" if category != "unknown" else "insufficient-evidence"})
     return {"schema_version": "ui-test.step-review.v1", "source_sha256": index["source_sha256"],
-            "source_name": index["source_name"], "findings": findings}
+            "source_name": index["source_name"], "findings": findings,
+            **({"cases": index["cases"]} if "cases" in index else {})}

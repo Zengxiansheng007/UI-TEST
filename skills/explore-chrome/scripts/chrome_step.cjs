@@ -1,7 +1,7 @@
 const {resolve} = require('node:path');
 const {writeFile} = require('node:fs/promises');
 
-function findTarget(snapshot, target) {
+function findTargets(snapshot, target) {
   const matches = [];
   for (const line of snapshot.split('\n')) {
     const match = /^\s*uid=(\S+) ([\w-]+) "((?:[^"\\]|\\.)*)"(?:\s|$)/.exec(line);
@@ -9,7 +9,7 @@ function findTarget(snapshot, target) {
       matches.push({uid:match[1],snapshot_excerpt:match[0].trim()});
     }
   }
-  return matches.length === 1 ? matches[0] : null;
+  return matches;
 }
 
 async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewport}) {
@@ -91,7 +91,11 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
     } else {
       if (step.action === 'read') armed = await bound.begin(step.verify);
       await bound.assertCurrent();
-      if (!await bound.assertTarget(step.target)) return stop('blocked','确认范围内没有唯一的可见业务目标');
+      const candidates = [];
+      if (!await bound.assertTarget(step.target,candidates)) {
+        row.candidates = candidates;
+        return stop('blocked','确认范围内没有唯一的可见业务目标');
+      }
       const scoped = capabilities.get('take_snapshot').inputSchema?.properties?.selector;
       const snapshot = await call('take_snapshot',{pageId,...(scoped && {selector:step.target.selector})});
       if (snapshot?.error || !snapshot?.ref || typeof snapshot.text !== 'string') {
@@ -101,8 +105,13 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
         row.action_tool = action;
         row.action_receipt_ref = snapshot.ref;
       }
-      const selected = findTarget(snapshot.text,step.target);
-      if (!selected) return stop(step.action === 'read' ? 'failed' : 'blocked','当前快照没有唯一的业务目标');
+      const matches = findTargets(snapshot.text,step.target);
+      if (matches.length !== 1) {
+        row.candidates = matches.map(item => item.snapshot_excerpt);
+        row.candidate_receipt_ref = snapshot.ref;
+        return stop(step.action === 'read' ? 'failed' : 'blocked','当前快照没有唯一的业务目标');
+      }
+      const [selected] = matches;
       row.locator = {strategy:'snapshot',pageId,selector:step.target.selector,...selected,snapshot_receipt_ref:snapshot.ref};
       args.uid = selected.uid;
       if (step.action === 'fill') args.value = step.value;
@@ -121,7 +130,10 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
     try {
       const result = await call(action,args);
       if (result?.ref) row.action_receipt_ref = result.ref;
-      if (result?.outcome === 'not-dispatched') return stop('blocked','宿主确认操作未发生');
+      if (result?.outcome === 'not-dispatched' && result.ref) {
+        row.dispatch_outcome = 'not-dispatched';
+        return stop('blocked','宿主确认操作未发生');
+      }
       if (result?.error || !result?.ref) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
     } catch {
       return stop('unknown','MCP 动作已发起，结果未知',{afterAction:true});

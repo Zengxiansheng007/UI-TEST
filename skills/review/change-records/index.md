@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-102 · 含未启动例的失败复核](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
 - [CR-20261209-927 · Validate Chrome proposals before the attempt claim](entries/2026/2026-12/CR-20261209-927-validate-chrome-review-plan.md)
 
 - [CR-20261209-591 · P1 review dispatches the approved point on its own route](entries/2026/2026-12/CR-20261209-591-p1-review-route.md)

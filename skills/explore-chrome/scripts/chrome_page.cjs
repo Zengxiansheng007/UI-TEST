@@ -47,10 +47,19 @@ async function bindChromePage(browser, selected, observeStep) {
   return {
     binding,
     assertCurrent,
-    async assertTarget({selector,role,name}) {
+    async assertTarget({selector,role,name},candidates) {
       await assertCurrent();
       const scoped = page.locator(selector).and(page.getByRole(role,{name,exact:true}));
-      return await scoped.count() === 1 && await scoped.isVisible();
+      const count = await scoped.count();
+      if (count === 1 && await scoped.isVisible()) return true;
+      // Only the approved locator and visible match ordinals, never unrelated page text.
+      if (candidates) {
+        for (let index = 0; index < count; index++) {
+          if (await scoped.nth(index).isVisible()) candidates.push([selector,role,name,index + 1].join(' · '));
+        }
+        await assertCurrent();
+      }
+      return false;
     },
     async assertBefore({selector,before_text}) {
       await assertCurrent();

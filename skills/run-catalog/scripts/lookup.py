@@ -9,7 +9,7 @@ from ui_test_core.artifact_layout import ProjectLayout
 from .run_catalog import STAGE_ORDER, checked_ref, refresh_catalog
 
 
-def chrome_plan(root, stage_id, row):
+def chrome_plan(root, stage_id, row, missing):
     """Resolve the plan link for sealed Chrome records with no script binding."""
     execution_ref = row["execution_ref"]
     if not execution_ref:
@@ -28,8 +28,32 @@ def chrome_plan(root, stage_id, row):
         if hashlib.sha256(raw).hexdigest() == digest:
             identity = json.loads(raw)
             keys = ("case_id", "branch_id", "attempt_ref")
-            if identity.get("run_id") == stage_id and all(identity.get(key) == row[key] for key in keys):
-                return {"plan_entry": plan_ref, "plan_sha256": digest}
+            candidates = identity.get("cases", [identity])
+            if (identity.get("run_id") == stage_id and isinstance(candidates, list) and
+                    sum(isinstance(case, dict) and all(case.get(key) == row[key] for key in keys)
+                        for case in candidates) == 1):
+                from ui_test_core.suite import selected_suite
+                result = {"plan_entry": plan_ref, "plan_sha256": digest}
+                actual = [(i, case) for i, case in enumerate(batch.get("cases", []))
+                          if all(case.get(key) == row[key] for key in keys)]
+                if len(actual) != 1:
+                    missing.add(execution_ref + ": E_STEP_IDENTITY")
+                    return result
+                index, case = actual[0]
+                prefix = f"/cases/{index}"
+                try:
+                    attempted = selected_suite().load_package("evidence").chrome_case_attempted(case, prefix + "/steps")
+                except ValueError as exc:
+                    missing.add(execution_ref + ": " + str(exc))
+                    return result
+                if not attempted or case.get("run_id") != stage_id:
+                    missing.add(execution_ref + ": E_STEP_IDENTITY " + prefix)
+                    return result
+                result["source_pointer"] = prefix
+                for field in ("dispatch_count", "attempt_progress", "progress", "final_passed"):
+                    if field in case:
+                        result[field] = case[field]
+                return result
     return None
 
 
@@ -101,7 +125,7 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
             item = {key: row[key] for key in fields}
             item["dependencies"] = json.loads(row["dependencies"] or "[]")
             key = "/".join(str(row[k]) for k in ("stage_id","case_id","branch_id","attempt_ref"))
-            plan = chrome_plan(root, sid, row) if row["stage_type"] == "explore-chrome" and not row["entry"] else None
+            plan = chrome_plan(root, sid, row, missing) if row["stage_type"] == "explore-chrome" and not row["entry"] else None
             if plan:
                 item.update(plan)
             else:

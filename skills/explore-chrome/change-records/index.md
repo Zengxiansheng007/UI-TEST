@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-102 · 未启动例与核对后零派发](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
 - [CR-20261209-925 · Chrome archives, page identity and same-tab evidence](entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 
 | Date | Change | Status | Record |

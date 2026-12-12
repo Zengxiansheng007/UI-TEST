@@ -188,3 +188,139 @@ def test_negative_coordinate_receipt_seals_originals_and_keeps_the_suffix_unexec
     row["locator"]["x"] = 10
     with pytest.raises(ValueError, match="E_CHROME_STEP_TARGET"):
         build_batch(output, plan, "approved", receipt)
+
+
+def mixed_batch(tmp_path, monkeypatch):
+    main = Path(__file__).resolve().parents[2] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    monkeypatch.setenv("UI_TEST_SUITE", str(main))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    step = dict(step_id="read", action="read", intent="Read value", expected_result="Ready",
+                verify={"visible": {"selector": "#result", "text": "Ready"}})
+    owners = [dict(case_id=name, branch_id="main", attempt_ref="1") for name in ("FAIL", "SKIP", "CHECK")]
+    plan = dict(run_id="mixed", approval_ref="synthetic", target_url=BINDING["url"],
+                cases=[dict(owner, steps=[step, dict(step, step_id="next")]) for owner in owners])
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_bytes(json.dumps(plan).encode())
+    digest = hashlib.sha256(plan_path.read_bytes()).hexdigest()
+    output = Path(publisher["prepare"](suite, tmp_path, plan_path, digest)["output"])
+    (output / "failed.png").write_bytes(PNG)
+    failed = dict(step_id="read", action_tool="take_snapshot", status="failed", reason="Missing result",
+                  action_receipt_ref="call-1", image="failed.png", image_receipt_ref="image-1",
+                  locator=dict(pageId=3, uid="3_1", snapshot_excerpt="uid=3_1 text"),
+                  readback=dict(binding=BINDING, status="failed", actual_result="Missing", verification_actor="playwright",
+                                page_result=dict(status="failed", actual="Missing", selector="#result")))
+    checked = dict(step_id="read", status="blocked", reason="Ambiguous target", candidates=["item-1", "item-2"],
+                   image_missing_reason="No image authorized")
+    receipt = dict(run_id="mixed", plan_sha256=digest, started_at="2026-12-09T10:00:00+00:00",
+                   ended_at="2026-12-09T10:00:01+00:00", cases=[
+                       dict(owners[0], binding=BINDING, steps=[failed]),
+                       dict(owners[1], steps=[], reason="Shared prerequisite unavailable"),
+                       dict(owners[2], binding=BINDING, steps=[checked])])
+    return suite, output, plan, receipt
+
+
+def test_mixed_batch_review_and_registration_count_only_real_attempts(tmp_path, monkeypatch):
+    suite, output, _, receipt = mixed_batch(tmp_path, monkeypatch)
+    path = tmp_path / "receipt.json"
+    path.write_text(json.dumps(receipt), encoding="utf8")
+    delivery = publisher["seal"](suite, tmp_path, path)
+    original = Path(delivery["observations"])
+    cases = json.loads(original.read_bytes())["cases"]
+    assert [case["status"] for case in cases] == ["blocked", "not_executed", "blocked"]
+    assert [case["dispatch_count"] for case in cases] == [1, 0, 0]
+    assert cases[1]["steps"] == [] and cases[1]["reason"] == "Shared prerequisite unavailable"
+    assert cases[2]["steps"][0]["candidates"] == ["item-1", "item-2"]
+    index = suite.load_package("evidence").build_index(original)
+    assert [s["pointer"] for s in index["steps"]] == ["/cases/0/steps/0", "/cases/2/steps/0"]
+    assert index["steps"][0]["screenshots"][0]["path"] == "failed.png"
+    assert [c["attempted"] for c in index["cases"]] == [True, False, True]
+    assert "attempt_ref" not in index["cases"][1] and index["cases"][1]["planned_attempt_ref"] == "1"
+    for source in (original, delivery["step_evidence"]):
+        review = suite.load_package("review").review_file(source)
+        assert review["cases"] == index["cases"]
+        assert [f["basis"]["source_pointer"] for f in review["findings"]] == [
+            "/cases/0/steps/0", "/cases/2/steps/0"]
+    cli = suite.skill_path("run-catalog") / "scripts/project_catalog.py"
+    monkeypatch.setenv("PYTHONPATH", str(suite.root / "scripts"))
+    cmd = [sys.executable, "-B", str(cli), str(tmp_path), "--stage", "mixed"]
+    lookup = json.loads(subprocess.check_output(cmd))
+    assert lookup["status"] == "found", lookup["missing"]
+    stage, = lookup["matches"]
+    assert sorted(a["case_id"] for a in stage["attempts"]) == ["CHECK", "FAIL"]
+    assert {c["case_id"]: c["case_status"] for c in stage["cases"]} == {
+        "FAIL": "blocked", "SKIP": "not_executed", "CHECK": "blocked"}
+    assert publisher["seal"](suite, tmp_path, path)["observations"] == str(original)
+    assert json.loads(subprocess.check_output(cmd)) == lookup
+    assert {a["case_id"]: a["dispatch_count"] for a in stage["attempts"]} == {"FAIL": 1, "CHECK": 0}
+
+    from ui_test_core.artifact_layout import ProjectLayout
+    from ui_test_core.stage_origin import capture_origin
+    monkeypatch.setenv("UI_TEST_EXPLORATION_RUN_ID", "mixed")
+    origin = capture_origin(ProjectLayout(tmp_path))
+    assert [a["report_anchor"] for a in origin["attempts"]] == ["case-1", "case-3"]
+
+    damaged = json.loads(original.read_bytes())
+    damaged["cases"][0]["steps"] = []
+    original.write_text(json.dumps(damaged), encoding="utf8")
+    missing = json.loads(subprocess.check_output(cmd))
+    assert missing["status"] == "missing"
+    assert any("E_STEP_MATERIAL_REQUIRED: /cases/0/steps" in item for item in missing["missing"])
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        capture_origin(ProjectLayout(tmp_path))
+
+
+@pytest.mark.parametrize("trace", [
+    {"binding": BINDING}, {"action_tool": "click"}, {"action_receipt_ref": "call-2"},
+    {"dispatch_count": 1}, {"attempted": True}, {"candidates": ["a"]}, {"status": "blocked"},
+    {"evidence_refs": ["result.json"]}, {"images": ["failed.png"]}, {"steps": None},
+])
+def test_attempt_material_cannot_be_hidden_by_an_empty_receipt(tmp_path, monkeypatch, trace):
+    _, output, plan, receipt = mixed_batch(tmp_path, monkeypatch)
+    receipt["cases"][1].update(trace)
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        build_batch(output, plan, receipt["plan_sha256"], receipt)
+    assert not (output / "observations.json").exists()
+
+
+def test_missing_attempt_material_is_rejected_by_fresh_and_delivery_readers(tmp_path, monkeypatch):
+    suite, output, plan, receipt = mixed_batch(tmp_path, monkeypatch)
+    batch = build_batch(output, plan, receipt["plan_sha256"], receipt)
+    source = output / "observations.json"
+    for damage in ({"steps": []}, {"steps": None}, {"steps": [], "status": "not_executed"},
+                   {"steps": [], "status": "blocked", "browser_binding": None, "dispatch_count": 0},
+                   {"steps": [{"step_id": "read", "status": "not_executed", "recorded": False}], "dispatch_count": 0},
+                   {"stopped_before": None}, {"dispatch_count": 3}):
+        broken = json.loads(json.dumps(batch))
+        broken["cases"][0].update(damage)
+        source.write_text(json.dumps(broken), encoding="utf8")
+        for allow in (True, False):
+            with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED: /cases/0/steps"):
+                suite.load_package("evidence").build_index(source, allow_empty_attempts=allow)
+        with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED: /cases/0/steps"):
+            suite.load_package("review").review_file(source)
+        with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED: /cases/0/steps"):
+            suite.load_package("execution-report").observation_cases(broken, output)
+
+
+def test_legacy_unstarted_case_keeps_original_and_old_step_index_reviewable(tmp_path, monkeypatch):
+    suite, output, plan, receipt = mixed_batch(tmp_path, monkeypatch)
+    batch = build_batch(output, plan, receipt["plan_sha256"], receipt)
+    for case in batch["cases"]:
+        case.pop("dispatch_count", None)
+    source = output / "observations.json"
+    index_file = output / "step-evidence.json"
+    for status in ("blocked", "not-executed", "not_executed"):
+        batch["cases"][1]["status"] = status
+        source.write_text(json.dumps(batch), encoding="utf8")
+        index = suite.load_package("evidence").build_index(source)
+        assert index["cases"][1]["attempted"] is False
+        index.pop("cases")
+        index_file.write_text(json.dumps(index), encoding="utf8")
+        review = suite.load_package("review").review_file(index_file)
+        assert [row["case_id"] for row in review["findings"]] == ["FAIL", "CHECK"]
+        index["steps"][0]["status"] = "passed"
+        index_file.write_text(json.dumps(index), encoding="utf8")
+        with pytest.raises(ValueError, match="E_REVIEW_ORIGINAL_MISMATCH"):
+            suite.load_package("review").review_file(index_file)

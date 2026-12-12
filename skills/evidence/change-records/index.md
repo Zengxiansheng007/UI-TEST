@@ -2,9 +2,15 @@
 
 ## Latest Changes
 
+- [CR-20261212-102 · 混批步骤证据与缺口](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
 - [CR-20261209-385 · Chrome step evidence](entries/2026/2026-12/CR-20261209-385-chrome-step-evidence.md)
 
 ## Category Index
+
+- [core-skill-md](categories/core-skill-md.md)
+
+- [downstream-and-handoff](categories/downstream-and-handoff.md)
 
 [scripts-and-validation](categories/scripts-and-validation.md)
 

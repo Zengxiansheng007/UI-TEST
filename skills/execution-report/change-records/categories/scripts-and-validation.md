@@ -6,11 +6,23 @@ Track report reader behavior and its executable verification.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-102 · 阶段交付区分计划与尝试 · applied
+
 - CR-20261207-101 · Exploration evidence
 
 The selected report owner reads recorded observations or V5 sessions independently.
 
 ## Detailed Records
+
+### CR-20261212-102 - 阶段交付区分计划与尝试
+
+- Section changed: scripts-and-validation
+- Before: 无步骤和执行材料缺失共用原有发布路径。
+- After: 先核对已记录前缀及未启动条件，再投影计划。未启动的批次保留停点，避免进入下一阶段。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
 
 - [CR-20261209-288 · 双路线探索目录](../entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
