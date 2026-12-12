@@ -6,6 +6,8 @@ Track references and assets changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
 
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
@@ -172,3 +174,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: Keep the original click allowance and one report per stage.
 - Validation: See controlled CLI and script checks in the ticket evidence.
 - Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: references-and-assets
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)

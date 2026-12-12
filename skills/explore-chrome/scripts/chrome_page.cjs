@@ -1,5 +1,6 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
 const {watchDialogs,pending} = require('./native_dialog.cjs');
+const {beginSignals} = require('./technical.cjs');
 const {watchFeedback} = require('./feedback.cjs');
 const {inspectVisual} = require('./visual_target.cjs');
 const {inspectActions} = require('./row_target.cjs');
@@ -91,6 +92,7 @@ async function bindChromePage(browser, selected, observeStep) {
       binding,frame,forFrame,assertCurrent,
       watchDialogs:supportsEvents && page.on
         ? step=>watchDialogs(page,binding,step) : undefined,
+      beginSignals:step=>beginSignals(page,scope,step.verify),
       watchFeedback:step=>watchFeedback(scope,binding,document,frame,step),
       async visualTarget(target,point) {
         await assertCurrent();

@@ -182,6 +182,34 @@ def chrome_facts(step):
             "发送已核实" if write["sent"] == "verified" else "发送未知",
             "送达已核实" if write["delivered"] == "verified" else "送达未知"])
     receipt = step.get("interface_result") or {}
+    technical = step.get("technical") or {}
+    if technical:
+        coverage = technical["coverage"]
+        yield "技术观察", (f'脚本 {coverage["script"]} · 网络 {coverage["network"]} · '
+                           f'派发起 {technical["elapsed_ms"]:.1f} ms')
+        for index, signal in enumerate(technical["signals"], 1):
+            channels = [f"{channel} {offset:.1f} ms" for channel, offset in
+                        zip(signal["channels"], signal["offsets_ms"])]
+            if "http_status" in signal:
+                channels.append(f'HTTP {signal["http_status"]}')
+            yield f"技术信号 {index}", " · ".join(channels)
+    if write:
+        labels = {"attachments": "附件", "audience": "受众", "unchanged": "未写入"}
+        for key, result in write.get("required", {}).items():
+            yield "必验结果", labels.get(key, key) + " · " + status_label(result)
+        for index, event in enumerate(receipt.get("events", []), 1):
+            transport = {"pending": "未见完成", "failed": "传输失败", "cancelled": "请求取消", "finished": "已完成"}
+            parts = [receipt["method"], write["object_id"], f'开始 {event["start_ms"]:.1f} ms']
+            if event["start_ms"] > step.get("timing", {}).get("action_return_ms", float("inf")):
+                parts.append("动作返回后发出")
+            if "http_status" in event:
+                parts.append(f'HTTP {event["http_status"]} · 响应 {event["response_ms"]:.1f} ms')
+            if "accepted" in event:
+                parts.append("受理为真" if event["accepted"] else "受理为假")
+            parts.append(transport[event["transport"]])
+            if "end_ms" in event:
+                parts.append(f'结束 {event["end_ms"]:.1f} ms')
+            yield f"自然请求 {index}", " · ".join(parts)
     if (write and receipt.get("matches") == 1 and receipt.get("status") in {"passed", "failed"}
             and receipt.get("response_object") == write["object_id"] and receipt.get("field") == "accepted"
             and type(receipt.get("actual")) is bool):

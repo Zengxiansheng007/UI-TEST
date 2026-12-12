@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -184,3 +186,13 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome candidate
 - Validation: dispatch-write-green、frames-green、uid-green、publisher-green
 - Detail record: [CR-20261212-312 · Stage evidence review](../entries/2026/2026-12/CR-20261212-312-evidence-review.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: downstream-and-handoff
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)

@@ -6,6 +6,8 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
 
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
@@ -71,3 +73,13 @@ Record changes to safety-and-governance.
 - Impact: Each stage retains one body, identity and evidence set.
 - Validation: See the shared-report regression and offline receipts.
 - Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: safety-and-governance
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Show request timing, transport, receipt values and required checks on the original step.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)

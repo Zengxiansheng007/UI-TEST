@@ -74,12 +74,14 @@ async function execute(options,context) {
     if(!dialogs || dialogs.record) return promise;
     return Promise.race([promise,dialogs.interrupted.then(()=>{stopped=true;throw Error('E_CHROME_DIALOG');})]);
   };
+  let endSignals;
   // One observation covers the parent step, including a compound fill and click.
   async function dispatch(bound,tool,args,armed) {
     dialogs ??= await bound.watchDialogs?.(step);
     monitor ??= await bound.watchFeedback?.(step);
     await monitor?.mark(tool);
     dialogs?.mark(tool,++sequence);
+    endSignals ??= bound.beginSignals?.(step);
     armed?.markDispatched?.();
     let answer;
     try { answer=await call(tool,args); }
@@ -110,6 +112,10 @@ async function execute(options,context) {
     return row;
   } finally {
     await dialogs?.close();
+    if (endSignals) {
+      const technical=endSignals();
+      if (row) row.technical=technical;
+    }
     if (monitor) {
       const feedback=stopped ? monitor.interrupt() : await monitor.close();
       if (row) {

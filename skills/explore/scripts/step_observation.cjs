@@ -128,7 +128,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       (spec.object.source === 'query' && typeof spec.object.value !== 'string') ||
       !Number.isInteger(bound(spec)) || bound(spec)<1 || bound(spec)>60000)
     throw new TypeError('Invalid passive response expectation');
-  const pending = new Set();
+  const pending = new Map();
   let started;
   let closed = false, result, responses = 0;
   const expired = () => closed || started === undefined || elapsed() >= bound(spec);
@@ -145,12 +145,12 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       const match = source === 'query' ? url.searchParams.getAll(key).length === 1 && url.searchParams.get(key) === value :
         body && Object.hasOwn(body,key) && body[key] === value;
       if (match) {
-        pending.add(req);
+        pending.set(req,{start_ms:elapsed(),transport:'pending'});
         timing.request_ms ??= elapsed();
       }
     } catch { /* Traffic with no attributable frame or object stays outside this assertion. */ }
   };
-  const inspect = async res => {
+  const inspect = async (res,event) => {
     const http_status = res.status();
     try {
       if (!write && !res.ok()) return {status:'failed',http_status,reason:'接口返回非成功 HTTP 状态'};
@@ -161,16 +161,21 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
         const field = spec.object.key;
         if (!body || !Object.hasOwn(body,field) || !scalar(body[field]))
           return {...insufficient('响应缺少对象标识'),http_status};
-        identity.response_object = body[field];
+        identity.response_object = body[field] === spec.object.value ? body[field] : null;
         if (body[field] !== spec.object.value)
           return {...insufficient('响应对象与本步不符'),http_status,...identity};
       }
       if (!body || !Object.hasOwn(body,key) || !scalar(body[key])) return {...insufficient('缺少可核验的业务字段'),...identity};
       const actual = body[key];
       if (write && typeof actual !== 'boolean')
-        return {...insufficient('受理字段不是布尔值'),http_status,field:key,expected:value,actual,...identity};
+        return {...insufficient('受理字段不是布尔值'),http_status,field:key,expected:value,actual:typeof actual==='string' && !['true','false'].includes(actual)?null:actual,...identity};
       if (write && !res.ok() && actual !== false)
         return {...insufficient('HTTP 状态不能证明业务成功'),http_status,...identity};
+      if (write?.required && !expired()) {
+        event.required = Object.fromEntries(write.required
+          .filter(name=>Object.hasOwn(body,name) && typeof body[name]==='boolean')
+          .map(name=>[name,body[name]]));
+      }
       return {status:actual === value ? 'passed':'failed',http_status,field:key,expected:value,actual,...identity,
         reason:actual === value ? '接口业务结果符合预期':'接口业务结果不符'};
     } catch { return insufficient('响应业务字段不可读'); }
@@ -181,13 +186,24 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
     // Some Playwright transports populate timing only when the response arrives.
     const at = req.timing?.().startTime;
     if (at > 0 && at < started) { pending.delete(req); return; }
-    if (++responses !== 1) return;
-    const observed = await inspect(res);
+    const event = pending.get(req);
+    event.response_ms = elapsed();
+    event.http_status = res.status();
+    responses++;
+    if (responses !== 1 && !write) return;
+    const observed = await inspect(res,event);
     if (!expired()) {
-      result = observed;
-      timing.response_ms = elapsed();
+      if (write && ['passed','failed'].includes(observed.status)) event.accepted = observed.actual;
+      if (responses === 1) result = observed;
+      timing.response_ms ??= elapsed();
     }
   };
+  const end = (req,transport) => {
+    const event = pending.get(req);
+    if (!expired() && event) Object.assign(event,{transport,end_ms:elapsed()});
+  };
+  const completed = req => end(req,'finished');
+  const failed = req => end(req,/ABORTED|CANCELLED|CANCELED/i.test(req.failure()?.errorText) ? 'cancelled' : 'failed');
   let timer, finishWindow;
   const deadline = new Promise(done => { finishWindow = done; });
   function close() {
@@ -196,11 +212,19 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
     clearTimeout(timer);
     page.off('request',request);
     page.off('response',response);
+    if (write) {
+      page.off('requestfinished',completed);
+      page.off('requestfailed',failed);
+    }
     finishWindow();
   }
   try {
     page.on('request',request);
     page.on('response',response);
+    if (write) {
+      page.on('requestfinished',completed);
+      page.on('requestfailed',failed);
+    }
     timer = setTimeout(close,Math.max(0,bound(spec)-elapsed()));
   } catch (error) { close(); throw error; }
   return {
@@ -213,7 +237,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       await deadline;
       const verdict = pending.size > 1 || responses > 1 ? insufficient('有多个同对象事件，归属不唯一') :
         !pending.size ? insufficient('本步未观察到该对象的请求') : result ?? insufficient('未收到可读响应');
-      return {...verdict,matches:pending.size};
+      return {...verdict,matches:pending.size,...(write && {events:[...pending.values()]})};
     },
     close,
   };
