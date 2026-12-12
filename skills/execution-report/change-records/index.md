@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-102 · 阶段交付区分计划与尝试](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
 - [CR-20261212-101 · Chrome progress and failed expectations](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)

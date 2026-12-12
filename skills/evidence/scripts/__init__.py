@@ -109,14 +109,71 @@ def source_cases(doc):
         raise ValueError("E_STEP_SOURCE_REQUIRED")
 
 
+def chrome_case_attempted(case, prefix):
+    """An approved attempt reference alone is a reservation, never proof of execution."""
+    gap = ValueError("E_STEP_MATERIAL_REQUIRED: " + prefix)
+    steps, plan = case.get("steps"), case.get("planned_steps")
+    if not isinstance(steps, list) or any(
+            not isinstance(step, dict) or step.get("recorded") is False
+            or step.get("status") in {"not-executed", "not_executed", "skipped"}
+            for step in steps):
+        raise gap
+    if plan is not None:
+        if not isinstance(plan, list) or not plan or any(not isinstance(step, dict) for step in plan):
+            raise gap
+        ids = [step.get("step_id") for step in plan]
+        if ([step.get("step_id") for step in steps] != ids[:len(steps)]
+                or case.get("stopped_before") != (ids[len(steps)] if len(steps) < len(ids) else None)):
+            raise gap
+    if any("dispatch_outcome" in step and (step["dispatch_outcome"] != "not-dispatched"
+            or step.get("status") != "blocked" or not step.get("action_receipt_ref")
+            or step.get("action_tool") not in {"click", "click_at", "fill"}) for step in steps):
+        raise gap
+    count = sum(step.get("action_tool") is not None and step.get("dispatch_outcome") != "not-dispatched"
+                for step in steps)
+    if "dispatch_count" in case and (type(case["dispatch_count"]) is not int or case["dispatch_count"] != count):
+        raise gap
+    unstarted = case.get("status") in {"not-executed", "not_executed"}
+    if steps:
+        if unstarted or case.get("attempted") is False:
+            raise gap
+        return True
+    # Legacy Chrome emitted blocked even before binding. Require its original first-step stop.
+    legacy = case.get("status") == "blocked" and plan and "dispatch_count" not in case
+    allowed = {"run_id", "case_id", "branch_id", "attempt_ref", "status", "reason", "stopped_before",
+               "planned_steps", "browser_binding", "steps", "dispatch_count", "attempted",
+               "attempt_progress", "progress", "final_passed"}
+    if (not (unstarted or legacy) or case.get("browser_binding") is not None or set(case) - allowed
+            or case.get("attempted", False) is not False or case.get("final_passed", False) is not False
+            or case.get("attempt_progress", "not_started") != "not_started"
+            or not isinstance(case.get("reason"), str) or not case["reason"].strip()):
+        raise gap
+    return False
+
+
 def build_index(source, *, run_root=None, allow_empty_attempts=False):
     source = Path(source).resolve()
     root = Path(run_root or source.parent).resolve()
     raw = source.read_bytes()
     doc = loads_strict(raw.decode("utf-8"))
-    rows, seen = [], set()
+    rows, seen, cases = [], set(), []
     for case, steps, prefix in source_cases(doc):
-        if (allow_empty_attempts and doc.get("stage") in EXPLORATION_STAGES and steps == []
+        if doc.get("stage") == "explore-chrome":
+            owner = {key: safe_identity(case.get(key)) for key in ("run_id", "case_id", "attempt_ref")}
+            owner["branch_id"] = safe_identity(case.get("branch_id", owner["case_id"]))
+            pointer = prefix.removesuffix("/steps")
+            attempted = chrome_case_attempted(case, prefix)
+            progress = case.get("attempt_progress", case.get("progress"))
+            if not attempted:
+                owner["planned_attempt_ref"] = owner.pop("attempt_ref")
+                progress = "not_started"
+            cases.append(dict(**owner, pointer=pointer, attempted=attempted,
+                              progress=progress if progress in {"interrupted", "complete", "not_started"} else None,
+                              dispatch_count=case.get("dispatch_count"),
+                              reason_pointer=pointer + "/reason" if case.get("reason") else None))
+            if not attempted:
+                continue
+        elif (allow_empty_attempts and doc.get("stage") in EXPLORATION_STAGES and steps == []
                 and case.get("status") in {"blocked", "not-executed"}):
             continue  # The stage retains the stopping point; no observation exists for this attempt.
         if not isinstance(steps, list) or not steps:
@@ -152,4 +209,5 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
                          "status": status if status in {"passed", "failed", "blocked", "degraded", "observed",
                                                         "not-executed", "not_executed", "timeout"} else "unknown",
                          "diagnostic": reason if isinstance(reason, str) and reason in DIAGNOSTICS else None})
-    return {"schema_version": VERSION, "source_name": safe_identity(source.name), "source_sha256": hashlib.sha256(raw).hexdigest(), "steps": rows}
+    return {"schema_version": VERSION, "source_name": safe_identity(source.name), "source_sha256": hashlib.sha256(raw).hexdigest(),
+            "steps": rows, **({"cases": cases} if cases else {})}

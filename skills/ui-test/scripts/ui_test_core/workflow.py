@@ -285,6 +285,10 @@ def workflow(suite, request_path, approved_sha256):
         delivery, obs = load_exploration(layout, run_id, stage)
         if chrome_plan and obs.get("plan_sha256") != chrome_sha:
             raise ValueError("E_WORKFLOW_CHROME_PLAN_IDENTITY")
+        if chrome_plan:
+            evidence = suite.load_package("evidence")
+            for index, case in enumerate(obs["cases"]):
+                evidence.chrome_case_attempted(case, f"/cases/{index}/steps")
         result["deliveries"]["explore"] = delivery
         delivery["execution_method"] = method
         if not chrome_plan and json.loads((trace / "explore-exit.json").read_bytes())["exit"]:
@@ -294,7 +298,8 @@ def workflow(suite, request_path, approved_sha256):
             raise ValueError("E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN")
         if delivery["status"] != "observed":
             blocked = [{key: case.get(key) for key in ("case_id", "branch_id", "attempt_ref", "reason")}
-                       for case in obs["cases"] if case["status"] == "blocked"]
+                       for case in obs["cases"] if case["status"] == "blocked" or
+                       chrome_plan and case["status"] in {"not_executed", "not-executed"}]
             formal_review = (request.get("formal") or {}).get("reviewed_blockers")
             result["exploration_blockers"] = blocked
             if chrome_plan or not blocked or formal_review != blocked or request.get("build"):

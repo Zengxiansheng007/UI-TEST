@@ -8,6 +8,8 @@ Changes affecting scripts-and-validation.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-102 · 未启动原因与阶段来源 · applied
+
 - CR-20261207-104 · Web exploration routing
 
 - [CR-20261127-076 · Formal write budget](../entries/2026/2026-11/CR-20261127-076-formal-budget.md)
@@ -21,6 +23,16 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261212-102 - 未启动原因与阶段来源
+
+- Section changed: scripts-and-validation
+- Before: 主流程只交还受阻状态，恢复和来源读取未核对损坏的实际尝试。
+- After: 返回未启动原因。按实际尝试建立来源并保留原报告锚点，缺失位置可查，不因重开而重新派发。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
 
 - [CR-20261209-928 · Validate the approved Packet and legacy steps without inline postconditions](../entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
 

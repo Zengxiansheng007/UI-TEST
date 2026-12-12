@@ -244,6 +244,15 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     expected_tool = "click_at" if strategy == "viewport" else TOOLS[action]
     if actor is not None and actor != expected_tool:
         raise ValueError("E_CHROME_STEP_ACTOR: " + step_id)
+    candidates = row.get("candidates")
+    if candidates is not None and (not binding or not isinstance(candidates, list)
+                                   or not all(text(value) for value in candidates) or status == "passed"):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    if "candidate_receipt_ref" in row and (candidates is None or not text(row["candidate_receipt_ref"])):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    if "dispatch_outcome" in row and (row["dispatch_outcome"] != "not-dispatched" or status != "blocked"
+            or not actor or action == "read" or not text(row.get("action_receipt_ref")) or readback is not None):
+        raise ValueError("E_CHROME_ACTION_RECEIPT: " + step_id)
     images = []
     needs_locator = status == "passed" or actor is not None and (action != "read" or not target)
     if locator is not None or needs_locator:
@@ -291,7 +300,8 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 observation_actor="chrome-devtools-mcp" if locator else None,
                 observation_method="chrome-devtools-mcp." + observation_method if locator else None, action_tool=actor,
                 locator=locator, action_receipt_ref=row.get("action_receipt_ref"),
-                images=images,
+                images=images, **{key: row[key] for key in ("candidates", "candidate_receipt_ref", "dispatch_outcome")
+                                  if key in row},
                 **({"write_state": "write_outcome_unknown"} if status == "unknown" and actor and action != "read" else {}),
                 **verification)
 
@@ -352,8 +362,19 @@ def guarded_reads(plan, rows, recorded):
 def build_case(output, plan, receipt, run_id, *, require_origin):
     identity = {"run_id": run_id, **{key: plan[key] for key in CASE_KEYS}}
     planned = plan["steps"]
-    rows = receipt["steps"]
-    if not isinstance(rows, list) or [step["step_id"] for step in rows] != [step["step_id"] for step in planned[:len(rows)]]:
+    rows = receipt.get("steps")
+    if not isinstance(rows, list):
+        raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"])
+    if not rows:
+        plan_only = {*CASE_KEYS, "run_id", "plan_sha256", "started_at", "ended_at", "official_guides",
+                     "steps", "reason", "status", "binding", "dispatch_count", "attempted"}
+        if (set(receipt) - plan_only or receipt.get("binding") is not None or
+                receipt.get("status", "not_executed") not in {"not_executed", "not-executed"} or
+                receipt.get("dispatch_count", 0) != 0 or receipt.get("attempted", False) is not False):
+            raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"])
+    elif receipt.get("status") in {"not-executed", "not_executed"} or receipt.get("attempted") is False:
+        raise ValueError("E_CHROME_RECEIPT_CASES")
+    if [step["step_id"] for step in rows] != [step["step_id"] for step in planned[:len(rows)]]:
         raise ValueError("E_CHROME_STEP_ORDER")
     if "read_guard" not in plan and any(step["status"] != "passed" for step in rows[:-1]):
         raise ValueError("E_CHROME_STEP_AFTER_FAILURE")
@@ -378,11 +399,14 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
     if not passed and not text(reason):
         raise ValueError("E_CHROME_STOP_REASON")
-    return dict(**identity, status="observed" if passed else "blocked", **({"reason": reason} if reason else {}),
+    status = "not_executed" if not rows else "observed" if passed else "blocked"
+    return dict(**identity, status=status, **({"reason": reason} if reason else {}),
+                dispatch_count=sum(row.get("action_tool") is not None
+                                   and row.get("dispatch_outcome") != "not-dispatched" for row in rows),
                 stopped_before=before, browser_binding=binding,
                 planned_steps=[dict(step_id=step["step_id"], action=step["intent"],
                                     expected_result=step["expected_result"]) for step in planned],
-                steps=recorded, attempt_progress="complete" if reached else "interrupted")
+                steps=recorded, attempt_progress="not_started" if not rows else "complete" if reached else "interrupted")
 
 
 def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False):
@@ -416,8 +440,6 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False):
                 if ref in refs:
                     raise ValueError("E_CHROME_READ_EVIDENCE")
                 refs.add(ref)
-        if case["status"] in {"not_executed", "not-executed"} or not case["steps"] and not case["browser_binding"]:
-            case["attempt_progress"] = "not_started"
         groups.setdefault((case["case_id"], case["branch_id"]), []).append(case)
     completed = passed = 0
     for attempts in groups.values():
@@ -501,6 +523,12 @@ def seal(suite, project, receipt_path):
             for case in batch["cases"]:
                 for key in ("attempt_progress", "progress", "final_passed"):
                     case.pop(key)
+        if archived is not None and all("dispatch_count" not in case for case in archived["cases"]):
+            # Reconstruct the legacy shape solely for the existing immutable delivery comparison.
+            for case in batch["cases"]:
+                case.pop("dispatch_count")
+                if case["status"] == "not_executed":
+                    case["status"] = "blocked"
         if archived is not None and batch != archived:
             raise ValueError("E_CHROME_RECEIPT_ALREADY_SEALED")
         if reporter.scan_sensitive(batch):

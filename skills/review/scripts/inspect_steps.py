@@ -1,6 +1,7 @@
 """Read one UI test source from the selected suite and print the redacted delivery."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 from ui_test_core.suite import selected_suite
@@ -18,6 +19,8 @@ def main():
     except FileNotFoundError:
         parser.exit(2, "E_STEP_FILE_MISSING\n")
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+        if re.fullmatch(r"E_STEP_MATERIAL_REQUIRED: /cases/[0-9]+/steps", str(exc)):
+            parser.exit(2, str(exc) + "\n")
         code = str(exc).split(":", 1)[0]
         parser.exit(2, (code if code.startswith("E_") and code.replace("_", "").isalnum() else "E_STEP_SOURCE_INVALID") + "\n")
     print(json.dumps(result, ensure_ascii=True))
