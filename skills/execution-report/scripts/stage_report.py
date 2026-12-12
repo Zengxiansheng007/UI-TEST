@@ -97,7 +97,7 @@ def case_pictures(stage, case, anchor, images):
     return rows, {group: ref for group, (_, ref) in winners.items()}
 
 
-def chrome_facts(step):
+def chrome_facts(step, review=None):
     """Use sealed case observations only. Raw network records stay in the index."""
     if step.get("operation") == "read":
         yield "操作类型", "只读观察" if recorded_action(step) else "只读，未执行"
@@ -126,7 +126,11 @@ def chrome_facts(step):
         if "duration_ms" in item:
             parts.append(f'可证实持续 {item["duration_ms"]} ms')
         parts.append(item["occurrence_id"])
-        yield label[item["status"]], " · ".join(str(x) for x in parts if x)
+        verdict = label[item["status"]]
+        if review and (answer := review["effective"].get(item["occurrence_id"])):
+            from .review_report import LABELS
+            verdict = "原判待确认 · 复核" + LABELS[answer["decision"]]
+        yield verdict, " · ".join(str(x) for x in parts if x)
     if "review_order" in step:
         order = step["review_order"]
         if order:
@@ -220,7 +224,7 @@ def chrome_facts(step):
         yield "同页核验", page["actual"]
 
 
-def render_step(step, anchor, entries, winners, *, chrome=False):
+def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     action = step.get("action") or step.get("step_id") or "步骤"
     title = escaped(action)
     if chrome and step.get("step_id"):
@@ -287,7 +291,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False):
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
     if chrome:
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
-                                for label, value in chrome_facts(step))
+                                for label, value in chrome_facts(step, review))
     first, takeover = step.get("first_attempt"), step.get("takeover")
     if first and takeover:
         facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
@@ -322,23 +326,27 @@ def chrome_summary(stage, cases):
     return dict(completed=len(completed), passed=len(passed))
 
 
-def attempt_label_for(case):
+def attempt_label_for(case, review=None):
     if case.get("attempt_progress") == "not_started":
         return "未启动"
     if case.get("attempt_progress") == "interrupted":
         return "执行中断"
     if case.get("attempt_progress") == "complete":
-        states = {f["status"] for step in case["steps"] for f in step.get("findings", [])}
+        effective = review["effective"] if review else {}
+        states = {effective.get(f.get("occurrence_id"), {}).get("decision", f["status"])
+                  for step in case["steps"] for f in step.get("findings", [])}
         if "failed" in states or any(step["status"] == "failed" for step in case["steps"]):
             return "执行完整，存在失败"
-        if "pending" in states:
+        if "defect" in states:
+            return "执行完整，已确认额外缺陷"
+        if states.intersection({"pending", "defer", "request_evidence"}):
             return "执行完整，存在待确认异常"
         return "执行完整，证据不足" if "insufficient" in states else "执行完整"
     return status_label(case["status"])
 
 
 def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None,
-                      images=None, stage_folder=None):
+                      images=None, stage_folder=None, anomaly_review=None):
     if images is None and folder is None and any(step_images(step) for case in cases for step in case["steps"]):
         raise ValueError("E_STAGE_IMAGE_FOLDER_REQUIRED")
     if images is None and folder is not None:
@@ -357,7 +365,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         entries, winners = case_pictures(stage, case, anchor, images)
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
-                                                chrome=stage == "explore-chrome")
+                                                chrome=stage == "explore-chrome", review=anomaly_review)
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
@@ -380,7 +388,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         else:
             last, no_action = next(actions, None), "本次无已记录动作"
         last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else no_action
-        sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case))}</strong>'
+        sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case, anomaly_review))}</strong>'
                         f'</header><p class="identity">{identity}</p><p>{escaped(case.get("reason", ""))}</p>'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
         replay = case.get("native_replay_url", "")
@@ -397,13 +405,14 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     if summary:
         count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
+    from .review_report import review_section
     return install_image_viewer(
         f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         f'<meta name="ui-test-delivery" content="daily"><meta name="viewport" '
         f'content="width=device-width, initial-scale=1"><title>{title}</title><style>{css}</style></head>'
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
         f'</header><nav aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol></nav>'
-        f'{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
+        f'{review_section(anomaly_review)}{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
         f'</details>{footer}</main></body></html>')
 
 

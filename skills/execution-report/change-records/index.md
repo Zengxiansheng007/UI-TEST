@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-411 · 更新原阶段报告的复核结论](entries/2026/2026-12/CR-20261213-411-review-decisions.md) · 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
+
 - [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Show request timing, transport, receipt values and required checks on the original step.
 
 - [CR-20261212-403 · Chrome transient feedback](entries/2026/2026-12/CR-20261212-403-transient-feedback.md) · Show the original Chrome feedback window, status and each occurrence in the daily report.

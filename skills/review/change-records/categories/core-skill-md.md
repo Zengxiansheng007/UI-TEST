@@ -8,12 +8,23 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | core-skill-md | changed | 按明确的用户答复记录裁决与改判，核对当前结论。 | validated |
 | 2026-12-13 | CR-20261213-409 | core-skill-md | changed | 按复核意图选择异常分支，保留失败归因和 P1 独立入口。 | applied |
 | 2026-12-12 | CR-20261212-102 | 含未启动例的失败复核 | fixed | 复核沿用证据核查，不能以无依据的受阻行代替实际尝试。 | applied |
 
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-411 - 按组答复并保留改判历史
+
+- Section changed: core-skill-md
+- Before: 仅可读取额外异常的初判。
+- After: 按明确的用户答复记录裁决与改判，核对当前结论。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 显式批次、展示范围、所选成员及版本共同绑定答复，重读不重复计数。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
 
 ### CR-20261213-409 - 按批次复核 Chrome 待确认异常
 
