@@ -31,6 +31,11 @@ def private(path):
                for p in path.parts)
 
 
+def capture_key(owner, image):
+    return (*(owner.get(k) for k in ("stage_id", "case_id", "branch_id", "attempt_ref", "step_id")),
+            image.get("capture_id"), image.get("sha256"))
+
+
 class ReportReferences(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -56,6 +61,7 @@ class ProjectInventory:
         self.root = Path(project).resolve(strict=True)
         self.archived_files = archived_files or {}  # Only verified, previously released paths supplied by recovery.
         self.files, self.stages, self.issues = {}, {}, []
+        self.durable_captures = set()
         self.versions = defaultdict(list)
         self.related = defaultdict(list)
         settings = self.settings("governance-settings.json")
@@ -229,7 +235,11 @@ class ProjectInventory:
                     self.issues.append(dict(**scoped, role="evidence", reason="图片引用不在本地项目"))
                     continue
                 ref = url2pathname(url.path)
-            self.bind(path.parent, ref, scoped, "evidence")
+            target = self.bind(path.parent, ref, scoped, "evidence")
+            if (target and key == "href" and meta.get("sha256") and meta.get("capture_id")
+                    and target.parent == index.parent / "review-images"
+                    and target.stem == meta["sha256"].removeprefix("sha256:")[:32]):
+                self.durable_captures.add(capture_key(scoped, meta))
         for raw in parsed.urls:
             url = urlsplit(urljoin(base,raw))
             if url.scheme=="file" and url.netloc in {"","localhost"}:
@@ -290,7 +300,11 @@ class ProjectInventory:
                     scoped={**owner,"step_id":step.get("step_id")}
                     images = step.get("images") or ([step["ui_evidence"]] if step.get("ui_evidence") else [])
                     for image in images:
-                        self.bind(base,image.get("path"),scoped,"evidence")
+                        # Only a registered full-size copy with matching owner and digest
+                        # can stand in for the temporary capture listed in observations.
+                        if not (stage.get("report_owner")
+                                and capture_key(scoped, image) in self.durable_captures):
+                            self.bind(base, image.get("path"), scoped, "evidence")
                         capture_id = image.get("capture_id")
                         if isinstance(capture_id, str) and re.fullmatch(r"[0-9a-f-]{36}",capture_id):
                             self.bind(base,"images/" + capture_id + ".json",scoped,"evidence")

@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-111 · 独立归档与原图归属核验](entries/2026/2026-12/CR-20261212-111-offline-archive.md)
+
 - [CR-20261212-110 · 报告图片与阶段保留预演](entries/2026/2026-12/CR-20261212-110-report-retention.md)
 
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)

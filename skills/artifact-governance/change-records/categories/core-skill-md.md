@@ -8,9 +8,21 @@ Record core-skill-md changes.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-111 | core-skill-md | changed | 独立归档与原图归属核验 | validated |
 | 2026-12-12 | CR-20261212-110 | core-skill-md | changed | 报告图片与阶段保留预演 | validated |
 
 ## Detailed Records
+
+### CR-20261212-111 - 独立归档与原图归属核验
+
+- Section changed: core-skill-md
+- Before: 模块报告与阶段记录共用解析基准，换图时缺少步骤。
+- After: 分别定位运行文件和展示链接，核对索引与使用方，指出变化原图。
+- Why: #111 在没有便携件或原目录的情况下独立核实已批准材料。
+- Impact: 盘点、归档读通与释放前变更说明。
+- Validation: 离线归档回归、公开历史副本和隔离异常核验。
+- Detail record: [CR-20261212-111](../entries/2026/2026-12/CR-20261212-111-offline-archive.md)
+
 
 ### CR-20261212-110 - 报告图片与阶段保留预演
 
