@@ -110,6 +110,24 @@ def stage_signature(preview, sid):
     return digest(encoded(dict(stage=facts,files={ref:preview["files"][ref] for ref in stage["files"]})))
 
 
+def changed_files(preview, current, sid):
+    """Explain lost or changed approved objects even when the current scan lost their owners."""
+    reasons = []
+    for ref in preview["stages"][sid]["files"]:
+        expected = preview["files"][ref]
+        actual = current["files"].get(ref)
+        if not actual:
+            reason = "已批准原件缺失"
+        elif actual["sha256"] and expected["sha256"] != actual["sha256"]:
+            reason = "已批准原件内容不符"
+        else:
+            continue
+        for user in expected["consumers"]:
+            if user.get("stage_id") == sid:
+                reasons.append(dict(**user, reason=reason, path=ref))
+    return reasons
+
+
 def copy_object(source, target, row):
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
@@ -228,7 +246,8 @@ def archive(project, approval_id):
                 elif observed.get("decision") != "candidate":
                     row.update(status="blocked",reasons=observed.get("reasons") or [dict(reason="阶段缺失或已不可核实")])
                 elif stage_signature(current,sid) != stage_signature(preview,sid):
-                    row.update(status="blocked",reasons=[dict(reason="阶段内容、引用或使用方已变化")])
+                    row.update(status="blocked", reasons=changed_files(preview, current, sid)
+                               or [dict(reason="阶段内容、引用或使用方已变化")])
                 else:
                     row.update(status="verified",reasons=[])
                 result["stages"][sid] = row
@@ -242,7 +261,8 @@ def archive(project, approval_id):
             elif observed.get("decision") != "candidate":
                 row["reasons"].extend(observed.get("reasons") or [dict(reason="阶段缺失或已不可核实")])
             elif stage_signature(current, sid) != stage_signature(preview, sid):
-                row["reasons"].append(dict(reason="阶段内容、引用、使用方或可释放范围已变化"))
+                row["reasons"].extend(changed_files(preview, current, sid)
+                                      or [dict(reason="阶段内容、引用、使用方或可释放范围已变化")])
             else:
                 try:
                     folder = stage_directory(root, destination, sid, stage_signature(preview,sid))
