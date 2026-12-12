@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-414 · P1 引用原判和复核历史](entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
 - [CR-20261213-411 · 按组答复并保留改判历史](entries/2026/2026-12/CR-20261213-411-review-decisions.md) · 显式批次、展示范围、所选成员及版本共同绑定答复，重读不重复计数。
 
 - [CR-20261213-409 · 按批次复核 Chrome 待确认异常](entries/2026/2026-12/CR-20261213-409-anomaly-groups.md)

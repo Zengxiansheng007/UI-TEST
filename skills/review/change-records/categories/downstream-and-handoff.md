@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
+
 - [CR-20261212-113 · Row evidence review](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
@@ -101,3 +103,13 @@ Record changes to downstream-and-handoff.
 - Impact: Old indexes retain the original verification path.
 - Validation: Review entry tests and rejection of a changed row order.
 - Detail record: [Review](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+### CR-20261213-414 - P1 引用原判和复核历史
+
+- Section changed: downstream-and-handoff，P1 证据比对与复核。
+- Before: 整步状态会遮蔽已核实的结果，原裁决未随引用交付。
+- After: 按业务对象与断言核对，连带原失败、待审、缺证和历次改判。
+- Why: 将已审核事实与审核过程判据分开。
+- Impact: review 只读原件，保持身份和逐项批准范围。
+- Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
+- Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)

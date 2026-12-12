@@ -6,6 +6,8 @@ Record changes to references-and-assets.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
+
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
 
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
@@ -37,3 +39,13 @@ Record changes to references-and-assets.
 - Impact: New P1 requests and review handoffs.
 - Validation: tests/p1_approval.test.cjs, see ticket receipt.
 - Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+### CR-20261213-414 - P1 引用原判和复核历史
+
+- Section changed: references-and-assets，P1 证据比对与复核。
+- Before: 整步状态会遮蔽已核实的结果，原裁决未随引用交付。
+- After: 按业务对象与断言核对，连带原失败、待审、缺证和历次改判。
+- Why: 将已审核事实与审核过程判据分开。
+- Impact: review 只读原件，保持身份和逐项批准范围。
+- Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
+- Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)

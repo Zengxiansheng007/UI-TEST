@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-414 · P1 引用原判和复核历史](entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
 - [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.
 
 - [CR-20261213-405 · Native dialogs](entries/2026/2026-12/CR-20261213-405-native-dialog.md) · Bind each choice to the reserved original step.

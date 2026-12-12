@@ -24,3 +24,15 @@
 ## 本轮授权与停点
 
 新交接的 `approval.step_ids` 保存已批准范围。`stop` 表示无法安全抵达，保留缺口，先只读核实。不得把已成功或不确定的提交换个步骤名重新提出。新增操作逐项展示业务对象、动作、输入、风险、结果与次数。选择操作保留 `risk_level` 和 `max_actions`。复合查询使用原 `allowed_actions`，需要前序状态的操作不能拆成独立评审项。重新打开时只传原交接，已领用的尝试只接收对应原件。
+
+## P1 逐项引用与原异常
+
+按 p0_ref 的 stage、case_version、run_id、case_id、branch_id、attempt_ref、step_id、原件与计划摘要查回。scope 中的 source_status 是当时步骤结论。assertion 是本项引用的断言。findings 保留原判、发生标识、来源与观察步、现场缺图原因、history 中历次答复及脱敏依据、effective 中的最近决定。defer 和 request_evidence 仍待确认。技术和提示监测范围分别在 technical_coverage 和 feedback_coverage。monitoring_gap 指出提示监测缺口。仅展示已获准的脱敏范围。
+
+旧版快照缺少条件和对象时，按绑定页面完整 URL 作为 condition、目标 selector 作为 business_object，核对目标角色、名称、uid 摘录、回执、动作、输入和同页回读。保留封存版本。对于原计划中有 write_guard 的写入，原书面步骤及初稿填对应记录的 object_id，按原计划、独立写入结果和唯一自然响应逐一核对。
+
+将“该对象已审核”与“全流程无错”写成不同项。前者用原操作与对应的可见结果断言。后者标记 evidence_required 为 error-free-process，单步证据不足。单独核对一步的指定提示时保留原 feedback，expectation 为 no-error，显式列出相同 channels。只有同文档、同动作范围、监测完整且未见事件的明确断言可直接引用。原件缺少监测或只有最终读值时不能推断全程无错。现场图另列 evidence_required 为 incident-image，回读后普通截图不作现场图。
+
+已登记答复由同套件 review 只读核对，需本机 Python。冲突或历史不可核实保留 review-history-conflict 或 review-history-unverified。sync_required 只提示登记待同步。旧原件只读，不迁移续跑。全覆盖只交 P1 评审，复核答复不构成补探许可。
+
+重开 reviewP1 时按原件重读答复，发现已变更则比对当前材料，保留旧交接。
