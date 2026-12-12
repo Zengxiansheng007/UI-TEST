@@ -54,7 +54,7 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
     throw new Error('E_CHROME_PLAN_CASES');
   const row = {step_id:step.step_id};
-  const write = step.verify.write;
+  const write = step.verify?.write;
   if (write) row.dispatch_count = 0;
   const capabilities = new Map(tools.map(tool => typeof tool === 'string' ? [tool,{}] : [tool.name,tool]));
   const visible = step.target.strategy === 'viewport';
@@ -101,7 +101,7 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
     return row;
   }
 
-  if (Object.hasOwn(step.verify,'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
+  if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
   const missing = needs.find(tool => !capabilities.has(tool));
   if (missing) return stop('blocked',`宿主未提供 ${missing}`);
   const args = {pageId};
