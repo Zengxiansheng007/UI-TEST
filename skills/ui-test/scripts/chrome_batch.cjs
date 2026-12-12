@@ -47,7 +47,9 @@ async function runChromeBatch(options) {
       }
       try {
         scene=await openCase(options,current.target_url,protectedScenes.at(-1),proof);
-      } catch {
+      } catch (error) {
+        proof.limit=/^E_CHROME_[A-Z_]+$/.test(error.message)?error.message:
+          /Target.createTarget/.test(error.message)?'E_CHROME_WINDOW_CREATION':'E_CHROME_WINDOW_UNAVAILABLE';
         result.reason='未执行，无法确认独立顶层窗口、原现场或同页目标绑定';
         continue;
       }

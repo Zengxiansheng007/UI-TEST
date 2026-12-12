@@ -66,7 +66,7 @@ test('same-window tab cannot continue a stopped case or dispatch any action',asy
   const call=async(name,args)=>{
     calls.push(name);
     if(name==='new_page')pages.push(page('first',url));
-    return {ref:'m'+calls.length,text:name==='evaluate_script'?JSON.stringify(identity):'1: '+url+' [selected]'};
+    return {ref:'m'+calls.length,text:name==='evaluate_script'?JSON.stringify(identity):'1: 合成页 ('+url+') [selected]'};
   };
   const options={handoff,browser,call,tools:['click','take_snapshot']};
   const result=await runChromeBatch(options);

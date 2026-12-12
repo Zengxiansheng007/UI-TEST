@@ -31,7 +31,7 @@ async function openCase({browser,call,handoff},url,protectedScene,proof) {
     const before=new Set((await pages()).map(row=>row[1]));
     const opened=await openContinuationWindow(protectedScene.page);
     proof.opened=opened.evidence;
-    pageId=one((await pages()).filter(row=>row[2]==='about:blank' && !before.has(row[1])));
+    pageId=one((await pages()).filter(row=>(row[2]==='about:blank' || row[0].includes('(about:blank)')) && !before.has(row[1])));
     const blank=await bind(pageId,'about:blank');
     target=blank.binding.targetId;
     const blankScene={page:opened.page,bound:blank,windowId:opened.evidence.window_id};
@@ -42,7 +42,7 @@ async function openCase({browser,call,handoff},url,protectedScene,proof) {
     await invoke('navigate_page',{pageId,type:'url',url});
   } else {
     await invoke('new_page',{url});
-    pageId=one((await pages()).filter(row=>row[2]===url && row[3].includes('[selected]')));
+    pageId=one((await pages()).filter(row=>(row[2]===url || row[0].includes('('+url+')')) && row[3].includes('[selected]')));
   }
   const bound=await bind(pageId,url);
   if (target && target!==bound.binding.targetId) throw Error('E_CHROME_PAGE_CHANGED');
