@@ -1,4 +1,5 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
+const {inspectActions} = require('./row_target.cjs');
 const {inspectSelections} = require('./native_selection.cjs');
 
 async function documentIdentity(page) {
@@ -81,6 +82,10 @@ async function bindChromePage(browser, selected, observeStep) {
     };
     return {
       binding,frame,forFrame,assertCurrent,
+      async actionCandidates(target) {
+        await assertCurrent();
+        return scope.evaluate(inspectActions,target);
+      },
       async selectionCandidates({target,value}) {
         await assertCurrent();
         return scope.evaluate(inspectSelections,{target,value});

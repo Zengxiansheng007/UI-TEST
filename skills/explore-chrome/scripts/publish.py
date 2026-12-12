@@ -77,6 +77,29 @@ def valid_frame(frame):
             and type(born) in (int, float) and math.isfinite(born) and born > 0)
 
 
+def valid_button_plan(step, target):
+    count = step.get("max_actions", 1)
+    if (step["action"] != "click" or type(count) is not int or count != 1 or
+            target.get("role") != "button" or not text(target.get("name"))):
+        return False
+    base = {"strategy", "role", "name"}
+    if target.get("strategy") == "unique":
+        return set(target) == base
+    if (target.get("strategy") != "row" or set(target) != base | {"scope", "source", "fields"} or
+            not text(target["scope"]) or not text(target["source"])):
+        return False
+    fields = target["fields"]
+    if (not isinstance(fields, list) or not all(isinstance(field, dict) and text(field.get("column"))
+            and not set(field) - {"column", "expected", "optional"}
+            and type(field.get("optional", False)) is bool
+            and ("expected" not in field or text(field["expected"]) and not field.get("optional"))
+            for field in fields)):
+        return False
+    return (len({field["column"].strip() for field in fields}) == len(fields)
+            and any("expected" in field for field in fields)
+            and any("expected" not in field and not field.get("optional") for field in fields))
+
+
 def validate_case(plan):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
@@ -139,7 +162,7 @@ def validate_case(plan):
             snapshot = strategy == "snapshot" and all(text(target.get(key)) for key in ("selector", "role", "name"))
             viewport = (strategy == "viewport" and step["action"] == "click" and step.get("capture_viewport") is True
                         and text(visible.get("before_text")) and visible["before_text"] != visible.get("text"))
-            if not (snapshot or viewport) or snapshot and step["action"] == "fill" and target["selector"] != control["selector"]:
+            if not (snapshot or viewport or valid_button_plan(step, target)) or snapshot and step["action"] == "fill" and target["selector"] != control["selector"]:
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
     if plan.get("stopped_before") is not None and plan["stopped_before"] not in ids:
         raise ValueError("E_CHROME_PLAN_STOP")
@@ -282,6 +305,42 @@ def valid_selection_readback(step, locator, readback):
             and readback.get("selection_result") == selection and readback.get("label_result") == attribute)
 
 
+def valid_button_locator(target, locator, evidence):
+    attempts = evidence.get("attempts")
+    if (evidence.get("target") != target or not isinstance(attempts, list) or not attempts or
+            not isinstance(attempts[-1], dict) or not text(locator.get("snapshot_receipt_ref"))):
+        return False
+    last = attempts[-1]
+    selected = last.get("selected")
+    candidates = last.get("candidates", [])
+    if (not isinstance(selected, dict) or selected.get("uid") != locator.get("uid")
+            or selected.get("name") != target["name"] or selected.get("hit") is not True
+            or last.get("snapshot_receipt_ref") != locator["snapshot_receipt_ref"]
+            or last.get("reason") or not text(last.get("basis")) or not isinstance(candidates, list)
+            or selected.get("index") not in range(len(candidates))
+            or candidates[selected["index"]].get("hit") is not True):
+        return False
+    if target["strategy"] == "unique":
+        return len(candidates) == 1
+    identity, rows = last.get("source"), last.get("rows")
+    candidate = candidates[selected["index"]]
+    if (not isinstance(identity, list) or len(identity) != len(target["fields"])
+            or identity != locator.get("identity") or identity != attempts[0].get("source")
+            or last.get("scope") != target["scope"] or not isinstance(rows, list)
+            or not text(candidate.get("association")) or candidate.get("owner") not in range(len(rows))):
+        return False
+    columns = []
+    for i, field in enumerate(target["fields"]):
+        if field.get("optional") and all(row[i] in ("", "—", "–", "-") for row in rows):
+            continue
+        if not text(identity[i]) or identity[i] != field.get("expected", identity[i]):
+            return False
+        columns.append(i)
+    matching = [index for index, row in enumerate(rows) if all(row[i] == identity[i] for i in columns)]
+    return (matching == [candidate["owner"]] and rows[candidate["owner"]] == locator.get("actual")
+            and sum(c.get("owner") == candidate["owner"] for c in candidates) == 1)
+
+
 def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
@@ -305,6 +364,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
         elif not text(locator.get("uid")) or not text(locator.get("snapshot_excerpt")):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif strategy in ("row", "unique"):
+            if not valid_button_locator(target, locator, row.get("target_evidence", {})):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
         elif action == "select":
             if (locator.get("heading") != target["heading"] or locator.get("heading_count") != 1
                     or locator.get("candidates") != [locator["uid"]] or not text(locator.get("selector"))
@@ -323,6 +385,13 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     if target and status == "passed" and not text(row.get("action_receipt_ref")):
         raise ValueError("E_CHROME_ACTION_RECEIPT: " + step_id)
     verification = {}
+    if strategy in ("row", "unique"):
+        evidence = row.get("target_evidence")
+        if evidence is not None:
+            if not isinstance(evidence, dict) or evidence.get("target") != target:
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+            verification["target_evidence"] = evidence
+        verification["action_count"] = int(actor is not None)
     if strategy == "viewport" and actor:
         visible = plan_step["verify"]["visible"]
         before = dict(selector=visible["selector"], actual=visible["before_text"], verification_actor="playwright")

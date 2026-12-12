@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-098 · Bind a button to the current business row · applied
+
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -41,3 +43,13 @@ Record changes to downstream-and-handoff.
 - Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
 - Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
 - Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
+### CR-20261212-098 - Bind a button to the current business row
+
+- Section changed: downstream-and-handoff
+- Before: Technical targeting could not disambiguate same-name actions from a current business record.
+- After: Match the visible identity, current ownership and fresh snapshot before dispatch. Keep exclusions.
+- Why: UI-TEST #98, C14 and C17.
+- Impact: Both entry paths share the original plan and delivery contract. No browser or host permissions added.
+- Validation: Local controlled regressions. Official Chrome trial recorded separately by the integration owner.
+- Detail record: [CR-20261212-098](../entries/2026/2026-12/CR-20261212-098-row-action.md)
