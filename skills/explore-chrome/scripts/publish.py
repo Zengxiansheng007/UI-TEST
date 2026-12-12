@@ -14,6 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 
 feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
+chain = runpy.run_path(str(Path(__file__).with_name("write_chain.py")))
 technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
 findings_pass = feedback["findings_pass"]
 STAGE = "explore-chrome"
@@ -271,7 +272,7 @@ def write_evidence(spec, row):
     return evidence
 
 
-def validate_case(plan):
+def validate_case(plan, *, archived=False):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
             raise ValueError("E_CHROME_PLAN_IDENTITY: " + key)
@@ -362,14 +363,19 @@ def validate_case(plan):
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
         if type(step.get("display_only", False)) is not bool or step.get("display_only") and not guard:
             raise ValueError("E_CHROME_READ_PLAN")
-        if guard and (step["action"] != "read" or not target or target["strategy"] != "snapshot"
+        if guard and "write_guard" in step and step.get("display_only"):
+            raise ValueError("E_CHROME_READ_PLAN")
+        if guard and "write_guard" not in step and (step["action"] != "read" or not target or target["strategy"] != "snapshot"
                       or set(verify) != {"visible"} or "before_text" in visible):
             raise ValueError("E_CHROME_READ_PLAN")
+    if any("write_guard" in step for step in steps) or (
+            not archived and sum("write" in step["verify"] for step in steps) > 1):
+        chain["validate"](steps)
     if plan.get("stopped_before") is not None and plan["stopped_before"] not in ids:
         raise ValueError("E_CHROME_PLAN_STOP")
 
 
-def validate_plan(raw, approved_sha256):
+def validate_plan(raw, approved_sha256, *, archived=False):
     if hashlib.sha256(raw).hexdigest() != approved_sha256:
         raise ValueError("E_CHROME_PLAN_APPROVAL")
     plan = json.loads(raw)
@@ -377,7 +383,7 @@ def validate_plan(raw, approved_sha256):
         raise ValueError("E_CHROME_PLAN_IDENTITY")
     cases = case_plans(plan)
     for case in cases:
-        validate_case(case)
+        validate_case(case, archived=archived)
     if len({case_identity(case) for case in cases}) != len(cases):
         raise ValueError("E_CHROME_PLAN_CASES")
     return plan
@@ -968,7 +974,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             and recorded[-1].get("dispatch_count") == 1 and last.get("action_receipt_ref")
             and recorded[-1].get("write_result", {}).get("acceptance") in ("accepted", "rejected")):
         reached = True
-    if "read_guard" in plan:
+    guarded_chain = any("write_guard" in step for step in planned)
+    if "read_guard" in plan and not guarded_chain:
         reached = guarded_reads(plan, rows, recorded)
         if (not legacy_stop and before and before == plan.get("stopped_before")
                 and recorded and recorded[-1].get("read_verified")):
@@ -985,6 +992,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
     feedback["collect_feedback"](planned, rows, recorded, binding, identity)
     technical["collect_technical"](planned, rows, recorded, binding, identity, feedback["finding"])
+    if guarded_chain:
+        reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"], guarded_reads)
     passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
     if not reason:
@@ -1028,13 +1037,19 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
     batch = dict(stage=STAGE, run_id=plan["run_id"], execution_method=STAGE,
                 started_at=receipt["started_at"], ended_at=receipt["ended_at"], plan_sha256=plan_sha256,
                 official_guides=receipt.get("official_guides", []),
-                cases=[build_case(output, case, row, plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop)
+                cases=[build_case(output, {**case, "approval_ref": plan.get("approval_ref")}, row,
+                                  plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop)
                        for case, row in zip(cases, rows, strict=True)])
     refs = set()
     groups = {}
+    claims = set()
     for case in batch["cases"]:
         for step in case["steps"]:
             ref = step["action_receipt_ref"]
+            if "guard_before" in step and step.get("claim"):
+                if step["claim"] in claims:
+                    raise ValueError("E_CHROME_WRITE_CHAIN")
+                claims.add(step["claim"])
             if "guard_before" in step and ref:
                 if ref in refs:
                     raise ValueError("E_CHROME_READ_EVIDENCE")
@@ -1115,7 +1130,7 @@ def seal(suite, project, receipt_path):
         if not isinstance(authority, dict) or authority.get("run_id") != receipt["run_id"]:
             raise ValueError("E_CHROME_PLAN_APPROVAL")
         plan_sha256 = authority["plan_sha256"]
-        plan = validate_plan((output / "chrome-plan.json").read_bytes(), plan_sha256)
+        plan = validate_plan((output / "chrome-plan.json").read_bytes(), plan_sha256, archived=archived is not None)
         if (plan["run_id"] != receipt["run_id"] or
                 approved is not None and plan["approval_ref"] != approved.get("approval_ref")):
             raise ValueError("E_CHROME_RECEIPT_IDENTITY")

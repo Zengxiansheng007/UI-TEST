@@ -2,6 +2,7 @@ const {resolveVisual} = require('./visual_target.cjs');
 const {resolveButton} = require('./row_target.cjs');
 const {resolve} = require('node:path');
 const {isDeepStrictEqual:equal} = require('node:util');
+const {checkFields,reason:guardReason} = require('./write_chain.cjs');
 const {assessWrite,validWrite} = require('./write_result.cjs');
 const {writeFile} = require('node:fs/promises');
 
@@ -58,8 +59,9 @@ function findTargets(snapshot, target, frame) {
 const {runReserved,isCompound,runActions} = require('./step_actions.cjs');
 
 async function runChromeCase(options) {
-  if (options.plan?.read_guard) return runGuardedReads(options);
-  return runReserved(options,execute);
+  if (options.plan?.read_guard && !options.plan.steps?.some(s=>s.verify?.write))
+    return runGuardedReads(options);
+  return runReserved(options,execute,runGuardedReads);
 }
 
 async function runChromeStep(options) {
@@ -70,8 +72,11 @@ async function execute(options,context) {
   const {step,call}=options;
   let monitor,row,endSignals;
   // One observation covers the parent step, including a compound fill and click.
-  async function dispatch(bound,tool,args,armed) {
+  async function startFeedback(bound) {
     monitor ??= await bound.watchFeedback?.(step);
+  }
+  async function dispatch(bound,tool,args,armed) {
+    if (!step.write_guard) await startFeedback(bound);
     await monitor?.mark(tool);
     endSignals ??= bound.beginSignals?.(step);
     armed?.markDispatched?.();
@@ -82,7 +87,7 @@ async function execute(options,context) {
     return call(tool,args);
   };
   try {
-    row=await perform({...options,call:observedCall,dispatch},context);
+    row=await perform({...options,call:observedCall,dispatch,startFeedback},context);
     return row;
   } finally {
     if (endSignals) {
@@ -91,7 +96,7 @@ async function execute(options,context) {
     }
     if (monitor) {
       const feedback=await monitor.close();
-      if (row) {
+      if (row && (!step.write_guard || row.action_tool)) {
         const read=row.readback;
         const timeout=read && ['visible','control'].some(key=>{
           const result=read[key==='visible'?'page_result':'control_result'];
@@ -105,7 +110,7 @@ async function execute(options,context) {
   }
 }
 
-async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,locateViewport},context) {
+async function perform({bound,step,call,dispatch,startFeedback,tools,output,caseIndex,host,locateViewport},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -159,6 +164,8 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
     return row;
   }
 
+  if (Object.hasOwn(step,'write_guard') && !context)
+    return stop('blocked','连续写入需要原始计划和逐项授权');
   if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
   const linkedWrite = step.from_step !== undefined && !!write;
   const feedback = step.from_step !== undefined && step.action==='read';
@@ -290,7 +297,7 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
       if (step.action === 'fill') args.value = step.value;
     }
     if (!row.target_evidence && !visual) await bound.assertCurrent();
-    armed ??= await bound.begin(step.verify);
+    armed ??= step.write_guard ? await bound.begin(step.verify,{allowNavigation:false}) : await bound.begin(step.verify);
   } catch (error) {
     if (error.message === 'E_CHROME_FRAME_IDENTITY') return stop('blocked','未能确认本步唯一的目标框架及文档');
     return stop('blocked','执行前无法确认当前目标、视口或核验订阅');
@@ -303,6 +310,27 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
       } catch (error) {
         return stop('blocked',error.code==='EEXIST'?'本授权已预留或使用过该动作，禁止重提':'无法保留本次写入次数');
       }
+    }
+    if (step.write_guard) {
+      try {
+        await startFeedback(bound);
+        if (!await bound.assertTarget(step.target)) return stop('blocked','派发前当前按钮已变化');
+      } catch {
+        return stop('blocked','派发前无法核实原页面和按钮');
+      }
+      const authorized=await context.authorized();
+      if (authorized) {
+        try {row.claim=await context.reserve(step,action,[step.write_guard.object.text]);}
+        catch (error) {
+          row.budget_error=error.code==='EEXIST'?'reserved':'unavailable';
+        }
+      }
+      row.guard_before={...await checkFields(bound,step,context.history),authorized,
+        remaining:row.claim?1:row.budget_error==='reserved'?0:null};
+      if (!authorized) return stop('blocked','原授权已失效，未派发');
+      if (!row.claim) return stop('blocked','授权次数已用或无法核实，禁止重提');
+      if (row.guard_before.changed.length)
+        return stop('blocked',guardReason(row.guard_before)+'已变化或无法核验，未派发');
     }
     row.action_tool = action;
     try {
@@ -335,6 +363,7 @@ async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,loc
     row.readback.status='unknown';
     row.readback.actual_result+='。工具派发回执缺失，保留只读对账，停止后续动作';
   }
+  if (step.write_guard) row.guard_after=await checkFields(bound,step,context.history,true);
   if (row.readback.status !== 'passed') return stop(row.readback.status,row.readback.actual_result);
   return complete();
   async function complete() {

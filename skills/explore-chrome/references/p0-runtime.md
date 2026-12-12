@@ -172,3 +172,29 @@ Use the standard adapter for each dispatch. It listens on the bound tab for cons
 Use verify.response for object-specific requests. Without it only scoped network failure categories and HTTP error status can be observed. A write records each attributable natural request, response status, transport outcome and approved boolean facts. Do not issue any request for verification. An HTTP status alone proves no business result. Distinguish a request made after action return from a reply to a prior step.
 
 When the approved response contract includes required booleans, add verify.write.required with the names attachments or audience, or both. For an expected rejection requiring an explicit no-write assertion, use the single field unchanged. Retain the original invalid input and verify unchanged is true. Do not infer absence of writes by counting requests. If those fields are unavailable, report the missing proof. Inspect the main acceptance independently. Preserve both sides of a conflict, the page failure and any unresolved write. Stop dependent actions and never retry a possible write.
+
+## Consecutive approved writes
+
+For a fixed unique business object and separately approved snapshot buttons on one main document, pass the reserved output, plan_sha256 and (for a batch) caseIndex to runChromeCase. Use the same adapter for both entries. Never call runChromeStep on an individual guarded write. Each ordered click requires risk_level r2-ui-write-test, max_actions 1, a distinct button name, and the normal verify.write and verify.response checks. Keep the authorized endpoint in stopped_before. The final approved sent state needs its own matching visible result.
+
+Keep ordinary read-only arrival, progress and final verification steps in their original positions. For a display-only read mismatch to allow continuation, provide the case read_guard and mark only that read display_only. The guard checks the visible identity before and after each read. The next write must independently recheck its own prerequisites.
+
+Supply a write_guard on each write step. Each entry gives an approved visible selector and exact text. Keep object, content, audience and any necessary attachments unchanged. Use permission for the current operation's visible permission, and add after to state for the required new state. Each operation needs a distinct records field displaying its independent business record list, initially the specified empty marker, subsequently one exact object ID per record on a separate line. Require a reliable scoped list. A toast or a request count cannot substitute. Include display for a presentation-only assertion, such as the exact expected line breaks in a preview. Keep these approved fields local and redacted. Stop if their meaning, reliability or disclosure scope is unclear.
+
+Example for one transition, in addition to its target and verification
+
+```json
+{
+  "object": {"selector":"#task","text":"T-02"},
+  "content": {"selector":"#body","text":"A\\nB"},
+  "audience": {"selector":"#to","text":"Group A"},
+  "permission": {"selector":"#allowed","text":"May submit"},
+  "state": {"selector":"#state","text":"Draft","after":"Submitted"},
+  "records": {"selector":"#submissions","text":"None"},
+  "display": {"selector":"#preview","text":"A\\nB"}
+}
+```
+
+Recheck the reserved approval and original order, live fields and previous records immediately before acting. A reserved action is never automatically released, even after a refusal or loss of contact. Record the original readback, the current effect and its observed details separately. Presentation failures and unplanned messages do not invalidate independently verified business results. A missing or conflicting effect, recipient change, repeated or wrong-object record, missing authorization or rollback stops dependent actions. Preserve the original assertion and unexecuted suffix. Never reconstruct missing evidence by retrying.
+
+The [dispatch checks](../scripts/write_chain.cjs) and [publication checks](../scripts/write_chain.py) apply only to these approved steps. They cannot protect an unrelated client, a changed authorization identity, or a page transition between the final read and the browser command. If concurrent changes make the action unsafe, stop for review.
