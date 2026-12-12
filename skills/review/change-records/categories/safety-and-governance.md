@@ -6,6 +6,10 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-409 | safety-and-governance | changed | 只读核对已登记报告、项目内原件和尝试身份。来源未知单列，身份冲突停下。 | applied |
+
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
 
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
@@ -15,6 +19,16 @@ Record changes to safety-and-governance.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-409 - 按批次复核 Chrome 待确认异常
+
+- Section changed: safety-and-governance
+- Before: 失败归因会略过业务成功的步骤，不能集中查看额外异常。
+- After: 只读核对已登记报告、项目内原件和尝试身份。来源未知单列，身份冲突停下。
+- Why: UI-TEST #114 T09
+- Impact: 只读异常复核与下游成员范围。
+- Validation: 真实 Chrome 原件离线查回和隔离样本测试。
+- Detail record: [变更与核验](../entries/2026/2026-12/CR-20261213-409-anomaly-groups.md)
 
 - [CR-20261209-927 · Validate Chrome proposals before the attempt claim](../entries/2026/2026-12/CR-20261209-927-validate-chrome-review-plan.md)
 
