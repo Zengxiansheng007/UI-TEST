@@ -8,6 +8,8 @@ Track references and assets changes in `explore-chrome`.
 
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
+- 2026-12-12 · CR-20261212-098 · Bind a button to the current business row · applied
+
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -65,3 +67,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: P1 comparison and review only. No browser action or new run during comparison.
 - Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
 - Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+### CR-20261212-098 - Bind a button to the current business row
+
+- Section changed: references-and-assets
+- Before: Technical targeting could not disambiguate same-name actions from a current business record.
+- After: Match the visible identity, current ownership and fresh snapshot before dispatch. Keep exclusions.
+- Why: UI-TEST #98, C14 and C17.
+- Impact: Both entry paths share the original plan and delivery contract. No browser or host permissions added.
+- Validation: Local controlled regressions. Official Chrome trial recorded separately by the integration owner.
+- Detail record: [CR-20261212-098](../entries/2026/2026-12/CR-20261212-098-row-action.md)

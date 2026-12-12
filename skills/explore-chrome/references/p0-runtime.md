@@ -26,6 +26,20 @@ Pass the step unchanged to `runChromeStep`. The [selection adapter](../scripts/n
 
 Inspect `selection_result` for independently read selected text and value, and `label_result` for the associated label. Add `verify.control.label` only when the label itself is required. A missing optional label is a collection gap. A missing required label fails that check while preserving the measured selection. Stop on unknown dispatch without repeating the action.
 
+## Row actions and unique buttons
+
+Use this target on one approved click when the business object is identified by the visible record from the current attempt. Pass the original step to the same adapter through either entry. Keep the subsequent result check separate.
+
+```json
+{"strategy":"row","role":"button","name":"Send","scope":"Approved","source":"Created this round","fields":[{"column":"Reference","optional":true},{"column":"Full name"},{"column":"Status","expected":"Approved"}]}
+```
+
+The [button resolver](../scripts/row_target.cjs) reads the one visible source and one region by exact accessible label or heading on the bound main document. Use an approved current record with named fields (`data-field` or adjacent definition terms), or structured strong/output values in the confirmed field order. Keep at least one required identity field plus the expected state. The optional reference may be omitted from comparison only when unavailable throughout the list. A visible conflicting number, ambiguous name and state, missing source, or uncertain button ownership blocks the click. The adapter supports ordinary HTML tables with unambiguous headers. It checks a shared row or explicit fixed-column links, the hit point, and the actual action within the current MCP snapshot. Do not substitute vertical alignment, a guessed index, or a coordinate click.
+
+For an anonymous action that is itself the entire approved target use `{"strategy":"unique","role":"button","name":"Delete"}`. Two visible buttons of that name block even when one is covered. Never downgrade a record-specific action to this strategy.
+
+Retain `target_evidence.attempts` with the source values in field order, row differences, button associations and the reason or selected UID. When the bound list or viewport changes before dispatch, the adapter discards that locator and permits one fresh read-only comparison against the original record. Never retry a possibly dispatched click. Capture the authorized original viewport or retain its absence reason. Keep raw approved field values in the local run only.
+
 ## Bind and act
 
 - Use the [actual official tools](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md) advertised in this host. Confirm page ID using `list_pages`. On that page read only `({url: location.href, timeOrigin: performance.timeOrigin})` via `evaluate_script`. Compare the exact approved URL. Attach Playwright via CDP to the same already-open Chrome browser. Resolve the selected suite's `explore` directory and import its `scripts/step_observation.cjs`. Use the `observeStep` export from that script.
