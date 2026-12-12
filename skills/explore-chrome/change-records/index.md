@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+
 - [CR-20261212-403 · Chrome transient feedback](entries/2026/2026-12/CR-20261212-403-transient-feedback.md) · Observe transient web feedback and classify independently of the business status.
 
 - [CR-20261212-102 · 未启动例与核对后零派发](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。

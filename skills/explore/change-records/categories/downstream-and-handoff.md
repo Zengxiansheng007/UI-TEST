@@ -6,6 +6,8 @@ Track downstream-and-handoff decisions for exploration.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - [CR-20261212-311 · Stage evidence review](../entries/2026/2026-12/CR-20261212-311-evidence-review.md)
 
 - 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
@@ -97,3 +99,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: explore candidate
 - Validation: deadline-green、dispatch-write-green、frames-green
 - Detail record: [CR-20261212-311 · Stage evidence review](../entries/2026/2026-12/CR-20261212-311-evidence-review.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: downstream-and-handoff
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Track individual natural write requests through HTTP response, completion, transfer failure or cancellation.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)

@@ -22,10 +22,10 @@ function beginSignals(page,scope,spec) {
     const offset_ms=performance.now()-started;
     // An explicit event identity is required to pair channels. Never collapse
     // recurring exceptions by message, component or time proximity alone.
-    const token=/\[event:([a-zA-Z0-9_-]{1,64})\]/.exec(text)?.[1];
+    const eventId=/\[event:([a-zA-Z0-9_-]{1,64})\]/.exec(text)?.[1];
     const linked=typeof id==='string' && text.split(id).some((left,i,parts)=>
       i+1<parts.length && !/[a-zA-Z0-9_-]/.test(left.slice(-1)+parts[i+1].slice(0,1)));
-    const key=token && JSON.stringify([token,linked,text]);
+    const key=eventId && JSON.stringify([eventId,linked,text]);
     const group=key && pairs.get(key);
     if (group && !group.channels.includes(channel) &&
         (channel==='pageerror' || group.channels.includes('pageerror'))) {

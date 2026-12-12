@@ -25,3 +25,5 @@ Use the linked runtime contract for [P1 comparison](scripts/p1_exploration.cjs) 
 ## Safety
 
 Keep credentials, hidden page data and unapproved visible content outside model input. Keep browser traffic native. Follow the approved action count and stop boundary.
+
+When reviewing an action, compare [technical observations](references/p0-runtime.md#technical-observations-during-a-step) with the approved object and required results. Keep the original negative input. Separate an unconfirmed write from any display failure and do not resubmit.

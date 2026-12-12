@@ -6,6 +6,8 @@ Record changes to core-skill-md.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -113,3 +115,13 @@ Record changes to core-skill-md.
 - Impact: Chrome caller and passive observer, opt-in only.
 - Validation: Controlled events and publication checks in the ticket evidence.
 - Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: core-skill-md
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)

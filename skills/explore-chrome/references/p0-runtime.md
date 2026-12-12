@@ -164,3 +164,11 @@ Use `runChromeCase` for the reserved sequence. Keep the original query. If the a
 For a following feedback step use `action: "read"`, `risk_level: "r0-read-only"`, the immediately preceding write ID in `from_step`, a named snapshot target identifying the page, and only `verify.visible` on the same feedback selector. Omit action budgets and write observers. The feedback records its own page result. It cites the preceding tool receipt and original conclusion without upgrading it. An unknown write stops the attempt before this dependent step.
 
 From either start module open the unique stage report. Check the attempt and step IDs, original data, excluded candidates, child actions, binding and dispatch count. Use the final index to compare the plan, step evidence and original observations. Keep raw tool calls and response logs outside step prose.
+
+## Technical observations during a step
+
+Use the standard adapter for each dispatch. It listens on the bound tab for console messages and script exceptions. It retains channel, order, relative time and whether the approved object ID occurred. An explicit shared event identifier such as [event:27] can associate an exception with its console copy. Repeated exceptions remain separate. A page-level event does not establish which frame caused an error. Check the scope before attribution.
+
+Use verify.response for object-specific requests. Without it only scoped network failure categories and HTTP error status can be observed. A write records each attributable natural request, response status, transport outcome and approved boolean facts. Do not issue any request for verification. An HTTP status alone proves no business result. Distinguish a request made after action return from a reply to a prior step.
+
+When the approved response contract includes required booleans, add verify.write.required with the names attachments or audience, or both. For an expected rejection requiring an explicit no-write assertion, use the single field unchanged. Retain the original invalid input and verify unchanged is true. Do not infer absence of writes by counting requests. If those fields are unavailable, report the missing proof. Inspect the main acceptance independently. Preserve both sides of a conflict, the page failure and any unresolved write. Stop dependent actions and never retry a possible write.
