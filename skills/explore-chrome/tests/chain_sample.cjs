@@ -24,6 +24,10 @@ async function sample(mode='valid'){
   try {
     await fs.mkdir(output);
     const steps=names.map(step);
+    if(mode.startsWith('single-')){
+      steps.length=1;
+      delete steps[0].write_guard;
+    }
     const plan={run_id:'run',case_id:'case',branch_id:'primary',attempt_ref:'1',approval_ref:'current',
       target_url:binding.url,steps,...(mode==='stop'&&{stopped_before:'w1'})};
     if (['mixed','ordinary','unsafeRead','unguardedWrite'].includes(mode)) {
@@ -103,10 +107,19 @@ async function sample(mode='valid'){
       clicks.push(names[index]);
       values['#state']=mode==='cached'?'草稿':stages[index+1];
       values['#records'+index]=mode==='double'?id+'\n'+id:mode==='other'?'T-03':id;
+      if(mode.startsWith('single-'))throw Error('lost');
       return {ref:'act'+index};
     }
     const options={output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
+    if(mode==='single-unbound')
+      return {clicks,result:await runChromeStep({bound,step:steps[0],call,tools:options.tools})};
     const result=mode==='standalone'?await runChromeStep({...options,step:steps[0]}):await runChromeCase(options);
+    if(mode.startsWith('single-')){
+      clicks.length=0;
+      const again=mode==='single-step'?await runChromeStep({...options,step:steps[0]}):
+        (await runChromeCase(options)).steps[0];
+      return {result,again,clicks};
+    }
     if(mode==='reuse'){
       Object.assign(values,{'#state':'草稿','#records0':'无'});
       clicks.length=0;

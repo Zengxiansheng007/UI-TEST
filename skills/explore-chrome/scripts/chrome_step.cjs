@@ -66,6 +66,12 @@ async function runChromeCase(options) {
 }
 
 async function runChromeStep(options) {
+  const {step}=options;
+  if (step.verify?.write && !step.write_guard && !step.native_dialog && !isCompound(step)
+      && options.output && options.plan_sha256) {
+    const result=await runReserved(options,execute,runGuardedReads,step);
+    return result.steps[0];
+  }
   return execute(options);
 }
 
@@ -200,6 +206,7 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
 
   if (step.navigation_recovery && !context)
     return stop('blocked','导航恢复只能在原批准计划和首次失败之后执行');
+  if (write && !step.write_guard && !context) return stop('blocked','缺少本次写入的原始计划和授权预留');
   if (Object.hasOwn(step,'write_guard') && !context)
     return stop('blocked','连续写入需要原始计划和逐项授权');
   if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
@@ -349,9 +356,11 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
       }
       catch { return stop('blocked','入口已预留或无法保留本次次数，禁止重提'); }
     }
-    if (linkedWrite) {
+    if (write && !step.write_guard && !step.native_dialog) {
+      if (!await context.authorized()) return stop('blocked','本次原计划或授权已变化，未派发');
+      const identity=linkedWrite ? row.source.values : [step.verify.response.object.value];
       try {
-        row.claim=await context.reserve(step,action,row.source.values);
+        row.claim=await context.reserve(step,action,identity);
       } catch (error) {
         return stop('blocked',error.code==='EEXIST'?'本授权已预留或使用过该动作，禁止重提':'无法保留本次写入次数');
       }

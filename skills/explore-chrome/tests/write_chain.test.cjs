@@ -64,3 +64,21 @@ test('read-only arrival, independent display failure and final read keep their o
 test('a guarded send row may not name a different authorized object',async()=>{
   await assert.rejects(sample('row-other'),/E_CHROME_WRITE_CHAIN/);
 });
+
+test('standalone write keeps its allowance consumed on lost receipt across both entries',async()=>{
+  for(const mode of ['single-case','single-step']){
+    const {result,again,clicks}=await require('./chain_sample.cjs').sample(mode);
+    assert.equal(result.steps[0].status,'unknown');
+    assert.equal(result.steps[0].dispatch_count,1);
+    assert.deepEqual(clicks,[]);
+    assert.equal(again.dispatch_count,0);
+    assert.equal(again.status,'blocked');
+  }
+});
+
+test('an ad hoc standalone write cannot bypass the original reservation',async()=>{
+  const {clicks,result}=await sample('single-unbound');
+  assert.deepEqual(clicks,[]);
+  assert.equal(result.status,'blocked');
+  assert.equal(result.dispatch_count,0);
+});

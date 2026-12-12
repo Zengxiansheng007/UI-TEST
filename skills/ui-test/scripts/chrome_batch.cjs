@@ -58,7 +58,7 @@ async function runChromeBatch(options) {
         proof.login_verified=true;
       } catch (err) {
         proof.login_verified=false;
-        if (err.actual!==undefined) expired.add(guard.text);
+        if (err.actual!==undefined) {proof.session_invalid=true;expired.add(guard.text);}
         result.reason='未执行，无法确认登录身份';
         protectedScenes.push(scene);
         continue;
@@ -87,10 +87,13 @@ async function runChromeBatch(options) {
       try {await verifySession();proof.login_retained=true;}
       catch (err) {
         proof.login_retained=false;
-        if (err.actual!==undefined) expired.add(guard.text);
+        if (err.actual!==undefined) {proof.session_invalid=true;expired.add(guard.text);}
       }
-      if (row.steps.length===current.steps.length && row.steps.every(s=>s.status==='passed') && proof.login_retained)
-        complete.add(packet_id);
+      // The child can stop on a failed postcondition even when the receipt
+      // was accepted. Only its verified, display-only exceptions may continue.
+      const usable=!row.reason && row.steps.length===current.steps.length && row.steps.every((s,i)=>
+        s.status==='passed' || s.status==='failed' && current.steps[i].display_only===true && s.guard_after);
+      if (usable && proof.login_retained) complete.add(packet_id);
       else protectedScenes.push(scene);
       if (proof.original) proof.retained_after=await inspect(browser,protectedScenes.find(s=>
         s.bound.binding.targetId===proof.original.targetId));

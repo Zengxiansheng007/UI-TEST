@@ -207,8 +207,8 @@ def collect_feedback(planned, rows, steps, binding, identity):
                     source = prior["step_id"]
                     status = "note" if severity == "info" else "pending"
                     advice = "跨步迟到，保留来源，不补判已结束断言"
-            if not source and event["source"] and status == "failed":
-                status, advice = "pending", "关联码不符，需核对来源"
+            if not source and spec.get("source") and status == "failed":
+                status, advice = "pending", "关联码缺失或不符，需核对来源"
             note = "来源步骤 " + source if source else "观察范围内出现，因果未证实"
             item = finding(identity, step, f"feedback/{seq}", status, channel["kind"] + " " + channel["selector"],
                            event["text"] + " · " + note, advice, source_step_id=source, event_index=seq, at_ms=at,

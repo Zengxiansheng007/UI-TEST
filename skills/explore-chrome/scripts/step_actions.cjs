@@ -13,7 +13,7 @@ const isCompound = step=>step.target?.strategy==='query' || step.from_step!==und
 
 // Load the reserved original for either entry. Never execute a caller's expanded
 // step list. The private per-case context is created only by this adapter.
-async function runReserved(options,execute,runGuardedReads) {
+async function runReserved(options,execute,runGuardedReads,singleStep) {
   const {output,caseIndex,plan_sha256,bound} = options;
   const raw = await readFile(join(output,'chrome-plan.json'));
   const approval = JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
@@ -23,8 +23,11 @@ async function runReserved(options,execute,runGuardedReads) {
     throw Error('E_CHROME_PLAN_APPROVAL');
   const current = plan.cases ? Number.isSafeInteger(caseIndex) && plan.cases[caseIndex-1] :
     caseIndex===undefined && plan;
-  if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url || bound.frame)
+  if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url ||
+      bound.frame && !singleStep?.verify.frame)
     throw Error('E_CHROME_PLAN_CASES');
+  if (singleStep && (!equal(current.steps,[singleStep]) || current.stopped_before!=null))
+    throw Error('E_CHROME_PLAN_APPROVAL');
   const result = {binding:bound.binding,steps:[]};
   checkPlan(current.steps);
   const context = {

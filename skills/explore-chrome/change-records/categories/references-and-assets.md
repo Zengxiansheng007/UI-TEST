@@ -6,6 +6,11 @@ Track references and assets changes in `explore-chrome`.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | references-and-assets | fixed | 写入防重与交接核验 | validated |
+
+
 - 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
 
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
@@ -46,6 +51,17 @@ Track references and assets changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Runtime reference | changed | Document the local bridge API and eligible screenshot evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261213-418 - 写入防重与交接核验
+
+- Section changed: references-and-assets
+- Before: 普通单写未持久预留，旧发布器不核实跨例交接。补探可能漏掉其他运行和真实版本，缺来源的提示可能归错。
+- After: 两条写入入口共用原计划与次数。逐例核对交接、时序、依赖、登录与原窗口。保留合规例，受影响的例明确失败。补探查同项目运行和评审计划并核对业务版本，按来源约束判断网页提示。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: write-final.log、transfer-contract.log、proof-check.log、scope-green.log、version-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
 
 ### CR-20261212-403 - Chrome transient feedback
 

@@ -9,26 +9,30 @@ const text = value => typeof value === 'string' && value.trim().length > 0;
 const operations = {aiInput: 'fill', aiTap: 'click', click: 'click', aiQuery: 'read'};
 const assertedFields = (spec, fields) => fields.filter(key => Object.hasOwn(spec, key));
 
-function readChromePlan(observations, archive, row) {
-  if (archive.execution_method !== 'explore-chrome' || !/^[a-f0-9]{64}$/.test(archive.plan_sha256)) return [];
+function readChromeCase(observations, archive, row) {
+  if (archive.execution_method !== 'explore-chrome' || !/^[a-f0-9]{64}$/.test(archive.plan_sha256)) return null;
   try {
     const runDirectory = fs.realpathSync(path.dirname(observations));
     const source = fs.realpathSync(path.join(runDirectory, 'chrome-plan.json'));
-    if (path.dirname(source) !== runDirectory) return []; // Keep the selected plan inside its own run.
+    if (path.dirname(source) !== runDirectory) return null; // Keep the selected plan inside its own run.
     const bytes = fs.readFileSync(source);
-    if (digest(bytes) !== archive.plan_sha256) return [];
+    if (digest(bytes) !== archive.plan_sha256) return null;
     const plan = JSON.parse(bytes);
     const matches = (plan.cases ?? [plan]).filter(item => ['case_id', 'branch_id', 'attempt_ref']
       .every(key => item[key] === row[key]));
-    if (plan.run_id !== row.run_id || matches.length !== 1) return [];
+    if (plan.run_id !== row.run_id || matches.length !== 1) return null;
     const [selected] = matches;
     const binding = row.browser_binding;
     if (!binding || !Number.isInteger(binding.pageId) || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin)
-        || !text(binding.targetId) || !text(binding.url) || binding.url !== (selected.target_url ?? plan.target_url)) return [];
-    return Array.isArray(selected.steps) ? selected.steps : [];
+        || !text(binding.targetId) || !text(binding.url) || binding.url !== (selected.target_url ?? plan.target_url)) return null;
+    if (Array.isArray(selected.steps)) return selected;
   } catch {
-    return []; // Missing or changed provenance cannot support a cross-route reference.
+    return null; // Missing or changed provenance cannot support a cross-route reference.
   }
+}
+
+function readChromePlan(observations, archive, row) {
+  return readChromeCase(observations,archive,row)?.steps ?? [];
 }
 
 function verifiedControl(spec, selected, observed) {
@@ -134,4 +138,4 @@ function provenChrome(p1, selected, observed, row, observations, sameIntent) {
   return !viewport || verifiedViewport(selected, observed, row, observations);
 }
 
-module.exports = {readChromePlan, provenChrome};
+module.exports = {readChromeCase, readChromePlan, provenChrome};

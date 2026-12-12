@@ -18,6 +18,7 @@ presentation = runpy.run_path(str(Path(__file__).with_name("presentation.py")))
 feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
 native = runpy.run_path(str(Path(__file__).with_name("native_dialog.py")))
 
+audit_transfers = runpy.run_path(str(Path(__file__).with_name("batch_transfer.py")))["audit"]
 chain = runpy.run_path(str(Path(__file__).with_name("write_chain.py")))
 technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
 findings_pass = feedback["findings_pass"]
@@ -1067,6 +1068,8 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
                 cases=[build_case(output, {**case, "approval_ref": plan.get("approval_ref")}, row,
                                   plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop)
                        for case, row in zip(cases, rows, strict=True)])
+    if "cases" in plan:
+        audit_transfers(output, batch, cases, receipt, feedback["finding"])
     refs = set()
     groups = {}
     claims = set()

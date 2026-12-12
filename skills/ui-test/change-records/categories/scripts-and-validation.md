@@ -10,6 +10,11 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | scripts-and-validation | fixed | 跨例依赖与受阻现场 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-417 | scripts-and-validation | fixed | 批内原生确认 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -43,6 +48,17 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261213-418 - 跨例依赖与受阻现场
+
+- Section changed: scripts-and-validation
+- Before: 末步回执成功可能掩盖写后核验失效。
+- After: 核对实际停点和原计划，保护受阻窗口。保留展示异常下的合法接续，记录共享登录失效。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: batch-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
 
 ### CR-20261213-417 - 批内原生确认
 

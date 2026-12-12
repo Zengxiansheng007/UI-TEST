@@ -5,7 +5,7 @@ const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
 const {validateSteps} = require('./page_actions.cjs');
-const {readChromePlan, provenChrome} = require('./chrome_p0.cjs');
+const {readChromeCase, provenChrome} = require('./chrome_p0.cjs');
 const text = s => typeof s === 'string' && s.trim().length > 0;
 const loadJson = filename => JSON.parse(fs.readFileSync(filename,'utf8'));
 function businessSteps(steps) {
@@ -33,8 +33,10 @@ function archivedAttempt(p0,url) {
     throw Error('Selected P0 evidence does not identify one stage attempt');
   const row = matches[0];
   const context = {observations, observations_sha256, route:archive.stage, row};
-  if (archive.stage==='explore-chrome') return {...context,plan_sha256:archive.plan_sha256,
-    plan:readChromePlan(observations,archive,row)};
+  if (archive.stage==='explore-chrome') {
+    const member=readChromeCase(observations,archive,row);
+    return {...context,plan_sha256:archive.plan_sha256,plan:member?.steps ?? [],case_version:member?.case_version};
+  }
   const b = row.binding;
   if (!b || b.node_id!==row.node_id || b.source!=='selected-plan.json' || !/^[a-f0-9]{64}$/.test(b.sha256) ||
       b.entry!=='版本/'+b.sha256.slice(0,32)+'.json') return {row,plan:[]};
@@ -55,7 +57,8 @@ function archivedAttempt(p0,url) {
     return {row,plan:[]};
   const bytes=fs.readFileSync(source);
   if (createHash('sha256').update(bytes).digest('hex') !== b.sha256) return {row,plan:[]};
-  return {...context,plan_sha256:b.sha256,plan:JSON.parse(bytes).page_steps || []};
+  const selected=JSON.parse(bytes);
+  return {...context,case_version:selected.case_version,plan_sha256:b.sha256,plan:selected.page_steps || []};
 }
 function proven(p1,selected,observed) {
   if (!selected || !sameIntent(p1,selected) || !observed || observed.action!==selected.action ||
@@ -182,7 +185,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
       entry.status=actual.status;
     }
   }
-  const source={id:p0.id,steps:p0.steps,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
+  const source={id:p0.id,version:p0.version ?? p0.case_version,steps:p0.steps,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
     observations:p0.observations?fs.realpathSync(p0.observations):null};
   fs.writeFileSync(p1_handoff,JSON.stringify({schema:'ui-test.p1-handoff.v1',draft,p0:source,entries,approval,stop},null,2),{flag:'wx'});
   delivery={...delivery,next_action:'review',p1_handoff};

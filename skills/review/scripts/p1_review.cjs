@@ -29,17 +29,28 @@ function checkReference(h,step,entry,source,producer,context){
   if (!ref?.stage) return false; // Older handoffs keep whole-step review.
   const {archive,row,actual}=source;
   const chrome=archive.stage===CHROME;
-  const version=row.version??row.binding?.version??'sha256:'+(chrome?archive.plan_sha256:row.binding?.sha256);
   const dir=path.dirname(ref.observations);
   const planHash=chrome?archive.plan_sha256:row.binding?.sha256;
-  if (archive.stage!==ref.stage || !ref.observations_sha256 || version!==ref.case_version ||
+  if (archive.stage!==ref.stage || !ref.observations_sha256 ||
       planHash!==ref.plan_sha256 || !/^[a-f0-9]{64}$/.test(planHash)) fail('Evidence version mismatch');
   const file=chrome?path.join(dir,'chrome-plan.json'):path.resolve(dir,'../../版本',planHash.slice(0,32)+'.json');
   if(fs.realpathSync(file)!==file || digest(fs.readFileSync(file))!==planHash) fail('Evidence plan changed');
-  if(!ref.fact && !ref.scope) return false;
   const plan=read(file);
   const cases=chrome?(plan.cases??[plan]).filter(c=>['case_id','branch_id','attempt_ref'].every(k=>c[k]===row[k])):[];
-  const steps=chrome?(cases.length===1 && cases[0].steps):plan.page_steps;
+  const member=chrome?cases[0]:plan;
+  const versions=[member?.case_version,row.case_version,row.version,row.binding?.version]
+    .filter(value=>value!==undefined);
+  const fallback='sha256:'+planHash;
+  const version=versions.length?versions[0]:fallback;
+  // Older handoffs recorded only the verified digest. Keep them readable
+  // without treating that digest as a declared business version.
+  const legacy=ref.case_version===fallback && h.p0.version===undefined && h.p0.case_version===undefined;
+  if ((chrome && (cases.length!==1 || plan.run_id!==row.run_id)) || !nonempty(version) ||
+      versions.some(value=>value!==version) || !legacy && ref.case_version!==version ||
+      [h.p0.version,h.p0.case_version].some(value=>value!==undefined && value!==version))
+    fail('Evidence version mismatch');
+  if(!ref.fact && !ref.scope) return false;
+  const steps=chrome?member.steps:plan.page_steps;
   const selected=steps && steps.filter(x=>x.step_id===ref.step_id);
   const prior=h.p0.steps?.find(s=>s.step_id===ref.step_id);
   const {controlFact,evidenceScope,verifiedResult,objectMatches}=require(path.resolve(producer,'scripts/p1_facts.cjs'));

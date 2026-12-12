@@ -6,6 +6,11 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | safety-and-governance | fixed | 核验原件版本与引用 | validated |
+
+
 - 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
 
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
@@ -30,6 +35,17 @@ Record changes to safety-and-governance.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-418 - 核验原件版本与引用
+
+- Section changed: safety-and-governance
+- Before: 评审沿用摘要，无法验证原计划中声明的用例版本。
+- After: 重读原计划并核对所选成员版本及摘要。无声明的旧交接仍可通过原件摘要查读。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: version-green.log、transfer-contract.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
 
 ### CR-20261213-410 - 按获准目标判定写入未知
 

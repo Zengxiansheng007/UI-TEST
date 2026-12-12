@@ -93,7 +93,7 @@ function checkedAttempt(p0, approvedUrl) {
         || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin) || !text(binding.targetId)
         || businessUrl(binding.url) !== approvedUrl
         || businessUrl(selected.target_url ?? plan.target_url) !== approvedUrl) return context;
-    return {...context, plan: selected.steps, plan_sha256: archive.plan_sha256};
+    return {...context, case_version:selected.case_version, plan: selected.steps, plan_sha256: archive.plan_sha256};
   }
 
   const binding = row.binding;
@@ -103,8 +103,9 @@ function checkedAttempt(p0, approvedUrl) {
   const project = path.resolve(path.dirname(observations), '..', '..');
   const scope = unique(binding.dependencies, item => item?.source === 'confirmed-scope.json');
   if (businessUrl(archivedJson(project, scope)?.url) !== approvedUrl) return context;
-  const page_steps = archivedJson(project, binding)?.page_steps;
-  return Array.isArray(page_steps) ? {...context, plan: page_steps, plan_sha256: binding.sha256} : context;
+  const selected=archivedJson(project,binding);
+  const page_steps = selected?.page_steps;
+  return Array.isArray(page_steps) ? {...context, case_version:selected.case_version, plan: page_steps, plan_sha256: binding.sha256} : context;
 }
 
 function assertActual(kind, scope, wanted, selected, observed) {
@@ -295,10 +296,15 @@ function unsafeStep(steps, selected, context) {
     const prior = context.row?.steps?.filter(old => {
       const original = context.plan.find(s=>s.step_id===old.step_id);
       const previous = original?.verify?.response ?? original?.observe?.response ?? old.interface_result;
-      const sameCommand = response && previous && text(response.pathname) &&
+      const sameEndpoint = response && previous && text(response.pathname) &&
         ['pathname','method'].every(key=>response[key]===previous[key]) &&
-        (!previous.origin || !response.origin || previous.origin===response.origin) &&
-        (previous.object?.value==null || response.object?.value==null ||
+        (!previous.origin || !response.origin || previous.origin===response.origin);
+      // A matching intent label alone cannot merge distinct approved IDs
+      // from the same object field. Missing identity still fails closed.
+      if (sameEndpoint && text(previous.object?.key) && previous.object.key===response.object?.key &&
+          previous.object.source===response.object.source && text(previous.object.value) &&
+          text(response.object.value) && previous.object.value!==response.object.value) return false;
+      const sameCommand = sameEndpoint && (previous.object?.value==null || response.object?.value==null ||
           equal(previous.object.value,response.object.value));
       return sameCommand || old.step_id === step.step_id || old.action === step.action ||
         (text(step.business_object) && [original?.business_object,original?.target?.selector,
@@ -324,8 +330,15 @@ function unsafeStep(steps, selected, context) {
 
 // A previous approved plan may already have left the browser. Missing receipts
 // cannot restore its write allowance. Also check claims issued from review.
-function priorClaim(reviews, steps, selected, url) {
-  if (!selected.size || !fs.existsSync(reviews)) return;
+function priorClaim(project, steps, selected, url) {
+  if (!steps.some(s=>selected.has(s.step_id) && !pureRead(s.chrome))) return;
+  return scanClaims(path.join(project,'P1评审'),steps,selected,url) ||
+    scanClaims(path.join(project,'运行'),steps,selected,url);
+}
+
+function scanClaims(reviews, steps, selected, url) {
+  if (!fs.existsSync(reviews)) return;
+  if (fs.realpathSync(reviews)!==reviews) throw Error('Invalid Chrome history directory');
   for (const folder of fs.readdirSync(reviews,{withFileTypes:true})) {
     if (!folder.isDirectory() || !safeId(folder.name)) continue;
     const dir = path.join(reviews,folder.name);
@@ -335,14 +348,16 @@ function priorClaim(reviews, steps, selected, url) {
       const file = path.join(dir,name);
       if (fs.realpathSync(file)!==file) throw Error('Invalid P1 history plan');
       const past = read(file);
-      if (businessUrl(past.target_url)!==url) continue;
-      const writes = past.steps.filter(s=>s.verify?.write || s.write_guard ||
-        s.action==='click' && s.risk_level==='r2-ui-write-test' && s.target?.strategy!=='query');
-      if (!writes.length) continue;
-      const recorded = writes.map(s=>({step_id:s.step_id,action:s.intent,operation:s.action,
-        write_state:'write_outcome_unknown',status:'unknown'}));
-      const stop = unsafeStep(steps,selected,{row:{steps:recorded},plan:writes});
-      if (stop) return {...stop,prior_run_id:past.run_id,reason:'prior-write-plan-reserved'};
+      for (const item of past.cases ?? [past]) {
+        if (businessUrl(item.target_url ?? past.target_url)!==url) continue;
+        const writes = item.steps.filter(s=>s.verify?.write || s.write_guard ||
+          s.action==='click' && s.risk_level==='r2-ui-write-test' && s.target?.strategy!=='query');
+        if (!writes.length) continue;
+        const recorded = writes.map(s=>({step_id:s.step_id,action:s.intent,operation:s.action,
+          write_state:'write_outcome_unknown',status:'unknown'}));
+        const stop = unsafeStep(steps,selected,{row:{steps:recorded},plan:writes});
+        if (stop) return {...stop,prior_run_id:past.run_id,reason:'prior-write-plan-reserved'};
+      }
     }
   }
 }
@@ -355,7 +370,7 @@ function checkProposal(project,p0,step,targetUrl) {
   if (pureRead(step.chrome)) return;
   const selected = new Set([step.step_id]);
   return unsafeStep([step],selected,checkedAttempt(p0,url)) ||
-    priorClaim(path.join(project,'P1评审'),[step],selected,url);
+    priorClaim(project,[step],selected,url);
 }
 
 // An approved gap never confers permission to replay an earlier step.
@@ -431,13 +446,13 @@ function prepare(project, request, approvedSha256) {
     return {next_action:'review',p1_handoff:target,execution_method:CHROME};
   }
   const stop = unsafeStep(draft.steps,selected,context) ||
-    priorClaim(reviews,draft.steps,selected,approvedUrl);
+    priorClaim(root,draft.steps,selected,approvedUrl);
   fs.mkdirSync(directory);
   for (const entry of entries) {
     const requiredBy = draft.steps.filter(s=>selected.has(s.step_id) && s.requires?.includes(entry.step_id));
     if (requiredBy.length) entry.required_by = requiredBy.map(s=>s.step_id);
   }
-  const source = {id: p0.id, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations_sha256:p0.observations_sha256, observations: observations ?? null};
+  const source = {id: p0.id, version:p0.version ?? p0.case_version, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations_sha256:p0.observations_sha256, observations: observations ?? null};
   const selection = {draft, p0: source, entries, approval, stop, request_sha256:approvedSha256};
   if (stop || review_only || !selected.size) return deliver(directory, selection);
 

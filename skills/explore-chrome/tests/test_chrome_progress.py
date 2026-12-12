@@ -134,3 +134,96 @@ def test_first_guard_failure_records_the_candidate_without_business_dispatch(tmp
     assert case["steps"][0]["guard_before"]["actual"] == "T-01"
     assert case["steps"][0]["action_tool"] is None
     assert case["steps"][0]["images"][0]["missing_reason"]
+
+
+def transfers(scenario="wrong"):
+    first, a = sample(scenario)
+    second, b = sample("pass")
+    first.update(packet_id="first", depends_on=[], session_guard=dict(selector="#user", text="one"))
+    second.update(packet_id="later", depends_on=[], session_guard=dict(selector="#user", text="two"))
+    second["case_id"] = b["case_id"] = "other"
+    b["binding"].update(pageId=8, targetId="two")
+    for step in b["steps"]:
+        step["readback"]["binding"] = b["binding"]
+        step["locator"]["pageId"] = 8
+        step["action_receipt_ref"] = step["locator"]["snapshot_receipt_ref"] = "later-" + step["step_id"]
+    def proof(plan, row, second):
+        def at(i):
+            return f"2026-12-12T11:00:{second+i:02d}+08:00"
+        return dict(packet_id=plan["packet_id"], case_id=row["case_id"], branch_id=row["branch_id"],
+                    attempt_ref=row["attempt_ref"], current=dict(row["binding"], windowId=second),
+                    login_verified=True, login_retained=True, started_at=at(0), actions_started_at=at(1),
+                    actions_ended_at=at(2), ended_at=at(3))
+    before, after = proof(first, a, 1), proof(second, b, 5)
+    old = before["current"]
+    after.update(original=old, retained=old, retained_after=old, blank=dict(after["current"], url="about:blank"),
+                 opened=dict(original_window_id=1, window_id=5))
+    return (dict(run_id="readonly", cases=[first, second]),
+            dict(a, cases=[a, b], transfers=[before, after]))
+
+
+def test_transfer_violations_block_only_affected_evidence(tmp_path):
+    import copy
+    base = transfers()
+    def build(plan, receipt):
+        return chrome["build_batch"](tmp_path, plan, "approved", receipt)["cases"]
+    first, last = build(*base)
+    assert last["final_passed"]
+    for change in ("missing", "depends", "retained", "window", "login", "time", "identity"):
+        plan, receipt = copy.deepcopy(base)
+        proof = receipt["transfers"][1]
+        if change == "missing":
+            receipt["transfers"].pop()
+        elif change == "depends":
+            plan["cases"][1]["depends_on"] = ["first"]
+        elif change == "retained":
+            del proof["retained_after"]
+        elif change == "window":
+            proof["current"]["windowId"] = 1
+        elif change == "login":
+            proof["login_verified"] = False
+        elif change == "time":
+            proof["started_at"] = receipt["started_at"]
+        else:
+            proof["packet_id"] = "other"
+        prior, affected = build(plan, receipt)
+        assert prior == first and affected["steps"][-1]["status"] == "passed"
+        assert not affected["final_passed"] and affected["status"] == "blocked", change
+        assert affected["steps"][0]["findings"][-1]["status"] == "failed"
+
+
+@pytest.mark.parametrize("variant", ["transfer", "middle", "pass"])
+def test_report_and_review_keep_the_same_attempt_totals(tmp_path, monkeypatch, variant):
+    main = HERE.parents[1] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    plan, receipt = transfers("pass" if variant == "transfer" else variant)
+    a, b = plan["cases"]
+    before, after = receipt["transfers"]
+    if variant == "transfer":
+        b["depends_on"] = ["first"]
+        before["login_retained"] = False
+    else:
+        b["case_id"] = receipt["cases"][1]["case_id"] = after["case_id"] = a["case_id"]
+        b["attempt_ref"] = receipt["cases"][1]["attempt_ref"] = after["attempt_ref"] = "later"
+        b["depends_on"] = ["first"]
+    plan["approval_ref"] = "approved"
+    source = tmp_path / "original.json"
+    source.write_bytes(json.dumps(plan).encode())
+    digest = receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    chrome["prepare"](suite, tmp_path, source, digest)
+    path = tmp_path / "receipt.json"
+    path.write_bytes(json.dumps(receipt).encode())
+    report = chrome["seal"](suite, tmp_path, path)
+    original = Path(report["observations"])
+    batch = json.loads(original.read_bytes())
+    expected = dict(completed=2 if variant == "transfer" else 1, passed=int(variant != "middle"))
+    view = suite.load_package("review").review_anomalies(original)
+    assert batch["summary"] == expected == {k: view["summary"][k] for k in expected}
+    assert batch["cases"][0]["final_passed"] == view["cases"][0]["final_passed"]
+    if variant == "transfer":
+        assert "批次交接" in Path(report["report_html"]).read_text(encoding="utf8")
+        assert not view["cases"][1]["final_passed"] and not view["groups"]
+    else:
+        assert not batch["cases"][1]["steps"][0].get("findings")

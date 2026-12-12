@@ -6,6 +6,11 @@ Track scripts-and-validation decisions for exploration.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | scripts-and-validation | fixed | 跨路线核对原用例版本 | validated |
+
+
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
 
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
@@ -31,6 +36,17 @@ Track scripts-and-validation decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261213-418 - 跨路线核对原用例版本
+
+- Section changed: scripts-and-validation
+- Before: 原计划的用例版本被摘要替代。
+- After: 读取选定用例及分支尝试，核对业务版本和计划摘要，版本冲突保留缺口。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: version-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
 
 ### CR-20261212-097 - Step-scoped passive observation
 
