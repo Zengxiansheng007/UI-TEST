@@ -27,7 +27,9 @@ def rebuild_batch(task, batch_id, destination):
     record = load_strict_json(original / "stage.json")
     if (record["stage_type"], record["stage_id"], record["status"]) != ("playwright", stage_id, batch["status"]):
         raise ValueError("E_STAGE_BATCH_IDENTITY")
-    cases = formal_batch_cases(batch_id, batch)
+    # Legacy records bound their attempts in dispatch journal order, including parallel groups.
+    legacy_order = "entry_refs" not in record.get("report_owner", {})
+    cases = formal_batch_cases(batch_id, batch, journal_order=legacy_order)
     # The published stage independently binds every selected case and its original attempts.
     attempts = {}
     for case in cases:

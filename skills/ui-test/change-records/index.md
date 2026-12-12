@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-107 · Shared reports](entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
 - [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - [CR-20261212-096 · Native selection by heading](entries/2026/2026-12/CR-20261212-096-native-selection.md)

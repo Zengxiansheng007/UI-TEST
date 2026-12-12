@@ -50,6 +50,13 @@ def test_batch_reader_requires_all_original_sessions(tmp_path):
     subprocess.run([*command, str(output)], check=True, capture_output=True)
     result = json.loads((output / "execution-summary.json").read_bytes())
     assert result["run_id"] == stage_id and [c["node_id"] for c in result["cases"]] == ["first", "second"]
+    # A historical report used journal order before module entries existed.
+    journal["batches"][batch]["nodes"].reverse()
+    task.write_text(json.dumps(journal))
+    legacy = tmp_path / "legacy"
+    restored = subprocess.run([*command, str(legacy)], capture_output=True)
+    assert restored.returncode == 0, restored.stderr
+    assert json.loads((legacy / "execution-summary.json").read_bytes()) == result
     runs[1]["session_hash"] = "sha256:" + "0" * 64
     task.write_text(json.dumps(journal))
     rejected = tmp_path / "rejected"

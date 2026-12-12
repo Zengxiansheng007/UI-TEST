@@ -149,7 +149,7 @@ def verify_batch_run_identity(case, row):
         raise ValueError("E_STAGE_BATCH_IDENTITY")
 
 
-def formal_batch_cases(batch_id, batch):
+def formal_batch_cases(batch_id, batch, *, journal_order=False):
     """Reconcile every journal row with the exact sealed session and V5."""
     rows = batch["runs"]
     references = dict.fromkeys((row["session_ref"], row["session_hash"]) for row in rows)
@@ -172,7 +172,11 @@ def formal_batch_cases(batch_id, batch):
         cases.append(case)
     if archive or set(batch["nodes"]) != {case["node_id"] for case in cases}:
         raise ValueError("E_STAGE_BATCH_IDENTITY")
-    return cases
+    if journal_order:
+        return cases
+    # Workers can finish in a different order. Stable sorting preserves retries of each node.
+    order = {node: index for index, node in enumerate(batch["nodes"])}
+    return sorted(cases, key=lambda case: order[case["node_id"]])
 
 
 def batch_location(task, batch_id, batch):

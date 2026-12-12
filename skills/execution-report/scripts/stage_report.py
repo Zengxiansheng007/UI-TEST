@@ -234,7 +234,8 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     local_io_path(output).mkdir(parents=True, exist_ok=True)
     if owner:
         import hashlib
-        from .module_report import owner_label
+        from .module_report import module_entries, owner_label, publish_entries
+        entries = module_entries(source_root, stage, run_id, owner, report)
         html_document = html_document.replace("</header><nav", owner_label(owner) + "</header><nav", 1)
         owner["sha256"] = hashlib.sha256(html_document.encode("utf8")).hexdigest()
     report.parent.mkdir(parents=True, exist_ok=True)
@@ -250,4 +251,6 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             payload["images"] = images.entries
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
+    if owner:
+        publish_entries(entries)
     return dict(**({"report_owner": owner} if owner else {}), report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))

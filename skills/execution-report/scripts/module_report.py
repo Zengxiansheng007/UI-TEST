@@ -38,27 +38,91 @@ def destination(root, stage, run_id, day, module, topic):
     return path
 
 
-def attribution(root, folder, first):
+def identity(case):
+    key = case.get("case_id") or case["node_id"]
+    return key, case.get("branch_id") or case.get("node_id") or key
+
+
+def attribution(root, folder, cases, approved):
     from .generate_report import scan_sensitive
-    candidates = [first]
+
+    defaults, rules = [], []
     for base in (folder, root):
         file = base / "report-owner.json"
         validate_existing_path_containment(root, file)
         if file.is_file():
             item = load_strict_json(file)
-            candidates.append(item)
-            candidates.extend(row for row in item.get("cases", [])
-                              if row.get("case_id") == first.get("case_id") and
-                              row.get("branch_id", first.get("branch_id")) == first.get("branch_id"))
-    if scan_sensitive(candidates):
-        raise ValueError("E_STAGE_SENSITIVE_FIELDS")
-    modules = {row["start_module"].strip() for row in candidates
-               if isinstance(row.get("start_module"), str) and row["start_module"].strip()}
-    reason = None if len(modules) == 1 else ("业务起步模块冲突" if modules else "缺少业务起步模块")
-    topic = next((row["topic"].strip() for row in candidates
-                  if isinstance(row.get("topic"), str) and row["topic"].strip()), None)
-    return dict(start_module=next(iter(modules)) if not reason else PENDING, reason=reason,
-                topic=topic or first.get("case_id") or first["node_id"])
+            if scan_sensitive(item):
+                raise ValueError("E_STAGE_SENSITIVE_FIELDS")
+            defaults.append(item)
+            rules.extend(item.get("cases", []))
+
+    # Start records retain approved order even when attempts arrive out of order.
+    groups = {identity(case): [] for case in approved}
+    for case in cases:
+        groups.setdefault(identity(case), []).append(case)
+    owner, others = None, {}
+    for (case_id, branch), attempts in groups.items():
+        candidates = attempts + defaults + [
+            row for row in rules if row.get("case_id") == case_id and row.get("branch_id", branch) == branch]
+        modules = {row["start_module"].strip() for row in candidates
+                   if isinstance(row.get("start_module"), str) and row["start_module"].strip()}
+        module = next(iter(modules)) if len(modules) == 1 else PENDING
+        if owner is None:
+            reason = None
+            if module == PENDING:
+                reason = "业务起步模块冲突" if len(modules) > 1 else "缺少业务起步模块"
+            topic = next((row["topic"].strip() for row in candidates
+                          if isinstance(row.get("topic"), str) and row["topic"].strip()), case_id)
+            owner = dict(start_module=module, reason=reason, topic=topic)
+        elif module not in (PENDING, owner["start_module"]):
+            others[module] = None
+    return dict(owner, modules=list(others))
+
+
+def redirect(root, target, *, corrected=False):
+    from urllib.parse import quote
+
+    relative = "../" + quote(target.relative_to(root / "report").as_posix())
+    label = "已归类" if corrected else "共享"
+    return (f'<!doctype html><meta charset="utf-8"><title>{label}</title>'
+            f'<a href="{relative}">打开{label}的阶段报告</a>'
+            '<script>location.replace(document.links[0].href+location.hash)</script>')
+
+
+def module_entries(root, stage, run_id, owner, target):
+    """Compute links from sealed module names, never from a caller-supplied write path."""
+    paths = {}
+    for module in owner.get("modules", []):
+        path = destination(root, stage, run_id, owner["day"], module, owner["topic"])
+        if path != target:
+            paths[path] = redirect(root, target)
+    pending = None
+    if owner.get("previous_sha256"):
+        pending = destination(root, stage, run_id, owner["day"], PENDING, owner["topic"])
+        paths[pending] = redirect(root, target, corrected=True)
+    owner["entry_refs"] = [path.relative_to(root).as_posix() for path in paths]
+    for path, content in paths.items():
+        if not path.exists():
+            continue
+        original = path.read_bytes()
+        if original == content.encode():
+            continue
+        # A retry can see either side of a completed classification switch.
+        if path == pending and hashlib.sha256(original).hexdigest() == owner["previous_sha256"]:
+            continue
+        if pending and path != pending and original == redirect(root, pending).encode():
+            continue
+        raise ValueError("E_STAGE_REPORT_COLLISION")
+    return paths
+
+
+def publish_entries(entries):
+    from .stage_report import atomic_text
+
+    for path, content in entries.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_text(path, content)
 
 
 def publication(folder, stage, run_id, cases, started_at):
@@ -78,12 +142,15 @@ def publication(folder, stage, run_id, cases, started_at):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         return current, owner
     start = folder / "start.json"
+    approved = []
     if start.is_file():
+        validate_existing_path_containment(root, start)
         saved = load_strict_json(start)
         if (saved["stage_type"], saved["stage_id"]) != (stage, run_id):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         started_at = saved.get("started_at") or started_at
-    owner = attribution(root, folder, cases[0])
+        approved = saved.get("cases", [])
+    owner = attribution(root, folder, cases, approved)
     timestamp = instant(started_at or cases[0].get("started_at"))
     owner["day"] = timestamp.astimezone(project_zone(root)).date().isoformat() if timestamp else "日期未知"
     target = destination(root, stage, run_id, owner["day"], owner["start_module"], owner["topic"])
@@ -120,7 +187,6 @@ def confirm_readable(root, report, folder, record, owner):
 
 def correct_module(stage_record, start_module):
     """Retry a classification switch using the same original stage, without a browser."""
-    from urllib.parse import quote
     from ui_test_core.codex_dispatch_state import publish
     from ui_test_core.file_lock import exclusive_file_lock
     from ui_test_core.run_catalog import refresh_catalog
@@ -153,27 +219,23 @@ def correct_module(stage_record, start_module):
         pending = destination(root, stage, run_id, owner["day"], PENDING, owner["topic"])
         if owner["start_module"] == PENDING:
             document = current.read_text("utf8").replace(owner_label(owner), "", 1)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.exists() and target.read_text("utf8") != document:
-                raise ValueError("E_STAGE_REPORT_COLLISION")
-            if not target.exists():
-                atomic_text(target, document)
             new = dict(owner, start_module=module, reason=None, previous_sha256=owner["sha256"],
                        sha256=hashlib.sha256(document.encode("utf8")).hexdigest())
+            entries = module_entries(root, stage, run_id, new, target)
+            # The confirmed module may itself have been a secondary entry.
+            if target.exists() and target.read_bytes() != document.encode():
+                if (target.relative_to(root).as_posix() not in owner.get("entry_refs", [])
+                        or target.read_bytes() != redirect(root, pending).encode()):
+                    raise ValueError("E_STAGE_REPORT_COLLISION")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            atomic_text(target, document)
             confirm_readable(root, target, folder, record, new)
             record.update(report_ref=target.relative_to(root).as_posix(), report_owner=new)
             publish(source, record)
-            owner = new
-        elif module != owner["start_module"] or not owner.get("previous_sha256"):
+        elif module == owner["start_module"] and owner.get("previous_sha256"):
+            entries = module_entries(root, stage, run_id, owner, target)
+        else:
             raise ValueError("E_STAGE_REPORT_NOT_PENDING")
         refresh_catalog(root)
-        # On interruption after the switch, the same command finishes the old-link update.
-        relative = "../" + quote(target.relative_to(root / "report").as_posix())
-        entry = ('<!doctype html><meta charset="utf-8"><title>已归类</title>'
-                 f'<a href="{relative}">打开已归类的阶段报告</a>'
-                 '<script>location.replace(document.links[0].href+location.hash)</script>')
-        if pending.exists() and pending.read_text("utf8") != entry:
-            if hashlib.sha256(pending.read_bytes()).hexdigest() != owner["previous_sha256"]:
-                raise ValueError("E_STAGE_REPORT_COLLISION")
-            atomic_text(pending, entry)
+        publish_entries(entries)
         return dict(report_html=str(target), report_url=target.as_uri(), stage_record=str(source))

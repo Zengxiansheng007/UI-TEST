@@ -6,6 +6,8 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+- [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - [CR-20261212-105 · Daily stage screenshots](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
@@ -35,3 +37,13 @@ Record changes to safety-and-governance.
 - Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
 - Validation: See the linked record and #106 local receipts.
 - Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+### CR-20261212-107 - Shared reports
+
+- Section changed: safety-and-governance
+- Before: Only the first delivered case determined one directory.
+- After: Resolve start modules from approved cases, create checked links and retarget them after correction.
+- Why: #107 requires shared access despite out-of-order completion.
+- Impact: Each stage retains one body, identity and evidence set.
+- Validation: See the shared-report regression and offline receipts.
+- Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
