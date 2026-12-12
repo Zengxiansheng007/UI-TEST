@@ -2,7 +2,7 @@
 
 ## Latest Changes
 
-- [CR-20261212-100 · Object-bound write receipts and invalid flags](entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+- [CR-20261212-100 · Object-bound write receipts, invalid flags and fresh refusals](entries/2026/2026-12/CR-20261212-100-write-receipts.md)
 
 - [CR-20261212-098 · Bind a button to the current business row](entries/2026/2026-12/CR-20261212-098-row-action.md)
 

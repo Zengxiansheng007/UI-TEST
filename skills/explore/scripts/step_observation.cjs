@@ -98,7 +98,7 @@ async function waitForCheck(spec, elapsed, inspect, ready) {
   } while (true);
 }
 
-async function readVisible(scope, spec, baseline, elapsed) {
+async function readVisible(scope, spec, baseline, elapsed, rejectedText) {
   if (!spec) return noAssertion();
   return waitForCheck(spec,elapsed,async timeout => {
     const result = await visibleState(scope,spec,timeout);
@@ -106,7 +106,10 @@ async function readVisible(scope, spec, baseline, elapsed) {
     if (result.status === 'passed' && result.actual === baseline.actual)
       return {...result,status:'failed',cause:'unchanged',reason:'仍为动作前的结果，未核实本次变化',baseline};
     return {...result,baseline};
-  },result => result.status === 'passed');
+  // A fresh refusal is conclusive page evidence even when it contradicts the
+  // expected text. The passive response window still checks for duplicate events.
+  },result => result.status === 'passed' || (baseline && textValue(rejectedText) &&
+    result.actual === rejectedText && result.actual !== baseline.actual));
 }
 
 function watchResponse(page, spec, frame, timing, elapsed, write) {
@@ -222,7 +225,7 @@ async function observeStep(page, spec, action, {scope=page}={}) {
     const receipt = await action();
     timing.action_return_ms = (receipt?.returnedAt ?? performance.now()) - start;
     // A filter observed before a delayed redraw may no longer describe the resulting list.
-    const page_result = await readVisible(scope,spec.visible,baseline,elapsed);
+    const page_result = await readVisible(scope,spec.visible,baseline,elapsed,spec.write?.rejected_text);
     const checked = spec.control && await waitForCheck(spec.control,elapsed,
       timeoutMs => verifyControl(scope,{...spec.control,timeoutMs}),
       result => result.control_result?.status !== 'failed');

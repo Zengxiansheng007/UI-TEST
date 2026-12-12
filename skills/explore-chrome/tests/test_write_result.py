@@ -55,6 +55,24 @@ def test_non_boolean_write_flag_publishes_unknown_once(tmp_path, mode, raw):
     assert type(receipt["actual"]) is type(raw) and receipt["actual"] == raw
 
 
+@pytest.mark.parametrize("mode", ["lostRefusal", "lostStrict", "priorRefusal"])
+def test_new_refusal_is_terminal_but_the_baseline_is_not(tmp_path, mode):
+    plan, row, binding = sample(mode)
+    publisher["validate_case"](plan)
+    actual = publisher["recorded_step"](plan["steps"][0], row, binding, tmp_path, plan, require_origin=True)
+    assert actual["dispatch_count"] == 1
+    assert actual["interface_result"]["actual"] is True
+    if mode == "priorRefusal":
+        assert actual["status"] == "passed"
+        assert actual["page_result"]["actual"] == "T-02 已受理"
+        assert actual["write_result"]["acceptance"] == "accepted"
+    else:
+        assert actual["status"] == "unknown"
+        assert actual["page_result"]["actual"] == "T-02 已拒绝"
+        assert actual["write_result"]["acceptance"] == "conflict"
+        assert actual["write_state"] == "write_outcome_unknown"
+
+
 def test_receipt_only_requires_authority_and_matching_identity(tmp_path):
     plan, row, binding = sample("accepted")
     step = plan["steps"][0]

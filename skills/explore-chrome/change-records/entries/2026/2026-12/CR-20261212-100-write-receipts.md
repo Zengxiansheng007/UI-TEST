@@ -61,3 +61,7 @@ Refs: UI-TEST #94, #100.
 ## Non-boolean receipt review
 
 At e39a21c a string, number or null for accepted stopped publication after one dispatch. Preserve the original scalar and mark the interface insufficient. The controlled submit to recorded_step checks include all three values and the boolean controls. All 12 publication tests passed. See #100 green-nonboolean.log. No browser action or retry is needed.
+
+## Fresh refusal and late UI timeout
+
+Baseline 07dc770 could lose a new, explicitly identified refusal on a subsequent read timeout. Treat the exact approved refusal as terminal evidence only after a change from baseline. Preserve its mismatch with the expected state while the passive response window finishes. Both receipt policies now report a conflict on contradictory acceptance. An unchanged old refusal continues waiting. See #100 red-refusal.log, green-refusal.log and green-refusal-node.log. The original live trace remains untouched. No browser actions in this repair.

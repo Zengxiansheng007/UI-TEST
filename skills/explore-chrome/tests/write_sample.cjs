@@ -10,13 +10,18 @@ const accepted = {id:'T-02',accepted:true};
 const refused = {id:'T-02',accepted:false};
 
 async function submit({body=accepted, feedback, before='', ready=true, calls=1,
-                       level='accepted', allow=true, tool, http=200, repeats=1, expected}={}) {
+                       level='accepted', allow=true, tool, http=200, repeats=1, expected, later}={}) {
   const page = new EventEmitter();
   const context = {pages:()=>[page],newCDPSession:async()=>({
     send:async()=>({targetInfo:{type:'page',url:origin+'/',targetId:'actual'}}),detach:async()=>{},
   })};
   let text=before;
-  const field = {count:async()=>1,isVisible:async()=>ready,and:()=>field,innerText:async()=>text};
+  const field = {count:async()=>1,isVisible:async()=>ready,and:()=>field,innerText:async()=>{
+    const reading=text;
+    if (actions && later!==undefined) text=later;
+    if (reading===null) throw new Error('last read timed out');
+    return reading;
+  }};
   Object.assign(page,{url:()=>origin+'/',context:()=>context,isClosed:()=>false,getByRole:()=>({}),
     evaluate:async()=>({url:page.url(),timeOrigin:10}),mainFrame:()=>page,locator:()=>field});
   const bound = await bindChromePage({contexts:()=>[context]}, {pageId:3,url:page.url(),timeOrigin:10},observeStep);
@@ -56,6 +61,9 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
 module.exports = {submit,accepted,refused};
 if (require.main===module) {
   const samples={accepted:{},refused:{level:'rejected',body:refused},denied:{body:refused},
+    lostRefusal:{before:'待提交',feedback:'T-02 已拒绝',later:null},
+    lostStrict:{before:'待提交',feedback:'T-02 已拒绝',later:null,allow:false},
+    priorRefusal:{before:'T-02 已拒绝',feedback:'T-02 已拒绝',later:'T-02 已受理',allow:false},
     stringFlag:{body:{id:'T-02',accepted:'true'}},numericFlag:{body:{id:'T-02',accepted:1}},
     nullFlag:{body:{id:'T-02',accepted:null}},
     contradiction:{feedback:'T-02 已拒绝'},missing:{body:null},blocked:{ready:false,calls:0},
