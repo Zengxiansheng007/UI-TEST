@@ -115,3 +115,48 @@ def test_real_preparation_and_publication(entry, synthetic, tmp_path, monkeypatc
     assert records["steps"][0]["subactions"] == receipt["steps"][0]["subactions"]
     assert records["steps"][1]["confirmation"]["confirm_count"] == 0
     assert Path(delivered["report_html"]).is_file()
+
+
+def test_review_single_write(tmp_path):
+    """Publish controlled browser observations via the real stage CLI."""
+    import sys
+    destination = tmp_path / "simulated.json"
+    subprocess.run(["node", "--test", "--test-name-pattern=query then send", str(ROOT / "tests/step_actions.test.cjs")],
+                   check=True, env={**os.environ, "TEST_FEEDBACK_EXPORT": str(destination)})
+    plan, receipt = json.loads(destination.read_bytes())
+    PUBLISH["validate_case"](plan)
+    case = PUBLISH["build_case"](tmp_path, plan, receipt, plan["run_id"], require_origin=True)
+    assert case["steps"][1]["action_count"] == 1
+    assert case["steps"][2]["prior_write"]["acceptance"] == "accepted"
+    for change in [
+        lambda rows: rows[1].update(claim=""),
+        lambda rows: rows[2].update(prior_receipt_ref="wrong"),
+        lambda rows: rows[2]["prior_write"].update(delivered="verified"),
+        lambda rows: rows[1]["source"].update(values=["M-8", "月报", "可用"]),
+    ]:
+        bad = deepcopy(receipt)
+        change(bad["steps"])
+        with pytest.raises(ValueError, match="E_CHROME_STEP"):
+            PUBLISH["build_case"](tmp_path, plan, bad, plan["run_id"], require_origin=True)
+    for index, extras in [(1, {"from_step":"other"}), (1, {"max_actions":2}), (2, {"action":"click"})]:
+        changed = deepcopy(plan)
+        changed["steps"][index].update(extras)
+        with pytest.raises(ValueError, match="E_CHROME_PLAN"):
+            PUBLISH["validate_case"](changed)
+    plan.update(start_module="月报", topic="离线受控样本")
+    source = tmp_path / "plan.json"
+    source.write_text(json.dumps(plan), "utf8")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    cli = [sys.executable, "-B", str(ROOT / "scripts/publish.py"), "--project", str(tmp_path),
+           "--suite", str(ROOT.parent / "ui-test")]
+    subprocess.run(cli + ["prepare", str(source), "--approved-sha256", digest], check=True)
+    receipt.update(run_id=plan["run_id"], plan_sha256=digest, started_at="2026-12-12T09:00:00Z",
+                   ended_at="2026-12-12T09:00:04Z")
+    path = tmp_path / "receipt.json"
+    path.write_text(json.dumps(receipt), "utf8")
+    delivery = json.loads(subprocess.check_output(cli + ["publish", str(path)]))
+    html = Path(delivery["report_html"]).read_text("utf8")
+    for label in ("创建回读", "月报", "派发 1 次", "只读反馈", "送达未知", "已受理", "step-evidence.json",
+                  "find", "feedback", "send", "同页核验", "未获授权", "同对象回执", "M-7 · 已受理",
+                  "行内操作", "发布", "本轮步骤证据"):
+        assert label in html, label

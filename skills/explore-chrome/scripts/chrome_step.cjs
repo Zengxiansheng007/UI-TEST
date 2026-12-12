@@ -1,6 +1,7 @@
 const {resolveVisual} = require('./visual_target.cjs');
 const {resolveButton} = require('./row_target.cjs');
 const {resolve} = require('node:path');
+const {isDeepStrictEqual:equal} = require('node:util');
 const {assessWrite,validWrite} = require('./write_result.cjs');
 const {writeFile} = require('node:fs/promises');
 
@@ -114,7 +115,29 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
   }
 
   if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
-  if (isCompound(step)) {
+  const linkedWrite = step.from_step !== undefined && !!write;
+  const feedback = step.from_step !== undefined && step.action==='read';
+  if (linkedWrite || feedback) {
+    const previous = context?.previous;
+    if (!previous || previous.step.step_id!==step.from_step || previous.row.status!=='passed')
+      return stop('blocked','未能核实同一用例尝试的前序步骤');
+    row.source = previous.row.source;
+    if (linkedWrite) {
+      if (!equal(previous.step.target.result,step.target) || step.max_actions!==1 ||
+          step.risk_level!=='r2-ui-write-test' || !equal(step.allowed_actions,['click']) ||
+          !row.source?.values?.some((value,index)=>value===step.verify.response.object.value &&
+            row.source.fields[index].expected===undefined))
+        return stop('blocked','授权动作或回执对象与本次查询结果不符');
+    } else {
+      const prior = previous.row.readback?.write_result;
+      if (!prior || !row.source || step.risk_level!=='r0-read-only' ||
+          step.target.strategy!=='snapshot' || !equal(Object.keys(step.verify),['visible']) ||
+          previous.step.verify.visible?.selector!==step.verify.visible.selector)
+        return stop('blocked','未能将反馈对应到前序写入和同页提示');
+      row.prior_write=prior;
+      row.prior_receipt_ref=previous.row.action_receipt_ref;
+    }
+  } else if (isCompound(step)) {
     await runActions({step,bound,call,capabilities,context,row,findTarget,lines:text=>scopedLines(text)});
     if (row.status!=='passed') return stop(row.status,row.reason);
     return complete();
@@ -150,6 +173,16 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
     } else if (['row','unique'].includes(step.target.strategy)) {
       if (step.action !== 'click' || (step.max_actions ?? 1) !== 1 || bound.frame)
         return stop('blocked','仅支持当前主文档内获准的一次按钮操作');
+      if (linkedWrite) {
+        const current = await bound.actionCandidates(step.target);
+        if (!equal(current.source,row.source.values)) return stop('blocked','查询后前序身份变化，未派发');
+        try {
+          const before=await capture('before');
+          row.pre_submit={image:before.image,image_receipt_ref:before.receipt};
+        } catch (error) {
+          row.pre_submit={image_missing_reason:missingImageReason(error)};
+        }
+      }
       row.target_evidence = {target:step.target,attempts:[]};
       const result = await resolveButton({bound,step,call,evidence:row.target_evidence,
         arm:async()=>{ armed = await bound.begin(step.verify); },
@@ -159,6 +192,8 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
       row.locator = result.locator;
       if (write && step.target.strategy==='row' && !row.locator.identity.includes(step.verify.response.object.value))
         return stop('blocked','待核对的回执对象与本次目标行身份不符');
+      if (linkedWrite && !equal(row.locator.identity,row.source.values))
+        return stop('blocked','派发前任务身份已变化，未派发');
       args.uid = result.locator.uid;
     } else if (visual) {
       const before = row.before_readback;
@@ -199,6 +234,13 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
   }
 
   if (step.action !== 'read') {
+    if (linkedWrite) {
+      try {
+        row.claim=await context.reserve(step,action,row.source.values);
+      } catch (error) {
+        return stop('blocked',error.code==='EEXIST'?'本授权已预留或使用过该动作，禁止重提':'无法保留本次写入次数');
+      }
+    }
     row.action_tool = action;
     try {
       if (write) row.dispatch_count = 1;

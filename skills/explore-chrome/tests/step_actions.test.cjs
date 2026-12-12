@@ -128,3 +128,67 @@ test('incorrect input, stale results and wrong or lost dialog never cause anothe
     assert.equal(calls.filter(([,args])=>args.uid==='4').length,sent?1:0);
   }
 });
+
+const send = {...open,step_id:'send',intent:'立即发布',expected_result:'只核实受理',
+  allowed_actions:['click'],verify:{
+    write:{level:'accepted',allow_receipt_only:true},
+    visible:{selector:'#notice',text:'M-7 已受理',require_change:true},
+    response:{origin:'http://127.0.0.1:8442',pathname:'/accept',method:'POST',
+      object:{source:'json',key:'id',value:'M-7'},business:{key:'accepted',value:true}}}};
+const read = {step_id:'feedback',action:'read',intent:'只读反馈',expected_result:'记录反馈',
+  from_step:'send',risk_level:'r0-read-only',target:{strategy:'snapshot',selector:'h1',role:'heading',name:'发布列表'},
+  verify:{visible:{selector:'#notice',text:'M-7 已受理'}}};
+
+test('query then send once, retain receipt and read feedback with no new write',async t=>{
+  const {reserve,calls}=await fixture(t);
+  const opts=await reserve('feedback',[query,send,read]);
+  const call=opts.call;
+  opts.call=async(...args)=>{
+    const result=await call(...args);
+    if(args[0]==='take_snapshot') result.text+='\nuid=5 heading "发布列表"';
+    return result;
+  };
+  opts.bound.assertTarget=async()=>true;
+  opts.bound.begin=async spec=>({
+    cancel:async()=>{},
+    finish:async()=>({verification_actor:'playwright',binding:opts.bound.binding,status:'passed',actual_result:'已回读',
+      page_result:{selector:'#notice',status:'passed',actual:'M-7 已受理',baseline:{state:'visible',actual:'待处理'}},
+      ...(spec.write && {interface_result:{...spec.response,status:'passed',matches:1,field:'accepted',
+        actual:true,http_status:200,response_object:'M-7'}})})
+  });
+  const result=await runChromeCase(opts);
+  assert.deepEqual(result.steps.map(r=>r.status),['passed','passed','passed'],result.reason);
+  assert.equal(result.steps[1].dispatch_count,1);
+  assert.equal(result.steps[2].action_tool,'take_snapshot');
+  assert.equal(result.steps[2].prior_write.acceptance,'accepted');
+  assert.equal(result.steps[2].prior_write.delivered,'unknown');
+  assert.equal(calls.filter(([,args])=>args.uid==='4').length,1);
+  if(process.env.TEST_FEEDBACK_EXPORT){
+    const plan=JSON.parse(await fs.readFile(path.join(opts.output,'chrome-plan.json'),'utf8'));
+    await fs.writeFile(process.env.TEST_FEEDBACK_EXPORT,JSON.stringify([plan,result]),{flag:'wx'});
+  }
+});
+
+test('linked write requires the same object, stops on unknown, and cannot run outside its case',async t=>{
+  for (const variant of ['wrong','lost','ad hoc','changed']) {
+    const {reserve,calls,state}=await fixture(t);
+    const step=structuredClone(send);
+    if (variant==='wrong') step.verify.response.object.value='M-8';
+    const opts=await reserve('guard',[query,step,read]);
+    const call=opts.call;
+    opts.call=async(...args)=>{
+      const result=await call(...args);
+      if (args[1].uid==='4') throw Error('receipt unavailable');
+      return result;
+    };
+    opts.bound.begin=async()=>{
+      if (variant==='changed') state.source=['M-8','月报','可用'];
+      return {cancel:async()=>{},finish:async()=>{throw Error('independent result unavailable');}};
+    };
+    const actual=variant==='ad hoc'?await runChromeStep({...opts,step}):(await runChromeCase(opts)).steps.at(-1);
+    assert.equal(actual.step_id,'send');
+    assert.equal(actual.status,variant==='lost'?'unknown':'blocked');
+    assert.equal(actual.dispatch_count,variant==='lost'?1:0);
+    assert.equal(calls.filter(([,args])=>args.uid==='4').length,actual.dispatch_count);
+  }
+});

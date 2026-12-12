@@ -105,6 +105,28 @@ def compound_step(step):
             or "allowed_actions" in step or "dialog" in step["verify"])
 
 
+def linked_result(step):
+    return "from_step" in step and ("write" in step["verify"] or step["action"] == "read")
+
+
+def valid_link(step, previous):
+    """Also subject to the ordinary write, visible and target validators below."""
+    if not previous or step["from_step"] != previous["step_id"] or "value" in step:
+        return False
+    target = step.get("target") or {}
+    verify = step["verify"]
+    if step["action"] == "read":
+        return (step.get("risk_level") == "r0-read-only" and "allowed_actions" not in step
+                and "max_actions" not in step and target.get("strategy") == "snapshot"
+                and set(verify) == {"visible"} and "write" in previous["verify"]
+                and "from_step" in previous and previous["verify"].get("visible", {}).get("selector")
+                == verify["visible"].get("selector"))
+    return (step.get("risk_level") == "r2-ui-write-test" and step.get("max_actions") == 1
+            and step.get("allowed_actions") == ["click"] and set(verify) <= {"visible", "response", "write"}
+            and previous.get("target", {}).get("strategy") == "query"
+            and previous["target"]["result"] == target)
+
+
 def valid_compound(step, previous):
     target = step.get("target")
     query = target.get("strategy") == "query"
@@ -258,7 +280,10 @@ def validate_case(plan):
         if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog", "write"} or
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
-        if "query" in verify or "dialog" in verify or "from_step" in step or "allowed_actions" in step or isinstance(step.get("target"), dict) and compound_step(step):
+        if linked_result(step):
+            if not isinstance(step.get("target"), dict) or not valid_link(step, steps[len(ids)-2] if len(ids)>1 else None):
+                raise ValueError("E_CHROME_PLAN_ACTIONS: " + step_id)
+        elif "query" in verify or "dialog" in verify or "from_step" in step or "allowed_actions" in step or isinstance(step.get("target"), dict) and compound_step(step):
             if not isinstance(step.get("target"), dict) or not valid_compound(step, steps[len(ids)-2] if len(ids)>1 else None):
                 raise ValueError("E_CHROME_PLAN_ACTIONS: " + step_id)
             continue
@@ -728,11 +753,39 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
         verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
                              "control_result", "page_result", "interface_result", "frame", "document",
                              "timing") if key in readback})
-    if compound_step(plan_step):
+    if linked_result(plan_step):
+        verification.update(from_step=plan_step["from_step"], source=row.get("source"))
+        if action == "read":
+            verification.update(prior_write=row.get("prior_write"), prior_receipt_ref=row.get("prior_receipt_ref"),
+                                dispatch_count=0)
+        else:
+            if actor and (not re.fullmatch("[0-9a-f]{64}", str(row.get("claim")))
+                          or row["source"]["values"] != locator["identity"]
+                          or not any(value == plan_step["verify"]["response"]["object"]["value"]
+                                     and "expected" not in field
+                                     for field, value in zip(target["fields"], locator["identity"]))):
+                raise ValueError("E_CHROME_STEP_DISPATCH")
+            verification.update(claim=row.get("claim"), allowed_actions=plan_step["allowed_actions"],
+                                max_actions=plan_step["max_actions"])
+            before = row.get("pre_submit")
+            if before:
+                if before.get("image") and (not plan_step.get("capture_viewport")
+                        or not text(before.get("image_receipt_ref")) or before["image"] == row.get("image")):
+                    raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+                images.extend(image_evidence(output, case, step_id, before, point="pre_submit", role="key"))
+                images[-1]["caption"] = "提交前 · " + plan_step["intent"]
+            elif actor:
+                raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+    elif compound_step(plan_step):
         verification.update(validate_actions(plan_step, row, binding))
     failure = status != "passed"
-    images.extend(image_evidence(output, case, step_id, row, point="failure" if failure else "after",
-                                 role="key" if failure else "normal"))
+    point = "failure" if failure else "after"
+    if not failure and linked_result(plan_step):
+        point = "receipt" if action == "click" else "after"
+    images.extend(image_evidence(output, case, step_id, row, point=point,
+                                 role="key" if failure or point == "receipt" else "normal"))
+    if point == "receipt":
+        images[-1]["caption"] = "写入回读 · " + plan_step["intent"]
     observation_method = "take_screenshot" if strategy == "viewport" else "take_snapshot"
     return dict(step_id=step_id, action=plan_step["intent"], expected_result=plan_step["expected_result"],
                 phase="control", status=status, reason=row.get("reason"), action_actor="chrome-devtools-mcp" if actor else None,
@@ -757,6 +810,12 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
     if plan.get("stopped_before") in {step["step_id"] for step in rows}:
         raise ValueError("E_CHROME_PLAN_STOP")
     for idx, (approved, row) in enumerate(zip(planned, rows)):
+        if linked_result(approved) and approved["action"] == "read":
+            prior = rows[idx-1]
+            if (not idx or row.get("prior_receipt_ref") != prior.get("action_receipt_ref")
+                    or row.get("prior_write") != (prior.get("readback") or {}).get("write_result")
+                    or row.get("dispatch_count", 0) != 0):
+                raise ValueError("E_CHROME_STEP_WRITE")
         if (approved.get("from_step") and row.get("action_tool") and
                 (not idx or row.get("source") != rows[idx-1].get("source"))):
             raise ValueError("E_CHROME_STEP_ACTIONS: " + approved["step_id"])

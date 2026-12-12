@@ -6,6 +6,8 @@ Track report reader behavior and its executable verification.
 
 ## Outline
 
+- [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
@@ -74,3 +76,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: Each stage retains one body, identity and evidence set.
 - Validation: See the shared-report regression and offline receipts.
 - Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+### CR-20261212-113 - Linked feedback
+
+- Section changed: scripts-and-validation
+- Before: Linked actions assumed a dialog and reports omitted the query source.
+- After: Present step identity, child observations, row comparisons and distinct business conclusions in the Chrome report.
+- Why: UI-TEST #113, C21 and R02.
+- Impact: Keep the original click allowance and one report per stage.
+- Validation: See controlled CLI and script checks in the ticket evidence.
+- Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)

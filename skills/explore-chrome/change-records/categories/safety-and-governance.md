@@ -6,6 +6,8 @@ Track safety and governance changes in `explore-chrome`.
 
 ## Outline
 
+- [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
 
 - 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
@@ -132,3 +134,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: New P1 requests and review handoffs.
 - Validation: tests/p1_approval.test.cjs, see ticket receipt.
 - Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+### CR-20261212-113 - Linked feedback
+
+- Section changed: safety-and-governance
+- Before: Linked actions assumed a dialog and reports omitted the query source.
+- After: Bind a single write to the current query and record later read-only feedback independently.
+- Why: UI-TEST #113, C21 and R02.
+- Impact: Keep the original click allowance and one report per stage.
+- Validation: See controlled CLI and script checks in the ticket evidence.
+- Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
