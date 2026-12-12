@@ -6,6 +6,8 @@ Changes affecting references-and-assets.
 
 ## Outline
 
+- [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
 - CR-20261207-104 · Web exploration routing
 
 - [CR-20261127-076 · Formal write budget](../entries/2026/2026-11/CR-20261127-076-formal-budget.md)
@@ -175,3 +177,13 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 ### CR-20261127-076 · Scoped formal write permits
 
 The approved node and phase limit restricts protected writes before the click. See the [change and controlled regression evidence](../entries/2026/2026-11/CR-20261127-076-formal-budget.md).
+
+### CR-20261212-408 - 受阻保留与独立换窗
+
+- Section changed: references-and-assets
+- Before: 主入口只核对单例，未关联受阻现场。
+- After: 说明原 Packet 清单、登录核验与同批交付。
+- Why: #114 T08 需要逐例保留原授权并允许独立接续。
+- Impact: 保留默认路线和正式阶段停点。
+- Validation: 逐例清单、受限宿主及本机合成页验证见明细。
+- Detail record: [受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)

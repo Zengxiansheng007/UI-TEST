@@ -8,6 +8,8 @@
 
 ## Outline
 
+- [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
@@ -116,3 +118,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: Each stage retains one body, identity and evidence set.
 - Validation: See the shared-report regression and offline receipts.
 - Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+### CR-20261212-408 - 受阻保留与独立换窗
+
+- Section changed: downstream-and-handoff
+- Before: 主入口只核对单例，未关联受阻现场。
+- After: 向已选 Chrome 执行者传入保留的原计划，每次只运行一例。
+- Why: #114 T08 需要逐例保留原授权并允许独立接续。
+- Impact: 保留默认路线和正式阶段停点。
+- Validation: 逐例清单、受限宿主及本机合成页验证见明细。
+- Detail record: [受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)

@@ -1,0 +1,82 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {mkdtemp, writeFile, readFile} = require('node:fs/promises');
+const {tmpdir} = require('node:os');
+const {join,resolve} = require('node:path');
+const {createHash} = require('node:crypto');
+const {runChromeBatch} = require('../scripts/chrome_batch.cjs');
+const sha = b => createHash('sha256').update(b).digest('hex');
+
+async function fixture() {
+  const output = await mkdtemp(join(tmpdir(),'chrome-batch-'));
+  const session_guard = {selector:'#user',text:'test'};
+  const approval_ref = 'one', run_id = 'controlled', target_url = 'http://127.0.0.1/fixture';
+  const step = {step_id:'query',action:'click',intent:'提交',target:{strategy:'snapshot',role:'button',name:'送审',selector:'button'},
+    verify:{visible:{selector:'#state',text:'已送审'}}};
+  const cases = ['A','B','C'].map(id => ({case_id:id,packet_id:id,branch_id:'main',attempt_ref:'try1',case_version:'v1',
+    session_guard,steps:[step],target_url,approval_ref,depends_on:id==='B'?['A']:[]}));
+  const plan = JSON.stringify({cases,run_id,approval_ref});
+  const packet = join(output,'packet.json');
+  const packets = JSON.stringify(cases.map(c=>({...c,packet:{packet_id:c.packet_id}})));
+  const handoff = {output,packet,child_skill:resolve(__dirname,'../../explore-chrome'),
+    observation_skill:resolve(__dirname,'../../explore'),packet_sha256:sha(packets),plan_sha256:sha(plan),approval_ref,run_id};
+  await writeFile(packet,packets);
+  await writeFile(join(output,'chrome-plan.json'),plan);
+  await writeFile(join(output,'.chrome-plan-approval.json'),JSON.stringify(handoff));
+  return handoff;
+}
+
+test('same-window tab cannot continue a stopped case or dispatch any action',async () => {
+  const handoff=await fixture();
+  const url='http://127.0.0.1/fixture';
+  const identity={url,timeOrigin:10};
+  const calls=[], pages=[];
+  const page=(targetId,address)=>({
+    context:()=>context,targetId,url:()=>address,isClosed:()=>false,
+    evaluate:async()=>identity,
+    getByRole:()=>({}),
+    locator:selector=>{
+      const loc={count:async()=>selector==='#user'?1:2,isVisible:async()=>true,
+        innerText:async()=>'test',and:()=>loc,nth:()=>loc};
+      return loc;
+    }
+  });
+  const context={
+    pages:()=>pages,browser:()=>browser,
+    newCDPSession:async p=>({detach:async()=>{},send:async()=>({targetInfo:{
+      targetId:p.targetId,browserContextId:'ctx',type:'page',url:p.url()}})}),
+    waitForEvent:async(_,options)=>{
+      assert.ok(await options.predicate(pages.at(-1)));
+      return pages.at(-1);
+    }
+  };
+  const browser={contexts:()=>[context],newBrowserCDPSession:async()=>({detach:async()=>{},
+    send:async(method,params)=>{
+      if(method==='Browser.getWindowForTarget') return {windowId:41};
+      if(method==='Target.createTarget'){
+        assert.equal(params.url,'about:blank');assert.equal(params.newWindow,true);
+        pages.push(page('tab','about:blank'));
+        return {targetId:'tab'};
+      }
+      assert.equal(method,'Target.closeTarget');
+      assert.equal(params.targetId,'tab');
+      pages.pop();
+    }})};
+  const call=async(name,args)=>{
+    calls.push(name);
+    if(name==='new_page')pages.push(page('first',url));
+    return {ref:'m'+calls.length,text:name==='evaluate_script'?JSON.stringify(identity):'1: 合成页 ('+url+') [selected]'};
+  };
+  const options={handoff,browser,call,tools:['click','take_snapshot']};
+  const result=await runChromeBatch(options);
+  const [a,b,c]=result.cases;
+  assert.equal(a.steps[0].candidates.length,2);
+  assert.equal(b.steps.length,0);assert.match(b.reason,/依赖.*A/);
+  assert.equal(c.steps.length,0);assert.match(c.reason,/独立.*窗口/);
+  assert.deepEqual(pages.map(p=>p.targetId),['first']);
+  assert.equal(calls.includes('navigate_page')||calls.includes('click'),false);
+  const count=calls.length;
+  await assert.rejects(runChromeBatch(options),{code:'EEXIST'});
+  assert.equal(calls.length,count);
+});
