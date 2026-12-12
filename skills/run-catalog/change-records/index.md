@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-413 · 按项目、模块与待审状态查回本批](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
 - [CR-20261212-102 · 多例计划登记与缺证定位](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 查询沿用证据核查，损坏的受阻记录必须列为缺证。
 
 - [CR-20261212-109 · Catalog lookup and replay](entries/2026/2026-12/CR-20261212-109-catalog-replay.md)
@@ -11,6 +13,8 @@
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
 ## Category Index
+
+- [safety-and-governance](categories/safety-and-governance.md)
 
 - [downstream-and-handoff](categories/downstream-and-handoff.md)
 

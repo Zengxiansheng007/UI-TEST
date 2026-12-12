@@ -127,12 +127,18 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
         view = suite.load_package("review").review_anomalies(source)
         if view.get("sync_required"):
             raise ValueError("E_REVIEW_SYNC_REQUIRED")
+        if view["history"]:
+            from ui_test_core.strict_json import load_strict_json
+            # A retry must preserve the verified same-batch registration in both outputs.
+            view["registration"] = load_strict_json(output / "stage.json")["anomaly_review"]
         project_review(cases, view)
     delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"),
                                     anomaly_review=view)
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 
+        if view and view.get("registration"):
+            delivery["anomaly_review"] = view["registration"]
         stopped = {"blocked", "not_executed", "not-executed"} if stage == "explore-chrome" else {"blocked"}
         status = "blocked" if any(case["status"] in stopped for case in cases) else "observed"
         catalog_delivery(output.parent.parent, run_id, stage, cases, delivery,

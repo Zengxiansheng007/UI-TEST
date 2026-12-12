@@ -12,6 +12,9 @@ def main():
     parser.add_argument("project", type=Path)
     for option in ("stage", "case", "branch", "attempt", "original", "date", "category", "method", "status", "version"):
         parser.add_argument("--" + option)
+    parser.add_argument("--read-only", action="store_true", default=None)
+    parser.add_argument("--review", choices=["pending", "resolved", "unavailable"])
+    parser.add_argument("--module")
     args = parser.parse_args()
     if not args.project.is_dir():
         parser.error("project directory is missing")

@@ -36,6 +36,7 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-413 | safety-and-governance | changed | 拒绝交还过期的已复核报告 | validated |
 | 2026-12-12 | CR-20261212-102 | 未启动例与核对后零派发 | fixed | 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。 | applied |
 | 2026-12-12 | CR-20261212-101 | Guarded read-only checks | changed | Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof. 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。 | applied |
 
@@ -241,3 +242,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: explore-chrome 只读原件，保持身份和逐项批准范围。
 - Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
 - Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
+### CR-20261213-413 - 拒绝交还过期的已复核报告
+
+- Section changed: safety-and-governance
+- Before: 项目查询缺少异常复核版本，重发或登记中断可能留下旧统计。
+- After: 从已有交付快速返回前核对本批答复与登记，发现未同步时指明缺口。
+- Why: UI-TEST #114 T13，N11、N12、N14、N17。
+- Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
+- Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
+- Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
