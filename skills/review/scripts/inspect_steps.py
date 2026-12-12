@@ -12,10 +12,16 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--run-root", type=Path, help="directory containing relative V5 evidence references")
     parser.add_argument("--original", type=Path, help="original observations or V5 when reviewing an index")
+    parser.add_argument("--anomalies", action="store_true", help="read pending Chrome occurrences")
     args = parser.parse_args()
+    if args.anomalies and (args.original or args.run_root):
+        parser.error("--anomalies takes a single Chrome batch or report")
     try:
         capability = selected_suite().load_package("review")
-        result = capability.review_file(args.source, run_root=args.run_root, original=args.original)
+        if args.anomalies:
+            result = capability.review_anomalies(args.source)
+        else:
+            result = capability.review_file(args.source, run_root=args.run_root, original=args.original)
     except FileNotFoundError:
         parser.exit(2, "E_STEP_FILE_MISSING\n")
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
