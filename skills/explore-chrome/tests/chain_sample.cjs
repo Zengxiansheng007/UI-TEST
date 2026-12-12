@@ -24,6 +24,10 @@ async function sample(mode='valid'){
   try {
     await fs.mkdir(output);
     const steps=names.map(step);
+    if(mode.startsWith('single-')){
+      steps.length=1;
+      delete steps[0].write_guard;
+    }
     const plan={run_id:'run',case_id:'case',branch_id:'primary',attempt_ref:'1',approval_ref:'current',
       target_url:binding.url,steps,...(mode==='stop'&&{stopped_before:'w1'})};
     if (['mixed','ordinary','unsafeRead','unguardedWrite'].includes(mode)) {
@@ -42,6 +46,12 @@ async function sample(mode='valid'){
     if(mode.startsWith('row')){
       steps[2].target={strategy:'row',role:'button',name:'发送',source:'本次审核',scope:'已审核',
         fields:[{column:'编号',expected:mode==='row-other'?'T-01':id},{column:'主题'},{column:'状态',expected:'已审核'}]};
+    }
+    if(mode.startsWith('single-batch')){
+      const prior={...plan,packet_id:'before',case_id:'first',depends_on:[],steps:[{step_id:'check',action:'read'}]};
+      const later={...plan,packet_id:'later',depends_on:['before']};
+      plan.cases=[prior,later];
+      delete plan.steps;
     }
     const raw=JSON.stringify(plan);
     const plan_sha256=createHash('sha256').update(raw).digest('hex');
@@ -103,10 +113,38 @@ async function sample(mode='valid'){
       clicks.push(names[index]);
       values['#state']=mode==='cached'?'草稿':stages[index+1];
       values['#records'+index]=mode==='double'?id+'\n'+id:mode==='other'?'T-03':id;
+      if(mode.startsWith('single-'))throw Error('lost');
       return {ref:'act'+index};
     }
     const options={output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
+    if(mode.startsWith('single-batch')){
+      options.caseIndex=2;
+      if(mode.endsWith('-ready')){
+        const {case_id,attempt_ref,branch_id,packet_id}=plan.cases[0];
+        const identity={case_id,attempt_ref,branch_id};
+        await fs.writeFile(path.join(output,'.batch-start.json'),JSON.stringify({run_id:plan.run_id,plan_sha256}));
+        const at='2026-12-13T10:00:00Z';
+        const proof={...identity,packet_id,login_verified:true,login_retained:true,current:{...binding,windowId:1},
+          started_at:at,ended_at:at,actions_started_at:at,actions_ended_at:at};
+        const result={...identity,binding,steps:[{step_id:'check',status:'passed',action_receipt_ref:'snap',
+          readback:{binding,verification_actor:'playwright'}}]};
+        await fs.writeFile(path.join(output,'transfer-1.json'),JSON.stringify({proof,result}));
+      }
+      try {
+        if(mode.startsWith('single-batch-step'))await runChromeStep({...options,step:steps[0]});
+        else await runChromeCase(options);
+      } catch(error) {return {clicks,reason:error.message};}
+      return {clicks};
+    }
+    if(mode==='single-unbound')
+      return {clicks,result:await runChromeStep({bound,step:steps[0],call,tools:options.tools})};
     const result=mode==='standalone'?await runChromeStep({...options,step:steps[0]}):await runChromeCase(options);
+    if(mode.startsWith('single-')){
+      clicks.length=0;
+      const again=mode==='single-step'?await runChromeStep({...options,step:steps[0]}):
+        (await runChromeCase(options)).steps[0];
+      return {result,again,clicks};
+    }
     if(mode==='reuse'){
       Object.assign(values,{'#state':'草稿','#records0':'无'});
       clicks.length=0;

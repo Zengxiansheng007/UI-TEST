@@ -8,7 +8,9 @@ from ui_test_core.artifact_layout import ProjectLayout
 from ui_test_core.suite import selected_suite
 
 
-SCOPE = dict(project="local", environment="sandbox", module="状态查询", version="v1")
+SCOPE = dict(project="local", project_group="local-group", product="tasks", system="query",
+             environment="sandbox", module="状态查询", function="search", checkpoint="list",
+             risk_level="r0-read-only", version="v1")
 
 
 def deliver(project, run, *, source="Q", text="加载错误", impact="侧栏刷新",
@@ -197,3 +199,20 @@ def test_an_expired_record_cannot_be_extended_at_lookup(tmp_path):
     with patch.object(module, "datetime", Later):
         result = lookup(tmp_path, "two", dict(SCOPE, valid_until=(expires + timedelta(days=1)).isoformat()))
         assert result["reasons"] == ["expired"] and not result["records"]
+
+
+def test_legacy_scope_is_preserved_but_not_combined_with_current_fields(tmp_path):
+    import hashlib
+    decide(deliver(tmp_path, "one"))
+    remember(tmp_path)
+    deliver(tmp_path, "two")
+    path, = (tmp_path / "reuse-experiences/anomalies").glob("*.json")
+    entry = json.loads(path.read_bytes())
+    entry.pop("sha256")
+    entry["scope"] = {k: SCOPE[k] for k in ("project", "environment", "module", "version")}
+    entry["sha256"] = hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()
+    path.write_bytes(json.dumps(entry).encode())
+    before = path.read_bytes()
+    result = lookup(tmp_path, "two")
+    assert not result["records"] and "incomplete-scope" in result["reasons"]
+    assert path.read_bytes() == before

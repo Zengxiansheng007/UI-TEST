@@ -125,3 +125,15 @@ def test_only_the_same_verified_status_node_is_expected(tmp_path, variant, verdi
     case, = batch["cases"]
     assert [f["status"] for f in case["steps"][0]["findings"]] == verdicts
     assert case["final_passed"] == (variant == "success")
+
+
+@pytest.mark.parametrize("source,expected", [("origin", "pending"), (None, "failed")])
+def test_missing_event_source_does_not_prove_a_scoped_violation(tmp_path, source, expected):
+    plan, receipt = sample("strict")
+    if not source:
+        plan["steps"][0]["feedback"].pop("source")
+    for event in receipt["steps"][0]["feedback"]["events"]:
+        event["source"] = None
+    case, = chrome["build_batch"](tmp_path, plan, "approved", receipt)["cases"]
+    item, = case["steps"][0]["findings"]
+    assert item["status"] == expected and item["source_step_id"] is None

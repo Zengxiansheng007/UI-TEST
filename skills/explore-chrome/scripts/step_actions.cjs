@@ -11,9 +11,38 @@ const sha = bytes=>createHash('sha256').update(bytes).digest('hex');
 const isCompound = step=>step.target?.strategy==='query' || step.from_step!==undefined ||
   step.verify?.dialog!==undefined || step.allowed_actions!==undefined;
 
+// A direct case call cannot spend a dependent write before its handoff.
+// Use the same retained serial records as the batch publisher.
+async function checkDependencies(output,plan,index,plan_sha256) {
+  const load=async file=>{
+    try {return JSON.parse(await readFile(join(output,file)));} catch {return null;}
+  };
+  const invalid=()=>{throw Error('E_CHROME_CASE_DEPENDENCY');};
+  const start=await load('.batch-start.json');
+  if (!equal(start,{run_id:plan.run_id,plan_sha256})) invalid();
+  const ready=new Set();
+  for (const [i,item] of plan.cases.slice(0,index-1).entries()) {
+    const {proof,result}=await load('transfer-'+(i+1)+'.json') ?? {};
+    if (!proof || !result || proof.packet_id!==item.packet_id ||
+        ['case_id','attempt_ref','branch_id'].some(k=>proof[k]!==item[k] || result[k]!==item[k]))
+      invalid();
+    const stamps=['started_at','actions_started_at','actions_ended_at','ended_at'].map(k=>Date.parse(proof[k]));
+    if (result.reason || proof.login_verified!==true || proof.login_retained!==true || proof.session_invalid ||
+        !Number.isInteger(proof.current?.windowId) || !equal({...result.binding,windowId:proof.current.windowId},proof.current) ||
+        stamps.some((at,n)=>!Number.isFinite(at) || n && at<stamps[n-1]) ||
+        !item.depends_on.every(id=>ready.has(id)) || result.steps?.length!==item.steps.length) continue;
+    if (result.steps.every((row,n)=>row.step_id===item.steps[n].step_id && row.action_receipt_ref &&
+        equal(row.readback?.binding,result.binding) && row.readback?.verification_actor==='playwright' &&
+        (row.status==='passed' || row.status==='failed' && item.steps[n].display_only && row.guard_after) &&
+        (!item.steps[n].write_guard || row.guard_after && !reason(row.guard_after))))
+      ready.add(item.packet_id);
+  }
+  if (!plan.cases[index-1].depends_on.every(id=>ready.has(id))) invalid();
+}
+
 // Load the reserved original for either entry. Never execute a caller's expanded
 // step list. The private per-case context is created only by this adapter.
-async function runReserved(options,execute,runGuardedReads) {
+async function runReserved(options,execute,runGuardedReads,singleStep) {
   const {output,caseIndex,plan_sha256,bound} = options;
   const raw = await readFile(join(output,'chrome-plan.json'));
   const approval = JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
@@ -23,8 +52,13 @@ async function runReserved(options,execute,runGuardedReads) {
     throw Error('E_CHROME_PLAN_APPROVAL');
   const current = plan.cases ? Number.isSafeInteger(caseIndex) && plan.cases[caseIndex-1] :
     caseIndex===undefined && plan;
-  if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url || bound.frame)
+  if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url ||
+      bound.frame && !singleStep?.verify.frame)
     throw Error('E_CHROME_PLAN_CASES');
+  if (singleStep && (plan.cases || !equal(current.steps,[singleStep]) || current.stopped_before!=null))
+    throw Error('E_CHROME_PLAN_APPROVAL');
+  if (plan.cases && current.depends_on?.length)
+    await checkDependencies(output,plan,caseIndex,plan_sha256);
   const result = {binding:bound.binding,steps:[]};
   checkPlan(current.steps);
   const context = {

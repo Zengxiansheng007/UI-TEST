@@ -162,3 +162,32 @@ test('a pure read cannot carry a response assertion for a submission',t=>{
   assert.throws(run,/read-only observation/);
   assert.equal(fs.existsSync(path.join(root,'P1评审')),false);
 });
+
+for (const batch of [true,false]) {
+  test('same-project Chrome plan reserves a write before any receipt, batch='+batch,t=>{
+    const {run,root,input,task}=scenario(t);
+    const dir=path.join(root,'运行','x1234567890123456');
+    fs.mkdirSync(dir,{recursive:true});
+    const write=structuredClone(task);
+    write.verify.response.pathname='/notify';
+    write.intent='Notify task';
+    const item={target_url:input.target_url,steps:[write]};
+    save(path.join(dir,'chrome-plan.json'),{run_id:'other',...(batch?{cases:[item]}:item)});
+    const step=input.draft.steps[1];
+    step.chrome={...step.chrome,action:'click',risk_level:'r2-ui-write-test',
+      verify:{...step.chrome.verify,response:write.verify.response,write:{level:'accepted'}}};
+    const blocked=run();
+    assert.equal(blocked.next_action,'review');
+    assert.equal(read(blocked.p1_handoff).stop.prior_run_id,'other');
+    input.run_id='different';
+    step.chrome.verify.response.object.value='2';
+    // The object changed, even though the action wording did not.
+    step.action=write.intent;
+    assert.equal(run().next_action,'explore');
+    input.run_id='readonly';
+    step.chrome={action:'read',risk_level:'r0-read-only',verify:{visible:{selector:'#detail',text:'sent'}}};
+    delete step.requires;
+    input.draft.steps=[step];input.approved_step_ids=['detail'];
+    assert.equal(run().next_action,'explore');
+  });
+}

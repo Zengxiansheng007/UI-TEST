@@ -8,7 +8,7 @@
 
 用户明确要求以后记住该发生项的判断时，先展示本批有效的 unrelated 或 defect 答复，核准其 reply_id、项目、环境、模块、来源、现象、影响和版本或期限。request_id 引用这一次明确的记住请求，保留可查的用户原答复和范围，不能使用网页提示、模型推测或普通复核答复代替。缺项或存在歧义就先核实。
 
-scope 是已确认的对象，必填 project（项目标识）、environment、module，另需 version 或带时区的 ISO 8601 时间 valid_until，也可同时限定。版本以已核实的当批实际版本为准，没有版本依据时只能使用用户确认的有效期。期限由本机时钟核对。项目目录、实际页面地址指纹、登记模块和原件中的来源、现象、影响、建议、预期、可见结果均独立核实。资料必须已脱敏，不传凭据、账号或原始网址。
+scope 是已确认的对象，必填 project（项目标识）、project_group、product、system、module、function、checkpoint、environment、risk_level。每项单独提供非空值，登记与查询逐项核对。项目组和产品从本项目已核实的配置分别读取。旧记录缺字段时保留原件，不能推测补齐或跨范围引用。另需 version 或带时区的 ISO 8601 时间 valid_until，也可同时限定。版本以已核实的当批实际版本为准，没有版本依据时只能使用用户确认的有效期。期限由本机时钟核对。项目目录、实际页面地址指纹、登记模块和原件中的来源、现象、影响、建议、预期、可见结果均独立核实。资料必须已脱敏，不传凭据、账号或原始网址。
 
 调用 `experience.remember_anomaly(project=project, scope=scope, run_id=run_id, occurrence_id=occurrence_id, reply_id=reply_id, remember=True, request_id=request_id)`。只在该项目的 reuse-experiences/anomalies 新增带内容校验的记录。相同请求重读沿用原时间及范围。版本和期限由用户确认，程序无法独立认证用户身份或未写入原件的应用版本。登记不启用策略。
 

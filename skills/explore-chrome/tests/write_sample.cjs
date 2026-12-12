@@ -76,7 +76,20 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
     if (tool==='timeout') throw new Error('no MCP reply');
     return {ref:'click'};
   };
-  const row = await runChromeStep({bound,step,call,tools:['take_snapshot','click']});
+  const fs=require('node:fs/promises'),path=require('node:path');
+  const root=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'write-'));
+  const output=path.join(root,'run');
+  const plan={run_id:'one',approval_ref:'controlled',target_url:bound.binding.url,steps:[step]};
+  const raw=JSON.stringify(plan);
+  const plan_sha256=require('node:crypto').createHash('sha256').update(raw).digest('hex');
+  let row;
+  try {
+    await fs.mkdir(output);
+    await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
+    await fs.writeFile(path.join(output,'.chrome-plan-approval.json'),
+      JSON.stringify({run_id:plan.run_id,approval_ref:plan.approval_ref,plan_sha256}));
+    row=await runChromeStep({bound,step,call,output,plan_sha256,tools:['take_snapshot','click']});
+  } finally { await fs.rm(root,{recursive:true,force:true}); }
   assert.deepEqual(page.eventNames(),[]);
   assert.equal(actions,calls);
   return {row,step,binding:bound.binding};

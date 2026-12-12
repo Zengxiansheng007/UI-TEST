@@ -28,7 +28,8 @@ def _known(label):
 
 
 def _check_scope(scope, *, registration):
-    required = {"project", "environment", "module"}
+    required = {"project", "project_group", "product", "system", "module", "function",
+                "checkpoint", "environment", "risk_level"}
     limits = {"version", "valid_until"}
     if (not isinstance(scope, dict) or not required <= set(scope) <= required | limits
             or not all(map(_known, scope.values())) or registration and not limits.intersection(scope)):
@@ -189,7 +190,13 @@ def citations(project, scope, run_id, occurrence_id):
             if "valid_until" in previous and _time(previous["valid_until"]) <= datetime.now(timezone.utc):
                 reasons.append("expired")
                 continue
-            _check_scope(previous, registration=True)
+            try:
+                _check_scope(previous, registration=True)
+            except ValueError as error:
+                if str(error) != "incomplete-scope":
+                    raise
+                reasons.append("incomplete-scope")
+                continue
             origin = entry["source"]
             stamp = _time(entry["remembered_at"])
             if origin["run_id"] == run_id or _time(batch["started_at"]) <= stamp:

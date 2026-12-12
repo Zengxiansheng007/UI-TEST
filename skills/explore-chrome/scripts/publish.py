@@ -18,6 +18,7 @@ presentation = runpy.run_path(str(Path(__file__).with_name("presentation.py")))
 feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
 native = runpy.run_path(str(Path(__file__).with_name("native_dialog.py")))
 
+audit_transfers = runpy.run_path(str(Path(__file__).with_name("batch_transfer.py")))["audit"]
 chain = runpy.run_path(str(Path(__file__).with_name("write_chain.py")))
 technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
 findings_pass = feedback["findings_pass"]
@@ -1067,6 +1068,8 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
                 cases=[build_case(output, {**case, "approval_ref": plan.get("approval_ref")}, row,
                                   plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop)
                        for case, row in zip(cases, rows, strict=True)])
+    if "cases" in plan:
+        audit_transfers(output, batch, cases, receipt, feedback["finding"])
     refs = set()
     groups = {}
     claims = set()
@@ -1199,6 +1202,63 @@ def seal(suite, project, receipt_path):
         return reporter.deliver_observations(suite, batch, output, archived=archived is not None)
 
 
+def undispatched(suite, project, output, digest):
+    """Reconcile a previous run locally. Never seal, repair or reissue it."""
+    from ui_test_core.artifact_layout import ProjectLayout
+    from ui_test_core.stage_origin import report_path
+
+    def load(name):
+        path = output / name
+        if path.resolve(strict=True) != path:
+            raise ValueError("E_CHROME_HISTORY_PATH")
+        return json.loads(path.read_bytes())
+
+    plan = validate_plan((output / "chrome-plan.json").read_bytes(), digest)
+    run = plan["run_id"]
+    if output != ProjectLayout(project).run_dir(STAGE, run):
+        raise ValueError("E_CHROME_HISTORY_PATH")
+    receipt = load("chrome-receipt.json")
+    saved = load("observations.json")
+    approval = load(APPROVAL)
+    if (approval != dict(run_id=run, plan_sha256=digest, approval_ref=plan["approval_ref"])
+            or receipt.get("run_id") != run
+            or build_batch(output, plan, digest, receipt, require_origin=True) != saved):
+        raise ValueError("E_CHROME_HISTORY_CONFLICT")
+    stage = load("stage.json")
+    report = report_path(output, STAGE, run)
+    index = suite.load_package("evidence").build_index(output / "observations.json", allow_empty_attempts=True)
+    if (load("step-evidence.json") != index or not report.is_file()
+            or stage["report_owner"]["sha256"] != hashlib.sha256(report.read_bytes()).hexdigest()
+            or any(stage[k] != saved[k] for k in ("started_at", "ended_at"))):
+        raise ValueError("E_CHROME_HISTORY_CONFLICT")
+
+    result = []
+    for n, (case, original) in enumerate(zip(saved["cases"], case_plans(plan), strict=True)):
+        rows = case["steps"]
+        if (not rows or any(f.get("source") == "批次交接" for s in rows for f in s.get("findings", []))):
+            continue
+        registered = [a for c in stage["cases"] if c["case_id"] == case["case_id"]
+                      and c["branch_id"] == case["branch_id"] for a in c["attempts"]
+                      if a["attempt_ref"] == case["attempt_ref"]]
+        ref = (output / "observations.json").relative_to(project).as_posix()
+        if (len(registered) != 1 or registered[0]["status"] != case["status"]
+                or registered[0]["execution_ref"] != ref or registered[0]["evidence_ref"] != ref):
+            continue
+        for pos, step in enumerate(original["steps"]):
+            if "write" not in step["verify"]:
+                continue
+            if pos >= len(rows):
+                safe = case["stopped_before"] == original["steps"][len(rows)]["step_id"] and text(case.get("reason"))
+            else:
+                row = rows[pos]
+                safe = (row["status"] == "blocked" and row.get("dispatch_count") == row.get("action_count") == 0
+                        and (row.get("dispatch_outcome") == "not-dispatched" and text(row.get("action_receipt_ref"))
+                             or not row.get("action_tool") and not row.get("action_receipt_ref")))
+            if safe:
+                result.append([n, step["step_id"]])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", type=Path)
@@ -1211,6 +1271,9 @@ def main():
     finish.add_argument("receipt", type=Path)
     check = commands.add_parser("check-plan")
     check.add_argument("--approved-sha256", required=True)
+    history = commands.add_parser("check-undispatched")
+    history.add_argument("directory", type=Path)
+    history.add_argument("digest")
     args = parser.parse_args()
     try:
         if args.command == "check-plan":
@@ -1224,6 +1287,9 @@ def main():
 
         project = args.project.resolve(strict=True)
         suite = selected_suite(root)
+        if args.command == "check-undispatched":
+            print(json.dumps(undispatched(suite, project, args.directory, args.digest)))
+            return
         result = (prepare(suite, project, args.plan, args.approved_sha256) if args.command == "prepare"
                   else seal(suite, project, args.receipt))
         print(json.dumps(result, ensure_ascii=True))

@@ -261,3 +261,23 @@ for (const method of ['explore-chrome','midscene']) {
     assert.equal((await run(method,'different-name',true)).entries[0].classification,'insufficient-evidence');
   });
 }
+
+for (const method of ['explore-chrome','midscene']) {
+  test(method+' checks and carries a known case version from the selected batch member',async t=>{
+    const {dir,run,p0,archive}=sample(t);
+    const file=path.join(dir,'chrome-plan.json');
+    const selected={...read(file),case_version:'v1'};
+    save(file,{run_id:'p0',cases:[{...selected,case_id:'other',case_version:'v7'},selected]});
+    archive.plan_sha256=sha(file);
+    p0.version='v1';
+    const valid=await run(method,'same-version');
+    const [entry]=(await reviewP1(valid)).entries;
+    assert.equal(entry.p0_ref?.case_version,'v1');
+    assert.equal(entry.p0_ref.plan_sha256,archive.plan_sha256);
+    p0.version='v2';
+    assert.equal((await run(method,'other-version',true)).entries[0].reason,'case-version-mismatch');
+    delete p0.version;
+    archive.cases[0].case_version='v3';
+    assert.equal((await run(method,'conflict',true)).entries[0].reason,'case-version-mismatch');
+  });
+}

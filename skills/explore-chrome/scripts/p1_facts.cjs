@@ -241,8 +241,11 @@ function classify(step, p0, context, verifyOther) {
       reason = 'business-input-mismatch';
       continue;
     }
-    const version = row.version ?? row.binding?.version ?? 'sha256:'+plan_sha256;
-    if (p0.version !== undefined && p0.version !== version) {
+    const versions=[context.case_version,row.case_version,row.version,row.binding?.version]
+      .filter(value=>value!==undefined);
+    const version = versions.length ? versions[0] : 'sha256:'+plan_sha256;
+    if (!text(version) || versions.some(v=>v!==version) ||
+        [p0.version,p0.case_version].some(v=>v!==undefined && v!==version)) {
       reason = 'case-version-mismatch';
       continue;
     }
