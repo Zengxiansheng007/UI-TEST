@@ -121,7 +121,15 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
             from .chrome_order import add_order_evidence
             add_order_evidence(index, cases)
         publish(steps, index)
-    delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"))
+    view = None
+    if stage == "explore-chrome" and all("attempt_progress" in c for c in batch["cases"]):
+        from .review_report import project_review
+        view = suite.load_package("review").review_anomalies(source)
+        if view.get("sync_required"):
+            raise ValueError("E_REVIEW_SYNC_REQUIRED")
+        project_review(cases, view)
+    delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"),
+                                    anomaly_review=view)
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 

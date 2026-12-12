@@ -10,6 +10,10 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 按获准目标判定写入未知 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-411 | safety-and-governance | changed | 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。 | validated |
 | 2026-12-13 | CR-20261213-409 | safety-and-governance | changed | 只读核对已登记报告、项目内原件和尝试身份。来源未知单列，身份冲突停下。 | applied |
 
@@ -22,6 +26,16 @@ Record changes to safety-and-governance.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-410 - 按获准目标判定写入未知
+
+- Section changed: safety-and-governance
+- Before: 首版缺少待审与风险汇总。
+- After: 独立核实发送或送达后，不因上一层受理未核单独新增写入未知。显式未知、必验项未知及同层冲突继续阻止通过。不要据此推定其他层成功。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
 
 ### CR-20261213-411 - 按组答复并保留改判历史
 

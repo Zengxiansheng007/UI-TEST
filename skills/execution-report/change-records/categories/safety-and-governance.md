@@ -10,6 +10,10 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 混批首版与原步骤 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-411 | safety-and-governance | changed | 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。 | validated |
 
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
@@ -27,6 +31,16 @@ Record changes to safety-and-governance.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261213-410 - 混批首版与原步骤
+
+- Section changed: safety-and-governance
+- Before: 首版缺少待审与风险汇总。
+- After: 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
 
 ### CR-20261213-411 - 更新原阶段报告的复核结论
 

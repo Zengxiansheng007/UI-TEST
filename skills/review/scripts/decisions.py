@@ -17,13 +17,21 @@ FIELDS = {"run_id", "source_sha256", "revision", "reply_id", "group_id",
 JOURNAL = "anomaly-decisions.json"
 
 
-def _unknown(step):
-    return (step.get("write_state") == "write_outcome_unknown" or
-            (step.get("write_result") or {}).get("acceptance") in {"unknown", "conflict"})
+def write_outcome_unknown(step):
+    """A verified sent/delivered target need not assert an earlier acceptance layer."""
+    result = step.get("write_result") or {}
+    if (step.get("write_state") in {"write_outcome_unknown", "write_unknown", "write_unconfirmed", "unknown"}
+            or result.get("acceptance") == "conflict" or "unknown" in result.get("required", {}).values()):
+        return True
+    level = result.get("level")
+    verified = level in ("sent", "delivered") and result.get(level) == "verified"
+    return result.get("acceptance") == "unknown" and not verified
 
 
 def _passed(step, effective):
-    return (step["status"] == "passed" and not _unknown(step)
+    required = (step.get("write_result") or {}).get("required", {})
+    return (step["status"] == "passed" and not write_outcome_unknown(step)
+            and all(value == "passed" for value in required.values())
             and all(f["status"] == "note" or f["status"] == "pending"
                     and effective.get(f.get("occurrence_id"), {}).get("decision") == "unrelated"
                     for f in step.get("findings", [])))
@@ -40,7 +48,7 @@ def _progress(cases, effective):
         passed = states == {"complete"} and all(
             a["steps"] and all(_passed(s, effective) for s in a["steps"]) for a in attempts)
         rows.append(dict(case_id=case_id, branch_id=branch_id, progress=state, final_passed=passed,
-                         unknown_write=any(_unknown(s) for a in attempts for s in a["steps"])))
+                         unknown_write=any(write_outcome_unknown(s) for a in attempts for s in a["steps"])))
     return rows
 
 
