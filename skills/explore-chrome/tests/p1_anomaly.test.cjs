@@ -143,3 +143,13 @@ test('visible success with a failed or pending anomaly cannot close the P1 revie
   assert.equal(review.next_action,'ask-user');
   assert.deepEqual(review.unresolved.map(s=>s.status),['pending','failed']);
 });
+
+test('a read carrying a write or an extra authorized action cannot masquerade as observation',t=>{
+  const {run,input}=scenario(t);
+  const read=input.draft.steps[1].chrome;
+  read.verify.write={level:'accepted'};
+  assert.throws(run,/read|observation/i);
+  delete read.verify.write;
+  read.native_dialog={choice:'accept'};
+  assert.throws(run,/read|observation/i);
+});

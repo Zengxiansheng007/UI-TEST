@@ -229,12 +229,25 @@ function evidenceRef(observations, row, step_id, observations_sha256) {
     attempt_ref: row.attempt_ref, step_id, observations_sha256};
 }
 
+function pureRead(action) {
+  if (action?.action!=='read') return false;
+  const fields=['action','risk_level','verify','target','feedback','capture_viewport','display_only','presentation'];
+  if (Object.keys(action).some(k=>!fields.includes(k)) ||
+      !['r0-read-only','r1-read-only-authenticated',undefined].includes(action.risk_level) ||
+      (action.target && action.target.strategy!=='snapshot') ||
+      !(action.verify?.visible || action.verify?.control) ||
+      Object.keys(action.verify).some(k=>!['visible','control','frame'].includes(k)))
+    throw Error('Expected a read-only observation without extra actions');
+  return true;
+}
+
 function validateDraft(draft) {
   businessSteps(draft.steps);
   if (!draft.steps.length) throw new Error('Supply a completed P1 draft with business steps');
   const prior = new Set();
   for (const step of draft.steps) {
     const {chrome, business_object: scope} = step;
+    pureRead(chrome);
     const {control, visible} = chrome?.verify ?? {};
     const controlKeys = control && ['label', 'value'].filter(key => Object.hasOwn(control, key));
     const native = chrome?.action === 'select';
@@ -337,6 +350,9 @@ function priorClaim(reviews, steps, selected, url) {
 function checkProposal(project,p0,step,targetUrl) {
   const url = businessUrl(targetUrl);
   if (!url) throw Error('Invalid proposal URL');
+  // Pure observations cannot replay a submission. Legacy cross-route review
+  // handoffs may lack the archive digest required to authorize a new click.
+  if (pureRead(step.chrome)) return;
   const selected = new Set([step.step_id]);
   return unsafeStep([step],selected,checkedAttempt(p0,url)) ||
     priorClaim(path.join(project,'P1评审'),[step],selected,url);
