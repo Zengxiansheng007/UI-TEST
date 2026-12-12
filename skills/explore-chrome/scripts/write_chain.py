@@ -20,6 +20,9 @@ def validate(steps):
     targets, records = set(), set()
     prior = None
     for step in steps:
+        if step["action"] == "read":
+            require("write_guard" not in step and "write" not in step["verify"] and not step.get("from_step"))
+            continue
         guard = step.get("write_guard")
         target = step.get("target") or {}
         verify = step["verify"]
@@ -71,12 +74,31 @@ def describe(values):
                      for key, val in (values or {}).items()) or "无法读取"
 
 
-def check(plan, rows, recorded, binding, identity, finding):
+def check(plan, rows, recorded, binding, identity, finding, guarded_reads):
     """Keep the original receipt intact. A subsequent rollback blocks only subsequent effects."""
     validate(plan["steps"])
     complete = False
+    writes = 0
     for i, (step, row, item) in enumerate(zip(plan["steps"], rows, recorded)):
         more = i+1 < len(rows)
+        next_step = plan["steps"][i+1]["step_id"] if i+1 < len(plan["steps"]) else None
+        at_end = not next_step or next_step == plan.get("stopped_before")
+        if step["action"] == "read":
+            require("claim" not in row and "dispatch_count" not in row)
+            verified = item["status"] == "passed"
+            if "read_guard" in plan:
+                verified = guarded_reads({**plan, "steps": [step]}, [row], [item])
+            nonblocking = verified and (item["status"] == "passed" or step.get("display_only") is True)
+            require(not more or nonblocking)
+            complete = at_end and verified
+            if more:
+                detail = "展示不符，保留失败。 " if item["status"] == "failed" else ""
+                item.update(disposition="continue", decision_reason=detail + "只读核验完成，下一步重新核对 " + next_step)
+            elif complete:
+                item.update(disposition="finish", decision_reason="已完成批准的末步回读")
+            else:
+                item.update(disposition="stop", decision_reason=item.get("reason") or "未完成后续前提核验")
+            continue
         guard = step["write_guard"]
         actor = row.get("action_tool")
         before = row.get("guard_before")
@@ -84,7 +106,7 @@ def check(plan, rows, recorded, binding, identity, finding):
             require(not actor and not more and not row.get("claim") and item["status"] == "blocked")
             item.update(disposition="stop", decision_reason=item["reason"])
             continue
-        changed = compare(guard, before, binding, i)
+        changed = compare(guard, before, binding, writes)
         require(type(before.get("authorized")) is bool)
         if "claim" in row:
             require(before["authorized"] and row["claim"] == claim_key(plan, step)
@@ -110,7 +132,8 @@ def check(plan, rows, recorded, binding, identity, finding):
             doc = {key: binding[key] for key in ("url", "timeOrigin")}
             require(item.get("document") == {"before": doc, "after": doc})
             after = row.get("guard_after")
-            changes = compare(guard, after, binding, i, after=True)
+            changes = compare(guard, after, binding, writes, after=True)
+            writes += 1
             item["guard_after"] = after
             actual = after["actual"] or {}
             detail.append("动作后 " + describe(actual))
@@ -131,8 +154,6 @@ def check(plan, rows, recorded, binding, identity, finding):
                     "保留展示原判" if key == "display" else "核实受影响成果，禁止重提"))
             safe = item["status"] == "passed" and not set(changes) - {"display"}
         require(not more or safe)
-        next_step = plan["steps"][i+1]["step_id"] if i+1 < len(plan["steps"]) else None
-        at_end = not next_step or next_step == plan.get("stopped_before")
         complete = at_end and item["status"] in ("passed", "failed") and bool(item.get("action_receipt_ref"))
         if more:
             item["disposition"] = "continue"

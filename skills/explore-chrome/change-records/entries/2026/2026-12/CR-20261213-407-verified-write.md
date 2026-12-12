@@ -34,7 +34,7 @@ Use the existing reservation, same-page binding and passive network observer. No
 
 ## Detailed Change
 
-Require a single originally authorized click per distinct action. Preserve each independent acceptance. A change after the initial read affects the next decision, never the previous assertion.
+Require a single originally authorized click per distinct action. Preserve each independent acceptance. A change after the initial read affects the next decision, never the previous assertion. Read-only arrival, display and final verification retain their original order and checks. Only business writes consume a write allowance.
 
 ## Impact Analysis
 
@@ -46,6 +46,8 @@ Single unguarded writes and legacy read cases retain their own behavior. Multipl
 |---|---|---|---|
 | Adapter | node --test write_chain.test.cjs | Failed before checks and passed after | T07 red1, red2, green1 and green2 logs |
 | Publication | pytest test_write_chain.py | Ten controlled tests passed after ten failures | T07 red3 and green3 logs |
+| Browser | 11 single-run loopback applications, click/request/record reconciliation | Matched including duplicate, rollback and invalid recipients | T07 live07/trace.json and audit.json |
+| Mixed sequence | node --test write_chain.test.cjs and pytest test_write_chain.py | 7 Node and 13 Python passed | T07 red5, green5 and green5py logs |
 | Package review | validate_create_skill.py --require-change-records and sensitive scan | Candidate validation tracked in the ticket | T07 validation logs |
 
 ## Safety And Privacy
@@ -54,6 +56,6 @@ Use only approved, redacted local evidence. Reuse existing natural requests. No 
 
 ## Risks And Follow-up
 
-An adapter is not a host enforcement boundary. A visible field check and a browser click are separate calls. Stop where continued validity cannot be established. The isolated real-browser comparison is tracked separately.
+An adapter is not a host enforcement boundary. A visible field check and a browser click are separate calls. Stop where continued validity cannot be established. The browser trial covered reserved write steps. Mixed reads and writes have separate controlled tests.
 
 Refs: UI-TEST #114 T07.

@@ -24,6 +24,8 @@ function checkPlan(steps) {
   const targets=new Set(),records=new Set();
   let prior;
   for (const step of steps) {
+    if (step.action==='read' && !Object.hasOwn(step,'write_guard') && !Object.hasOwn(step.verify,'write'))
+      continue;
     const guard=step.write_guard;
     if (!guard || !step.verify?.write || !validWrite(step) || step.risk_level!=='r2-ui-write-test' ||
         step.max_actions!==1 || step.target.strategy!=='snapshot' || !text(step.target.name) ||

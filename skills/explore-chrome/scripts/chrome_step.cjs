@@ -59,8 +59,9 @@ function findTargets(snapshot, target, frame) {
 const {runReserved,isCompound,runActions} = require('./step_actions.cjs');
 
 async function runChromeCase(options) {
-  if (options.plan?.read_guard) return runGuardedReads(options);
-  return runReserved(options,execute);
+  if (options.plan?.read_guard && !options.plan.steps?.some(s=>s.verify?.write))
+    return runGuardedReads(options);
+  return runReserved(options,execute,runGuardedReads);
 }
 
 async function runChromeStep(options) {

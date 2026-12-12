@@ -48,3 +48,15 @@ test('a mandatory check may change while observers attach',async()=>{
   assert.deepEqual(clicks,['送审']);
   assert.match(result.reason,/授权/);
 });
+
+test('read-only arrival, independent display failure and final read keep their own evidence',async()=>{
+  for(const mode of ['mixed','ordinary']){
+    const {clicks,result}=await sample(mode);
+    assert.deepEqual(clicks,['送审','审核','发送']);
+    assert.equal(result.steps.at(-1).step_id,'end');
+    assert.equal(result.steps.at(-1).status,'passed');
+    if(mode==='mixed')assert.equal(result.steps[2].status,'failed');
+  }
+  assert.deepEqual((await sample('unsafeRead')).clicks,['送审']);
+  await assert.rejects(()=>sample('unguardedWrite'),/E_CHROME_WRITE_CHAIN/);
+});

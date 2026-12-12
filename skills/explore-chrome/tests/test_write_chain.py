@@ -93,3 +93,25 @@ def test_invalid_plan_and_disallowed_continuation_cannot_pass(tmp_path):
         del data["plan"]["steps"][1]["write_guard"][key]
         with pytest.raises(ValueError, match="E_CHROME"):
             publish(tmp_path, data)
+
+
+@pytest.mark.parametrize("mode", ["mixed", "ordinary", "unsafeRead"])
+def test_read_only_steps_keep_their_own_authority_and_evidence(tmp_path, mode):
+    sample = case(mode)
+    result = publish(tmp_path, sample)
+    if mode == "unsafeRead":
+        assert result["attempt_progress"] == "interrupted"
+        assert result["steps"][-1]["disposition"] == "stop"
+        return
+    assert result["attempt_progress"] == "complete"
+    assert result["steps"][-1]["step_id"] == "end"
+    if mode == "mixed":
+        assert result["status"] == "blocked"
+        mismatch = result["steps"][2]
+        assert mismatch["status"] == "failed" and mismatch["disposition"] == "continue"
+        assert mismatch["read_verified"]
+        del sample["result"]["steps"][2]["guard_after"]
+        with pytest.raises(ValueError, match="E_CHROME"):
+            publish(tmp_path, sample)
+    else:
+        assert result["status"] == "observed"

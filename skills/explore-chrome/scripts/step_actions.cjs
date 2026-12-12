@@ -13,7 +13,7 @@ const isCompound = step=>step.target?.strategy==='query' || step.from_step!==und
 
 // Load the reserved original for either entry. Never execute a caller's expanded
 // step list. The private per-case context is created only by this adapter.
-async function runReserved(options,execute) {
+async function runReserved(options,execute,runGuardedReads) {
   const {output,caseIndex,plan_sha256,bound} = options;
   const raw = await readFile(join(output,'chrome-plan.json'));
   const approval = JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
@@ -51,6 +51,15 @@ async function runReserved(options,execute) {
       if (!result.steps.length) delete result.binding;
       result.reason='到达原计划停点 '+step.step_id;
       break;
+    }
+    if (current.read_guard && step.action==='read') {
+      // Preserve the existing before/after object check and display-only rule.
+      const read=await runGuardedReads({...options,plan:{...current,steps:[step],
+        target_url:bound.binding.url,stopped_before:null}});
+      result.steps.push(...read.steps);
+      if (read.reason) {result.reason=read.reason;break;}
+      context.previous={step,row:read.steps[0]};
+      continue;
     }
     const row = await execute({...options,step},context);
     result.steps.push(row);

@@ -363,7 +363,9 @@ def validate_case(plan, *, archived=False):
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
         if type(step.get("display_only", False)) is not bool or step.get("display_only") and not guard:
             raise ValueError("E_CHROME_READ_PLAN")
-        if guard and (step["action"] != "read" or not target or target["strategy"] != "snapshot"
+        if guard and "write_guard" in step and step.get("display_only"):
+            raise ValueError("E_CHROME_READ_PLAN")
+        if guard and "write_guard" not in step and (step["action"] != "read" or not target or target["strategy"] != "snapshot"
                       or set(verify) != {"visible"} or "before_text" in visible):
             raise ValueError("E_CHROME_READ_PLAN")
     if any("write_guard" in step for step in steps) or (
@@ -972,7 +974,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             and recorded[-1].get("dispatch_count") == 1 and last.get("action_receipt_ref")
             and recorded[-1].get("write_result", {}).get("acceptance") in ("accepted", "rejected")):
         reached = True
-    if "read_guard" in plan:
+    guarded_chain = any("write_guard" in step for step in planned)
+    if "read_guard" in plan and not guarded_chain:
         reached = guarded_reads(plan, rows, recorded)
         if (not legacy_stop and before and before == plan.get("stopped_before")
                 and recorded and recorded[-1].get("read_verified")):
@@ -989,8 +992,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
     feedback["collect_feedback"](planned, rows, recorded, binding, identity)
     technical["collect_technical"](planned, rows, recorded, binding, identity, feedback["finding"])
-    if any("write_guard" in step for step in planned):
-        reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"])
+    if guarded_chain:
+        reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"], guarded_reads)
     passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
     if not reason:

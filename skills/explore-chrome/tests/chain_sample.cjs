@@ -26,6 +26,19 @@ async function sample(mode='valid'){
     const steps=names.map(step);
     const plan={run_id:'run',case_id:'case',branch_id:'primary',attempt_ref:'1',approval_ref:'current',
       target_url:binding.url,steps,...(mode==='stop'&&{stopped_before:'w1'})};
+    if (['mixed','ordinary','unsafeRead','unguardedWrite'].includes(mode)) {
+      const read=(step_id,text,display_only=false)=>({step_id,action:'read',intent:'核对状态',expected_result:text,
+        target:{strategy:'snapshot',role:'heading',selector:'#heading',name:'详情'},display_only,
+        verify:{visible:{selector:'#preview',text}}});
+      delete steps[0].write_guard.display;
+      if(mode==='unguardedWrite')delete steps[2].write_guard;
+      steps.unshift(read('start','AB'));
+      if(mode!=='ordinary'){
+        plan.read_guard={selector:'#id',text:id};
+        steps.splice(2,0,read('preview','A B',mode!=='unsafeRead'));
+      }
+      steps.push(read('end','AB'));
+    }
     const raw=JSON.stringify(plan);
     const plan_sha256=createHash('sha256').update(raw).digest('hex');
     const approval=path.join(output,'.chrome-plan-approval.json');
@@ -35,13 +48,22 @@ async function sample(mode='valid'){
     let index=0;
     const values={'#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
       '#records0':'无','#records1':'无','#records2':'无','#preview':'AB'};
-    const bound={binding,async assertCurrent(){},async assertTarget(){return true;},
+    const bound={binding,
+      async assertBefore({selector,before_text}){
+        return {selector,actual:before_text,verification_actor:'playwright'};
+      },async assertCurrent(){},async assertTarget(){return true;},
       async writeSnapshot(fields){return Object.fromEntries(Object.entries(fields).map(([k,sel])=>[k,values[sel]]));},
       async watchFeedback(){
         if(mode==='late' && clicks.length===1)values['#allowed']='禁止';
       },
-      beginSignals(){return ()=>({signals:[],coverage:{script:'page',network:'object'},elapsed_ms:12});},
-      async begin({response}){
+      beginSignals(step){return ()=>({signals:[],coverage:{script:'page',network:step.verify.response?'object':'status-only'},elapsed_ms:12});},
+      async begin({response,visible}){
+        if(visible) return {async cancel(){},async finish(){
+          const status=visible.text==='AB'?'passed':'failed';
+          return {binding,verification_actor:'playwright',actual_result:'AB',status,
+            page_result:{selector:visible.selector,status,actual:'AB',expected:visible.text,
+              ...(status==='failed'&&{cause:'mismatch'})},interface_result:{status:'not-required'}};
+        }};
         return {async cancel(){},async finish(){
           const event={start_ms:1,response_ms:2,end_ms:3,http_status:200,transport:'finished',accepted:true};
           const doc={url:binding.url,timeOrigin:binding.timeOrigin};
@@ -51,6 +73,7 @@ async function sample(mode='valid'){
               matches:1,http_status:200,events:[event]}};
         }};
       }};
+    let snapshot=0;
     async function call(tool,args){
       if(tool==='take_snapshot'){
         index=clicks.length;
@@ -61,14 +84,14 @@ async function sample(mode='valid'){
           if(mode==='revoked')values['#allowed']='禁止';
           if(mode==='lost')values['#records0']='无';
         }
-        return {ref:'snap'+index,text:'uid='+index+' button "'+names[index]+'"'};
+        return {ref:'snap'+(++snapshot),text:'uid=17 heading "详情"\nuid='+index+' button "'+names[index]+'"'};
       }
       clicks.push(names[index]);
       values['#state']=mode==='cached'?'草稿':stages[index+1];
       values['#records'+index]=mode==='double'?id+'\n'+id:mode==='other'?'T-03':id;
       return {ref:'act'+index};
     }
-    const options={output,plan_sha256,bound,tools:['click','take_snapshot'],call};
+    const options={output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
     const result=mode==='standalone'?await runChromeStep({...options,step:steps[0]}):await runChromeCase(options);
     if(mode==='reuse'){
       Object.assign(values,{'#state':'草稿','#records0':'无'});
