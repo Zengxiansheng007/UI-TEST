@@ -46,6 +46,8 @@ async function runReserved(options,execute,runGuardedReads) {
       return key;
     },
   };
+  if (current.steps.some(step=>Object.hasOwn(step,'navigation_recovery')))
+    return navigate(current,options,context,execute,result);
   for (const step of current.steps) {
     if (step.step_id===current.stopped_before) {
       if (!result.steps.length) delete result.binding;
@@ -233,3 +235,45 @@ async function runActions({step,bound,call,capabilities,context,row,findTarget,l
 }
 
 module.exports={runReserved,isCompound,runActions,inspectQuery};
+
+// Only a named follow-up to a specific failed navigation on the original document.
+async function navigate(plan,options,context,execute,result) {
+  const {steps}=plan,{bound}=options;
+  const [first,second]=steps,rule=second?.navigation_recovery;
+  const initial=first.verify.visible,recovery=second?.verify.visible;
+  if (steps.length!==2 || !rule || first.navigation_recovery || rule.from_step!==first.step_id ||
+      !rule.object?.selector || !rule.object.text || !initial || !recovery ||
+      steps.some(s=>s.action!=='click'||s.risk_level!=='r0-read-only'||s.max_actions!==1||
+        s.target?.strategy!=='snapshot'||s.target.role!=='button'||s.value||s.write_guard||isCompound(s)||
+        !equal(Object.keys(s.verify),['visible'])||!s.verify.visible.before_text||s.verify.visible.require_change!==true) ||
+      first.target.name===second.target.name || initial.selector!==recovery.selector || initial.text!==recovery.text ||
+      new Set([initial.before_text,recovery.before_text,initial.text]).size!==3) throw Error('E_CHROME_NAVIGATION');
+  context.navigation=true;
+  const check=()=>bound.assertBefore({selector:rule.object.selector,before_text:rule.object.text});
+  for (const step of steps) {
+    if (step.step_id===plan.stopped_before) {result.reason='到达原计划停点';break;}
+    let before;
+    try {before=await check();} catch {result.reason='未能核实原导航对象，停止后续操作';break;}
+    if (!await context.authorized()) {result.reason='原导航授权已失效';break;}
+    const row=await execute({...options,step},context);
+    result.steps.push(row);
+    row.guard_before=before;
+    try {row.guard_after=await check();} catch {
+      if (row.status==='passed') {
+        row.readback.status=row.status='blocked';
+        row.reason='回读后未能确认原导航对象';
+      }
+      result.reason=row.reason;break;
+    }
+    const page=row.readback?.page_result;
+    if (step!==first) break;
+    const doc={url:bound.binding.url,timeOrigin:bound.binding.timeOrigin};
+    if (row.status!=='failed' || !row.action_receipt_ref || page?.cause!=='mismatch' ||
+        page.actual!==recovery.before_text || !equal(row.readback.document,{before:doc,after:doc})) {
+      result.reason=row.reason||'首次导航未出现获准恢复的异常，未执行恢复';
+      break;
+    }
+  }
+  if (!result.steps.length) delete result.binding;
+  return result;
+}

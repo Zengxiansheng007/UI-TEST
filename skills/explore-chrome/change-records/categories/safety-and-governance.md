@@ -6,6 +6,8 @@ Track safety and governance changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
 - 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
 
 - 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
@@ -217,3 +219,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: Chrome reserved case execution and stage publication.
 - Validation: T07 adapter, evidence, publication and package checks.
 - Detail record: [Verified writes](../entries/2026/2026-12/CR-20261213-407-verified-write.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: safety-and-governance
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)

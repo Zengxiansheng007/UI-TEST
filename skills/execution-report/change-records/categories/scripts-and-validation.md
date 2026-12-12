@@ -6,6 +6,8 @@ Track report reader behavior and its executable verification.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
 
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
@@ -162,3 +164,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: Chrome observation, delivery and review.
 - Validation: T04 controlled write cases, HTML publication and package checks.
 - Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: scripts-and-validation
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)

@@ -80,11 +80,22 @@ def verify_events(data):
     return state
 
 
+LIMITS = {
+    "canvas": "画布像素未覆盖",
+    "frame": "未绑定的子框架内容未覆盖",
+    "cross-origin-frame": "跨域框架或不可读框架内容未覆盖",
+    "dynamic-frame": "动态框架需重新绑定",
+    "detached-frame": "框架已移除或重挂，原观察不能延续",
+    "document": "换文档或导航后需要重核绑定",
+    "popup": "新页面未绑定，未覆盖其内容",
+}
+
+
 def verify_scope(plan, row, binding, data):
     spec = plan.get("feedback", {})
     validate_spec(spec)
     required = {"step_id", "binding", "frame", "document", "channels", "coverage", "baseline", "events", "actions"}
-    require(isinstance(data, dict) and required <= set(data) <= required | {"image_ms", "status_target"}
+    require(isinstance(data, dict) and required <= set(data) <= required | {"image_ms", "image_end_ms", "status_target"}
             and data["step_id"] == plan["step_id"] and data["binding"] == binding and binding
             and data["channels"] == spec.get("channels", DEFAULTS))
     readback = row.get("readback") or {}
@@ -93,8 +104,11 @@ def verify_scope(plan, row, binding, data):
     require(data["document"] == document and data["frame"] == frame)
     cov = data["coverage"]
     require(isinstance(cov, dict) and {"started_ms", "ended_ms"} <= set(cov)
-            and not set(cov) - {"started_ms", "ended_ms", "gap", "termination"}
+            and not set(cov) - {"started_ms", "ended_ms", "gap", "termination", "limits"}
             and cov.get("termination") in ("cancelled", "complete", "timeout"))
+    limits = cov.get("limits", [])
+    require(isinstance(limits, list) and all(isinstance(k, str) and k in LIMITS for k in limits)
+            and len(set(limits)) == len(limits))
     start, end = cov["started_ms"], cov["ended_ms"]
     gap = cov.get("gap")
     require("gap" not in cov or isinstance(gap, str) and gap.strip())
@@ -113,6 +127,9 @@ def verify_scope(plan, row, binding, data):
     if "image_ms" in data:
         require(plan.get("capture_viewport") and stamp(data["image_ms"]) and last is not None
                 and data["image_ms"] >= last and (end is None or data["image_ms"] <= end))
+    if "image_end_ms" in data:
+        require("image_ms" in data and stamp(data["image_end_ms"]) and data["image_end_ms"] >= data["image_ms"]
+                and (end is None or data["image_end_ms"] <= end))
     state = verify_events(data)
     target = data.get("status_target")
     if target is not None:
@@ -146,7 +163,8 @@ def collect_feedback(planned, rows, steps, binding, identity):
         expectation = spec.get("expectation", "observe")
         data = step["feedback"] = {**row["feedback"], "expectation": expectation}
         findings = step.setdefault("findings", [])
-        gap = data["coverage"].get("gap")
+        cov = data["coverage"]
+        gap = "；".join(filter(None, [cov.get("gap"), *(LIMITS[k] for k in cov.get("limits", []))]))
         if gap:
             status = "insufficient" if expectation == "no-error" else "note"
             findings.append(finding(identity, step, "feedback/gap", status, "网页提示观察", gap,
@@ -199,6 +217,17 @@ def collect_feedback(planned, rows, steps, binding, identity):
             item["action_index"] = len(actions)-1
             owner.setdefault("findings", []).append(item)
             active[event["node"]] = item
+        # A screenshot requested after a notice disappeared is never evidence of the notice.
+        if "image_end_ms" in data and row.get("image"):
+            for target in steps:
+                for item in target.get("findings", []):
+                    if (item["observed_step_id"] == step["step_id"] and "event_index" in item
+                            and item["at_ms"] <= data["image_ms"]
+                            and item.get("end_ms", float("inf")) > data["image_end_ms"]):
+                        item.pop("image_missing_reason", None)
+                        item["image_receipt_ref"] = row["image_receipt_ref"]
+                        picture = step["images"][-1]
+                        picture.update(role="key", caption="提示持续期间取图 · 请核对实际可见画面")
         if spec.get("source") and data["actions"] and row.get("action_receipt_ref") and (
                 row.get("dispatch_outcome") != "not-dispatched"):
             previous[spec["source"]] = step

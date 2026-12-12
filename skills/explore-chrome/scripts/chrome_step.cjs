@@ -1,3 +1,4 @@
+const {assessPresentation} = require('./presentation.cjs');
 const {resolveVisual} = require('./visual_target.cjs');
 const {resolveButton} = require('./row_target.cjs');
 const {resolve} = require('node:path');
@@ -102,8 +103,11 @@ async function execute(options,context) {
     return answer;
   }
   const observedCall=async(tool,args)=>{
-    if (tool==='take_screenshot') await monitor?.mark(tool);
-    return call(tool,args);
+    if (tool!=='take_screenshot') return call(tool,args);
+    await monitor?.mark(tool);
+    const result=await call(tool,args);
+    if (result?.image && !result.error) await monitor?.mark('image_received');
+    return result;
   };
   try {
     row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
@@ -194,6 +198,8 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     return row;
   }
 
+  if (step.navigation_recovery && !context)
+    return stop('blocked','导航恢复只能在原批准计划和首次失败之后执行');
   if (Object.hasOwn(step,'write_guard') && !context)
     return stop('blocked','连续写入需要原始计划和逐项授权');
   if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
@@ -327,7 +333,7 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
       if (step.action === 'fill') args.value = step.value;
     }
     if (!row.target_evidence && !visual) await bound.assertCurrent();
-    armed ??= step.write_guard ? await bound.begin(step.verify,{allowNavigation:false}) : await bound.begin(step.verify);
+    armed ??= step.write_guard || context?.navigation ? await bound.begin(step.verify,{allowNavigation:false}) : await bound.begin(step.verify);
   } catch (error) {
     if (error.message === 'E_CHROME_FRAME_IDENTITY') return stop('blocked','未能确认本步唯一的目标框架及文档');
     return stop('blocked','执行前无法确认当前目标、视口或核验订阅');
@@ -407,6 +413,12 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     row.readback.status='unknown';
     row.readback.actual_result+='。工具派发回执缺失，保留只读对账，停止后续动作';
   }
+  if (step.presentation) {
+    let data=null;
+    try { data=await bound.presentation(step.verify.visible,step.presentation); }
+    catch { /* Missing visual proof never passes. */ }
+    assessPresentation(step,data,row.readback);
+  }
   if (step.write_guard) row.guard_after=await checkFields(bound,step,context.history,true);
   if (row.readback.status !== 'passed') return stop(row.readback.status,row.readback.actual_result);
   return complete();
@@ -477,7 +489,9 @@ async function runGuardedReads({plan,bound,...adapter}) {
     const mismatch = row.status==='failed' && page?.status==='failed' && page.cause==='mismatch' &&
       page.selector===step.verify.visible.selector && page.expected===step.verify.visible.text &&
       typeof page.actual==='string' && page.actual.trim()!==page.expected;
-    if (row.status!=='passed' && !(step.display_only===true && mismatch)) {
+    const displayFailure=step.presentation ? row.status==='failed' && row.readback.source_valid &&
+      (mismatch || page?.status==='passed') : mismatch;
+    if (row.status!=='passed' && !(step.display_only===true && displayFailure)) {
       receipt.reason = row.reason;
       break;
     }

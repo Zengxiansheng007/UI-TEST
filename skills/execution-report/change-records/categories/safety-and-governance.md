@@ -6,6 +6,8 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-411 | safety-and-governance | changed | 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。 | validated |
@@ -97,3 +99,13 @@ Record changes to safety-and-governance.
 - Impact: Chrome observation, delivery and review.
 - Validation: T04 controlled write cases, HTML publication and package checks.
 - Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: safety-and-governance
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)
