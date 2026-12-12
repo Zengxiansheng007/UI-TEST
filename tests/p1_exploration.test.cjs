@@ -38,7 +38,7 @@ test('same control with new condition and unevidenced P0 point runs only depende
   p0.steps.push(step('unobserved','future'),{...step('renamed','relabeled'),step_id:'stale'});
   const cases=draft(step('untouched','immediate'),step('arrival','immediate'),
     {...step('schedule','scheduled'),requires:['arrival']},step('missing','future'));
-  const delivery=await runP1Exploration({outputRoot:root,runId:'differential',p0,draft:cases,page});
+  const delivery=await runP1Exploration({outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['arrival', 'schedule', 'missing'],runId:'differential',p0,draft:cases,page});
   const h=JSON.parse(fs.readFileSync(delivery.p1_handoff));
   assert.deepEqual(h.entries.map(e=>[e.classification,e.execution]),[
     ['reference','not-executed'],['reference','arrival'],['new-branch','gap'],['insufficient-evidence','gap']]);
@@ -50,7 +50,7 @@ test('same control with new condition and unevidenced P0 point runs only depende
   }
   // Reusing an original step ID with a changed business condition cannot relabel the archived evidence.
   p0.steps[0].condition='later';
-  const other=await runP1Exploration({outputRoot:root,runId:'changed-draft',p0,draft:draft(step('changed','later')),page});
+  const other=await runP1Exploration({outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['changed'],runId:'changed-draft',p0,draft:draft(step('changed','later')),page});
   assert.equal(JSON.parse(fs.readFileSync(other.p1_handoff)).entries[0].classification,'insufficient-evidence');
 });
 
@@ -68,6 +68,6 @@ test('cosmetic whitespace in P1 narrative does not repeat proven business action
  const s={...step('same','  immediate  '),action:'Select   effective date',expected_result:'selected\n'};
  const d=await runP1Exploration({outputRoot:root,runId:'format',p0,draft:draft(s),page});
  assert.equal(d.observations,undefined);assert.equal(calls.length,1);
- const changed=await runP1Exploration({outputRoot:root,runId:'different',p0,draft:draft({...s,condition:'not immediate'}, {...s,step_id:'number',condition:'immediate 2'}, {...s,step_id:'literal',expect:{selector:'#date',text:' selected'}}),page});
+ const changed=await runP1Exploration({outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['same', 'number', 'literal'],runId:'different',p0,draft:draft({...s,condition:'not immediate'}, {...s,step_id:'number',condition:'immediate 2'}, {...s,step_id:'literal',expect:{selector:'#date',text:' selected'}}),page});
  const h=JSON.parse(fs.readFileSync(changed.p1_handoff));assert.deepEqual(h.entries.map(e=>e.classification),['new-branch','new-branch','insufficient-evidence']);
 });

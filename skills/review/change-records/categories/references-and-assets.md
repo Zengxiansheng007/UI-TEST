@@ -6,6 +6,8 @@ Record changes to references-and-assets.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
+
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
 - CR-20261207-103 · P1 case revision and user decisions
@@ -25,3 +27,13 @@ Record changes to references-and-assets.
 - Impact: P1 comparison and review only. No browser action or new run during comparison.
 - Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
 - Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+### CR-20261212-103 - P1 approved actions
+
+- Section changed: references-and-assets
+- Before: Review dropped the native selection risk level and action limit.
+- After: Retain the original proposal and arrival stop in review.
+- Why: UI-TEST #103 C04, C10.
+- Impact: New P1 requests and review handoffs.
+- Validation: tests/p1_approval.test.cjs, see ticket receipt.
+- Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)

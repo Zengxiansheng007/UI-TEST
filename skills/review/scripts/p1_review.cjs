@@ -119,7 +119,8 @@ function validatePoints(points,draft,method,exploreDir,validateChrome){
     if(method===CHROME){
       const step=p.step, spec=step.chrome;
       if(!nonempty(step.business_object) || !nonempty(step.action) ||
-         !spec ||
+         !spec || spec.from_step !== undefined ||
+         (spec.action==='select' && spec.target?.heading!==step.business_object) ||
          (spec.target?.selector!==undefined && spec.target.selector!==step.business_object))
         fail('Expected an exact Chrome proposal, approved target URL and scoped verification');
       validateChrome(chromePointPlan(p,draft.id,'review-proposal','review-proposal'));
@@ -162,9 +163,8 @@ function acceptObservation(state, point, ref, actual){
 }
 function chromePointPlan(point, caseId, runId, approvalRef){
   const {step,target_url}=point;
-  const {action,verify,value,target,capture_viewport}=step.chrome;
   return {run_id:runId,case_id:caseId,branch_id:caseId,attempt_ref:'1',
-    target_url,approval_ref:approvalRef,steps:[{action,verify,value,target,capture_viewport,
+    target_url,approval_ref:approvalRef,steps:[{...step.chrome,
       step_id:step.step_id,intent:step.action,condition:step.condition,
       business_object:step.business_object,expected_result:step.expected_result,data:step.data}]};
 }
@@ -172,7 +172,8 @@ function chromePointPlan(point, caseId, runId, approvalRef){
 function checkChromePlan(plan, python, chromeDir){
   const raw=JSON.stringify(plan,null,2);
   const planHash=digest(raw);
-  const result=spawnSync(python??'python',['-B',path.join(chromeDir,'scripts/publish.py'),
+  // check-plan only imports the standard library. Avoid unrelated site hooks on the approval path.
+  const result=spawnSync(python??'python',['-B','-S',path.join(chromeDir,'scripts/publish.py'),
     'check-plan','--approved-sha256',planHash],{input:raw,encoding:'utf8',windowsHide:true,timeout:10000});
   if(result.error || result.status!==0) fail(result.stderr?.trim() || 'Chrome plan validation unavailable');
   return {raw,planHash};
@@ -266,7 +267,7 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       if(Object.keys(decisions).length) fail('Present the individual review questions before recording decisions');
       validatePoints(points??[],h.draft,method,exploreDir,validateChrome);
       const revision=revise(h,edits??[],reviewId,method===CHROME?chromeDir:exploreDir);
-      state={schema:'ui-test.p1-review.v1',source_sha256:hash,source_handoff:file,entries:h.entries,edits:edits??[],proposals:points??[],...revision,
+      state={schema:'ui-test.p1-review.v1',source_sha256:hash,approval:h.approval,stop:h.stop,source_handoff:file,entries:h.entries,edits:edits??[],proposals:points??[],...revision,
         points:(points??[]).map(point=>({...point,status:'awaiting-decision',ref:null}))};
     }
     state.execution_method=method===CHROME?CHROME:'explore-midscene';
@@ -322,7 +323,7 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
     state.questions=state.points.filter(p=>p.status==='awaiting-decision').map(({id,question,step,target_url})=>({
       id,question,condition:step.condition,action:step.action,expected_result:step.expected_result,...(target_url && {target_url})
     }));
-    state.next_action=state.questions.length || state.conflicts.length || state.unresolved.length || state.points.some(p=>['attempt-claimed','outcome-unknown','blocked','failed'].includes(p.status))?'ask-user':'deliver';
+    state.next_action=state.stop || state.questions.length || state.conflicts.length || state.unresolved.length || state.points.some(p=>['attempt-claimed','outcome-unknown','blocked','failed'].includes(p.status))?'ask-user':'deliver';
     save(journal,state);
     return {...state,review_file:journal,...(exploration_handoff && {next_action:'explore',exploration_handoff})};
   }finally{await release();}

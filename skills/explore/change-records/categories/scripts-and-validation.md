@@ -8,6 +8,8 @@ Track scripts-and-validation decisions for exploration.
 
 - 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
 
+- 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
+
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -84,3 +86,13 @@ Track scripts-and-validation decisions for exploration.
 - Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
 - Review repair CR-20261212-100: non-boolean acceptance preserves uncertainty and the original field. Publication tests 12/12.
 - Review repair CR-20261212-100: retain fresh refusals across late UI timeouts. Both receipt policies and unchanged baseline covered.
+
+### CR-20261212-103 - P1 approved actions
+
+- Section changed: scripts-and-validation
+- Before: All gaps and prerequisites were implicitly selected.
+- After: Execute only approved gaps and necessary arrivals, preserving the full draft.
+- Why: UI-TEST #103 C04, C10.
+- Impact: New P1 requests and review handoffs.
+- Validation: tests/p1_approval.test.cjs, see ticket receipt.
+- Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)

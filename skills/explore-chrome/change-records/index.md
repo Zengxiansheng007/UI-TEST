@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-103 · P1 approved actions](entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
 - [CR-20261212-100 · Object-bound write receipts, invalid flags and fresh refusals](entries/2026/2026-12/CR-20261212-100-write-receipts.md)
 
 - [CR-20261212-099 · Distinguish scoped icons and canvas targets, including nested regions](entries/2026/2026-12/CR-20261212-099-visual-target.md)

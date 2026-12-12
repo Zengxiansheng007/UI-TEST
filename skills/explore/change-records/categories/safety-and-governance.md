@@ -8,6 +8,8 @@ Track safety-and-governance decisions for exploration.
 
 - 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
 
+- 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-097 | safety-and-governance | fixed | Step-scoped passive observation | applied |
@@ -61,3 +63,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: Chrome caller and passive observer, opt-in only.
 - Validation: Controlled events and publication checks in the ticket evidence.
 - Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+
+### CR-20261212-103 - P1 approved actions
+
+- Section changed: safety-and-governance
+- Before: All gaps and prerequisites were implicitly selected.
+- After: Execute only approved gaps and necessary arrivals, preserving the full draft.
+- Why: UI-TEST #103 C04, C10.
+- Impact: New P1 requests and review handoffs.
+- Validation: tests/p1_approval.test.cjs, see ticket receipt.
+- Detail record: [CR-20261212-103](../entries/2026/2026-12/CR-20261212-103-approved-actions.md)
