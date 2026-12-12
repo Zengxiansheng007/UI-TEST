@@ -6,6 +6,8 @@ Record changes to scripts-and-validation.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
+
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -149,3 +151,13 @@ Record changes to scripts-and-validation.
 - Impact: 仅隔离归档核验，沿用原判及操作授权。
 - Validation: 本机 T16 隔离归档恢复和离线回归，见详情。
 - Detail record: [CR-20261213-416](../entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
+### CR-20261213-415 - P1 获准抵达、异常证据和防重提
+
+- Section changed: scripts-and-validation，补探、交接及新提议。
+- Before: 改名后可能再次准备原提交，评审新提议另有派发路径。
+- After: 核对原动作和已保留计划，带回抵达用途与本轮异常。
+- Why: 区分继续探索、逐项许可与历史写入。
+- Impact: review 保留原尝试和正式阶段权限边界。
+- Validation: T15 定向受控回归，双入口隔离核对。
+- Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)

@@ -6,6 +6,8 @@ Track references and assets changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
+
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
 
 - 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
@@ -232,3 +234,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: explore-chrome 只读原件，保持身份和逐项批准范围。
 - Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
 - Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
+### CR-20261213-415 - P1 获准抵达、异常证据和防重提
+
+- Section changed: references-and-assets，补探、交接及新提议。
+- Before: 改名后可能再次准备原提交，评审新提议另有派发路径。
+- After: 核对原动作和已保留计划，带回抵达用途与本轮异常。
+- Why: 区分继续探索、逐项许可与历史写入。
+- Impact: explore-chrome 保留原尝试和正式阶段权限边界。
+- Validation: T15 定向受控回归，双入口隔离核对。
+- Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)
