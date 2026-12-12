@@ -302,6 +302,13 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       const runId='review-'+digest(JSON.stringify([reviewId,id,hash])).slice(0,32);
       if(method===CHROME){
         if(!nonempty(approval_ref)) fail('Supply the exact approval reference for this Chrome action');
+        const {checkProposal}=require(path.join(chromeDir,'scripts/p1_exploration.cjs'));
+        const stop=checkProposal(root,h.p0,p.step,p.target_url);
+        if(stop){
+          state.stop=stop;
+          Object.assign(p,{status:'blocked',reason:stop.reason});
+          break;
+        }
         exploration_handoff=openChromePoint(dir,journal,state,p,runId,approval_ref,root,validateChrome);
         break;
       }

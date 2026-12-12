@@ -170,7 +170,7 @@ function chromeViewport(selected, observed, row, observations) {
   }
 }
 
-const {verifiedResult} = require('./p1_facts.cjs');
+const {verifiedResult,evidenceScope} = require('./p1_facts.cjs');
 
 function provenChrome(step, selected, observed, row, observations) {
   if (!selected || !observed || !verifiedResult(step,observed) || !text(observed.actual_result)
@@ -276,22 +276,70 @@ function unsafeStep(steps, selected, context) {
     const action = step.chrome ?? step;
     const click = action.action === 'click' || ['aiTap','click'].includes(action.operation);
     const query = action.target?.strategy === 'query';
+    // A distinct, read-only reconciliation does not resend a prior command.
+    if (action.action === 'read') continue;
+    const response = action.verify?.response;
     const prior = context.row?.steps?.filter(old => {
       const original = context.plan.find(s=>s.step_id===old.step_id);
-      return old.step_id === step.step_id || old.action === step.action ||
-        (text(step.business_object) && original?.business_object === step.business_object);
+      const previous = original?.verify?.response ?? original?.observe?.response ?? old.interface_result;
+      const sameCommand = response && previous && text(response.pathname) &&
+        ['pathname','method'].every(key=>response[key]===previous[key]) &&
+        (!previous.origin || !response.origin || previous.origin===response.origin) &&
+        (previous.object?.value==null || response.object?.value==null ||
+          equal(previous.object.value,response.object.value));
+      return sameCommand || old.step_id === step.step_id || old.action === step.action ||
+        (text(step.business_object) && [original?.business_object,original?.target?.selector,
+          old.locator?.selector].includes(step.business_object));
     }) ?? [];
-    const dispatched = prior.some(old => ['unknown','outcome-unknown'].includes(old.status) ||
+    const dispatched = prior.find(old => ['unknown','outcome-unknown'].includes(old.status) ||
+      ['accepted','unknown','conflict'].includes(old.write_result?.acceptance) ||
       (old.risk_level === 'r2-ui-write-test' || context.plan.some(s=>s.step_id===old.step_id &&
-        s.risk_level === 'r2-ui-write-test')) && (old.status === 'passed' || old.action_receipt_ref) && !query ||
+        s.risk_level === 'r2-ui-write-test')) && (old.status === 'passed' || old.action_receipt_ref ||
+          old.dispatch_count > 0 || old.claim) && !query ||
       ['write_succeeded_verified','write_outcome_unknown'].includes(old.write_state) ||
       (click && old.operation !== 'read' && (old.status === 'passed' || old.action_receipt_ref) &&
         !query && action.phase !== 'preparation' && action.risk_level !== 'r0-read-only'));
     if (dispatched || required.has(step.step_id) && !query &&
-        (action.risk_level === 'r2-ui-write-test' || click && action.phase !== 'preparation' &&
+        (action.risk_level === 'r2-ui-write-test' || action.verify?.write || action.write_guard ||
+          click && action.phase !== 'preparation' &&
           !['r0-read-only','r1-read-only-authenticated'].includes(action.risk_level)))
-      return {step_id:step.step_id, reason:'prior-write-or-unsafe-arrival'};
+      return {step_id:step.step_id, reason:'prior-write-or-unsafe-arrival',
+        ...(dispatched && {prior_step_id:dispatched.step_id,
+          write_state:dispatched.write_state ?? dispatched.write_result?.acceptance ?? dispatched.status})};
   }
+}
+
+// A previous approved plan may already have left the browser. Missing receipts
+// cannot restore its write allowance. Also check claims issued from review.
+function priorClaim(reviews, steps, selected, url) {
+  if (!selected.size || !fs.existsSync(reviews)) return;
+  for (const folder of fs.readdirSync(reviews,{withFileTypes:true})) {
+    if (!folder.isDirectory() || !safeId(folder.name)) continue;
+    const dir = path.join(reviews,folder.name);
+    if (fs.realpathSync(dir)!==dir) throw Error('Invalid P1 history directory');
+    for (const name of fs.readdirSync(dir)) {
+      if (name!=='chrome-plan.json' && !/^review-[a-f0-9]{32}\.chrome-plan\.json$/.test(name)) continue;
+      const file = path.join(dir,name);
+      if (fs.realpathSync(file)!==file) throw Error('Invalid P1 history plan');
+      const past = read(file);
+      if (businessUrl(past.target_url)!==url) continue;
+      const writes = past.steps.filter(s=>s.verify?.write || s.write_guard ||
+        s.action==='click' && s.risk_level==='r2-ui-write-test' && s.target?.strategy!=='query');
+      if (!writes.length) continue;
+      const recorded = writes.map(s=>({step_id:s.step_id,action:s.intent,operation:s.action,
+        write_state:'write_outcome_unknown',status:'unknown'}));
+      const stop = unsafeStep(steps,selected,{row:{steps:recorded},plan:writes});
+      if (stop) return {...stop,prior_run_id:past.run_id,reason:'prior-write-plan-reserved'};
+    }
+  }
+}
+
+function checkProposal(project,p0,step,targetUrl) {
+  const url = businessUrl(targetUrl);
+  if (!url) throw Error('Invalid proposal URL');
+  const selected = new Set([step.step_id]);
+  return unsafeStep([step],selected,checkedAttempt(p0,url)) ||
+    priorClaim(path.join(project,'P1评审'),[step],selected,url);
 }
 
 // An approved gap never confers permission to replay an earlier step.
@@ -321,10 +369,11 @@ function handoffPath(directory) {
 function deliver(directory, selection, originals = {}) {
   const target = handoffPath(directory);
   const {draft, p0, entries} = selection;
-  const handoff = {schema: 'ui-test.p1-handoff.v1', draft, p0, entries, ...(selection.approval && {approval:selection.approval}),
+  const handoff = {request_sha256:selection.request_sha256,
+    ...(originals.report_html && {report_html:originals.report_html}),schema: 'ui-test.p1-handoff.v1', draft, p0, entries, ...(selection.approval && {approval:selection.approval}),
     ...(selection.stop && {stop:selection.stop}), execution_method: CHROME};
   if (!fs.existsSync(target)) write(target, handoff);
-  else if (!equal(read(target), handoff)) throw new Error('P1 handoff already contains a different delivery');
+  else if (!equal(read(target), JSON.parse(JSON.stringify(handoff)))) throw new Error('P1 handoff already contains a different delivery');
   return {...originals, next_action: 'review', p1_handoff: target, execution_method: CHROME};
 }
 
@@ -349,7 +398,7 @@ function prepare(project, request, approvedSha256) {
     route === CHROME ? provenChrome(step,selected,observed,row,observations) : proven(step,selected,observed)));
   if (compare_only === true) return {entries,next_action:'compare'};
   const selected = selectApproved(draft.steps, entries, review_only ? [] : approved_step_ids, approval_ref);
-  const stop = unsafeStep(draft.steps,selected,context);
+
   const approval = {approval_ref, step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
 
   const root = fs.realpathSync(project);
@@ -357,21 +406,39 @@ function prepare(project, request, approvedSha256) {
   fs.mkdirSync(reviews, {recursive: true});
   if (fs.realpathSync(reviews) !== reviews) throw new Error('P1 review must stay in the project');
   const directory = path.join(reviews, run_id);
+  if (fs.existsSync(directory)) {
+    const target = handoffPath(directory);
+    if (fs.realpathSync(directory)!==directory || !fs.existsSync(target) ||
+        fs.realpathSync(target)!==target || read(target).request_sha256!==approvedSha256)
+      throw Error('P1 review already reserved, incomplete or request changed');
+    // A completed request may be reopened for review. Never reissue the action plan.
+    return {next_action:'review',p1_handoff:target,execution_method:CHROME};
+  }
+  const stop = unsafeStep(draft.steps,selected,context) ||
+    priorClaim(reviews,draft.steps,selected,approvedUrl);
   fs.mkdirSync(directory);
-  const source = {id: p0.id, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations: observations ?? null};
-  const selection = {draft, p0: source, entries, approval, stop};
+  for (const entry of entries) {
+    const requiredBy = draft.steps.filter(s=>selected.has(s.step_id) && s.requires?.includes(entry.step_id));
+    if (requiredBy.length) entry.required_by = requiredBy.map(s=>s.step_id);
+  }
+  const source = {id: p0.id, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations_sha256:p0.observations_sha256, observations: observations ?? null};
+  const selection = {draft, p0: source, entries, approval, stop, request_sha256:approvedSha256};
   if (stop || review_only || !selected.size) return deliver(directory, selection);
 
   const steps = draft.steps.filter(step => selected.has(step.step_id)).map(step =>
     ({...step.chrome, step_id: step.step_id, condition: step.condition, business_object: step.business_object,
       intent: step.action, expected_result: step.expected_result, ...(step.data !== undefined && {data: step.data})}));
   const planPath = path.join(directory, 'chrome-plan.json');
-  write(planPath, {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps});
+  const actions = steps.map(({step_id}) =>
+    ({step_id, execution: entries.find(item => item.step_id === step_id).required_by ? 'arrival' : 'gap'}));
+  const p1 = {actions, handoff:path.relative(root,handoffPath(directory)).split(path.sep).join('/'),
+    source:{case_id:p0.id,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
+      observations_sha256:p0.observations_sha256}};
+  write(planPath, {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps, p1});
   const planDigest = hash(fs.readFileSync(planPath));
   write(path.join(directory, 'p1-selection.json'), {...selection, plan_sha256: planDigest});
   return {next_action: 'explore', execution_method: CHROME, review_id: run_id, chrome_plan: planPath,
-    plan_sha256: planDigest, entries, actions: steps.map(({step_id}) =>
-      ({step_id, execution: entries.find(item => item.step_id === step_id).classification === 'reference' ? 'arrival' : 'gap'}))};
+    plan_sha256: planDigest, entries, actions};
 }
 
 function finish(project, reviewId, deliveryFilename) {
@@ -411,11 +478,19 @@ function finish(project, reviewId, deliveryFilename) {
     throw new Error('Current P1 evidence does not match the selected Chrome plan and attempt');
   }
   const currentDigest = hash(original);
+  const context = {route:CHROME,row,observations,observations_sha256:currentDigest,review:{}};
   for (const entry of selection.entries) {
     const actual = row.steps.find(step => step.step_id === entry.step_id);
     if (!actual) continue;
-    if (actual.action_actor === 'chrome-devtools-mcp' || actual.subactions?.some(s=>s.dispatched)) entry.execution = entry.classification === 'reference' ? 'arrival' : 'gap';
-    entry.current_ref = evidenceRef(observations, row, entry.step_id, currentDigest);
+    const original = plan.steps.find(step=>step.step_id===entry.step_id);
+    const step = selection.draft.steps.find(s=>s.step_id===entry.step_id);
+    if (actual.action_actor === 'chrome-devtools-mcp' || actual.subactions?.some(s=>s.dispatched))
+      entry.execution = entry.required_by || entry.classification === 'reference' ? 'arrival' : 'gap';
+    // Keep the original event verdicts frozen, even after a later human decision.
+    entry.current_ref = {...evidenceRef(observations, row, entry.step_id, currentDigest),
+      stage:CHROME,plan_sha256:selection.plan_sha256,case_version:selection.draft.version,
+      scope:{...evidenceScope(original,actual,context,step),write_state:actual.write_state ?? null,
+        disposition:actual.disposition ?? null,reason:actual.decision_reason ?? actual.reason ?? null}};
     entry.status = actual.status;
   }
   return deliver(directory, selection, delivery);
@@ -442,4 +517,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {prepare, finish};
+module.exports = {prepare, finish, checkProposal};

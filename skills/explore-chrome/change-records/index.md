@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-415 · P1 获准抵达、异常证据和防重提](entries/2026/2026-12/CR-20261213-415-approved-p1.md)
+
 - [CR-20261213-413 · 拒绝交还过期的已复核报告](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
 
 - [CR-20261213-414 · P1 引用原判和复核历史](entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
