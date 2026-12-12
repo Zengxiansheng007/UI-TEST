@@ -11,7 +11,7 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 async function fixture() {
   const output = await mkdtemp(join(tmpdir(),'chrome-batch-'));
   const session_guard = {selector:'#user',text:'test'};
-  const approval_ref = 'one', run_id = 'controlled', target_url = 'http://127.0.0.1/fixture';
+  const approval_ref = require('node:crypto').randomUUID(), run_id = 'controlled', target_url = 'http://127.0.0.1/fixture';
   const step = {step_id:'query',action:'click',intent:'提交',target:{strategy:'snapshot',role:'button',name:'送审',selector:'button'},
     verify:{visible:{selector:'#state',text:'已送审'}}};
   const cases = ['A','B','C'].map(id => ({case_id:id,packet_id:id,branch_id:'main',attempt_ref:'try1',case_version:'v1',
@@ -79,4 +79,58 @@ test('same-window tab cannot continue a stopped case or dispatch any action',asy
   const count=calls.length;
   await assert.rejects(runChromeBatch(options),{code:'EEXIST'});
   assert.equal(calls.length,count);
+});
+
+test('approved batch dialog keeps target checks while the document is suspended',async()=>{
+  const {EventEmitter}=require('node:events');
+  for (const targetChanges of [false,true]) {
+    const handoff=await fixture(), file=join(handoff.output,'chrome-plan.json');
+    const plan=JSON.parse(await readFile(file)), entry=plan.cases[0];
+    const message='查询 T-02';
+    const step={step_id:'inspect',intent:message,action:'click',expected_result:'T-02 done',max_actions:1,
+      target:{strategy:'snapshot',selector:'#go',name:message,role:'button'},
+      native_dialog:{choice:'accept',object:'T-02',type:'confirm',message},
+      verify:{visible:{selector:'#result',before_text:'T-02 ready',text:'T-02 done',require_change:true}}};
+    plan.cases=[{...entry,steps:[step]}];
+    handoff.plan_sha256=sha(JSON.stringify(plan));
+    await writeFile(file,JSON.stringify(plan));
+    await writeFile(join(handoff.output,'.chrome-plan-approval.json'),JSON.stringify(handoff));
+    const url=entry.target_url,identity={url,timeOrigin:5};
+    let modal=false,done=false;
+    const page=new EventEmitter(),cdp=new EventEmitter(),targetInfo={targetId:'original',type:'page',url};
+    const context={pages:()=>[page],newCDPSession:async()=>cdp};
+    const browser={contexts:()=>[context],newBrowserCDPSession:async()=>({
+      detach:async()=>{},send:async method=>method==='Target.getTargetInfo'
+        ?{targetInfo:{...targetInfo,...(targetChanges?{targetId:'other'}:{})}}:{windowId:8}
+    })};
+    cdp.detach=async()=>{};
+    cdp.send=async method=>method==='Target.getTargetInfo'?{targetInfo}:{frameTree:{frame:{id:'f'}}};
+    function locator(selector){
+      const current={and:()=>current,count:async()=>1,isVisible:async()=>true,
+        innerText:async()=>selector==='#user'?'test':done?'T-02 done':'T-02 ready'};
+      return current;
+    }
+    Object.assign(page,{url:()=>url,context:()=>context,isClosed:()=>false,locator,getByRole:()=>({}),
+      evaluate:async()=>{assert.equal(modal,false);return identity;}});
+    const calls=[];
+    const call=async(name,args)=>{
+      calls.push(name);
+      const ref='m'+calls.length;
+      if(name==='take_snapshot')return {ref,text:'uid=3 button "查询 T-02"'};
+      if(name==='click'){
+        modal=true;
+        cdp.emit('Page.javascriptDialogOpening',{message,type:'confirm',url,frameId:'f'});
+        return {ref,structuredContent:{dialog:{type:'confirm',message}}};
+      }
+      if(name==='handle_dialog'){
+        assert.deepEqual(args,{pageId:1,action:'accept'});
+        done=true;modal=false;
+        cdp.emit('Page.javascriptDialogClosed',{result:true,frameId:'f'});
+      }
+      return {ref,text:name==='evaluate_script'?JSON.stringify(identity):'1: '+url+' [selected]'};
+    };
+    const result=await runChromeBatch({handoff,browser,call,tools:['click','take_snapshot','handle_dialog']});
+    assert.equal(calls.filter(name=>name==='handle_dialog').length,targetChanges?0:1);
+    assert.equal(result.cases[0].steps[0].status,targetChanges?'unknown':'passed');
+  }
 });

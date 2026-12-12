@@ -39,6 +39,10 @@ async function sample(mode='valid'){
       }
       steps.push(read('end','AB'));
     }
+    if(mode.startsWith('row')){
+      steps[2].target={strategy:'row',role:'button',name:'发送',source:'本次审核',scope:'已审核',
+        fields:[{column:'编号',expected:mode==='row-other'?'T-01':id},{column:'主题'},{column:'状态',expected:'已审核'}]};
+    }
     const raw=JSON.stringify(plan);
     const plan_sha256=createHash('sha256').update(raw).digest('hex');
     const approval=path.join(output,'.chrome-plan-approval.json');
@@ -52,7 +56,15 @@ async function sample(mode='valid'){
       async assertBefore({selector,before_text}){
         return {selector,actual:before_text,verification_actor:'playwright'};
       },async assertCurrent(){},async assertTarget(){return true;},
-      async writeSnapshot(fields){return Object.fromEntries(Object.entries(fields).map(([k,sel])=>[k,values[sel]]));},
+      async actionCandidates(){
+        const source=[id,'会议','已审核'];
+        const rows=[['T-01','会议','已审核'],source];
+        if(mode==='row-shift' && snapshot>2 && this.checked)rows.reverse();
+        const result={scope:'已审核',source,rows,candidates:rows.map((v,owner)=>({
+          name:'发送',hit:true,owner,association:'same-row',ownerName:v.join(' ')+' 发送'}))};
+        return result;
+      },
+      async writeSnapshot(fields){this.checked=!!fields.prior_1;return Object.fromEntries(Object.entries(fields).map(([k,sel])=>[k,values[sel]]));},
       async watchFeedback(){
         if(mode==='late' && clicks.length===1)values['#allowed']='禁止';
       },
@@ -84,6 +96,8 @@ async function sample(mode='valid'){
           if(mode==='revoked')values['#allowed']='禁止';
           if(mode==='lost')values['#records0']='无';
         }
+        if(mode.startsWith('row')&&index===2)return {ref:'snap'+(++snapshot),text:
+          'uid=11 row "T-01 会议 已审核 发送"\n  uid=12 button "发送"\nuid=13 row "T-02 会议 已审核 发送"\n  uid=14 button "发送"'};
         return {ref:'snap'+(++snapshot),text:'uid=17 heading "详情"\nuid='+index+' button "'+names[index]+'"'};
       }
       clicks.push(names[index]);

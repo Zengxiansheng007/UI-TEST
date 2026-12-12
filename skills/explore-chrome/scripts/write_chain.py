@@ -30,7 +30,7 @@ def validate(steps):
                 {"object", "content", "audience", "permission", "state", "records"} <= guard.keys() <= LABELS.keys()
                 and isinstance(verify.get("write"), dict) and verify["write"]["level"] in ("accepted", "sent", "delivered")
                 and step.get("risk_level") == "r2-ui-write-test" and step.get("max_actions") == 1
-                and target.get("strategy") == "snapshot" and target["name"] not in targets
+                and target.get("strategy") in ("snapshot", "row") and target["name"] not in targets
                 and "frame" not in verify and "from_step" not in step and "allowed_actions" not in step)
         for key, field in guard.items():
             require(isinstance(field, dict) and set(field) == ({"selector", "text", "after"} if key == "state"
@@ -39,6 +39,10 @@ def validate(steps):
                 and guard["state"]["text"] != guard["state"]["after"]
                 and len({f["selector"] for f in guard.values()}) == len(guard)
                 and guard["records"]["selector"] not in records)
+        if target["strategy"] == "row":
+            expected = [field.get("expected") for field in target["fields"] if not field.get("optional")]
+            require(guard["object"]["text"] != guard["state"]["text"]
+                    and all(expected.count(guard[key]["text"]) == 1 for key in ("object", "state")))
         if prior:
             require(prior["state"]["after"] == guard["state"]["text"]
                     and prior["state"]["selector"] == guard["state"]["selector"]
@@ -117,7 +121,23 @@ def check(plan, rows, recorded, binding, identity, finding, guarded_reads):
         if actor:
             loc = row["locator"]
             name = json.dumps(step["target"]["name"], ensure_ascii=False)
-            require(not changed and row.get("claim") and loc["snapshot_excerpt"] == f'uid={loc["uid"]} button {name}')
+            require(not changed and row.get("claim"))
+            button = f'uid={loc["uid"]} button {name}'
+            if step["target"]["strategy"] == "row":
+                # The publisher checks unique ownership and the complete identity.
+                # Also bind the two snapshot lines to this row and this button.
+                lines = loc["snapshot_excerpt"].splitlines()
+                last = row["target_evidence"]["attempts"][-1]
+                candidate = last["candidates"][last["selected"]["index"]]
+                title = " ".join(filter(None, loc["actual"]))
+                owner = candidate.get("ownerName")
+                require(owner == title or (candidate["association"] == "same-row" and
+                                           owner == title + " " + step["target"]["name"]))
+                require(len(lines) == 2 and lines[0].startswith("uid=") and
+                        lines[0].partition(" ")[2] == "row " + json.dumps(owner, ensure_ascii=False) and
+                        lines[1] == button and row.get("row_rechecked") is True)
+            else:
+                require(loc["snapshot_excerpt"] == button)
         remaining = before["remaining"] if before.get("remaining") is not None else "未核实"
         detail = [f'派发前剩余 {remaining} 次，' + describe(before["actual"])]
         item.update(guard_before=before, claim=row.get("claim"), max_actions=1)

@@ -6,6 +6,10 @@ Track safety and governance changes in `explore-chrome`.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 连续写入中的同名行按钮 | applied |
+
 - 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
 
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
@@ -48,6 +52,16 @@ Track safety and governance changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
 ## Detailed Records
+
+### CR-20261213-417 - 连续写入中的同名行按钮
+
+- Section changed: safety-and-governance
+- Before: 连续写入只接受单一快照按钮，无法在列表换序后执行获准的同名行操作。
+- After: 连续写入的行按钮必须明定对象编号和操作前状态，并与前序详情、当前行和自然回执对象一致。核对正文、受众、历史及授权后再查行归属。行变化或归属不明时停止。发布核对同一行及按钮快照和派发前复查。
+- Why: 同批计划需贯通确认及换序后的授权操作。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
 
 ### CR-20261212-403 - Chrome transient feedback
 

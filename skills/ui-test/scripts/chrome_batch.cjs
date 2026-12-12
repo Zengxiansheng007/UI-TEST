@@ -67,8 +67,15 @@ async function runChromeBatch(options) {
         if (args.pageId!==scene.bound.binding.pageId) throw Error('E_CHROME_PAGE_CHANGED');
         if (!['take_screenshot','take_snapshot'].includes(name)) {
           await check(handoff);
-          await inspect(browser,scene);
-          await verifySession();
+          // A matching native prompt suspends renderer reads. The step checked
+          // its frame, message, approved choice and trigger immediately before
+          // this call. Keep the batch, page ID and browser-side target checks.
+          if (name==='handle_dialog') {
+            await inspect(browser,scene,{nativePrompt:true});
+          } else {
+            await inspect(browser,scene);
+            await verifySession();
+          }
         }
         return call(name,args);
       };

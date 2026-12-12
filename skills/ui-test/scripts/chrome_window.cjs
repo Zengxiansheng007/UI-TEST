@@ -66,12 +66,19 @@ async function targetId(page) {
   finally {await session.detach();}
 }
 
-async function inspect(browser,scene) {
+async function inspect(browser,scene,{nativePrompt=false}={}) {
   const {page,bound}=scene;
-  await bound.assertCurrent();
-  if (await targetId(page)!==bound.binding.targetId) throw Error('E_CHROME_TARGET_CHANGED');
+  if (!nativePrompt) {
+    await bound.assertCurrent();
+    if (await targetId(page)!==bound.binding.targetId) throw Error('E_CHROME_TARGET_CHANGED');
+  }
   const session=await browser.newBrowserCDPSession();
   try {
+    if (nativePrompt) {
+      const {targetInfo:target}=await session.send('Target.getTargetInfo',{targetId:bound.binding.targetId});
+      if (page.isClosed() || target.type!=='page' || target.targetId!==bound.binding.targetId ||
+          target.url!==bound.binding.url) throw Error('E_CHROME_TARGET_CHANGED');
+    }
     const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:bound.binding.targetId});
     if (!Number.isInteger(windowId) || scene.windowId!==undefined && scene.windowId!==windowId)
       throw Error('E_CHROME_WINDOW_UNCONFIRMED');

@@ -18,6 +18,17 @@ const text=value=>typeof value==='string' && value.trim().length>0;
 const labels={object:'对象',content:'正文',audience:'受众',permission:'授权',state:'状态',
   attachments:'附件',records:'写入记录',display:'展示'};
 
+// Guarded rows must independently bind both the authorized ID and
+// the state. A missing/optional identifier is unsafe for a chained effect.
+function guardedTarget(target,guard) {
+  if (target.strategy==='snapshot') return text(target.selector);
+  if (target.strategy!=='row' || !text(target.scope) || !text(target.source) ||
+      !Array.isArray(target.fields) || guard.object?.text===guard.state?.text) return false;
+  const required=target.fields.filter(f=>f && !f.optional);
+  return [guard.object?.text,guard.state?.text].every(value=>text(value) &&
+    required.filter(f=>f.expected===value).length===1);
+}
+
 function checkPlan(steps) {
   if (!steps.some(s=>Object.hasOwn(s,'write_guard')) && steps.filter(s=>s.verify?.write).length<2) return;
   const reject=()=>{throw Error('E_CHROME_WRITE_CHAIN');};
@@ -28,8 +39,7 @@ function checkPlan(steps) {
       continue;
     const guard=step.write_guard;
     if (!guard || !step.verify?.write || !validWrite(step) || step.risk_level!=='r2-ui-write-test' ||
-        step.max_actions!==1 || step.target.strategy!=='snapshot' || !text(step.target.name) ||
-        !text(step.target.selector) || step.verify.frame || step.from_step || step.allowed_actions ||
+        step.max_actions!==1 || !guardedTarget(step.target,guard) || !text(step.target.name) || step.verify.frame || step.from_step || step.allowed_actions ||
         !['accepted','sent','delivered'].includes(step.verify.write.level) ||
         ['object','content','audience','state','permission','records'].some(key=>!guard[key]) ||
         Object.entries(guard).some(([k,f])=>!Object.hasOwn(labels,k) || !text(f?.selector) || !text(f.text) ||
