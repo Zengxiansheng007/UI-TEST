@@ -1,6 +1,6 @@
 ---
 name: execution-report
-description: Use when rebuilding an offline stage report from Midscene observations, a published Playwright dispatch batch, or a sealed standalone pytest session with its original attempts and screenshots.
+description: Use when rebuilding an offline stage report from Chrome or Midscene observations, a published Playwright dispatch batch, or a sealed standalone pytest session with its original attempts and screenshots.
 ---
 
 # Rebuild a stage report
@@ -15,7 +15,7 @@ The [report reader](scripts/__init__.py) loads the producer for the selected inp
 
 ## Validation
 
-Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. Return those three artifacts and finish.
+Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. Return those three artifacts and finish.
 
 ## Safety and escalation
 

@@ -7,11 +7,25 @@ Track scripts and validation changes in `explore-chrome`.
 ## Outline
 
 | Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-101 | Guarded read-only checks | changed | Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof. | applied |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-09 | CR-20261209-089 | P1 scripts | changed | Reuse verified Midscene P0 originals in an independently callable Chrome P1 package. | applied |
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261212-101 - Guarded read-only checks
+
+- Section changed · scripts-and-validation
+- Before · A failed intermediate expectation prevented delivery of later checks.
+- After · Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof.
+- Why · UI-TEST #114 T01 requires independent progress and result evidence.
+- Impact · The Chrome case maintains its existing formal review boundary.
+- Validation · Controlled adapter, publication and report regressions.
+- Detail record · [Guarded read-only checks](../entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
 - [CR-20261209-925 · Chrome archive validation and screenshot document checks](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 

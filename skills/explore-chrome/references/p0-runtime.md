@@ -32,6 +32,14 @@ In a batch, pass the case's one-based `caseIndex` to give original screenshots d
 
 Publish the returned rows using the same reserved plan. Scoped snapshot rows carry the selector and snapshot receipt in `locator`. A viewport row carries original-image and CSS coordinates, the original screenshot receipt, the before-state observation and the `click_at` receipt. The stage report lists independently observed assertion statuses and links to the originals.
 
+## Guarded read-only case
+
+When the task requires checking the same object through a sequence of display reads, include a case-level `read_guard` with an approved unique visible `selector` and exact `text` for that object. Use a selector scoped to the authorized, non-sensitive object identifier. A rejected candidate may be retained in the receipt. Use only snapshot targets, `action: "read"` and `verify.visible` for this contract. The target identifies the control, and the scoped visible selector independently identifies the value. Mark a step `display_only: true` only when its text mismatch cannot invalidate later reads. Other mismatches stop the sequence. Do not add this designation to a receipt or revise the plan after seeing a result.
+
+After checking the reserved bytes and page, call `await runChromeCase({plan,bound,call,tools,output,caseIndex})` from the step adapter once for the approved case. Supply the case's effective target URL and a distinct real call reference per snapshot. The adapter checks the same document and object around each read and honors `stopped_before`. A mismatch is eligible for continuation only with a verified scoped value. Missing targets, loss of binding or unconfirmed prerequisites stop the case. A first failed object check records a candidate without dispatch. An authorization stop before any check leaves no attempt. Store the returned case receipt as is.
+
+On delivery compare the per-attempt `attempt_progress` with whole-case `progress` and `final_passed`. A verified last read may complete the case even when a display expectation failed. A later successful attempt cannot erase earlier failure. Any such failure still requires review by the main workflow before a formal handoff.
+
 ## Return the observed result
 
 ```text
