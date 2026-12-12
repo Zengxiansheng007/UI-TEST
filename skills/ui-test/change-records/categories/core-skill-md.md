@@ -8,7 +8,7 @@ Changes affecting core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 批末复核交接 | applied |
+| 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 批末复核交接 | validated |
 
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 

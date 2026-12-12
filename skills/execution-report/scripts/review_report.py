@@ -17,6 +17,8 @@ LABELS = {"unrelated": "确认无关", "defect": "确认缺陷", "defer": "暂�
 def review_section(view, cases):
     if not view:
         return ""
+    from ui_test_core.suite import selected_suite
+    review = selected_suite().load_package("review")
     summary = view["summary"]
     steps = {}
     issues = {}
@@ -36,8 +38,7 @@ def review_section(view, cases):
                 issues.setdefault("明确失败", []).append(link)
             if "insufficient" in statuses:
                 issues.setdefault("必验证据不足", []).append(link)
-            if (step.get("write_state") == "write_outcome_unknown"
-                    or (step.get("write_result") or {}).get("acceptance") in {"unknown", "conflict"}):
+            if review.write_outcome_unknown(step):
                 issues.setdefault("写入未知", []).append(link)
             if ((step.get("feedback") or {}).get("coverage", {}).get("gap")
                     or "unavailable" in (step.get("technical") or {}).get("coverage", {}).values()):

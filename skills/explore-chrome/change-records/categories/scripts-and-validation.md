@@ -8,7 +8,7 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 批次统计兼容验证 | applied |
+| 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 批次统计兼容验证 | validated |
 
 - 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
 

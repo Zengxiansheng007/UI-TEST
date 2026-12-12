@@ -69,3 +69,35 @@ def test_overlapping_issues_notes_required_gaps_and_attempts(tmp_path):
         assert f'{label} · <a href="#case-{number}-step-1"' in region
     assert 'href="#case-2-step-1"' not in region
     assert "共享登录失效" in html
+
+
+def test_verified_send_does_not_need_a_separate_acceptance_receipt(tmp_path):
+    sent = sample("A", None)
+    delivered = sample("B", None)
+    unknown = sample("C", None, unknown=True)
+    conflict = sample("D", None, unknown=True)
+    for row, level in ((sent, "sent"), (delivered, "delivered"), (conflict, "sent")):
+        write = dict(object_id=row["case_id"], level=level, acceptance="unknown", sent="unknown", delivered="unknown")
+        write[level] = "verified"
+        row["steps"][0]["write_result"] = write
+    conflict["steps"][0]["write_result"]["acceptance"] = "conflict"
+    result = deliver(tmp_path, [sent, delivered, unknown, conflict])
+    summary = json.loads(Path(result["execution_summary"]).read_bytes())["summary"]
+    assert summary["unknown_writes"] == 2 and summary["passed"] == 2
+    region = Path(result["report_html"]).read_text("utf8").split('id="anomaly-review"')[1].split("</section>")[0]
+    assert 'href="#case-1-step-1"' not in region and 'href="#case-2-step-1"' not in region
+    assert 'href="#case-3-step-1"' in region and 'href="#case-4-step-1"' in region
+
+
+def test_verified_layer_does_not_erase_explicit_or_required_unknowns(tmp_path):
+    cases = [sample(k, None) for k in ("A", "B", "C", "D")]
+    for case in cases:
+        case["steps"][0].update(write_result=dict(object_id=case["case_id"], level="sent",
+                                                sent="verified", acceptance="unknown", delivered="unknown"))
+    cases[0]["steps"][0]["write_state"] = "write_outcome_unknown"
+    cases[1]["steps"][0]["write_result"]["required"] = {"audience": "unknown"}
+    cases[2]["steps"][0]["write_result"]["level"] = "delivered"
+    cases[3]["steps"][0]["write_result"]["required"] = {"audience": "failed"}
+    result = deliver(tmp_path, cases)
+    summary = json.loads(Path(result["execution_summary"]).read_bytes())["summary"]
+    assert summary["unknown_writes"] == 3 and summary["passed"] == 0

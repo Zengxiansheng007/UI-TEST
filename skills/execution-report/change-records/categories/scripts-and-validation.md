@@ -8,7 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 混批首版与原步骤 | applied |
+| 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 混批首版与原步骤 | validated |
 
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
 

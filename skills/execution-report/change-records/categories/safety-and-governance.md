@@ -8,7 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 混批首版与原步骤 | applied |
+| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 混批首版与原步骤 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|

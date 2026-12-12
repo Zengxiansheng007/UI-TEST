@@ -8,7 +8,7 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 混批首版与原步骤 | applied |
+| 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 混批首版与原步骤 | validated |
 
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
 

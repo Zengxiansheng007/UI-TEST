@@ -10,7 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 批末复核交接 | applied |
+| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 批末复核交接 | validated |
 
 - [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
 

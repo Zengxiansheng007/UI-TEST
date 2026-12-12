@@ -8,7 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-410 | downstream-and-handoff | changed | 批次统计兼容验证 | applied |
+| 2026-12-13 | CR-20261213-410 | downstream-and-handoff | changed | 批次统计兼容验证 | validated |
 
 - 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
 
