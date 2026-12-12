@@ -13,6 +13,10 @@ async function childDocument(page, spec) {
   try {
     const scope = await handle.contentFrame();
     if (!scope) throw new Error('E_CHROME_FRAME_IDENTITY');
+    // The snapshot can omit a hidden peer. Require the bound document to be
+    // the only child with this URL even when the snapshot shows a single match.
+    const peers = page.frames().filter(item => item !== page.mainFrame() && item.url() === spec.url);
+    if (peers.length !== 1 || peers[0] !== scope) throw new Error('E_CHROME_FRAME_IDENTITY');
     const identity = await documentIdentity(scope);
     if (identity.url !== spec.url || !Number.isFinite(identity.timeOrigin) ||
         spec.timeOrigin !== undefined && spec.timeOrigin !== identity.timeOrigin)

@@ -23,3 +23,5 @@
 
 - Live capture availability depends on the current browser host and approved viewport data.
 - See the individual detail records for validation limits.
+
+- [CR-20261212-097 · C05 review repair](entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6)

@@ -22,7 +22,7 @@ For a standalone batch, put `case_id`, `branch_id`, `attempt_ref`, ordered `step
 
 ## Same-document evidence
 
-For an embedded target, use the step adapter with a snapshot target and add `verify.frame`. Use the visible iframe owner's unique selector, title and exact approved URL. A supplied `timeOrigin` must also match. Playwright records the observed document identity and rechecks the same frame before dispatch and after readback. The full MCP snapshot must show one corresponding Iframe subtree. If it does not, stop. Never substitute a same-name field from another frame or infer the available options of an unopened field.
+For an embedded target, use the step adapter with a snapshot target and add `verify.frame`. Use the visible iframe owner's unique selector, title and exact approved URL. A supplied `timeOrigin` must also match. Playwright records the observed document identity and rechecks the same frame before dispatch and after readback. Require exactly one live child with the approved URL, including hidden peers. In the full MCP snapshot require a unique Iframe name matching the title and one nested RootWebArea with the approved URL. Stop if the name and document identify different subtrees or the root is missing or ambiguous. Never substitute a same-name field from another frame or infer the available options of an unopened field.
 
 For navigation, declare the next required control or visible region. For a fresh query, check both the actual filter and result identifying that object. For example, the following synthetic step expects a new result for T-02.
 

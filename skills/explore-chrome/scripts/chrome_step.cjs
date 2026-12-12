@@ -4,21 +4,33 @@ const {writeFile} = require('node:fs/promises');
 function scopedLines(snapshot, frame) {
   const lines = [];
   const stack = [];
-  let matches = 0;
+  let names = 0, documents = 0, roots = 0;
   for (const line of snapshot.split('\n')) {
     const node = /^(\s*)uid=\S+ (\S+)/.exec(line);
     if (!node) continue;
     const depth = node[1].length;
     while (depth <= stack.at(-1)?.depth) stack.pop();
+    const attributes = line.slice(node[0].length).trimStart();
     if (node[2] === 'Iframe') {
-      const active = frame && line.slice(node[0].length).trimStart().startsWith(JSON.stringify(frame.title));
-      if (active) matches++;
-      stack.push({depth,active});
+      // An accessibility name may come from aria-label instead of the DOM title.
+      const named = frame && attributes.startsWith(JSON.stringify(frame.title));
+      if (named) names++;
+      stack.push({depth,iframe:true,named});
+      continue;
+    }
+    if (frame && node[2] === 'RootWebArea') {
+      const owner = stack.at(-1);
+      const url = /^"(?:[^"\\]|\\.)*"\s+(?:focused\s+)?url=("(?:[^"\\]|\\.)*")(?:\s|$)/.exec(attributes)?.[1];
+      const sameURL = owner?.iframe && url === JSON.stringify(frame.url);
+      if (sameURL) documents++;
+      if (owner?.named) roots++;
+      stack.push({depth,active:owner?.named && sameURL});
       continue;
     }
     if (frame ? stack.at(-1)?.active : !stack.length) lines.push(line);
   }
-  return frame && matches !== 1 ? [] : lines;
+  if (frame && (names !== 1 || documents !== 1 || roots !== 1)) return [];
+  return lines;
 }
 
 function findTarget(snapshot, target, frame) {

@@ -35,3 +35,5 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: The optional step adapter provides normalized evidence to the current Chrome host.
 - Validation: See the [detail record](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
 - Detail record: [Live page evidence](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
+
+- [CR-20261212-097 · C05 review repair](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6) verifies the live child and snapshot document before UID dispatch.

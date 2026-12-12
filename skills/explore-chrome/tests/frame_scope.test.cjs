@@ -15,10 +15,10 @@ const snapshot = [
   '      uid=1_4 button "Run task query"',
 ].join('\n');
 
-async function exercise({initial='T-01',tree=snapshot,replace=false}={}) {
+async function exercise({initial='T-01',tree=snapshot,replace=false,hiddenPeer=false}={}) {
   const page = new EventEmitter();
   const clicks = [];
-  const frame = {evaluate:async () => ({url:framePlan.url,timeOrigin:born}),
+  const frame = {url:()=>framePlan.url,evaluate:async () => ({url:framePlan.url,timeOrigin:born}),
     getByRole:() => ({}),locator:() => field};
   let born=20, value=initial;
   const field = {count:async () => 1,isVisible:async () => true,and:() => field,
@@ -29,7 +29,7 @@ async function exercise({initial='T-01',tree=snapshot,replace=false}={}) {
     send:async () => ({targetInfo:{type:'page',url:origin+'/',targetId:'confirmed'}}),detach:async () => {},
   })};
   Object.assign(page,{url:() => origin+'/',context:() => context,isClosed:() => false,
-    evaluate:async () => ({url:page.url(),timeOrigin:10}),mainFrame:() => page,
+    evaluate:async () => ({url:page.url(),timeOrigin:10}),mainFrame:() => page,frames:() => hiddenPeer ? [page,frame,{url:frame.url}] : [page,frame],
     locator:selector => selector==='#frame' ? owner : assert.fail('wrong document')});
   const bound = await bindChromePage({contexts:() => [context]},
     {pageId:3,url:page.url(),timeOrigin:10},observeStep);
@@ -85,3 +85,23 @@ test('a replaced frame, wrong frame and ambiguous frame do not authorize a click
     assert.equal(row.status,'blocked');
   }
 });
+
+for (const variant of ['alias', 'same', 'collision', 'no-root', 'wrong-url', 'extra-root', 'hidden-peer']) {
+  test('an unproven frame must not dispatch: '+variant, async () => {
+    const peer = [
+      '  uid=1_5 Iframe "Task panel"',
+      '    uid=1_6 RootWebArea "Other" url="'+(variant === 'same' ? framePlan.url : origin+'/other')+'"',
+      '      uid=1_7 button "Run task query"',
+    ].join('\n');
+    let tree = snapshot;
+    if (variant === 'alias' || variant === 'same') tree = tree.replace('Task panel','Authorized task');
+    if (['alias','same','collision'].includes(variant)) tree += '\n'+peer;
+    if (variant === 'no-root') tree = tree.split('\n').filter(line => !line.includes('Task checks')).join('\n');
+    if (variant === 'wrong-url') tree = tree.replace(framePlan.url,origin+'/other');
+    if (variant === 'extra-root') tree += '\n    uid=1_8 RootWebArea "Other" url="'+origin+'/other"';
+    const {row,clicks} = await exercise({tree,hiddenPeer:variant==='hidden-peer'});
+    assert.deepEqual(clicks,[]);
+    assert.equal(row.status,'blocked');
+    assert.equal(row.locator,undefined);
+  });
+}

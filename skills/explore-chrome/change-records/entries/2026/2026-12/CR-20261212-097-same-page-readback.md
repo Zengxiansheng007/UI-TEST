@@ -45,3 +45,11 @@ Synthetic identifiers only. No request bodies or raw responses are added to rece
 ## Risks And Follow-up
 
 A background action with an indistinguishable signature cannot support attribution. Host qualification for real MCP actions and browser regression remains separate from these offline tests.
+
+## C05 review repair after d4c9fe6
+
+The offline review counterexample selected a button under /other while recording /panel. The accessible name of the other iframe matched the approved owner's title. The first candidate used the name alone when filtering the MCP snapshot.
+
+The adapter now requires one matching iframe name and one RootWebArea with the approved document URL in that subtree. Playwright independently rejects another child with the same URL, even if that peer is omitted from the snapshot. Missing identity evidence stops the operation. This conservative rule also blocks legitimate same-URL siblings until a stronger identity can be proven.
+
+On d4c9fe6, review-frame-mismatch.cjs reported one simulated click with UID 6. Six of seven additional negative cases exposed incorrect dispatch. The unchanged counterexample now reports zero clicks. All 24 affected Node tests passed, including alias, same URL, colliding names, missing root, wrong URL, multiple roots and a hidden peer. The earlier CLI checks apply to the unchanged preparation command. Browser qualification is recorded separately by the integration owner.
