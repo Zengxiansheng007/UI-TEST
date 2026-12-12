@@ -6,7 +6,13 @@ const pending=new WeakSet();
 
 async function watchDialogs(page,binding,step) {
   if (pending.has(page)) throw Error('E_CHROME_DIALOG_PENDING');
-  const passive=()=>{};
+  let observed;
+  const passive=dialog=>{
+    if (!record) {
+      observed={type:dialog.type()};
+      pending.add(page);
+    }
+  };
   page.on('dialog',passive);
   let session,frameId,trigger,record;
   let interrupt,closed;
@@ -28,7 +34,7 @@ async function watchDialogs(page,binding,step) {
       return;
     }
     const spec=step.native_dialog;
-    const matches=!!spec && event.type===spec.type && event.message===spec.message &&
+    const matches=!!trigger && !!spec && event.type===spec.type && event.message===spec.message &&
       event.url===binding.url && !!frameId && frameId===event.frameId;
     record={type:event.type,frame_id:event.frameId??null,binding,trigger,
       opened_at:new Date().toISOString(),matched:matches,handler:null,count:0,
@@ -44,7 +50,16 @@ async function watchDialogs(page,binding,step) {
     if (!record.count) record.handler='unknown';
     if (event.frameId!==record.frame_id) record.frame_mismatch=true;
   }
-  async function close() {
+  function close() {
+    // CDP detach and DOM cleanup can themselves block behind an open prompt.
+    // Keep the passive listener until closure or destruction of this page.
+    if (pending.has(page)) {
+      void completed.then(dispose);
+      return;
+    }
+    return dispose();
+  }
+  async function dispose() {
     page.off('dialog',passive);
     await session?.detach().catch(()=>{});
   }
@@ -60,14 +75,15 @@ async function watchDialogs(page,binding,step) {
   }
   return {
     get record(){return record;},
-    interrupted,
+    interrupted,completed,
     mark(tool,sequence) {
       trigger={step_id:step.step_id,sequence,tool};
     },
     async check(result,call,tools) {
       if (trigger && result?.ref) trigger.receipt=result.ref;
       const spec=step.native_dialog;
-      if (!record && (spec || result?.dialog)) await received(interrupted);
+      if (!record && (observed || spec || result?.dialog)) await received(interrupted);
+      if (!record && observed) opening(observed);
       if (!record) return !spec && !result?.dialog;
       const capable=tools.some(tool=>(tool.name??tool)==='handle_dialog');
       if (!record.matched || !capable || !trigger.receipt || result.error || record.additional ||

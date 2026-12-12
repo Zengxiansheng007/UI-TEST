@@ -106,10 +106,10 @@ async function watchFeedback(scope,binding,document,frame,step) {
         else data.actions.push({tool,at_ms});
       } catch { gap(); }
     },
-    interrupt() {
+    interrupt(closed) {
       coverage.gap='原生弹框阻塞页面，网页提示观察提前结束';
       const partial=structuredClone(data);
-      void this.close();
+      void closed.then(()=>this.close());
       return partial;
     },
     async close() {

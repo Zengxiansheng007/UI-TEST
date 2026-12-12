@@ -10,7 +10,7 @@ const {tmpdir}=require('node:os');
 const {createHash}=require('node:crypto');
 
 const url='http://127.0.0.1:9000/task',message='Review T-02';
-async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false}={}) {
+async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false,passiveOnly=false}={}) {
   const root=await mkdtemp(join(tmpdir(),'dialog-review-'));
   t.after(()=>rm(root,{force:true,recursive:true}));
   const output=join(root,'run');
@@ -27,7 +27,7 @@ async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false
   const history=[];
   let modal=false;
   const page=new EventEmitter(),cdp=new EventEmitter();
-  cdp.detach=async()=>{};
+  cdp.detach=async()=>{if(modal && passiveOnly)await new Promise(()=>{});};
   cdp.send=async method=>{
     if(method==='Target.getTargetInfo')return {targetInfo:{targetId:'id',type:'page',url}};
     if(method==='Page.getFrameTree')return {frameTree:{frame:{id:'frame',url}}};
@@ -47,6 +47,7 @@ async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false
     if(tool==='click'){
       const open=()=>{
         modal=true;
+        if(passiveOnly){page.emit('dialog',{type:()=> 'confirm'});return;}
         cdp.emit('Page.javascriptDialogOpening',{message:mismatch?'T-01':message,type:'confirm',url,frameId:'frame'});
         if(!page.listenerCount('dialog')||auto){
           modal=false;cdp.emit('Page.javascriptDialogClosed',{result:false,frameId:'frame'});
@@ -103,4 +104,13 @@ test('do not authorize the step helper, unmatched objects, or unowned closures',
     assert.equal(row.native_dialog.handler,flags.auto?'unknown':null);
     assert.equal(row.native_dialog.count,0);
   }
+});
+
+test('a missing CDP opening cannot strand the stop or grant a choice', {timeout:4000},async t=>{
+  const f=await fixture(t,{choice:'accept',passiveOnly:true});
+  const row=await f.run();
+  assert.equal(row.status,'unknown');
+  assert.equal(row.native_dialog.type,'confirm');
+  assert.equal(row.native_dialog.matched,false);
+  assert.deepEqual(f.history,['take_snapshot','click']);
 });

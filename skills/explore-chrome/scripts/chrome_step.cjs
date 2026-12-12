@@ -68,13 +68,12 @@ async function runChromeStep(options) {
 
 async function execute(options,context) {
   const {step,call}=options;
-  let monitor,row,dialogs,stopped=false,sequence=0;
-  const state={get stopped(){return stopped;},get record(){return dialogs?.record;}};
+  let monitor,row,dialogs,endSignals,stopped=false,sequence=0;
+  const state={get stopped(){return stopped;}};
   const check=async promise=>{
     if(!dialogs || dialogs.record) return promise;
     return Promise.race([promise,dialogs.interrupted.then(()=>{stopped=true;throw Error('E_CHROME_DIALOG');})]);
   };
-  let endSignals;
   // One observation covers the parent step, including a compound fill and click.
   async function dispatch(bound,tool,args,armed) {
     dialogs ??= await bound.watchDialogs?.(step);
@@ -104,10 +103,12 @@ async function execute(options,context) {
     row=await perform({...options,call:observedCall,dispatch,state,check},context);
     if (dialogs?.record) row.native_dialog=dialogs.record;
     if (stopped) {
-      const unknown=!!step.verify.write || !dialogs?.record?.trigger.receipt || !dialogs?.record?.matched || dialogs.record.handler!==null;
+      const event=dialogs?.record;
+      const unknown=!!step.verify.write || !event?.trigger?.receipt || !event.matched || event.handler!==null;
       row.status=unknown?'unknown':'blocked';
-      row.reason=unknown?'原生弹框控制权或操作结果未核实，可能已产生效果，禁止重提':'原生弹框未获准处理，保留现场，禁止重提';
-      row.image_missing_reason='原生弹框阻塞页面，未取网页原图';
+      row.reason=unknown?'原生弹框控制权或操作结果未核实，可能已产生效果，禁止重提':
+        step.native_dialog.choice==='observe'?'原生弹框未获准处理，保留现场，禁止重提':'无法核实 MCP 处理能力或控制权，保留原生弹框，禁止重提';
+      row.image_missing_reason=event && !event.closed_at?'原生弹框阻塞页面，未取网页原图':'未取得可证明原生弹框的原图';
     }
     return row;
   } finally {
@@ -117,7 +118,7 @@ async function execute(options,context) {
       if (row) row.technical=technical;
     }
     if (monitor) {
-      const feedback=stopped ? monitor.interrupt() : await monitor.close();
+      const feedback=stopped ? monitor.interrupt(dialogs.completed) : await monitor.close();
       if (row) {
         const read=row.readback;
         const timeout=read && ['visible','control'].some(key=>{
