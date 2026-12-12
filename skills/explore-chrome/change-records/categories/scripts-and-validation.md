@@ -6,6 +6,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 - [CR-20261212-312 · Stage evidence review](../entries/2026/2026-12/CR-20261212-312-evidence-review.md)
 
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
@@ -36,6 +38,16 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: scripts-and-validation
+- Before: The final page state alone could mask an earlier visible error.
+- After: Observe transient web feedback and classify independently of the business status.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
 
 ### CR-20261212-102 - 未启动例与核对后零派发
 

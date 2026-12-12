@@ -6,6 +6,8 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
@@ -17,6 +19,16 @@ Record changes to safety-and-governance.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: safety-and-governance
+- Before: The final page state alone could mask an earlier visible error.
+- After: Show the original Chrome feedback window, status and each occurrence in the daily report.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
 
 - [CR-20261207-101](../entries/2026/2026-12/CR-20261207-101-web-exploration.md) · Display each actor, first blockage, takeover and subsequent read in the existing offline stage report.
 

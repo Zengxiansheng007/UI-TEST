@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
 
+feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
+findings_pass = feedback["findings_pass"]
 STAGE = "explore-chrome"
 TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
 STATUSES = {"passed", "failed", "blocked", "unknown"}
@@ -272,6 +274,7 @@ def validate_case(plan):
                                  or not all(text(value) for value in guard.values())):
         raise ValueError("E_CHROME_READ_PLAN")
     ids = set()
+    feedback_sources = set()
     for step in steps:
         if not isinstance(step, dict):
             raise ValueError("E_CHROME_PLAN_STEP")
@@ -280,6 +283,13 @@ def validate_case(plan):
                 not all(text(step.get(k)) for k in ("intent", "expected_result"))):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
+        if "feedback" in step:
+            feedback["validate_spec"](step["feedback"])
+            if "source" in step["feedback"]:
+                source = step["feedback"]["source"]
+                if source in feedback_sources:
+                    raise ValueError("E_CHROME_FEEDBACK")
+                feedback_sources.add(source)
         verify = step.get("verify")
         if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog", "write"} or
                 not all(isinstance(value, dict) for value in verify.values())):
@@ -953,8 +963,12 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                                or item.get("subactions") or item.get("missing_capability")
                                or any(pic.get("capture_id") for pic in item["images"])):
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
-    passed = reached and all(step["status"] == "passed" for step in recorded)
+    feedback["collect_feedback"](planned, rows, recorded, binding, identity)
+    passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
+    if not reason:
+        reason = next((f["recommendation"] for step in recorded for f in step.get("findings", [])
+                       if f["status"] != "note"), None)
     if before and before == plan.get("stopped_before") and reached and not reason:
         reason = recorded[-1]["decision_reason"]
     if not passed and not text(reason):
@@ -1011,7 +1025,7 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
         progress = "complete" if "complete" in progresses else (
             "interrupted" if "interrupted" in progresses else "not_started")
         success = all(case["attempt_progress"] == "complete" and
-                      all(step["status"] == "passed" for step in case["steps"]) for case in attempts)
+                      all(map(findings_pass, case["steps"])) for case in attempts)
         completed += progress == "complete"
         passed += success
         for case in attempts:
