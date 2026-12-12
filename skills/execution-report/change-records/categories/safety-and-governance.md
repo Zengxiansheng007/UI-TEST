@@ -6,6 +6,10 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | safety-and-governance | changed | 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。 | validated |
+
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
 
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
@@ -21,6 +25,16 @@ Record changes to safety-and-governance.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261213-411 - 更新原阶段报告的复核结论
+
+- Section changed: safety-and-governance
+- Before: 仅可读取额外异常的初判。
+- After: 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
 
 ### CR-20261212-403 - Chrome transient feedback
 

@@ -10,6 +10,7 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | core-skill-md | changed | 按明确的用户答复记录裁决与改判，核对当前结论。 | validated |
 | 2026-12-12 | CR-20261212-101 | Chrome progress and failed expectations | changed | Show completion independently of final passes and preserve each attempt and difference in the offline report. | applied |
 
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
@@ -23,6 +24,16 @@ Track offline report selection instructions.
 The formal stage reader accepts the original journal path and batch ID.
 
 ## Detailed Records
+
+### CR-20261213-411 - 更新原阶段报告的复核结论
+
+- Section changed: core-skill-md
+- Before: 仅可读取额外异常的初判。
+- After: 按明确的用户答复记录裁决与改判，核对当前结论。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
 
 ### CR-20261212-403 - Chrome transient feedback
 
