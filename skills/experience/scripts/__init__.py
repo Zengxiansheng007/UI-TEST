@@ -4,9 +4,20 @@ from pathlib import Path
 from .experience_store import SCOPE_FIELDS, lookup
 
 
-def query(root=None, scope=None, *, project=None, asset=None, build=None):
+def remember_anomaly(**request):
+    from .anomaly_experience import remember_anomaly as remember
+    return remember(**request)
+
+
+def query(root=None, scope=None, *, project=None, asset=None, build=None, anomaly=None):
     scope = scope if isinstance(scope, dict) else {}
     receipt = dict(calls=["experience"], business_attempts_added=0)
+    if anomaly is not None:
+        from .anomaly_experience import citations
+        if (not project or not isinstance(anomaly, dict) or set(anomaly) != {"run_id", "occurrence_id"}
+                or any(value is not None for value in (root, asset, build))):
+            raise ValueError("anomaly query requires project and a single observed occurrence")
+        return dict(receipt, **citations(project, scope, **anomaly))
     if project is not None:
         from ui_test_core.reusable_assets import SELECTION_SCOPE
         from .strategy_learning import applicable_experiences
