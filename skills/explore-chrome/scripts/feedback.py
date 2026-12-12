@@ -77,13 +77,14 @@ def verify_events(data):
                 else:
                     require(change == "changed" and any(item[k] != old[k] for k in ("channel", "source", "text")))
             state[node] = item
+    return state
 
 
 def verify_scope(plan, row, binding, data):
     spec = plan.get("feedback", {})
     validate_spec(spec)
     required = {"step_id", "binding", "frame", "document", "channels", "coverage", "baseline", "events", "actions"}
-    require(isinstance(data, dict) and set(data) in (required, required | {"image_ms"})
+    require(isinstance(data, dict) and required <= set(data) <= required | {"image_ms", "status_target"}
             and data["step_id"] == plan["step_id"] and data["binding"] == binding and binding
             and data["channels"] == spec.get("channels", DEFAULTS))
     readback = row.get("readback") or {}
@@ -112,7 +113,13 @@ def verify_scope(plan, row, binding, data):
     if "image_ms" in data:
         require(plan.get("capture_viewport") and stamp(data["image_ms"]) and last is not None
                 and data["image_ms"] >= last and (end is None or data["image_ms"] <= end))
-    verify_events(data)
+    state = verify_events(data)
+    target = data.get("status_target")
+    if target is not None:
+        require(isinstance(target, dict) and set(target) == {"node", "selector"}
+                and type(target["node"]) is int and state.get(target["node"], {}).get("visible")
+                and target["selector"] == plan["verify"].get("visible", {}).get("selector"))
+        return state[target["node"]]
 
 
 def findings_pass(step):
@@ -134,7 +141,7 @@ def collect_feedback(planned, rows, steps, binding, identity):
             require("feedback" not in plan or not row.get("action_tool")
                     and not any(c.get("claim") for c in row.get("subactions", [])))
             continue
-        verify_scope(plan, row, binding, row["feedback"])
+        status_target = verify_scope(plan, row, binding, row["feedback"])
         spec = plan.get("feedback", {})
         expectation = spec.get("expectation", "observe")
         data = step["feedback"] = {**row["feedback"], "expectation": expectation}
@@ -159,7 +166,14 @@ def collect_feedback(planned, rows, steps, binding, identity):
             channel = data["channels"][event["channel"]]
             severity = channel["severity"]
             status, advice = "pending", "请复核该提示是否为额外缺陷"
-            if severity == "info":
+            page = step.get("page_result", {})
+            visible = plan["verify"].get("visible", {})
+            if (event is status_target and not gap and severity == "unknown"
+                    and page.get("status") == "passed" and page.get("selector") == visible.get("selector")
+                    and event["text"] == page.get("actual") == visible.get("text")
+                    and event["source"] in (None, spec.get("source"))):
+                status, advice = "note", "同一状态节点与独立回读均符合原预期"
+            elif severity == "info":
                 status, advice = "note", "保留信息类提示"
             elif severity == "error" and expectation == "no-error":
                 status, advice = "failed", "违反原用例无报错要求"

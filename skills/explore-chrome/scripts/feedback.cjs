@@ -48,7 +48,7 @@ function monitor(channels) {
       return {closed,events:events.splice(0)};
     },
     mark() { scan(); return performance.now(); },
-    stop() {
+    stop(selector) {
       try { scan(); }
       finally {
         closed=true;
@@ -56,7 +56,17 @@ function monitor(channels) {
         for (const name of transitions) document.removeEventListener(name,refresh,true);
         wake?.();
       }
-      return performance.now();
+      const result={ended_ms:performance.now()};
+      if (selector) {
+        try {
+          const targets=document.querySelectorAll(selector);
+          const node=targets[0];
+          // Object identity, never matching copy, color or apparent position.
+          if (targets.length===1 && node.getAttribute('role')==='status' && previous.get(node)?.visible)
+            result.status_target={node:ids.get(node),selector};
+        } catch { /* A non-CSS locator cannot establish this extra identity. */ }
+      }
+      return result;
     }
   };
 }
@@ -98,7 +108,12 @@ async function watchFeedback(scope,binding,document,frame,step) {
     },
     async close() {
       if (handle) {
-        try { coverage.ended_ms=await handle.evaluate(m=>m.stop()); await drain; }
+        try {
+          const end=await handle.evaluate((m,selector)=>m.stop(selector),step.verify.visible?.selector);
+          coverage.ended_ms=end.ended_ms;
+          if (end.status_target) data.status_target=end.status_target;
+          await drain;
+        }
         catch { gap(); }
         finally { await handle.dispose().catch(gap); }
       }

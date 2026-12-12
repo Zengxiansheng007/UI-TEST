@@ -33,6 +33,8 @@ Use the original document binding, action window and immutable observations. A f
 
 The observation preserves the baseline and visible transitions. Publication checks the original plan and chronology. A verified earlier action can receive a late observation without changing its expired assertion. Each finding has a stable identity and a separate effect on passing. The report shows timing, image limitations, source and pending or failed checks.
 
+Review after 9a40f0d identified a default status-region false positive. Restrict the annotation to the final visible node identity and independently verified selector and value. Keep other nodes and earlier unexpected values for review. The controlled fixture emits only one JSON document when invoked by Python.
+
 ## Impact Analysis
 
 No new Skill, dependency, network action, dispatch allowance, default route or formal eligibility. Historical observations have no inferred monitoring result.
@@ -42,7 +44,7 @@ No new Skill, dependency, network action, dispatch allowance, default route or f
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
 | Controlled DOM | node --test skills/explore-chrome/tests/feedback.test.cjs | Changed text and removal observed without hidden text | feedback.test.cjs |
-| Publication | python -m pytest skills/explore-chrome/tests/test_feedback.py | 6 passed with controlled receipts | Business success, parallel outcomes, late source, tampering, gap and reissue |
+| Publication | python -m pytest skills/explore-chrome/tests/test_feedback.py | 9 passed with controlled receipts | Business success, parallel outcomes, late source, tampering, gap and reissue |
 | Skill | validate_create_skill.py --require-change-records | Local checks recorded in T03 work log | explore-chrome |
 | Sensitive data | Review changed lines and scan candidate | Local synthetic data only | Controlled fixtures |
 

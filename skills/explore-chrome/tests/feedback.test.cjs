@@ -19,7 +19,15 @@ async function sample(variant='observe'){
   }
   const old=message('old',true);
   message('private hidden',false);
-  const doc={querySelectorAll:s=>s==='.toast'?nodes:[],addEventListener(){},removeEventListener(){}};
+  const success=variant.startsWith('success');
+  const result=success ? message('waiting',true,null) : null;
+  const notices=success ? [result] : [];
+  if(result){
+    nodes.pop(); // The status node has no toast class.
+    result.getAttribute=k=>k==='role'?'status':null;
+  }
+  const doc={querySelectorAll:s=>s==='.toast'?nodes:s==='#result'&&success?[result]:
+      s.includes('[role="status"]')?notices:[],addEventListener(){},removeEventListener(){}};
   const page={
     url:()=>selected.url,isClosed:()=>false,context:()=>({newCDPSession:async()=>({
       send:async()=>({targetInfo:{url:selected.url,type:'page',targetId:'one'}}),async detach(){}})}),
@@ -38,10 +46,20 @@ async function sample(variant='observe'){
     verify:{visible:{selector:'#result',text:'T-02 completed',before_text:'waiting',timeoutMs:500}}};
   const bound=await bindChromePage({contexts:()=>[{pages:()=>[page]}]},selected,observeStep);
   if(variant==='timeout')step.verify.visible.timeoutMs=20;
-  if(variant==='ordinary')delete step.feedback;
+  if(success || variant==='ordinary')delete step.feedback;
   const call=async name=>{
     if(name==='take_snapshot')return {ref:'snap',text:'uid=1_2 button "check"'};
     assert.equal(name,'click');
+    if(success){
+      if(variant==='success-other'){
+        const other=message('T-02 completed',true,null);nodes.pop();notices.push(other);
+        other.getAttribute=k=>k==='role'?'status':null;
+      }
+      if(variant==='success-flash'){result.innerText='unexpected failure';change();}
+      result.innerText='T-02 completed';change();
+      done=true;
+      return {ref:'once'};
+    }
     old.innerText='flash';change();change();
     if(variant!=='persistent'){old.isConnected=false;nodes.shift();change();}
     if(variant==='cancel')return {ref:'cancelled',error:true};
@@ -63,7 +81,8 @@ async function sample(variant='observe'){
 }
 
 if(require.main===module&&!process.env.NODE_TEST_CONTEXT)sample(process.argv[2]).then(x=>console.log(JSON.stringify(x)));
-else test('a changed and removed notice survives the successful readback without logging hidden text',async()=>{
+else {
+test('a changed and removed notice survives the successful readback without logging hidden text',async()=>{
   const {row}=await sample();
   assert.equal(row.status,'passed');
   assert.equal(row.feedback.baseline.length,2);
@@ -83,3 +102,4 @@ for (const [variant,status,termination] of [
   assert.ok(row.feedback.coverage.ended_ms>=row.feedback.events.at(-1).at_ms);
   assert.equal(row.feedback.events.length,variant==='persistent'?1:2);
 });
+}
