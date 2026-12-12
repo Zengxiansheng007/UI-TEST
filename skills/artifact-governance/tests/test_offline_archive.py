@@ -107,3 +107,60 @@ def test_daily_archive_identifies_unreleasable_step(daily, scenario):
     message = json.dumps(result["reasons"], ensure_ascii=False)
     assert photo.name in message and "open" in message and "daily" in message, message
     assert portable.is_file() and report.is_file()
+
+
+def test_restored_module_links_work_without_old_reports_or_media(daily, tmp_path):
+    from scripts.ui_test_core.archive_history import restore_stage
+    from scripts.ui_test_core.stage_release import release
+    from scripts.ui_test_core.run_catalog import refresh_catalog
+    import sqlite3
+
+    root, photo, report, package, verify = daily
+    path = photo.parent / "stage.json"
+    stage = json.loads(path.read_bytes())
+    entries = ["report/公告/daily.html", "report/待归类/daily.html"]
+    stage["report_owner"] = dict(start_module="消息", modules=["公告"], entry_refs=entries,
+                                 sha256=hashlib.sha256(report.read_bytes()).hexdigest())
+    write(path, stage)
+    for ref in entries:
+        entry = root / ref
+        entry.parent.mkdir()
+        entry.write_text('<a href="../%E6%B6%88%E6%81%AF/daily.html">共享</a>', "utf8")
+    row = package()
+    assert row["status"] == "verified", row["reasons"]
+    aid = next((root / "治理/批准").glob("*.json")).stem
+    released = json.loads(release(root, aid).read_bytes())["stages"]["daily"]
+    assert released["status"] == "released", released
+    (root / "report").rename(tmp_path / "old")
+    restored = restore_stage(root, "daily", tmp_path / "new")
+    assert restore_stage(root, "daily", tmp_path / "new") == restored
+    (tmp_path / "media").rename(tmp_path / "offline")
+    catalog = refresh_catalog(root).read_text("utf8")
+    for ref in [stage["report_ref"], *entries]:
+        shortcut = restored.parent / ref
+        assert 'href="../../index.html"' in shortcut.read_text("utf8")
+        assert (shortcut.parent / "../../index.html").resolve() == restored
+    assert restored.as_uri() in catalog and "介质离线" in catalog
+    with sqlite3.connect(root / "runs.sqlite3") as db:
+        assert db.execute("SELECT stage_id FROM stages").fetchall() == [("daily",)]
+    assert not (root / "report").exists()
+    verify(restored.parent)
+
+
+def test_invalid_module_reference_leaves_no_restore_package_or_pointer(daily, tmp_path):
+    from scripts.ui_test_core.archive_history import restore_stage
+    from scripts.ui_test_core.stage_release import release
+
+    root, photo, report, package, verify = daily
+    path = photo.parent / "stage.json"
+    stage = json.loads(path.read_bytes())
+    stage["report_owner"] = dict(start_module="消息", entry_refs=["report/../escape.html"],
+                                 sha256=hashlib.sha256(report.read_bytes()).hexdigest())
+    write(path, stage)
+    assert package()["status"] == "verified"
+    aid = next((root / "治理/批准").glob("*.json")).stem
+    assert json.loads(release(root, aid).read_bytes())["stages"]["daily"]["status"] == "released"
+    with pytest.raises(ValueError):
+        restore_stage(root, "daily", tmp_path / "new")
+    assert not list((tmp_path / "new").rglob("manifest.json"))
+    assert not list((root / "治理/恢复").glob("*.json"))
