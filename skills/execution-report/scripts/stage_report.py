@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .image_viewer import install_image_viewer, local_io_path, render_image_evidence, resolve_image_source
+from .daily_images import DailyImages
+from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
 def atomic_text(path, value):
@@ -51,14 +52,24 @@ def step_images(step):
     return step.get("images", []) or ([step["ui_evidence"]] if step.get("ui_evidence") else [])
 
 
-def case_pictures(stage, case, anchor):
+def without_inline_pixels(value):
+    """Keep the archived originals intact even when a legacy metadata copy includes pixels."""
+    if isinstance(value, dict):
+        return {k: without_inline_pixels(v) for k, v in value.items() if k != "data_uri"}
+    if isinstance(value, list):
+        return [without_inline_pixels(v) for v in value]
+    return value
+
+
+def case_pictures(stage, case, anchor, images):
     """Select only inside this case attempt. Missing semantic fields keep legacy references independent."""
     rows, winners = {}, {}
     for position, step in enumerate(case["steps"], 1):
         check_image_identity(stage, case, step)
         entries = rows[position] = []
         for number, image in enumerate(step_images(step), 1):
-            if image.get("point") in {"failure", "blocked", "unknown", "timeout"}:
+            if image.get("point") in {"pre_submit", "receipt", "final", "query", "author",
+                                      "failure", "blocked", "unknown", "timeout"}:
                 image = {**image, "role": "key"}  # Bound to this capture, independent of the verdict recorded later.
             if (image.get("path") or image.get("data_uri")) and not re.fullmatch(
                     r"(?:sha256:)?[0-9a-fA-F]{64}", str(image.get("sha256", ""))):
@@ -70,8 +81,9 @@ def case_pictures(stage, case, anchor):
             if ("moment_ref" in image and not isinstance(group[2], str)
                     or not all(isinstance(field, str) and field.strip() for field in (group[0], group[1], group[3]))):
                 group = ref
-            resolved = resolve_image_source(image)
-            picture = render_image_evidence(image, caption, inline_metadata=False, resolved_source=resolved)
+            resolved = images.resolve(case, step, image, ref)
+            view = {**without_inline_pixels(image), "path": resolved[0] or ""}
+            picture = render_image_evidence(view, caption, inline_metadata=False, resolved_source=resolved)
             available = resolved[0] is not None
             entries.append((ref, group, image, caption, picture, available))
             if available and image.get("role") == "key" and image.get("support", "direct") == "direct":
@@ -87,7 +99,7 @@ def render_step(step, anchor, entries, winners):
     key_images, ordinary, index, related = [], [], [], set()
     for ref, group, image, caption, picture, available in entries:
         label = escaped(caption)
-        source = escaped(image.get("source_ref") or image.get("path") or ref)
+        source = escaped(image.get("source_ref") or ref)
         index_label = f'{title} · {label} · {source}'
         if image.get("role") != "key":
             ordinary.append(f'<div id="{ref}">{picture}</div>')
@@ -151,7 +163,12 @@ def render_step(step, anchor, entries, winners):
                         f'<dl>{explanations}</dl>{pictures}</li>'), "".join(index)
 
 
-def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None):
+def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None,
+                      images=None):
+    if images is None and folder is None and any(step_images(step) for case in cases for step in case["steps"]):
+        raise ValueError("E_STAGE_IMAGE_FOLDER_REQUIRED")
+    if images is None and folder is not None:
+        images = DailyImages(folder, original_folder or source_root or folder, folder)
     from .stage_footer import agent_footer
     footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder)
     title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
@@ -163,7 +180,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             label += " / " + escaped(case["branch_id"])
         anchor = f"case-{index}"
         links, rows, image_index = [], [], []
-        entries, winners = case_pictures(stage, case, anchor)
+        entries, winners = case_pictures(stage, case, anchor, images)
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners)
             links.append(link)
@@ -182,13 +199,14 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
                         f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
         replay = case.get("native_replay_url", "")
         replay_link = (f'<a href="{escaped(replay)}">查看本地原始回放</a>' if replay.startswith("file:///") else "")
-        evidence = escaped(json.dumps(case.get("evidence_index", {}), indent=2, ensure_ascii=False))
+        evidence = escaped(json.dumps(without_inline_pixels(case.get("evidence_index", {})), indent=2, ensure_ascii=False))
         diagnostics.append(f'<h3>{label}{attempt_label}</h3>{replay_link}<ul>{"".join(image_index)}</ul><pre>{evidence}</pre>')
     count = len({(case.get("case_id") or case["node_id"], case.get("branch_id")) for case in cases})
     count_label = f"{count} 条用例" + (f" · {len(cases)} 次尝试" if count != len(cases) else "")
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     return install_image_viewer(
-        f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" '
+        f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        f'<meta name="ui-test-delivery" content="daily"><meta name="viewport" '
         f'content="width=device-width, initial-scale=1"><title>{title}</title><style>{css}</style></head>'
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
         f'</header><nav aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol></nav>'
@@ -203,15 +221,19 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     if scan_sensitive([run_id, cases]):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     output = Path(output_dir).resolve()
-    html_document = render_stage_html(stage, run_id, cases, folder=output, origin=origin, source_root=source_root,
-                                      original_folder=original_folder)
+    images = DailyImages(output, original_folder or source_root or output, output)
+    html_document = render_stage_html(stage, run_id, cases, folder=output, origin=origin,
+                                      source_root=source_root, images=images, original_folder=original_folder)
     local_io_path(output).mkdir(parents=True, exist_ok=True)
     report = output / "report.html"
     summary = output / "execution-summary.json"
     index = output / "evidence-index.json"
     identities = [{key: case[key] for key in ("case_id", "branch_id", "node_id", "session_id", "run_id", "attempt_ref",
                                                "status", "reason", "run_result_hash") if key in case} for case in cases]
-    for path, rows in ((summary, identities), (index, [case.get("evidence_index", {}) for case in cases])):
-        atomic_text(path, json.dumps(dict(stage=stage, run_id=run_id, cases=rows), ensure_ascii=False, indent=2))
+    for path, rows in ((summary, identities), (index, [without_inline_pixels(case.get("evidence_index", {})) for case in cases])):
+        payload = dict(stage=stage, run_id=run_id, cases=rows)
+        if path == index:
+            payload["images"] = images.entries
+        atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     return dict(report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))

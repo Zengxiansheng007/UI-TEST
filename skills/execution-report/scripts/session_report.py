@@ -140,7 +140,11 @@ def generate_session_report(source: Path, evidence_root: Path, output: Path, obs
         cases = formal_cases(source, session_hash=summary["session_result_hash"], batch_id=expected_batch)
         if scan_sensitive(cases):
             raise ValueError("E_STAGE_SENSITIVE_FIELDS")
-        document = render_stage_html("playwright", source.stem, cases)
+        from .daily_images import DailyImages
+        images = DailyImages(directory, evidence_root, directory)
+        document = render_stage_html("playwright", source.stem, cases, images=images)
+        summary["images"] = images.entries
+        payload = json.dumps(summary, indent=2, ensure_ascii=False)
         review = render_summary(summary, payload).split("<h1>", 1)[1].removesuffix("</html>")
         document = document.replace("</main>", '<details><summary>pytest 会话核对</summary><h1>' + review + "</details></main>", 1)
     else:

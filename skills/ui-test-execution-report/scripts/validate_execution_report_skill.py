@@ -10,6 +10,7 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 
 SECRET_RE = re.compile(
@@ -135,10 +136,11 @@ def validate_generated_layout(root: Path) -> list[dict[str, str]]:
 
 
 class EmbeddedResourceParser(HTMLParser):
-    """资源地址与溯源文字分离；拒绝单文件之外的渲染依赖。"""
-    def __init__(self):
+    """Daily reports permit local relative originals. Standalone reports still require embedded bytes."""
+    def __init__(self, daily_folder=None):
         super().__init__()
         self.external = []
+        self.daily_folder = daily_folder
         self.in_style = False
 
     def handle_starttag(self, tag, attrs):
@@ -147,7 +149,17 @@ class EmbeddedResourceParser(HTMLParser):
             self.in_style = True
         if tag == "img":
             source = values.get("src", "")
-            if not re.fullmatch(r"data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+", source):
+            if self.daily_folder is not None:
+                try:
+                    url = urlsplit(source)
+                    path = Path(unquote(url.path))
+                    if (not source.startswith("./") or url.query or url.fragment or url.netloc or url.scheme
+                            or path.drive or path.root or "\\" in unquote(url.path)
+                            or not (self.daily_folder / path).is_file()):
+                        self.external.append("daily screenshot must resolve to a local relative file")
+                except (OSError, ValueError):
+                    self.external.append("invalid daily screenshot reference")
+            elif not re.fullmatch(r"data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+", source):
                 self.external.append("img.src must embed bitmap bytes")
         for attr in ("src", "srcset", "poster", "data"):
             if attr in values and tag in {"img", "script", "source", "video", "audio", "iframe", "object", "embed", "input"}:
@@ -180,7 +192,10 @@ def validate_image_viewer(report: Path) -> list[dict[str, str]]:
                    'data-viewer-action="fit-width"', 'data-viewer-action="close"'):
         if marker not in text:
             items.append(finding("P1", "image-viewer-contract", f"missing viewer marker: {marker}", report))
-    resources = EmbeddedResourceParser()
+    daily = '<meta name="ui-test-delivery" content="daily">' in text
+    if daily and "data:image/" in text.lower():
+        items.append(finding("P1", "image-viewer-offline", "daily report embeds a screenshot", report))
+    resources = EmbeddedResourceParser(report.parent if daily else None)
     resources.feed(text)
     for issue in sorted(set(resources.external)):
         items.append(finding("P1", "image-viewer-offline", issue, report))
