@@ -10,7 +10,10 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 - 只给项目目录时，重放该项目运行目录中的 start.json、事件与 stage.json，生成 runs.sqlite3 和可离线打开的 index.html。生产入口继续通过阶段开始、尝试登记和阶段封存保存原件。
 - 在离线目录按「探索」筛选两条路线，逐次显示 `explore-midscene` 或 `explore-chrome`。查询结果同时提供原阶段身份、阶段分类和执行方式。带已核对的计划摘要的 Chrome 原件提供该轮计划路径和摘要。
 - 给出原件时，在项目目录后加 `--original "运行/.../stage.json"`。接受项目内准确的 start.json 或 stage.json。按标识检索使用 `--stage`、`--case`、`--branch`、`--attempt`，可组合限定。
-- 逐次返回项目相对路径、历史版本、绑定的脚本或计划、依赖和阶段报告。多个匹配阶段列为候选供选择，找不到标识或原件则返回对应状态及缺项。对照哈希后按历史绑定打开文件。只给口头描述时先取得准确项目和标识。
+- 按项目时区的阶段开始日查找用 `--date YYYY-MM-DD`。阶段类别用 `--category 探索` 或 `--category playwright`，执行方式用 `--method explore-midscene`、`--method explore-chrome` 或 `--method playwright`。`--stage` 仍指运行号。用 `--status` 过滤每次尝试的状态或无尝试时的用例状态，用 `--version` 反查实际版本。条件同时生效，对应 SQL 的 run_attempts 和按 stage_id 关联的 stage_routes。
+- 只有业务目标时，从项目根的 index.html 查找当前业务名称和用例分支，按开始日与阶段缩小范围。对照报告的用例、尝试和原步骤，按图片索引中的相对链接及摘要核实可打开的图。历史来源可能指向当时的临时位置。初始结果有多个候选时列出差异，请用户确认无法消歧的部分。
+- 缺少现成版本绑定的 Chrome 阶段，按观察记录的摘要和运行、用例、分支及尝试身份核实原计划，以 `sha256:摘要` 表示其计划版本。核实失败保留原状态并标出缺失绑定。执行原件或证据索引缺失见 `missing`。无尝试的预留用例不计入尝试次数。
+- 逐次返回项目相对路径、历史版本、绑定的脚本或计划、依赖和阶段报告。多个匹配阶段列为候选供选择，找不到标识或原件则返回对应状态及缺项。对照哈希后按历史绑定打开文件。项目不明时先确认项目入口。
 - 项目旧命令 project_catalog.py PROJECT 可继续刷新两个索引。交付结果后返回请求方。
 
 ## 独立登记

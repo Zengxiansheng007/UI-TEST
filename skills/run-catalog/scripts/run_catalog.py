@@ -1,7 +1,9 @@
-"""Rebuild both project readers from durable stage records, without reading page evidence."""
+"""Rebuild both project readers from durable stage records, without indexing business payloads."""
+import hashlib
 import json
 import re
 import sqlite3
+from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -78,8 +80,46 @@ def checked_ref(root, ref):
     return ref
 
 
+def chrome_bindings(root, stage):
+    """Recover plan identities for Chrome originals predating script bindings."""
+    if stage["stage_type"] != "explore-chrome":
+        return {}
+    folder = ProjectLayout(root).run_dir("explore-chrome", stage["stage_id"])
+    observation, plan = folder / "observations.json", folder / "chrome-plan.json"
+    for path in (observation, plan):
+        validate_existing_path_containment(root, path)
+    try:
+        batch = json.loads(observation.read_bytes())
+        raw = plan.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if (not isinstance(batch, dict) or batch.get("stage") != "explore-chrome"
+                or batch.get("run_id") != stage["stage_id"] or batch.get("plan_sha256") != digest):
+            return {}
+        approved = json.loads(raw)
+    except (OSError, ValueError):
+        return {}  # An unusable plan does not prevent replay of the other runs.
+    if not isinstance(approved, dict) or approved.get("run_id") != stage["stage_id"]:
+        return {}
+
+    def identities(rows):
+        keys = ("case_id", "branch_id", "attempt_ref")
+        return Counter(tuple(row[k] for k in keys) for row in rows if isinstance(row, dict)
+                       and all(isinstance(row.get(k), str) and row[k] for k in keys))
+
+    cases = approved.get("cases", [approved])
+    observed = batch.get("cases")
+    if not isinstance(cases, list) or not isinstance(observed, list):
+        return {}
+    seen = identities(observed)
+    source = observation.relative_to(root).as_posix()
+    return {(*key, source): dict(source=plan.name, entry=plan.relative_to(root).as_posix(),
+                                 sha256=digest, node_id=key[0], dependencies=[], version="sha256:" + digest)
+            for key, count in identities(cases).items() if count == 1 and seen[key] == 1}
+
+
 def insert_stage(db, root, stage, zone):
     stage_id = stage["stage_id"]
+    plans = chrome_bindings(root, stage)
     started = instant(stage.get("started_at"))
     instant(stage.get("ended_at"))
     day = started.astimezone(zone).date().isoformat() if started else None
@@ -91,6 +131,11 @@ def insert_stage(db, root, stage, zone):
         db.execute("INSERT INTO cases VALUES(?,?,?,?)", (*owner, case["status"]))
         for attempt in case["attempts"]:
             binding = attempt.get("binding")
+            version = attempt.get("version")
+            if not binding and plans:
+                binding = plans.get((*owner[1:], attempt["attempt_ref"], attempt.get("execution_ref")))
+                if binding:
+                    version = version or binding["version"]
             if binding:
                 for dep in binding["dependencies"]:
                     checked_ref(root, dep["entry"])
@@ -99,7 +144,7 @@ def insert_stage(db, root, stage, zone):
                             checked_ref(root, binding["entry"]), binding["sha256"],
                             json.dumps(binding["dependencies"], ensure_ascii=False), binding.get("release")))
             db.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?)",
-                       (*owner, attempt["attempt_ref"], attempt["status"], attempt.get("version"),
+                       (*owner, attempt["attempt_ref"], attempt["status"], version,
                         checked_ref(root, attempt.get("execution_ref")), checked_ref(root, attempt.get("evidence_ref"))))
 
 
