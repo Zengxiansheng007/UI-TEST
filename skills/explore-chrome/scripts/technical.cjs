@@ -46,10 +46,11 @@ function beginSignals(page,scope,spec) {
   const listeners={console:log,pageerror:error};
   if (!spec.response) Object.assign(listeners,{request,response,requestfailed:transport});
   const stop=()=>{
-    for (const [type,handler] of Object.entries(listeners)) page.off(type,handler);
+    for (const [type,handler] of Object.entries(listeners)) page.off?.(type,handler);
     return {signals,coverage,elapsed_ms:performance.now()-started};
   };
   try {
+    if (typeof page.off!=='function' || typeof page.on!=='function') throw Error('listener support missing');
     for (const [type,handler] of Object.entries(listeners)) page.on(type,handler);
   } catch {
     stop();

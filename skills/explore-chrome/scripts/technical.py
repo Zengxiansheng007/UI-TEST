@@ -81,6 +81,7 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
             occurrences.append(finding(identity, step, f"technical/{len(occurrences)+1}",
                                        status, source, impact, recommendation, **fields))
 
+        strict = approved.get("feedback", {}).get("expectation") == "no-error"
         for index, signal in enumerate(data["signals"]):
             require(isinstance(signal, dict) and set(signal) <= {"linked", "channels", "offsets_ms", "http_status"}
                     and type(signal.get("linked")) is bool)
@@ -96,7 +97,6 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
             else:
                 require("http_status" not in signal)
             related = signal["linked"] or "pageerror" in channels
-            strict = approved.get("feedback", {}).get("expectation") == "no-error"
             required_failure = strict and signal["linked"] and ("pageerror" in channels or "error" in channels)
             source = "页面脚本" if "pageerror" in channels else (
                 "未归属网络" if channels[0] in ("http", "failed", "cancelled") else "控制台")
@@ -105,7 +105,7 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
                 "核对组件影响" if related else "保留附注", signal_index=index, channels=channels)
         for capability, state in coverage.items():
             if state == "unavailable":
-                add("note", capability, "辅助监测不可用", "保留覆盖缺口")
+                add("insufficient" if strict else "note", capability, "辅助监测不可用", "保留覆盖缺口")
         if "write_result" in step:
             require("events" in receipt)
         if coverage["network"] != "unavailable":
