@@ -55,3 +55,11 @@ Check `p1_handoff`, the shared offline report and the original evidence. `classi
 已登记答复由同套件 review 只读核对，需本机 Python。冲突或历史不可核实保留 review-history-conflict 或 review-history-unverified。sync_required 只提示登记待同步。旧原件只读，不迁移续跑。全覆盖只交 P1 评审，复核答复不构成补探许可。
 
 使用 compare_only 检查逐项分类，使用 review_only 交出含缺口的初稿。独立调用交接后结束。
+
+## P1 异常补探与防重提
+
+从完整初稿开始。把用户批准的一项缺口与确有必要的安全抵达分开，逐个列出抵达动作，把所依赖的步骤编号写入 requires。按初稿顺序办理。required_by 记录本次抵达是为了哪一步。只有实际动作才计入 execution，未派发时查停点。不要把补图、要求补证、改判或暂缓写成批准清单。只审阅使用 review_only。独立调用交付后停止。
+
+从报告末尾打开本轮确认的 Chrome 计划。p1.source 标识原批次及尝试，p1.handoff 是相对于项目的交接文件。该文件在 finish 核验本轮交付后可读。按 p0_ref 回查原始事实及历史裁决，按 current_ref.scope 和原件核对本轮发现、监测缺口、写入状态和处置依据。历史结果不能证明本次全程无错。重入已完成的同一份请求只返回评审交接。未完成时保留原尝试，核对原件后继续交付，禁止再次派发。
+
+公开 prepare 与评审新提议会查目标原件、当前项目已有计划中的同页写入。无法确认前次是否已发出时先停。跨项目、不同网址、改用另一对象标识或无法可靠绑定时，办理人先独立核对历史和真实写入，再决定是否有安全的只读抵达方式。实际授权和当前权限仍须由宿主核对。
