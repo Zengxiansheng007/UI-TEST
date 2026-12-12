@@ -95,6 +95,16 @@ def case_pictures(stage, case, anchor, images):
 
 def chrome_facts(step):
     """Use sealed case observations only. Raw network records stay in the index."""
+    if step.get("operation") == "read":
+        yield "操作类型", "只读观察" if recorded_action(step) else "只读，未执行"
+    if "review_order" in step:
+        order = step["review_order"]
+        if order:
+            first, second, last = order["refs"]
+            yield "查询前行序", f'{order["before"]}（{first}、{second}）'
+            yield "查询后行序", f'{order["after"]}（{last}）'
+        else:
+            yield "行序证据", "缺少可核对的查询前后快照，无法证明换序"
     source = step.get("source") or {}
     if isinstance(source, dict) and source.get("values"):
         yield "对象来源", source["region"] + " · " + "，".join(
@@ -192,7 +202,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False):
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
                   ("核验方", step.get("verification_actor"))]
         if step.get("action_actor") == "chrome-devtools-mcp":
-            fields.extend((("MCP 操作", step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
+            tool_label = "MCP 只读观察" if chrome and step.get("operation") == "read" else "MCP 操作"
+            fields.extend(((tool_label, step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
             locator = step.get("locator") or {}
             if locator.get("strategy") == "viewport" and all(key in locator for key in ("x", "y", "image_x", "image_y")):
                 fields.append(("视口坐标", f"CSS ({locator['x']}, {locator['y']}) · 原图像素 ({locator['image_x']}, {locator['image_y']})"))

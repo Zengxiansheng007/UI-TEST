@@ -65,6 +65,9 @@ def observation_cases(batch, output):
                     expected["branch_id"] = identity[1]
                 verify_capture(image, expected, output)
     cases = [project_case(case) for case in cases]
+    if stage == "explore-chrome":
+        from .chrome_order import project_orders
+        project_orders(cases, output)
     for case in cases:
         case.update(execution_source=str(source), evidence_source=str(source))
         case["evidence_index"] = {"source": str(source), "case_id": case["case_id"],

@@ -53,3 +53,9 @@ Local synthetic records only. No network replay, model call, second submission o
 ## Risks And Follow-up
 
 Browser execution and independent report inspection require the separate ticket receipts. The local checks do not authorize deployment.
+
+## Review repair after 6799906
+
+The original report omitted the pre-query row order and the observation label for reads. The reader now checks the current case, query and write receipt chain before deriving the order from official snapshots. Only the matched row names from the same independent observation and their numeric node IDs are eligible. Missing, cross-page or ambiguous records keep the gap visible. Step text contains no raw snapshot. The derived display data does not modify the observation original.
+
+Affected files include scripts/observations.py, scripts/chrome_order.py, scripts/stage_report.py and tests/test_chrome_review.py. The controlled report regression covers missing evidence, wrong page and current verified order. See #113 red-order.log, green-order.log and repair validation. The evidence Skill separately verifies the network summary. Real report reissue and review are separate from these checks.

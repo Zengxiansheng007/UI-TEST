@@ -76,3 +76,5 @@ Record changes to downstream-and-handoff.
 - Impact: Keep the original click allowance and one report per stage.
 - Validation: See controlled CLI and script checks in the ticket evidence.
 - Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- CR-20261212-113 review repair · Show query row order from scoped snapshots and label reads explicitly. [Record](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
