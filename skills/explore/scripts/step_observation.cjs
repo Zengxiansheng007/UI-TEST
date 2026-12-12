@@ -44,8 +44,8 @@ async function readControl(page, {selector}) {
 }
 
 async function verifyControl(page, spec) {
-  if (!spec || !Object.hasOwn(spec, 'value') && !Object.hasOwn(spec, 'label')) return {};
   const control = await readControl(page, spec);
+  if (!Object.hasOwn(spec, 'value') && !Object.hasOwn(spec, 'label')) return {control};
   const expected = {};
   const actual = {selector:spec.selector};
   if (Object.hasOwn(spec, 'label')) {
@@ -89,18 +89,25 @@ async function beforeChange(scope, spec) {
 
 async function waitForCheck(spec, elapsed, inspect, ready) {
   const remaining = () => Math.max(0,bound(spec)-elapsed());
-  do {
+  let last;
+  while (remaining() > 0) {
     const result = await inspect(Math.max(1,Math.ceil(remaining())));
-    if (ready(result) || remaining() <= 0) return result;
+    if (remaining() <= 0) break;
+    if (ready(result)) return result;
+    last = result;
     // Re-read only the named UI element. No request is ever made by the verifier.
     await new Promise(done => setTimeout(done,Math.min(25,remaining())));
-    if (remaining() <= 0) return result;
-  } while (true);
+  }
+  return last;
+}
+
+function timedOut(spec) {
+  return {status:'failed',selector:spec.selector,cause:'timeout',reason:'未在本步时限内完成回读'};
 }
 
 async function readVisible(scope, spec, baseline, elapsed, rejectedText) {
   if (!spec) return noAssertion();
-  return waitForCheck(spec,elapsed,async timeout => {
+  return await waitForCheck(spec,elapsed,async timeout => {
     const result = await visibleState(scope,spec,timeout);
     if (!baseline) return result;
     if (result.status === 'passed' && result.actual === baseline.actual)
@@ -109,7 +116,7 @@ async function readVisible(scope, spec, baseline, elapsed, rejectedText) {
   // A fresh refusal is conclusive page evidence even when it contradicts the
   // expected text. The passive response window still checks for duplicate events.
   },result => result.status === 'passed' || (baseline && textValue(rejectedText) &&
-    result.actual === rejectedText && result.actual !== baseline.actual));
+    result.actual === rejectedText && result.actual !== baseline.actual)) ?? {...timedOut(spec),expected:spec.text,baseline};
 }
 
 function watchResponse(page, spec, frame, timing, elapsed, write) {
@@ -122,9 +129,9 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       !Number.isInteger(bound(spec)) || bound(spec)<1 || bound(spec)>60000)
     throw new TypeError('Invalid passive response expectation');
   const pending = new Set();
-  const started = Date.now();
+  let started;
   let closed = false, result, responses = 0;
-  const expired = () => closed || elapsed() > bound(spec);
+  const expired = () => closed || started === undefined || elapsed() >= bound(spec);
   const insufficient = reason => ({status:'insufficient',reason:'接口证据不足（'+reason+'）'});
   const request = req => {
     try {
@@ -197,6 +204,10 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
     timer = setTimeout(close,Math.max(0,bound(spec)-elapsed()));
   } catch (error) { close(); throw error; }
   return {
+    markDispatched() {
+      started ??= Date.now();
+      timing.dispatch_ms ??= elapsed();
+    },
     async finish() {
       // A second matching request can arrive after the first successful response.
       await deadline;
@@ -208,7 +219,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
   };
 }
 
-async function observeStep(page, spec, action, {scope=page}={}) {
+async function observeStep(page, spec, action, {scope=page,onArmed}={}) {
   if (typeof action !== 'function' || !spec || ![spec.control,spec.visible,spec.response].some(Boolean))
     throw new TypeError('Expected a business action and scoped observations');
   if ([spec.control,spec.visible].some(part => part && (!textValue(part.selector) ||
@@ -222,15 +233,18 @@ async function observeStep(page, spec, action, {scope=page}={}) {
   const elapsed = () => performance.now() - start;
   const watch = spec.response && watchResponse(page,spec.response,scope === page ? page.mainFrame() : scope,timing,elapsed,spec.write);
   try {
+    // The Chrome host may still need to recheck the row and reserve a write.
+    // Midscene supplies the actual action here and needs no extra handshake.
+    if (onArmed) onArmed(() => watch?.markDispatched());
+    else watch?.markDispatched();
     const receipt = await action();
     timing.action_return_ms = (receipt?.returnedAt ?? performance.now()) - start;
     // A filter observed before a delayed redraw may no longer describe the resulting list.
     const page_result = await readVisible(scope,spec.visible,baseline,elapsed,spec.write?.rejected_text);
-    const checked = spec.control && await waitForCheck(spec.control,elapsed,
+    const checked = spec.control && (await waitForCheck(spec.control,elapsed,
       timeoutMs => verifyControl(scope,{...spec.control,timeoutMs}),
-      result => result.control_result?.status !== 'failed');
-    const {control:checkedControl,control_result} = checked ?? {};
-    const control = checkedControl || spec.control && await readControl(scope,spec.control);
+      result => result.control_result?.status !== 'failed') ?? {control_result:timedOut(spec.control)});
+    const {control,control_result} = checked ?? {};
     timing.ui_checked_ms = elapsed();
     const interface_result = watch ? await watch.finish() : noAssertion();
     if (watch) Object.assign(interface_result,{origin:spec.response.origin,method:spec.response.method,
@@ -238,7 +252,7 @@ async function observeStep(page, spec, action, {scope=page}={}) {
     const status = [page_result.status,interface_result.status,control_result?.status].includes('failed') ? 'failed' :
       interface_result.status === 'insufficient' || (control?.gap && !spec.visible && !watch) ? 'blocked' : 'passed';
     const actual_result = [control && ('字段 '+JSON.stringify(control)),
-      control_result && ('字段回读 '+JSON.stringify(control_result.actual)),
+      control_result && ('字段回读 '+(control_result.reason ?? JSON.stringify(control_result.actual))),
       '页面 '+(page_result.actual ?? page_result.reason ?? '无需核验'),page_result.cause === 'unchanged' && page_result.reason,
       interface_result.reason || '接口无需核验'].filter(Boolean).join('。');
     return {...(control && {control}),...(control_result && {control_result}),

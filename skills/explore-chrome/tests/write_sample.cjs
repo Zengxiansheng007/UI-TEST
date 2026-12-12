@@ -10,7 +10,7 @@ const accepted = {id:'T-02',accepted:true};
 const refused = {id:'T-02',accepted:false};
 
 async function submit({body=accepted, feedback, before='', ready=true, calls=1,
-                       level='accepted', allow=true, tool, http=200, repeats=1, expected, later}={}) {
+                       level='accepted', allow=true, tool, http=200, repeats=1, expected, later, prior=false}={}) {
   const page = new EventEmitter();
   const context = {pages:()=>[page],newCDPSession:async()=>({
     send:async()=>({targetInfo:{type:'page',url:origin+'/',targetId:'actual'}}),detach:async()=>{},
@@ -33,6 +33,18 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
   if (feedback !== undefined) {
     step.verify.visible = {selector:'#feedback',text:expected ?? (level==='feedback'?'操作成功':'T-02 已受理'),require_change:true,timeoutMs:180};
     step.verify.write.rejected_text='T-02 已拒绝';
+  }
+  if (prior) {
+    const arm=bound.begin.bind(bound);
+    bound.begin=async spec=>{
+      const observation=await arm(spec);
+      // A previous UI action emits the same object's request during final checks.
+      const req={frame:()=>page,method:()=>'POST',url:()=>origin+'/api/accept',
+        redirectedFrom:()=>null,postData:()=>'{"id":"T-02"}'};
+      page.emit('request',req);
+      page.emit('response',{request:()=>req,status:()=>200,ok:()=>true,json:async()=>accepted});
+      return observation;
+    };
   }
   let actions=0;
   const call = async (action,args) => {
@@ -60,7 +72,7 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
 
 module.exports = {submit,accepted,refused};
 if (require.main===module) {
-  const samples={accepted:{},refused:{level:'rejected',body:refused},denied:{body:refused},
+  const samples={accepted:{},prior:{prior:true,repeats:0},refused:{level:'rejected',body:refused},denied:{body:refused},
     lostRefusal:{before:'待提交',feedback:'T-02 已拒绝',later:null},
     lostStrict:{before:'待提交',feedback:'T-02 已拒绝',later:null,allow:false},
     priorRefusal:{before:'T-02 已拒绝',feedback:'T-02 已拒绝',later:'T-02 已受理',allow:false},

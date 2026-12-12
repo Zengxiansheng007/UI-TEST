@@ -211,7 +211,10 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
       await bound.assertCurrent();
       if (!await bound.assertTarget(step.target)) return stop('blocked','确认范围内没有唯一的可见业务目标');
       const scoped = !bound.frame && capabilities.get('take_snapshot').inputSchema?.properties?.selector;
-      if (step.action === 'read') armed = await bound.begin(step.verify);
+      if (step.action === 'read') {
+        armed = await bound.begin(step.verify);
+        armed.markDispatched?.();
+      }
       const snapshot = await call('take_snapshot',{pageId,...(scoped && {selector:step.target.selector})});
       if (snapshot?.error || !snapshot?.ref || typeof snapshot.text !== 'string') {
         return stop('blocked','当前控件快照不可用');
@@ -244,6 +247,7 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
     row.action_tool = action;
     try {
       if (write) row.dispatch_count = 1;
+      armed.markDispatched?.();
       const result = await call(action,args);
       if (result?.ref) row.action_receipt_ref = result.ref;
       if (result?.outcome === 'not-dispatched') {
