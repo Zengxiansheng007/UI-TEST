@@ -86,11 +86,13 @@ def test_real_preparation_and_publication(entry, synthetic, tmp_path, monkeypatc
 
     if entry == "main":
         source = json.loads(source_path.read_bytes())
-        source["scope"]["risk_level"] = "r2-ui-write-test"
-        source["objective"] = "Locate the synthetic record and inspect the confirmation"
-        source["constraints"] = ["Use the simulated page only. No second confirmation."]
+        # Start from the selected suite's valid Packet shape. The fixture
+        # explicitly authorizes two original clicks and no confirmation.
         packet, missing = runpy.run_path(str(ROOT.parent / "plan/scripts/build_plan.py"))["build"](source)
         assert not missing
+        packet["scope"]["risk_level"] = packet["risk_level"] = "r2-ui-write-test"
+        packet["objective"] = "Locate the synthetic record and inspect the confirmation"
+        packet["handoff"]["constraints"] = ["Use the simulated page only. No second confirmation."]
         packet["steps"] = [dict(step_id=s["step_id"], action=s["action"], required=True,
                                 risk_level=s["risk_level"], intent=s["intent"], postcondition=s["expected_result"])
                            for s in plan["steps"]]
