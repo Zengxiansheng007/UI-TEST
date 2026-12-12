@@ -56,6 +56,11 @@ class ReportReferences(HTMLParser):
                 self.urls.append(value)
 
 
+def durable_review_image(path, folder, sha256):
+    return (path.parent == folder / "review-images"
+            and path.stem == sha256.removeprefix("sha256:")[:32])
+
+
 class ProjectInventory:
     def __init__(self, project, archived_files=None):
         self.root = Path(project).resolve(strict=True)
@@ -237,8 +242,7 @@ class ProjectInventory:
                 ref = url2pathname(url.path)
             target = self.bind(path.parent, ref, scoped, "evidence")
             if (target and key == "href" and meta.get("sha256") and meta.get("capture_id")
-                    and target.parent == index.parent / "review-images"
-                    and target.stem == meta["sha256"].removeprefix("sha256:")[:32]):
+                    and durable_review_image(target, index.parent, meta["sha256"])):
                 self.durable_captures.add(capture_key(scoped, meta))
         for raw in parsed.urls:
             url = urlsplit(urljoin(base,raw))
@@ -330,10 +334,22 @@ class ProjectInventory:
         origin = stage.get("origin") or {}
         if origin.get("kind") == "exploration":
             summary["origin"] = dict(kind="exploration",stage_id=origin["stage_id"])
-            for key in ("report", "observations"):
-                linked = self.bind(self.root,origin.get(key),dict(**owner,linked_stage_id=origin["stage_id"]),"evidence")
-                if key=="report" and linked:
-                    self.report(linked,dict(**owner,linked_stage_id=origin["stage_id"]))
+            upstream = dict(**owner, linked_stage_id=origin["stage_id"])
+            linked = self.bind(self.root, origin.get("report"), upstream, "evidence")
+            observations = self.bind(self.root, origin.get("observations"), upstream, "evidence")
+            if linked:
+                self.report(linked, upstream)
+            # Keep the original link and the sealed record. A corrected body has
+            # its own relative dependencies, all owned by this downstream stage too.
+            if linked and observations:
+                record = observations.with_name("stage.json")
+                if record in self.files:
+                    saved = load_strict_json(self.source(record))
+                    if saved.get("report_ref") != origin["report"]:
+                        self.bind(self.root, str(record), upstream, "evidence")
+                        body = self.bind(self.root, saved.get("report_ref"), upstream, "evidence")
+                        if body:
+                            self.report(body, upstream)
         self.bind(self.root,path.as_posix(),owner,"stage")
         if native:
             start = path.parent / "start.json"
