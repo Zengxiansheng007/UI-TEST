@@ -1,3 +1,4 @@
+const {resolveButton} = require('./row_target.cjs');
 const {resolve} = require('node:path');
 const {writeFile} = require('node:fs/promises');
 
@@ -120,6 +121,17 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       armed = await bound.begin({control:{...step.verify.control,selector:locator.selector}});
       if (JSON.stringify(candidates) !== JSON.stringify(await bound.selectionCandidates(step)))
         return stop('blocked','下拉框或所属选项已变化');
+    } else if (['row','unique'].includes(step.target.strategy)) {
+      if (step.action !== 'click' || (step.max_actions ?? 1) !== 1 || bound.frame)
+        return stop('blocked','仅支持当前主文档内获准的一次按钮操作');
+      row.target_evidence = {target:step.target,attempts:[]};
+      const result = await resolveButton({bound,step,call,evidence:row.target_evidence,
+        arm:async()=>{ armed = await bound.begin(step.verify); },
+        cancel:async()=>{ await armed?.cancel(); armed = undefined; },
+        lines:text=>scopedLines(text)});
+      if (!result.locator) return stop('blocked',result.reason);
+      row.locator = result.locator;
+      args.uid = result.locator.uid;
     } else if (visible) {
       if (step.action !== 'click' || typeof locateViewport !== 'function' || !row.before_readback) {
         return stop('blocked','无已确认的视觉目标定位');
@@ -159,7 +171,7 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       args.uid = selected.uid;
       if (step.action === 'fill') args.value = step.value;
     }
-    await bound.assertCurrent();
+    if (!row.target_evidence) await bound.assertCurrent();
     if (viewport && JSON.stringify(viewport) !== JSON.stringify(await bound.viewport())) {
       return stop('blocked','视口在定位后变化，原图坐标已失效');
     }
