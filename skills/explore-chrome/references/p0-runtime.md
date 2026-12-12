@@ -186,3 +186,29 @@ For a known main-document prompt, use the original reserved `runChromeCase` plan
 Use the approved type (alert, confirm, prompt or beforeunload), exact message and explicit choice (observe, accept or dismiss). Include the approved prompt text only for prompt acceptance. The original plan and approval digest govern both the trigger and any choice. A web Modal remains a web feedback event. The [native observer](../scripts/native_dialog.cjs) compares browser events with MCP and uses only the official `handle_dialog` on the selected page. Playwright never accepts or dismisses. A choice consumes one allowance even if its result is lost. Verify the same object independently after closure. For each original step inspect the trigger sequence, receipt, frame, opening, closure, actor, effect, choice count and missing native image explanation. The [receipt checks](../scripts/native_dialog.py) reject mismatched authorization or sequence.
 
 An unexpected dialog, a missing capability or conflicting closure evidence stops the affected sequence. Preserve an open prompt without waiting for page responses, mark any possible write unknown and never trigger again. If an unapproved client acted, report a control failure. A viewport screenshot cannot prove a native prompt was visible. Use event evidence and note missing coverage when no opening was captured.
+
+## Consecutive approved writes
+
+For a fixed unique business object and separately approved snapshot buttons on one main document, pass the reserved output, plan_sha256 and (for a batch) caseIndex to runChromeCase. Use the same adapter for both entries. Never call runChromeStep on an individual guarded write. Each ordered click requires risk_level r2-ui-write-test, max_actions 1, a distinct button name, and the normal verify.write and verify.response checks. Keep the authorized endpoint in stopped_before. The final approved sent state needs its own matching visible result.
+
+Keep ordinary read-only arrival, progress and final verification steps in their original positions. For a display-only read mismatch to allow continuation, provide the case read_guard and mark only that read display_only. The guard checks the visible identity before and after each read. The next write must independently recheck its own prerequisites.
+
+Supply a write_guard on each write step. Each entry gives an approved visible selector and exact text. Keep object, content, audience and any necessary attachments unchanged. Use permission for the current operation's visible permission, and add after to state for the required new state. Each operation needs a distinct records field displaying its independent business record list, initially the specified empty marker, subsequently one exact object ID per record on a separate line. Require a reliable scoped list. A toast or a request count cannot substitute. Include display for a presentation-only assertion, such as the exact expected line breaks in a preview. Keep these approved fields local and redacted. Stop if their meaning, reliability or disclosure scope is unclear.
+
+Example for one transition, in addition to its target and verification
+
+```json
+{
+  "object": {"selector":"#task","text":"T-02"},
+  "content": {"selector":"#body","text":"A\\nB"},
+  "audience": {"selector":"#to","text":"Group A"},
+  "permission": {"selector":"#allowed","text":"May submit"},
+  "state": {"selector":"#state","text":"Draft","after":"Submitted"},
+  "records": {"selector":"#submissions","text":"None"},
+  "display": {"selector":"#preview","text":"A\\nB"}
+}
+```
+
+Recheck the reserved approval and original order, live fields and previous records immediately before acting. A reserved action is never automatically released, even after a refusal or loss of contact. Record the original readback, the current effect and its observed details separately. Presentation failures and unplanned messages do not invalidate independently verified business results. A missing or conflicting effect, recipient change, repeated or wrong-object record, missing authorization or rollback stops dependent actions. Preserve the original assertion and unexecuted suffix. Never reconstruct missing evidence by retrying.
+
+The [dispatch checks](../scripts/write_chain.cjs) and [publication checks](../scripts/write_chain.py) apply only to these approved steps. They cannot protect an unrelated client, a changed authorization identity, or a page transition between the final read and the browser command. If concurrent changes make the action unsafe, stop for review.

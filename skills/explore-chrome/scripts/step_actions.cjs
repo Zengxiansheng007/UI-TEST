@@ -4,6 +4,7 @@ const {readFile,writeFile} = require('node:fs/promises');
 const {join,dirname} = require('node:path');
 const {isDeepStrictEqual:equal} = require('node:util');
 const {setTimeout:delay} = require('node:timers/promises');
+const {checkPlan,reason} = require('./write_chain.cjs');
 const {resolveButton} = require('./row_target.cjs');
 
 const sha = bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -12,7 +13,7 @@ const isCompound = step=>step.target?.strategy==='query' || step.from_step!==und
 
 // Load the reserved original for either entry. Never execute a caller's expanded
 // step list. The private per-case context is created only by this adapter.
-async function runReserved(options,execute) {
+async function runReserved(options,execute,runGuardedReads) {
   const {output,caseIndex,plan_sha256,bound} = options;
   const raw = await readFile(join(output,'chrome-plan.json'));
   const approval = JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
@@ -25,7 +26,16 @@ async function runReserved(options,execute) {
   if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url || bound.frame)
     throw Error('E_CHROME_PLAN_CASES');
   const result = {binding:bound.binding,steps:[]};
+  checkPlan(current.steps);
   const context = {
+    history:[],
+    async authorized() {
+      try {
+        const file=await readFile(join(output,'chrome-plan.json'));
+        const now=JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
+        return sha(file)===plan_sha256 && equal(approval,now);
+      } catch {return false;}
+    },
     async reserve(step,operation,identity) {
       // Independent of run, attempt and step names. An uncertain handoff
       // consumes the same allowance as a successful one.
@@ -42,9 +52,26 @@ async function runReserved(options,execute) {
       result.reason='到达原计划停点 '+step.step_id;
       break;
     }
+    if (current.read_guard && step.action==='read') {
+      // Preserve the existing before/after object check and display-only rule.
+      const read=await runGuardedReads({...options,plan:{...current,steps:[step],
+        target_url:bound.binding.url,stopped_before:null}});
+      result.steps.push(...read.steps);
+      if (read.reason) {result.reason=read.reason;break;}
+      context.previous={step,row:read.steps[0]};
+      continue;
+    }
     const row = await execute({...options,step},context);
     result.steps.push(row);
     if (row.status!=='passed') {result.reason=row.reason;break;}
+    if (step.write_guard) {
+      const issue=reason(row.guard_after);
+      if (issue) {
+        result.reason=issue+'与批准成果不符或缺少核验，停止后续写入';
+        break;
+      }
+      context.history.push(step.write_guard.records.selector);
+    }
     context.previous = {step,row};
   }
   return result;

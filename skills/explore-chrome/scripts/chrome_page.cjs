@@ -4,6 +4,7 @@ const {beginSignals} = require('./technical.cjs');
 const {watchFeedback} = require('./feedback.cjs');
 const {inspectVisual} = require('./visual_target.cjs');
 const {inspectActions} = require('./row_target.cjs');
+const {inspectFields} = require('./write_chain.cjs');
 const {inspectQuery} = require('./step_actions.cjs');
 const {inspectSelections} = require('./native_selection.cjs');
 
@@ -101,6 +102,12 @@ async function bindChromePage(browser, selected, observeStep) {
       async actionCandidates(target) {
         await assertCurrent();
         return scope.evaluate(inspectActions,target);
+      },
+      async writeSnapshot(selectors) {
+        await assertCurrent();
+        const values=await scope.evaluate(inspectFields,selectors);
+        await assertCurrent();
+        return values;
       },
       async queryView(target,expected) {
         await assertCurrent();

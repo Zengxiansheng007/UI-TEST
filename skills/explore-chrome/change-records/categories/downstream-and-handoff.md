@@ -8,6 +8,8 @@ Record changes to downstream-and-handoff.
 
 - 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
 
+- 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
+
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
 
 - 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
@@ -208,3 +210,13 @@ Record changes to downstream-and-handoff.
 - Impact: Browser events, independent verification and publication retain different responsibilities.
 - Validation: Controlled action and publication tests, isolated synthetic Chrome check.
 - Detail record: [CR-20261213-405](../entries/2026/2026-12/CR-20261213-405-native-dialog.md)
+
+### CR-20261213-407 - Verified writes
+
+- Section changed: downstream-and-handoff
+- Before: Accepted clicks did not establish whether prerequisites remained valid.
+- After: Recheck data, previous effects and approval for each distinct write. Verify continuation from the original observations.
+- Why: Keep display failures without permitting unsafe dependent actions.
+- Impact: Chrome reserved case execution and stage publication.
+- Validation: T07 adapter, evidence, publication and package checks.
+- Detail record: [Verified writes](../entries/2026/2026-12/CR-20261213-407-verified-write.md)

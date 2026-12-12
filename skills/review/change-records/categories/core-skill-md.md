@@ -8,11 +8,22 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-409 | core-skill-md | changed | 按复核意图选择异常分支，保留失败归因和 P1 独立入口。 | applied |
 | 2026-12-12 | CR-20261212-102 | 含未启动例的失败复核 | fixed | 复核沿用证据核查，不能以无依据的受阻行代替实际尝试。 | applied |
 
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-409 - 按批次复核 Chrome 待确认异常
+
+- Section changed: core-skill-md
+- Before: 失败归因会略过业务成功的步骤，不能集中查看额外异常。
+- After: 按复核意图选择异常分支，保留失败归因和 P1 独立入口。
+- Why: UI-TEST #114 T09
+- Impact: 只读异常复核与下游成员范围。
+- Validation: 真实 Chrome 原件离线查回和隔离样本测试。
+- Detail record: [变更与核验](../entries/2026/2026-12/CR-20261213-409-anomaly-groups.md)
 
 ### CR-20261212-102 - 含未启动例的失败复核
 
