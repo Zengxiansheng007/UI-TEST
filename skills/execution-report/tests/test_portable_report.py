@@ -106,3 +106,20 @@ def test_export_never_overwrites_sources_or_follows_a_changed_index(tmp_path):
     with pytest.raises(ValueError, match="E_STAGE_REPORT_DIGEST"):
         engine.export_portable(stage, tmp_path / "changed.html")
     assert not (tmp_path / "changed.html").exists()
+
+
+@pytest.mark.parametrize("field", ["case_id", "branch_id", "attempt_ref", "step_id"])
+@pytest.mark.parametrize("position", [0, 4])
+def test_portable_refuses_changed_ownership_even_when_image_is_missing(tmp_path, field, position):
+    project = tmp_path / "project"
+    project.mkdir()
+    engine, folder, _ = published(project, missing=True)
+    index = folder / "evidence-index.json"
+    data = json.loads(index.read_bytes())
+    data["images"][position][field] = "other"
+    index.write_text(json.dumps(data), encoding="utf8")
+    (folder / "样本 #0.gif").rename(folder / "elsewhere.gif")
+    target = tmp_path / "untrusted.html"
+    with pytest.raises(ValueError, match="E_STAGE_PORTABLE_INDEX"):
+        engine.export_portable(folder / "stage.json", target)
+    assert not target.exists()
