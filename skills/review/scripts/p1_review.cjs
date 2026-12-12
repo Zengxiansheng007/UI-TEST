@@ -55,6 +55,26 @@ function checkReference(h,step,entry,source,producer,context){
   }
   return chrome && actual.status==='failed' && verifiedResult(step,actual);
 }
+// Business success is independent of the verdict for newly observed anomalies.
+// Rebuild this list from the original on re-entry, including older journals.
+function currentIssues(h) {
+  const issues=[];
+  for(const entry of h.entries){
+    if(!entry.current_ref) continue;
+    const ref=entry.current_ref, {archive,actual}=evidence(ref);
+    if(archive.stage!==CHROME) continue;
+    if(ref.plan_sha256 && ref.plan_sha256!==archive.plan_sha256) fail('P1 plan changed');
+    const finding=actual.findings?.find(f=>f.status==='failed') ??
+      actual.findings?.find(f=>f.status!=='note');
+    const unknown=actual.write_state==='write_outcome_unknown';
+    if((finding || unknown) && actual.status==='passed' && actual.interface_result?.status!=='insufficient')
+      issues.push({step_id:entry.step_id,status:unknown?'outcome-unknown':finding.status,
+        reason:unknown?'Write outcome unknown':finding.impact || 'Unresolved Chrome anomaly',
+        ref,current_anomaly:true});
+  }
+  return issues;
+}
+
 function revise(h,edits,reviewId,producer){
   const draft=structuredClone(h.draft), revisions=[],conflicts=[],unresolved=[];
   const facts=new Map(),context={};
@@ -158,7 +178,10 @@ async function ownReview(file,python='python'){
 }
 function acceptObservation(state, point, ref, actual){
   const unknown=actual.status==='unknown' || actual.write_state==='write_outcome_unknown';
-  Object.assign(point,{status:unknown?'outcome-unknown':actual.status,ref});
+  const anomaly=actual.findings?.find(f=>f.status==='failed') ?? actual.findings?.find(f=>f.status!=='note');
+  const status=actual.status==='passed' && anomaly ? (anomaly.status==='failed'?'failed':'blocked') : actual.status;
+  Object.assign(point,{status:unknown?'outcome-unknown':status,ref});
+  if(anomaly) point.findings=actual.findings;
   if(actual.reason) point.reason=actual.reason;
   if(point.status==='passed'){
     const added={...point.step,evidence_ref:ref};
@@ -281,6 +304,8 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       state={schema:'ui-test.p1-review.v1',source_sha256:hash,approval:h.approval,stop:h.stop,source_handoff:file,entries:h.entries,edits:edits??[],proposals:points??[],...revision,
         points:(points??[]).map(point=>({...point,status:'awaiting-decision',ref:null}))};
     }
+    if(method===CHROME)
+      state.unresolved=[...state.unresolved.filter(item=>!item.current_anomaly),...currentIssues(h)];
     state.execution_method=method===CHROME?CHROME:'explore-midscene';
     if(chrome_result!==undefined){
       if(method!==CHROME || !chrome_result || Object.keys(decisions).length) fail('Submit a Chrome result separately from new decisions');

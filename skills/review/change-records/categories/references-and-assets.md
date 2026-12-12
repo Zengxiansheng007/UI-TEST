@@ -6,7 +6,7 @@ Record changes to references-and-assets.
 
 ## Outline
 
-- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · applied
+- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
 
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
 

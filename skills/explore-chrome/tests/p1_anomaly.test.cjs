@@ -122,3 +122,24 @@ test('the plan linked from the report names the P1 handoff and exact P0 attempt 
     observations_sha256:input.p0.observations_sha256});
   assert.deepEqual(plan.p1.actions,[{step_id:'open',execution:'arrival'},{step_id:'detail',execution:'gap'}]);
 });
+
+test('visible success with a failed or pending anomaly cannot close the P1 review',async t=>{
+  const {run,root}=scenario(t);
+  const {reviewP1}=require('../../review/scripts/p1_review.cjs');
+  const start=run(),dir=path.join(root,'运行','p1');
+  fs.mkdirSync(dir,{recursive:true});
+  const delivery=path.join(root,'delivery.json');
+  const paths={observations:path.join(dir,'observations.json')};
+  for (const k of ['stage_record','step_evidence','report_html']) {
+    paths[k]=path.join(dir,k==='report_html'?'report.html':k+'.json');
+    save(paths[k],{});
+  }
+  save(delivery,paths);
+  const row={run_id:'P1',branch_id:'main',case_id:'case',attempt_ref:'1',steps:[
+    {step_id:'open',status:'passed',action_actor:'chrome-devtools-mcp',findings:[{status:'pending'}]},
+    {step_id:'detail',status:'passed',action_actor:'chrome-devtools-mcp',findings:[{status:'failed'}]}]};
+  save(paths.observations,{stage:'explore-chrome',run_id:'P1',plan_sha256:start.plan_sha256,cases:[row]});
+  const review=await reviewP1(finish(root,'P1',delivery));
+  assert.equal(review.next_action,'ask-user');
+  assert.deepEqual(review.unresolved.map(s=>s.status),['pending','failed']);
+});
