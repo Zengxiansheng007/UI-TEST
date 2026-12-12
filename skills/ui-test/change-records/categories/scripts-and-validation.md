@@ -10,7 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-417 | scripts-and-validation | fixed | 批内原生确认 | applied |
+| 2026-12-13 | CR-20261213-417 | scripts-and-validation | fixed | 批内原生确认 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|

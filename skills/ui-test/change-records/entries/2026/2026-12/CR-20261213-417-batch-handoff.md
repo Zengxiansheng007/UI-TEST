@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | applied |
+| Status | validated |
 | Target Skill | ui-test |
 | Change Type | fixed |
 | Scope | scripts-and-validation / downstream-and-handoff / safety-and-governance |
@@ -42,13 +42,14 @@
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
 | 原生弹框 | 批次只读预检与真实 MCP | 修前失败、修后两项均通过 | T17 probe01 与 probe02 |
-| 换序及写入 | pytest test_write_chain.py 与 node --test | 定向通过，回归待验证 | T17 red-row.log 与 green-row.log |
-| 联验 | Chrome MCP 和 Playwright | 待验证 | T17 本地验收记录 |
-| 包校验 | validate_create_skill.py skills/ui-test --require-change-records | 待验证 | T17 包校验记录 |
+| 换序及写入 | pytest test_write_chain.py 与 node --test | 通过 | T17 red-row.log 与 green-row.log |
+| 复核日报 | pytest test_daily_chrome_groups.py | 通过 | T17 report-red.log 与 report-green.log |
+| 联验 | Chrome MCP 和 Playwright | 通过 | T17 本地验收记录 |
+| 包校验 | validate_create_skill.py skills/ui-test --require-change-records | 通过 | T17 包校验记录 |
 
 ## Safety And Privacy
 
-仅限隔离合成页面。待扫描。
+仅限隔离合成页面。本次差异未检出敏感信息。
 
 ## Risks And Follow-up
 

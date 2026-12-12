@@ -8,7 +8,7 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 连续写入中的同名行按钮 | applied |
+| 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 连续写入中的同名行按钮 | validated |
 
 - 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提，含纯读样本复核 · changed · validated
 

@@ -8,6 +8,10 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | downstream-and-handoff | fixed | 复核后区分当前裁决与原始建议 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-413 | downstream-and-handoff | changed | 重发保留复核登记 | validated |
 | 2026-12-13 | CR-20261213-410 | downstream-and-handoff | changed | 混批首版与原步骤 | validated |
 
@@ -38,6 +42,16 @@ Record changes to downstream-and-handoff.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261213-417 - 复核后区分当前裁决与原始建议
+
+- Section changed: downstream-and-handoff
+- Before: 当前裁决已生效，标题下仍直接显示原始待审建议。
+- After: 标题使用当前复核结论，步骤保留明确标注的原始建议。其他未决事项、独立失败与历史答复继续按原范围呈现。
+- Why: 同批计划需贯通执行、交付及复核。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
 
 ### CR-20261213-410 - 混批首版与原步骤
 

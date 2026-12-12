@@ -101,3 +101,28 @@ def test_verified_layer_does_not_erase_explicit_or_required_unknowns(tmp_path):
     result = deliver(tmp_path, cases)
     summary = json.loads(Path(result["execution_summary"]).read_bytes())["summary"]
     assert summary["unknown_writes"] == 3 and summary["passed"] == 0
+
+
+def test_resolved_case_does_not_present_the_original_review_prompt_as_current(tmp_path):
+    prompt = "请复核该提示是否为额外缺陷"
+    case = dict(sample("B", "pending"), reason=prompt)
+    case["steps"][0]["findings"][0]["recommendation"] = prompt
+    other = dict(sample("C", None, unknown=True), reason="保留失联停点")
+    delivery = deliver(tmp_path, [case, other])
+    report = Path(delivery["report_html"])
+    source = Path(delivery["observations"])
+    original = source.read_bytes()
+    review = selected_suite().load_package("review")
+    view = review.review_anomalies(source)
+    assert prompt in report.read_text("utf8")
+    for ref, decision, label in [("R1", "defect", "确认缺陷"), ("R2", "unrelated", "确认无关")]:
+        reply = dict(run_id=view["run_id"], source_sha256=view["source_sha256"], revision=view["revision"],
+                     reply_id=ref, group_id=view["original_groups"][0]["group_id"], displayed=["E-B"],
+                     selected=["E-B"], decision=decision, revise=ref == "R2", basis="本次额外提示的答复")
+        view = review.decide_anomalies(source, reply)
+        html = report.read_text("utf8")
+        heading = html.split('<section id="case-1">', 1)[1].split('<ol class="steps">', 1)[0]
+        assert "当前复核 · " + label in heading and prompt not in heading
+        assert "原始建议 · " + prompt in html and "保留失联停点" in html
+        assert ("整例通过" in heading) == (decision == "unrelated")
+        assert source.read_bytes() == original
