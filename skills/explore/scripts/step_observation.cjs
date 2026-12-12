@@ -128,7 +128,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       (spec.object.source === 'query' && typeof spec.object.value !== 'string') ||
       !Number.isInteger(bound(spec)) || bound(spec)<1 || bound(spec)>60000)
     throw new TypeError('Invalid passive response expectation');
-  const pending = new Set();
+  const pending = new Map();
   let started;
   let closed = false, result, responses = 0;
   const expired = () => closed || started === undefined || elapsed() >= bound(spec);
@@ -145,7 +145,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       const match = source === 'query' ? url.searchParams.getAll(key).length === 1 && url.searchParams.get(key) === value :
         body && Object.hasOwn(body,key) && body[key] === value;
       if (match) {
-        pending.add(req);
+        pending.set(req,{start_ms:elapsed(),transport:'pending'});
         timing.request_ms ??= elapsed();
       }
     } catch { /* Traffic with no attributable frame or object stays outside this assertion. */ }
@@ -181,13 +181,24 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
     // Some Playwright transports populate timing only when the response arrives.
     const at = req.timing?.().startTime;
     if (at > 0 && at < started) { pending.delete(req); return; }
-    if (++responses !== 1) return;
+    const event = pending.get(req);
+    event.response_ms = elapsed();
+    event.http_status = res.status();
+    responses++;
+    if (responses !== 1 && !write) return;
     const observed = await inspect(res);
     if (!expired()) {
-      result = observed;
-      timing.response_ms = elapsed();
+      if (write && ['passed','failed'].includes(observed.status)) event.accepted = observed.actual;
+      if (responses === 1) result = observed;
+      timing.response_ms ??= elapsed();
     }
   };
+  const end = (req,transport) => {
+    const event = pending.get(req);
+    if (!expired() && event) Object.assign(event,{transport,end_ms:elapsed()});
+  };
+  const completed = req => end(req,'finished');
+  const failed = req => end(req,/ABORTED|CANCELLED|CANCELED/i.test(req.failure()?.errorText) ? 'cancelled' : 'failed');
   let timer, finishWindow;
   const deadline = new Promise(done => { finishWindow = done; });
   function close() {
@@ -196,11 +207,19 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
     clearTimeout(timer);
     page.off('request',request);
     page.off('response',response);
+    if (write) {
+      page.off('requestfinished',completed);
+      page.off('requestfailed',failed);
+    }
     finishWindow();
   }
   try {
     page.on('request',request);
     page.on('response',response);
+    if (write) {
+      page.on('requestfinished',completed);
+      page.on('requestfailed',failed);
+    }
     timer = setTimeout(close,Math.max(0,bound(spec)-elapsed()));
   } catch (error) { close(); throw error; }
   return {
@@ -213,7 +232,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       await deadline;
       const verdict = pending.size > 1 || responses > 1 ? insufficient('有多个同对象事件，归属不唯一') :
         !pending.size ? insufficient('本步未观察到该对象的请求') : result ?? insufficient('未收到可读响应');
-      return {...verdict,matches:pending.size};
+      return {...verdict,matches:pending.size,...(write && {events:[...pending.values()]})};
     },
     close,
   };

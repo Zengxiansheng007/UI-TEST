@@ -32,13 +32,14 @@ function assessWrite(spec,result) {
   const attributable = receipt.matches===1 && receipt.response_object===id && receipt.field==='accepted' &&
     typeof receipt.actual==='boolean' && ['passed','failed'].includes(receipt.status);
   const natural = attributable ? (receipt.actual?'accepted':'rejected') : 'unknown';
-  const conflict = natural!=='unknown' && (pageAcceptance!=='unknown' && pageAcceptance!==natural ||
+  const replies = new Set(receipt.events?.map(event=>event.accepted).filter(value=>typeof value==='boolean'));
+  const conflict = replies.size>1 || natural!=='unknown' && (pageAcceptance!=='unknown' && pageAcceptance!==natural ||
     natural==='rejected' && scoped && ['sent','delivered'].includes(level));
-  const acceptance = conflict ? 'conflict' : pageAcceptance!=='unknown' ? pageAcceptance :
+  const acceptance = conflict ? 'conflict' : receipt.matches>1 ? 'unknown' : pageAcceptance!=='unknown' ? pageAcceptance :
     allow_receipt_only ? natural : 'unknown';
   const write_result = {object_id:id,level,acceptance,sent:'unknown',delivered:'unknown',
     feedback:page.actual ?? null,feedback_status:current && page.actual ? 'recorded' : 'unverified'};
-  if (!conflict && scoped && ['sent','delivered'].includes(level)) write_result[level]='verified';
+  if (!conflict && !(receipt.matches>1) && scoped && ['sent','delivered'].includes(level)) write_result[level]='verified';
   let status='unknown';
   if (['accepted','rejected'].includes(acceptance)) {
     if (level==='feedback') status=write_result.feedback_status==='recorded'?'passed':'unknown';
@@ -46,7 +47,7 @@ function assessWrite(spec,result) {
     else if (level==='accepted') status='passed';
   }
   if (write_result[level]==='verified') status='passed';
-  const detail = {accepted:'已受理',rejected:'明确拒绝',conflict:'页面和回执矛盾',unknown:'受理未知'};
+  const detail = {accepted:'已受理',rejected:'明确拒绝',conflict:'同层受理证据冲突',unknown:'受理未知'};
   const actual_result = [result.actual_result,id+' '+detail[acceptance],
     '发送'+(write_result.sent==='verified'?'已核实':'未知'),
     '送达'+(write_result.delivered==='verified'?'已核实':'未知'),

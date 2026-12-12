@@ -232,15 +232,19 @@ def write_evidence(spec, row):
         observed = "rejected"
     elif scoped and level in ("accepted", "rejected"):
         observed = level
-    if (natural != "unknown" and observed not in ("unknown", natural)
+    replies = {event["accepted"] for event in receipt.get("events", []) if type(event.get("accepted")) is bool}
+    ambiguous = "events" in receipt and receipt.get("matches", 0) > 1
+    if (len(replies) > 1 or natural != "unknown" and observed not in ("unknown", natural)
             or natural == "rejected" and scoped and level in ("sent", "delivered")):
         observed = "conflict"
+    elif ambiguous:
+        observed = "unknown"
     elif observed == "unknown" and write["allow_receipt_only"]:
         observed = natural
     expected = dict(object_id=identity, level=level, acceptance=observed, sent="unknown", delivered="unknown",
                     feedback=actual, feedback_status="recorded" if current else "unverified")
     verdict = "unknown"
-    if scoped and level in ("sent", "delivered") and observed != "conflict":
+    if not ambiguous and scoped and level in ("sent", "delivered") and observed != "conflict":
         expected[level], verdict = "verified", "passed"
     elif observed in ("accepted", "rejected"):
         if level == "feedback":

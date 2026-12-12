@@ -10,7 +10,7 @@ const accepted = {id:'T-02',accepted:true};
 const refused = {id:'T-02',accepted:false};
 
 async function submit({body=accepted, feedback, before='', ready=true, calls=1,
-                       level='accepted', allow=true, tool, http=200, repeats=1, expected, later, prior=false}={}) {
+                       level='accepted', allow=true, tool, http=200, repeats=1, expected, later, prior=false, signal, checks, transport, duplicate, delay}={}) {
   const page = new EventEmitter();
   const context = {pages:()=>[page],newCDPSession:async()=>({
     send:async()=>({targetInfo:{type:'page',url:origin+'/',targetId:'actual'}}),detach:async()=>{},
@@ -30,6 +30,7 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
     verify:{write:{level,allow_receipt_only:allow},
       response:{origin,method:'POST',pathname:'/api/accept',object:{source:'json',key:'id',value:'T-02'},
         business:{key:'accepted',value:level!=='rejected'},timeoutMs:180}}};
+  if (checks) step.verify.write.required=checks;
   if (feedback !== undefined) {
     step.verify.visible = {selector:'#feedback',text:expected ?? (level==='feedback'?'操作成功':'T-02 已受理'),require_change:true,timeoutMs:180};
     step.verify.write.rejected_text='T-02 已拒绝';
@@ -54,12 +55,24 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
     actions++;
     if (tool==='blocked') return {ref:'tool',outcome:'not-dispatched'};
     text=feedback;
+    signal?.(page,step);
+    function natural() {
     for(let i=0;i<repeats;i++) {
       const req = {frame:()=>page,method:()=>'POST',url:()=>origin+'/api/accept',
         redirectedFrom:()=>null,postData:()=>'{"id":"T-02"}'};
       page.emit('request',req);
-      if (body) page.emit('response',{request:()=>req,status:()=>http,ok:()=>http===200,json:async()=>body});
+      if (transport) {
+        req.failure=()=>({errorText:transport});
+        page.emit('requestfailed',req);
+        continue;
+      }
+      const actual=i && duplicate ? duplicate : body;
+      if (body) page.emit('response',{request:()=>req,status:()=>http,ok:()=>http===200,json:async()=>actual});
+      if (body) page.emit('requestfinished',req);
     }
+    }
+    if (delay) setTimeout(natural,delay);
+    else natural();
     if (tool==='timeout') throw new Error('no MCP reply');
     return {ref:'click'};
   };
