@@ -8,6 +8,10 @@ Changes affecting scripts-and-validation.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 批末复核交接 | applied |
+
 - [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -35,6 +39,16 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261213-410 - 批末复核交接
+
+- Section changed: scripts-and-validation
+- Before: 首版缺少待审与风险汇总。
+- After: Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
 
 ### CR-20261212-102 - 未启动原因与阶段来源
 

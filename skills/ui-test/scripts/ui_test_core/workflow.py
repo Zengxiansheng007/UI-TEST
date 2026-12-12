@@ -353,6 +353,14 @@ def workflow(suite, request_path, approved_sha256):
                 evidence.chrome_case_attempted(case, f"/cases/{index}/steps")
         result["deliveries"]["explore"] = delivery
         delivery["execution_method"] = method
+        if chrome_plan and all("attempt_progress" in case for case in obs["cases"]):
+            view = suite.load_package("review").review_anomalies(delivery["observations"])
+            if view.get("sync_required"):
+                raise ValueError("E_REVIEW_SYNC_REQUIRED")
+            delivery["summary"] = view["summary"]
+            if view["groups"]:
+                delivery["review_handoff"] = dict(skill="review", report=delivery["report"],
+                                                  revision=view["revision"])
         if not chrome_plan and json.loads((trace / "explore-exit.json").read_bytes())["exit"]:
             raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
         if any(step.get("write_state") in {"unknown", "write_unconfirmed", "write_unknown", "write_outcome_unknown"}

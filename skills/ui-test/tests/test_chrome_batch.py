@@ -99,3 +99,35 @@ def test_another_run_cannot_extend_a_reserved_approval(tmp_path):
     result = call(tmp_path, request)
     assert "E_WORKFLOW_PREVIOUS_ATTEMPT" in result["reason"]
     assert len(list(tmp_path.rglob("chrome-plan.json"))) == 1
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_end_of_batch_routes_only_open_groups_without_overriding_unknown_writes(tmp_path, pending):
+    from pathlib import Path
+    _, _, start = manifest(tmp_path)
+    handoff = start()["exploration_handoff"]
+    cases = []
+    for name in ["A", "B"]:
+        unknown = name == "B"
+        findings = []
+        if pending and not unknown:
+            findings.append(dict(status="pending", occurrence_id="signal", source="panel",
+                                 impact="red message", recommendation="review"))
+        state = "interrupted" if unknown else "complete"
+        step = dict(step_id="query", action="查看历史", status="unknown" if unknown else "passed",
+                    action_tool="take_snapshot", findings=findings,
+                    write_state="write_outcome_unknown" if unknown else "not_required")
+        cases.append(dict(run_id="batch", case_id=name, branch_id="main", attempt_ref="try1",
+                          browser_binding=dict(pageId=1, targetId="sample"), status="blocked" if unknown else "observed",
+                          dispatch_count=1, steps=[step], attempt_progress=state, progress=state, final_passed=False))
+    suite = selected_suite()
+    batch = dict(stage="explore-chrome", run_id="batch", cases=cases, plan_sha256=handoff["plan_sha256"])
+    result = suite.load_package("execution-report").deliver_observations(suite, batch, Path(handoff["output"]))
+    completed = start()
+    assert completed["reason"] == "E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN"
+    delivery = completed["deliveries"]["explore"]
+    assert delivery["summary"]["pending_groups"] == int(pending)
+    if pending:
+        assert delivery["review_handoff"] == dict(skill="review", report=result["report_html"], revision=0)
+    else:
+        assert "review_handoff" not in delivery
