@@ -151,15 +151,16 @@ async function bindChromePage(browser, selected, observeStep) {
           finishAction = resolve;
           cancelAction = reject;
         });
-        let observation;
+        let observation, markDispatched;
         await new Promise((armed, failed) => {
           observation = observeStep(page,spec,() => {
             armed();
             return action;
-          },{scope});
+          },{scope,onArmed:mark => { markDispatched = mark; }});
           observation.then(() => failed(new Error('E_CHROME_OBSERVATION_NOT_ARMED')),failed);
         });
         return {
+          markDispatched,
           async finish() {
             const returnedAt = performance.now();
             try {

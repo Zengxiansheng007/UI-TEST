@@ -22,7 +22,7 @@ function controlFact(step, prior, selected, actual, row, chrome) {
   const verify = request.verify ?? {};
   const wanted = verify.control ?? step.expect;
   if (!wanted || typeof wanted.value !== 'string' ||
-      Object.keys(verify).some(key => key !== 'control') ||
+      Object.keys(verify).some(key => !['control','frame'].includes(key)) ||
       Object.keys(wanted).some(key => !['selector','label','value'].includes(key)) ||
       (step.expect && (step.expect.value !== wanted.value || step.expect.selector !== wanted.selector))) return null;
   const plan = chrome ? selected.verify : selected.observe;
@@ -84,6 +84,19 @@ function controlFact(step, prior, selected, actual, row, chrome) {
     ...(wanted.label && {label:wanted.label}),...(control?.gap && {gap:control.gap})};
 }
 
+// A selector has meaning only inside its original document. Compare both
+// plans with the bound locator and the independent readback before any reuse.
+function sameFrame(wanted, planned, actual) {
+  const frame = actual.frame;
+  if (planned === undefined && wanted === undefined)
+    return frame === undefined && actual.locator?.frame === undefined;
+  if (!wanted || !planned || !Number.isFinite(frame?.timeOrigin) || frame.timeOrigin <= 0 ||
+      !equal(frame, actual.locator?.frame)) return false;
+  return [wanted, planned].every(spec =>
+    ['selector','url','title'].every(key => text(spec[key])) &&
+    Object.entries(spec).every(([key,value]) => frame[key] === value));
+}
+
 function classify(step, p0, context, verifyOther) {
   const {row,plan,route,observations,observations_sha256,plan_sha256} = context;
   const written = p0.steps.filter(prior => sameIntent(prior,step));
@@ -111,6 +124,8 @@ function classify(step, p0, context, verifyOther) {
     if (viewport) reason = 'viewport-requires-before-image-mapping-and-readback';
     const fill = step.chrome ? ['fill','select'].includes(step.chrome.action) : step.operation === 'aiInput';
     const verify = step.chrome?.verify ?? step.observe;
+    const planned = chrome ? selected.verify : selected.observe;
+    if (!sameFrame(verify?.frame, planned?.frame, actual)) continue;
     const onlyControl = fill && verify?.control && !verify.visible && !verify.response;
     let fact;
     if (onlyControl) {

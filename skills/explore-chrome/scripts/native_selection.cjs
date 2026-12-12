@@ -1,11 +1,8 @@
+const {snapshotNode} = require('./snapshot_node.cjs');
+
 /** Reconcile the current MCP accessibility subtree with a separately inspected native form. */
 function resolveSelection(snapshot, step, candidates) {
-  const nodes = [];
-  for (const line of snapshot.text.split('\n')) {
-    const match = /^(\s*)uid=(\S+) ([\w-]+)(?: "((?:[^"\\]|\\.)*)")?/.exec(line);
-    if (match) nodes.push({depth:match[1].length,uid:match[2],role:match[3],
-      name:match[4]?.replace(/\\(["\\])/g,'$1'),line:line.trim()});
-  }
+  const nodes = snapshot.text.split('\n').map(snapshotNode).filter(Boolean);
   const headings = nodes.filter(n => n.role === 'heading' && n.name === step.target.heading);
   const scope = [];
   if (headings.length === 1) {

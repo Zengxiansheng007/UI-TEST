@@ -164,3 +164,52 @@ def test_invalid_module_reference_leaves_no_restore_package_or_pointer(daily, tm
         restore_stage(root, "daily", tmp_path / "new")
     assert not list((tmp_path / "new").rglob("manifest.json"))
     assert not list((root / "治理/恢复").glob("*.json"))
+
+
+@pytest.mark.parametrize("variant", ["corrected", "ambiguous", "wrong-digest"])
+def test_archive_resolves_original_pending_origin_to_the_corrected_body(daily, variant):
+    from scripts.ui_test_core.artifact_layout import ProjectLayout
+    from scripts.ui_test_core.catalog_delivery import catalog_delivery
+    from scripts.ui_test_core.suite import selected_suite
+
+    root, photo, report, package, verify = daily
+    engine = selected_suite().load_package("execution-report")
+    run = ProjectLayout(root).reserve_run("midscene", "origin")
+    capture = run / "proof.png"
+    capture.write_bytes(photo.read_bytes())
+    image = dict(path=capture.name, sha256=hashlib.sha256(capture.read_bytes()).hexdigest())
+    case = dict(run_id="origin", case_id="A", branch_id="main", attempt_ref="1", status="observed",
+                steps=[dict(step_id="upstream", action="关联原图", status="observed", images=[image])])
+    obs = run / "observations.json"
+    write(obs, dict(run_id="origin", stage="midscene", cases=[case]))
+    stamp = "2020-01-01T00:00:00Z"
+    delivery = engine.publish_stage_report("midscene", "origin", [case], run, started_at=stamp)
+    catalog_delivery(root, "origin", "midscene", [case], delivery, started_at=stamp, ended_at=stamp, status="observed")
+    old = Path(delivery["report_html"])
+    assert old.parent.name == "待归类"
+    source = photo.parent / "stage.json"
+    stage = json.loads(source.read_bytes())
+    stage["origin"] = dict(kind="exploration", stage_type="midscene", stage_id="origin",
+                           observations=obs.relative_to(root).as_posix(), report=old.relative_to(root).as_posix())
+    write(source, stage)
+    with report.open("a", encoding="utf8") as out:
+        out.write('<a href="../' + quote(old.relative_to(root / "report").as_posix()) + '#case-1">探索</a>')
+    corrected = Path(engine.correct_module(run / "stage.json", "归类后")["report_html"])
+    if variant == "ambiguous":
+        with old.open("a", encoding="utf8") as out:
+            out.write('<a href="../消息/daily.html">另一个目标</a>')
+    if variant == "wrong-digest":
+        corrected.write_bytes(corrected.read_bytes() + b"altered")
+    row = package()
+    if variant != "corrected":
+        assert row["status"] == "blocked" and not row["release_paths"], row
+        return
+    assert row["status"] == "verified", row
+    folder = Path(row["archive_dir"])
+    root.rename(root.with_name("offline"))
+    manifest = verify(folder)
+    assert 'href="related.html#case-1"' in (folder / "index.html").read_text("utf8")
+    body = (folder / "related.html").read_text("utf8")
+    assert 'id="case-1"' in body and '关联原图' in body and "location.replace" not in body
+    pixel = manifest["files"][capture.relative_to(root).as_posix()]["archived_ref"]
+    assert f'src="{pixel}"' in body and (folder / pixel).is_file()

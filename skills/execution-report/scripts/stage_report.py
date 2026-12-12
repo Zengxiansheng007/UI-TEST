@@ -82,7 +82,11 @@ def case_pictures(stage, case, anchor, images):
                     or not all(isinstance(field, str) and field.strip() for field in (group[0], group[1], group[3]))):
                 group = ref
             resolved = images.resolve(case, step, image, ref)
-            view = {**without_inline_pixels(image), "path": resolved[0] or ""}
+            # Bind the enclosing identity even if the raw image carried no metadata.
+            owner = {key: case[key] for key in ("case_id", "branch_id", "attempt_ref", "run_id",
+                                                "node_id", "session_id") if key in case}
+            view = {**without_inline_pixels(image), **owner, "step_id": step.get("step_id"),
+                    "path": resolved[0] or ""}
             picture = render_image_evidence(view, caption, inline_metadata=False, resolved_source=resolved)
             available = resolved[0] is not None
             entries.append((ref, group, image, caption, picture, available))

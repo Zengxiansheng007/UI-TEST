@@ -163,9 +163,30 @@ def owner_label(owner):
     return '<p id="report-classification">待归类 · ' + owner["reason"] + '</p>'
 
 
-def confirm_readable(root, report, folder, record, owner):
-    from urllib.parse import unquote
+def stage_location(source):
+    if len(source.parents) < 3 or source.name != "stage.json" or source.parent.parent.name != "运行":
+        raise ValueError("E_STAGE_REPORT_IDENTITY")
+    folder, root = source.parent, source.parents[2]
+    validate_existing_path_containment(root, source)
+    return folder, root
 
+
+def registered_report(source, folder, root):
+    record = load_strict_json(source)
+    stage, run_id = record["stage_type"], record["stage_id"]
+    owner = record.get("report_owner")
+    if not owner or folder != ProjectLayout(root).run_dir(stage, run_id):
+        raise ValueError("E_STAGE_REPORT_IDENTITY")
+    current = destination(root, stage, run_id, owner["day"], owner["start_module"], owner["topic"])
+    if current.relative_to(root).as_posix() != record["report_ref"]:
+        raise ValueError("E_STAGE_REPORT_IDENTITY")
+    return current, record, owner
+
+
+def report_data(root, report, folder, record, owner):
+    document = report.read_bytes()
+    if hashlib.sha256(document).hexdigest() != owner["sha256"]:
+        raise ValueError("E_STAGE_REPORT_DIGEST")
     stage, run_id = record["stage_type"], record["stage_id"]
     for name in ("execution-summary.json", "evidence-index.json"):
         path = folder / name
@@ -173,6 +194,13 @@ def confirm_readable(root, report, folder, record, owner):
         data = load_strict_json(path)
         if (data["stage"], data["run_id"]) != (stage, run_id):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
+    return document.decode("utf8"), data
+
+
+def confirm_readable(root, report, folder, record, owner):
+    from urllib.parse import unquote
+
+    _, data = report_data(root, report, folder, record, owner)
     # The index stores URLs relative to the HTML. Both module folders have the same depth.
     for row in data["images"]:
         if not row.get("href"):
@@ -181,8 +209,6 @@ def confirm_readable(root, report, folder, record, owner):
         validate_existing_path_containment(root, path)
         if not path.is_file() or (row.get("sha256") and hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"].removeprefix("sha256:")):
             raise ValueError("E_STAGE_REPORT_IMAGE")
-    if hashlib.sha256(report.read_bytes()).hexdigest() != owner["sha256"]:
-        raise ValueError("E_STAGE_REPORT_DIGEST")
 
 
 def correct_module(stage_record, start_module):
@@ -199,21 +225,12 @@ def correct_module(stage_record, start_module):
     if not module or module == PENDING:
         raise ValueError("E_STAGE_START_MODULE_REQUIRED")
     source = Path(stage_record).absolute()
-    if len(source.parents) < 3 or source.name != "stage.json" or source.parent.parent.name != "运行":
-        raise ValueError("E_STAGE_REPORT_IDENTITY")
-    folder, root = source.parent, source.parents[2]
-    validate_existing_path_containment(root, source)
+    folder, root = stage_location(source)
     guard = folder / ".report.lock"
     validate_existing_path_containment(root, guard)
     with exclusive_file_lock(guard):
-        record = load_strict_json(source)
+        current, record, owner = registered_report(source, folder, root)
         stage, run_id = record["stage_type"], record["stage_id"]
-        owner = record.get("report_owner")
-        if not owner or folder != ProjectLayout(root).run_dir(stage, run_id):
-            raise ValueError("E_STAGE_REPORT_IDENTITY")
-        current = destination(root, stage, run_id, owner["day"], owner["start_module"], owner["topic"])
-        if current.relative_to(root).as_posix() != record["report_ref"]:
-            raise ValueError("E_STAGE_REPORT_IDENTITY")
         confirm_readable(root, current, folder, record, owner)
         target = destination(root, stage, run_id, owner["day"], module, owner["topic"])
         pending = destination(root, stage, run_id, owner["day"], PENDING, owner["topic"])

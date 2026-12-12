@@ -42,7 +42,7 @@ function sample(t) {
     if (method === 'explore-chrome') {
       const file = path.join(dir,'request.json');
       const steps = draft.steps.map(({operation,target,phase,expect,observe,...s}) =>
-        ({...s,chrome:{action:'fill',value:s.value,verify:observe}}));
+        ({...s,chrome:{action:operation==='aiTap'?'click':'fill',value:s.value,verify:observe}}));
       save(file,{draft:{...draft,steps},p0,run_id:runId,branch_id:'main',attempt_ref:'1',target_url,
         approval_ref:'offline-fixture',compare_only,review_only});
       return chrome.prepare(dir,file,sha(file));
@@ -100,4 +100,41 @@ for (const method of ['explore-chrome','midscene']) {
     actual.write_state = 'write_outcome_unknown';
     assert.equal((await run(method,'unknown',true)).entries[0].classification,'insufficient-evidence');
   });
+}
+
+for (const method of ['explore-chrome','midscene']) {
+  for (const kind of ['control','click']) {
+    test(method+' scopes '+kind+' facts to the recorded frame and document',async t=>{
+      const {dir,draft,archive,actual,run}=sample(t);
+      const file=path.join(dir,'chrome-plan.json');
+      const plan=read(file);
+      const [source]=plan.steps;
+      const [target]=draft.steps;
+      const frame={selector:'#panel',title:'Form',url:'http://127.0.0.1:8080/panel'};
+      if (kind==='click') {
+        const visible={selector:'#receipt',text:'done'};
+        Object.assign(source,{action:'click',condition:target.condition,business_object:'select',verify:{visible}});
+        Object.assign(actual,{operation:'click',action_tool:'click',status:'passed',page_result:{...visible,status:'passed',actual:'done'}});
+        actual.locator.selector='select';
+        Object.assign(target,{operation:'aiTap',business_object:'select',observe:{visible}});
+        for (const key of ['value','expect','field_identity']) delete target[key];
+        delete source.value;
+      }
+      source.verify.frame=frame;
+      actual.frame=actual.locator.frame={...frame,timeOrigin:42};
+      save(file,plan);
+      archive.plan_sha256=sha(file);
+      const classify=async id=>(await run(method,id,true)).entries[0].classification;
+      assert.equal(await classify('main'),'insufficient-evidence');
+      target.observe.frame={...frame,selector:'#other'};
+      assert.equal(await classify('other'),'insufficient-evidence');
+      target.observe.frame={...frame};
+      assert.equal(await classify('same'),'reference');
+      target.observe.frame={...frame,timeOrigin:43};
+      assert.equal(await classify('later'),'insufficient-evidence');
+      target.observe.frame=frame;
+      actual.locator.frame={...actual.frame,timeOrigin:45};
+      assert.equal(await classify('mixed'),'insufficient-evidence');
+    });
+  }
 }

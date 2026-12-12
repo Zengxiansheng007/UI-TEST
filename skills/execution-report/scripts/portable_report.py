@@ -1,40 +1,21 @@
 """Export a digest-verified daily stage with its original reader layout."""
-import hashlib
 import html
 import json
 import re
 from urllib.parse import unquote
 
-from ui_test_core.artifact_layout import ProjectLayout, checked_path
+from ui_test_core.artifact_layout import checked_path
 from ui_test_core.path_planner import validate_existing_path_containment
-from ui_test_core.strict_json import load_strict_json
 from .image_viewer import local_image_path, resolve_image_source
 from .generate_report import scan_sensitive
-from .module_report import destination
+from .module_report import registered_report, report_data, stage_location
 
 
 def daily_source(source):
-    if len(source.parents) < 3 or source.name != "stage.json" or source.parent.parent.name != "运行":
-        raise ValueError("E_STAGE_REPORT_IDENTITY")
-    folder, root = source.parent, source.parents[2]
-    validate_existing_path_containment(root, source)
-    record = load_strict_json(source)
-    stage, run = record["stage_type"], record["stage_id"]
-    owner = record.get("report_owner")
-    if not owner or folder != ProjectLayout(root).run_dir(stage, run):
-        raise ValueError("E_STAGE_REPORT_IDENTITY")
-    report = destination(root, stage, run, owner["day"], owner["start_module"], owner["topic"])
-    if report.relative_to(root).as_posix() != record["report_ref"]:
-        raise ValueError("E_STAGE_REPORT_IDENTITY")
-    data = report.read_bytes()
-    if hashlib.sha256(data).hexdigest() != owner["sha256"]:
-        raise ValueError("E_STAGE_REPORT_DIGEST")
-    index = folder / "evidence-index.json"
-    validate_existing_path_containment(root, index)
-    evidence = load_strict_json(index)
-    if (evidence["stage"], evidence["run_id"]) != (stage, run):
-        raise ValueError("E_STAGE_REPORT_IDENTITY")
-    return report, data.decode("utf8"), evidence["images"]
+    folder, root = stage_location(source)
+    report, record, owner = registered_report(source, folder, root)
+    document, evidence = report_data(root, report, folder, record, owner)
+    return report, document, evidence["images"]
 
 
 # Match only the controlled HTML emitted by render_step and render_image_evidence.
@@ -43,6 +24,19 @@ PICTURE = re.compile(
     r'(?P<viewer><div class="ui-image-evidence"><button [^>]*data-image-metadata="(?P<meta>[^"]+)">'
     r'<span>[^<]*</span><img class="ui-image-thumb" src="(?P<src>[^"]+)" [^>]*></button></div>)'
 )
+
+
+MISSING = re.compile(
+    r'<div id="(?P<anchor>case-\d+-step-\d+-image-\d+)"><div class="ui-image-missing" '
+    r'data-ui-image-missing="(?P<reason>[^"]*)">[^<]*<details><summary>证据引用</summary><pre>(?P<meta>[^<]+)</pre>'
+)
+
+
+def verify_identity(row, info):
+    fields = ("case_id", "branch_id", "attempt_ref", "step_id", "run_id", "node_id", "session_id",
+              "point", "capture_id", "moment_ref")
+    if not row or any(row.get(field) != info.get(field) for field in fields):
+        raise ValueError("E_STAGE_PORTABLE_INDEX")
 
 
 def portable_document(document, report, folder, rows):
@@ -68,6 +62,7 @@ def portable_document(document, report, folder, rows):
     def embed(match):
         row = entries.pop(match["anchor"], None)
         info = json.loads(html.unescape(match["meta"]))
+        verify_identity(row, info)
         href = html.unescape(match["src"])
         if (not row or href != row["href"] or href != info["path"] or not href.startswith("./")
                 or not info.get("sha256") or info["sha256"] != row.get("sha256")):
@@ -87,12 +82,13 @@ def portable_document(document, report, folder, rows):
         return match["prefix"] + match["viewer"].replace('src="' + match["src"] + '"', 'src="' + uri + '"')
 
     document = PICTURE.sub(embed, document)
-    for anchor, row in entries.items():
-        if (row.get("href") or not re.fullmatch(r"case-\d+-step-\d+-image-\d+", anchor)
-                or f'id="{anchor}"><div class="ui-image-missing"' not in document):
+    for match in MISSING.finditer(document):
+        row = entries.pop(match["anchor"], None)
+        verify_identity(row, json.loads(html.unescape(match["meta"])))
+        if row.get("href") or row.get("missing_reason") != html.unescape(match["reason"]):
             raise ValueError("E_STAGE_PORTABLE_INDEX")
         gap(row, "执行时缺图 · " + (row.get("missing_reason") or "未记录取图结果"))
-    if document.count('class="ui-image-missing"') != len(gaps) or re.search(r'<img [^>]*src="(?!data:image/)', document):
+    if entries or document.count('class="ui-image-missing"') != len(gaps) or re.search(r'<img [^>]*src="(?!data:image/)', document):
         raise ValueError("E_STAGE_PORTABLE_INDEX")
     document = document.replace(daily, daily.replace("daily", "portable"))
     document = re.sub(r'<a href="(?!#)[^"]*">([^<]*)</a>', r'\1（原件另查）', document)

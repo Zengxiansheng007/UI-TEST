@@ -12,7 +12,7 @@ from urllib.request import url2pathname
 
 from ui_test_core.asset_revision import digest
 from ui_test_core.artifact_layout import EXPLORATION_STAGES
-from .artifact_inventory import capture_key
+from .artifact_inventory import capture_key, durable_review_image
 from ui_test_core.case_contracts import canonical_hash
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json
@@ -279,6 +279,41 @@ def check_image(files, base, image, step, case, attempt):
             raise ValueError("E_ARCHIVE_IMAGE_HEADER " + step)
 
 
+def related_document(files, origin):
+    """Resolve a single registered correction, never a general HTML redirect."""
+    entry = origin["report"]
+    first = files.row("", entry)
+    raw = files.path(first["archived_ref"]).read_bytes()
+    record = Path(origin["observations"]).with_name("stage.json")
+    if record not in files.keys:
+        if b"<script>location.replace(" in raw:
+            raise ValueError("E_ARCHIVE_LINEAGE_UNBOUND_REDIRECT")
+        return entry, raw
+    saved = files.json(record.as_posix())
+    if (saved.get("stage_id") != origin["stage_id"] or saved.get("stage_type") not in EXPLORATION_STAGES
+            or saved["stage_type"] != origin.get("stage_type", saved["stage_type"])):
+        raise ValueError("E_ARCHIVE_LINEAGE_IDENTITY")
+    owner = saved.get("report_owner") or {}
+    target = saved["report_ref"]
+    if target != entry:
+        from ui_test_core.suite import selected_suite
+
+        reports = selected_suite().load_package("execution-report")
+        root = files.roots[0]
+        if (not owner.get("previous_sha256") or owner.get("entry_refs", []).count(entry) != 1
+                or Path(entry).parent != Path("report/待归类") or Path(target).parent.parent != Path("report")
+                or Path(target).parent == Path(entry).parent
+                or raw != reports.module_report.redirect(root, root / target, corrected=True).encode()):
+            raise ValueError("E_ARCHIVE_LINEAGE_REDIRECT")
+        raw = files.path(files.row("", target)["archived_ref"]).read_bytes()
+        if not owner.get("sha256"):
+            raise ValueError("E_ARCHIVE_LINEAGE_DIGEST")
+    if (b"<script>location.replace(" in raw or
+            owner.get("sha256") and owner["sha256"] != hashlib.sha256(raw).hexdigest()):
+        raise ValueError("E_ARCHIVE_LINEAGE_DIGEST")
+    return target, raw
+
+
 def archive_view(folder, manifest):
     files = ArchiveFiles(folder,manifest)
     if len({row["archived_ref"] for row in manifest["files"].values()}) != len(manifest["files"]):
@@ -313,9 +348,12 @@ def archive_view(folder, manifest):
         files.key("",origin["report"])
         if files.json(origin["observations"])["run_id"]!=origin["stage_id"]:
             raise ValueError("E_ARCHIVE_LINEAGE_IDENTITY")
-        upstream = ReportReader(files, {}, origin["report"])
-        upstream.feed(files.path(files.row("",origin["report"])["archived_ref"]).read_text("utf-8-sig"))
+        document, content = related_document(files, origin)
+        upstream = ReportReader(files, {}, document)
+        upstream.feed(content.decode("utf-8-sig"))
         upstream.close()
+        if document != origin["report"] and not upstream.cases:
+            raise ValueError("E_ARCHIVE_LINEAGE_REPORT_CASES")
         related = "".join(upstream.parts).encode("utf8")
     durable = {}
     resolver = ReportReader(files, origin)
@@ -325,8 +363,7 @@ def archive_view(folder, manifest):
             if key in durable:
                 raise ValueError("E_ARCHIVE_DUPLICATE_CAPTURE " + entry["capture_id"])
             target = resolver.link_target(entry["href"])[0]
-            if (target.parent == files.roots[0] / run / "review-images"
-                    and target.stem == entry["sha256"].removeprefix("sha256:")[:32]):
+            if durable_review_image(target, files.roots[0] / run, entry["sha256"]):
                 durable[key] = target
     results = []
     unused = list(summary["cases"])

@@ -6,6 +6,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 ## Outline
 
+- [CR-20261212-312 · Stage evidence review](../entries/2026/2026-12/CR-20261212-312-evidence-review.md)
+
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
@@ -149,3 +151,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: Keep the original click allowance and one report per stage.
 - Validation: See controlled CLI and script checks in the ticket evidence.
 - Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+### CR-20261212-312 - Stage evidence review
+
+- Section changed: scripts-and-validation
+- Before: 订阅后复查期间的请求会误作本次回执，P1 可能跨框架复用。
+- After: 在实际调用前同步标记派发，复用前比对框架和文档。共用行和控件的 UID 解析，单列选值及回读校验。
+- Why: #94 / #95 review
+- Impact: explore-chrome candidate
+- Validation: dispatch-write-green、frames-green、uid-green、publisher-green
+- Detail record: [CR-20261212-312 · Stage evidence review](../entries/2026/2026-12/CR-20261212-312-evidence-review.md)
