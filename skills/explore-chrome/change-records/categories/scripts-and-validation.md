@@ -6,6 +6,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-09 | CR-20261209-089 | P1 scripts | changed | Reuse verified Midscene P0 originals in an independently callable Chrome P1 package. | applied |
@@ -26,3 +28,14 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: The optional step adapter provides normalized evidence to the current Chrome host.
 - Validation: See the [detail record](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
 - Detail record: [Live page evidence](../entries/2026/2026-12/CR-20261209-087-live-page-evidence.md).
+
+
+### CR-20261212-096 - Native selection by heading
+
+- Section changed: scripts-and-validation
+- Before: Plans required a technical target and missing field labels blocked value-only evidence.
+- After: Match a unique visible native dropdown under the approved heading and retain separate selection and label evidence.
+- Why: UI-TEST #96, C01 and C15.
+- Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
+- Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
+- Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)

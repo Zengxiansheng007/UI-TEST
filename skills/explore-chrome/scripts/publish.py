@@ -14,7 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 
 STAGE = "explore-chrome"
-TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click"}
+TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
 STATUSES = {"passed", "failed", "blocked", "unknown"}
 APPROVAL = ".chrome-plan-approval.json"
 CASE_KEYS = ("case_id", "branch_id", "attempt_ref")
@@ -93,6 +93,17 @@ def validate_case(plan):
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
         control, visible = verify.get("control", {}), verify.get("visible", {})
+        if step["action"] == "select":
+            target = step.get("target")
+            count = step.get("max_actions", 1)
+            if (not isinstance(target, dict) or set(target) != {"heading"} or not text(target["heading"])
+                    or not text(step.get("value")) or set(verify) != {"control"}
+                    or not isinstance(control.get("value"), str) or set(control) - {"label", "value"}
+                    or "label" in control and not text(control["label"])
+                    or step.get("risk_level") not in {"r0-read-only", "r1-read-only-authenticated", "r2-ui-write-test"}
+                    or type(count) is not int or count != 1 or type(step.get("capture_viewport", False)) is not bool):
+                raise ValueError("E_CHROME_PLAN_SELECTION: " + step_id)
+            continue
         if ("control" in verify and not (
                 text(control.get("selector")) and all(isinstance(control[k], str) for k in ("label", "value") if k in control)) or
                 "visible" in verify and not (
@@ -224,6 +235,28 @@ def coordinate_image(output, case, step_id, locator):
     return image_evidence(output, case, step_id, dict(image=image, image_receipt_ref=receipt), point="before", role="normal")
 
 
+def valid_selection_readback(step, locator, readback):
+    control = readback.get("control", {})
+    check = readback.get("control_result", {})
+    actual = check.get("actual", {})
+    value = actual.get("value")
+    selected = control.get("state", {}).get("selected")
+    if (not isinstance(value, str) or not isinstance(selected, list) or control.get("role") != "combobox"
+            or control.get("selector") != locator["selector"] or actual.get("selector") != locator["selector"]):
+        return False
+    spec = step["verify"]["control"]
+    expected = dict(selected=[step["value"]], value=spec["value"])
+    observed = dict(selected=selected, value=value)
+    selection = dict(status="passed" if expected == observed else "failed", expected=expected, actual=observed)
+    label = control.get("label")
+    attribute = dict(actual=label, required="label" in spec, status="observed" if label else "missing")
+    if attribute["required"]:
+        attribute.update(expected=spec["label"], status="passed" if label == spec["label"] else "failed")
+    status = "passed" if selection["status"] == "passed" and attribute["status"] != "failed" else "failed"
+    return (check.get("status") == readback["status"] == status and actual.get("label") == label
+            and readback.get("selection_result") == selection and readback.get("label_result") == attribute)
+
+
 def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
@@ -247,6 +280,13 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
         elif not text(locator.get("uid")) or not text(locator.get("snapshot_excerpt")):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif action == "select":
+            if (locator.get("heading") != target["heading"] or locator.get("heading_count") != 1
+                    or locator.get("candidates") != [locator["uid"]] or not text(locator.get("selector"))
+                    or locator.get("controls") != [dict(selector=locator["selector"], enabled=True, options=1)]
+                    or locator.get("option") != plan_step["value"] or not text(locator.get("option_uid"))
+                    or not text(locator.get("snapshot_receipt_ref"))):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
         elif target and (locator.get("selector") != target["selector"] or not text(locator.get("snapshot_receipt_ref"))):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
     if target and row.get("image") and (plan_step.get("capture_viewport") is not True or not text(row.get("image_receipt_ref"))):
@@ -264,10 +304,20 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
         if row.get("before_readback") != before:
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification["before_readback"] = before
+    if action == "select":
+        verification.update(risk_level=plan_step["risk_level"], action_count=int(actor is not None))
+        if row.get("selection_evidence") is not None:
+            if actor or status != "blocked" or row["selection_evidence"].get("heading") != target["heading"]:
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+            verification["selection_evidence"] = row["selection_evidence"]
+        if readback is not None:
+            if not actor or not valid_selection_readback(plan_step, locator, readback):
+                raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+            verification.update(selection_result=readback["selection_result"], label_result=readback["label_result"])
     if readback is not None:
         if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
                 readback.get("status") != status or not text(readback.get("actual_result")) or
-                status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
+                action != "select" and status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
                                                                       require_origin=require_origin)):
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",

@@ -8,9 +8,23 @@ Use the plan already reserved by the main workflow handoff. To start a standalon
 python scripts/publish.py --suite MAIN --project PROJECT prepare PLAN.json --approved-sha256 SHA256
 ```
 
-The approved bytes name `run_id`, `case_id`, `branch_id`, `attempt_ref`, `approval_ref`, `target_url` and ordered `steps`. Each step has `step_id`, `intent`, `action` of `read`, `fill` or `click`, `expected_result` and `verify`. Set the exact `value` for a fill. For a submission in the approved flow use one click and its required result. Optional `stopped_before` identifies the first step outside current authorization. For `verify` supply at least one scoped UI check, a `control` with `selector` and expected `label` or `value`, or `visible` with `selector` and exact `text`. Add `response` when a natural action response must be checked using the selected suite's `step_observation.cjs` contract.
+The approved bytes name `run_id`, `case_id`, `branch_id`, `attempt_ref`, `approval_ref`, `target_url` and ordered `steps`. Each step has `step_id`, `intent`, `action` of `read`, `fill`, `select` or `click`, `expected_result` and `verify`. Set the exact `value` for a fill. For a submission in the approved flow use one click and its required result. Optional `stopped_before` identifies the first step outside current authorization. For legacy actions supply at least one scoped UI check in `verify`, a `control` with `selector` and expected `label` or `value`, or `visible` with `selector` and exact `text`. Add `response` when a natural action response must be checked using the selected suite's `step_observation.cjs` contract.
 
 For a standalone batch, put `case_id`, `branch_id`, `attempt_ref`, ordered `steps` and optional `stopped_before` in each entry of an ordered `cases` array. Keep `run_id` and `approval_ref` at the top level. Supply the approved `target_url` at the top level for all cases or override it in the applicable case. Preparation saves the approved plan hash independently. Before opening the page, check the reserved plan against the preparation result's `plan_sha256`.
+
+## Business selection under a heading
+
+For an approved native, single-choice dropdown, use the same business plan for either entry. Example step
+
+```json
+{"step_id":"choose","action":"select","risk_level":"r0-read-only","intent":"Choose Option 2 under Dropdown","target":{"heading":"Dropdown"},"value":"Option 2","expected_result":"Option 2 with value 2","verify":{"control":{"value":"2"}}}
+```
+
+Keep the original risk and a single selection per authorized step. The main Packet retains `select` and its own approved risk, intent and postcondition. Keep the heading and option in the independently approved Chrome plan. The main entry supplies the reservation. For standalone preparation use the approved run once. Optional `max_actions` must equal one. Never execute `stopped_before` or its suffix.
+
+Pass the step unchanged to `runChromeStep`. The [selection adapter](../scripts/native_selection.cjs) uses the full current snapshot locally, matches the exact heading, unique combobox and option within its subtree, and compares the visible native field and menu ownership on the bound document. It retains a scoped excerpt and uses the current UID for a single MCP `fill` with the option text. The generated selector is local readback evidence only. Ambiguity, a hidden or disabled target, an unavailable option, or an unsupported widget stops before selection. Keep candidate evidence and the unexecuted suffix.
+
+Inspect `selection_result` for independently read selected text and value, and `label_result` for the associated label. Add `verify.control.label` only when the label itself is required. A missing optional label is a collection gap. A missing required label fails that check while preserving the measured selection. Stop on unknown dispatch without repeating the action.
 
 ## Bind and act
 
