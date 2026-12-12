@@ -6,7 +6,7 @@
 
 ## Latest Changes
 
-- [CR-20261212-102 · 未启动原因与阶段来源](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+- [CR-20261212-102 · 未启动原因与阶段来源](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。
 
 - [CR-20261209-928 · Bind Chrome dispatch to the approved Packet and plan](entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
 

@@ -6,7 +6,9 @@ Track changes to step evidence.
 
 ## Outline
 
-- 2026-12-12 · CR-20261212-102 · 混批步骤证据与缺口 · applied
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-102 | 混批步骤证据与缺口 | fixed | 核查已绑定的步骤材料，缺少核对证据时指出原件内的具体缺口。 | applied |
 
 CR-20261127-069 · Standalone exploration
 

@@ -244,7 +244,13 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     expected_tool = "click_at" if strategy == "viewport" else TOOLS[action]
     if actor is not None and actor != expected_tool:
         raise ValueError("E_CHROME_STEP_ACTOR: " + step_id)
+    if "missing_capability" in row:
+        required = (expected_tool, "take_screenshot" if strategy == "viewport" else "take_snapshot")
+        if row["missing_capability"] not in required or actor or status != "blocked":
+            raise ValueError("E_STEP_MATERIAL_REQUIRED: " + step_id)
     candidates = row.get("candidates")
+    if "candidates" in row and candidates is None:
+        raise ValueError("E_STEP_MATERIAL_REQUIRED: " + step_id)
     if candidates is not None and (not binding or not isinstance(candidates, list)
                                    or not all(text(value) for value in candidates) or status == "passed"):
         raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
@@ -300,7 +306,8 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 observation_actor="chrome-devtools-mcp" if locator else None,
                 observation_method="chrome-devtools-mcp." + observation_method if locator else None, action_tool=actor,
                 locator=locator, action_receipt_ref=row.get("action_receipt_ref"),
-                images=images, **{key: row[key] for key in ("candidates", "candidate_receipt_ref", "dispatch_outcome")
+                images=images, **{key: row[key] for key in ("candidates", "candidate_receipt_ref", "dispatch_outcome",
+                                                            "missing_capability")
                                   if key in row},
                 **({"write_state": "write_outcome_unknown"} if status == "unknown" and actor and action != "read" else {}),
                 **verification)
@@ -359,7 +366,7 @@ def guarded_reads(plan, rows, recorded):
     return bool(recorded and recorded[-1]["disposition"] == "finish")
 
 
-def build_case(output, plan, receipt, run_id, *, require_origin):
+def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=False):
     identity = {"run_id": run_id, **{key: plan[key] for key in CASE_KEYS}}
     planned = plan["steps"]
     rows = receipt.get("steps")
@@ -395,11 +402,24 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
     reached = before is None and last.get("status") == "passed"
     if "read_guard" in plan:
         reached = guarded_reads(plan, rows, recorded)
+        if (not legacy_stop and before and before == plan.get("stopped_before")
+                and recorded and recorded[-1].get("read_verified")):
+            reached = True
+            recorded[-1].update(disposition="finish", decision_reason=f"已完成批准范围内的回读，停在 {before} 之前")
+    for item in recorded:
+        # A reason and a missing-image note alone do not document a real check.
+        if not binding or not (item["action_tool"] or item["locator"] or "candidates" in item
+                               or item.get("guard_before") or item.get("verification_actor")
+                               or item.get("missing_capability") or any(pic.get("capture_id") for pic in item["images"])):
+            raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
     passed = reached and all(step["status"] == "passed" for step in recorded)
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
+    if before and before == plan.get("stopped_before") and reached and not reason:
+        reason = recorded[-1]["decision_reason"]
     if not passed and not text(reason):
         raise ValueError("E_CHROME_STOP_REASON")
-    status = "not_executed" if not rows else "observed" if passed else "blocked"
+    # A verified prefix can pass its approved scope without authorizing downstream execution.
+    status = "not_executed" if not rows else "observed" if passed and not before else "blocked"
     return dict(**identity, status=status, **({"reason": reason} if reason else {}),
                 dispatch_count=sum(row.get("action_tool") is not None
                                    and row.get("dispatch_outcome") != "not-dispatched" for row in rows),
@@ -409,7 +429,7 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
                 steps=recorded, attempt_progress="not_started" if not rows else "complete" if reached else "interrupted")
 
 
-def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False):
+def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, legacy_stop=False):
     if receipt["plan_sha256"] != plan_sha256:
         raise ValueError("E_CHROME_RECEIPT_PLAN")
     started, ended = (datetime.fromisoformat(receipt[key]) for key in ("started_at", "ended_at"))
@@ -429,7 +449,7 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False):
     batch = dict(stage=STAGE, run_id=plan["run_id"], execution_method=STAGE,
                 started_at=receipt["started_at"], ended_at=receipt["ended_at"], plan_sha256=plan_sha256,
                 official_guides=receipt.get("official_guides", []),
-                cases=[build_case(output, case, row, plan["run_id"], require_origin=require_origin)
+                cases=[build_case(output, case, row, plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop)
                        for case, row in zip(cases, rows, strict=True)])
     refs = set()
     groups = {}
@@ -446,7 +466,8 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False):
         progresses = {case["attempt_progress"] for case in attempts}
         progress = "complete" if "complete" in progresses else (
             "interrupted" if "interrupted" in progresses else "not_started")
-        success = progress == "complete" and all(case["status"] == "observed" for case in attempts)
+        success = all(case["attempt_progress"] == "complete" and
+                      all(step["status"] == "passed" for step in case["steps"]) for case in attempts)
         completed += progress == "complete"
         passed += success
         for case in attempts:
@@ -517,6 +538,11 @@ def seal(suite, project, receipt_path):
                 approved is not None and plan["approval_ref"] != approved.get("approval_ref")):
             raise ValueError("E_CHROME_RECEIPT_IDENTITY")
         batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None)
+        if archived is not None and batch != archived and any(
+                case["stopped_before"] and case["attempt_progress"] == "complete" for case in batch["cases"]):
+            # Compare the previous stop projection only for re-delivery of a sealed record.
+            batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
+                                legacy_stop=True)
         if archived is not None and "summary" not in archived:
             # Older sealed originals did not store derived progress. Compare their exact original shape.
             batch.pop("summary")

@@ -64,7 +64,10 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   }
 
   const missing = needs.find(tool => !capabilities.has(tool));
-  if (missing) return stop('blocked',`宿主未提供 ${missing}`);
+  if (missing) {
+    row.missing_capability = missing;
+    return stop('blocked',`宿主未提供 ${missing}`);
+  }
   const args = {pageId};
   try {
     if (step.verify.visible?.before_text !== undefined) row.before_readback = await bound.assertBefore(step.verify.visible);

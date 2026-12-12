@@ -6,7 +6,9 @@
 
 ## Outline
 
-- 2026-12-12 · CR-20261212-102 · 多例计划登记与缺证定位 · applied
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-102 | 多例计划登记与缺证定位 | fixed | 查询沿用证据核查，损坏的受阻记录必须列为缺证。 | applied |
 
 ## Detailed Records
 

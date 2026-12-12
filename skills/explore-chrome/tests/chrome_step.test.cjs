@@ -70,7 +70,7 @@ test('missing coordinate capability stays blocked with a concrete missing-image 
   const step = {step_id:'icon',action:'click',capture_viewport:true,target:{strategy:'viewport'}};
   const row = await runChromeStep({bound:{binding:{pageId:7}},step,tools:[],
     call:async () => assert.fail('unavailable MCP was called')});
-  assert.deepEqual(row,{step_id:'icon',status:'blocked',reason:'宿主未提供 click_at',
+  assert.deepEqual(row,{step_id:'icon',status:'blocked',reason:'宿主未提供 click_at',missing_capability:'click_at',
     image_missing_reason:'宿主未提供 take_screenshot'});
 });
 

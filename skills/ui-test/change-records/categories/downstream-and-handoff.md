@@ -8,7 +8,9 @@
 
 ## Outline
 
-- 2026-12-12 · CR-20261212-102 · 未启动原因与阶段来源 · applied
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-102 | 未启动原因与阶段来源 | fixed | 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。 | applied |
 
 - CR-20261207-104 · Web exploration routing
 

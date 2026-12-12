@@ -33,6 +33,8 @@
 
 ## Detailed Change
 
+集成评审修复基线为 659c77d。核查已绑定的步骤材料，缺少核对证据时指出原件内的具体缺口。
+
 保留计划归属和原因。未启动计零次尝试。已核对但未派发计一次尝试，业务动作计零。同批其他失败可按原始步骤指针复核。派发数不表示网络请求数或有效写入数。
 
 ## Impact Analysis
@@ -49,6 +51,8 @@
 | 主入口回归 | pytest test_exploration_route.py、test_dual_exploration_catalog.py、test_run_catalog.py | 15 passed | 主入口、阶段来源、查回 |
 | 占位行与阶段来源复查 | pytest test_chrome_receipts.py、test_stage_origins.py、review/tests、evidence/tests | 28 passed | 含重复覆盖，不与前两组累加 |
 | 结构检查 | validate_create_skill.py --require-change-records | 六包 P0/P1/P2 均为 0 | 仅本地候选检查 |
+| 集成评审回归 | pytest test_chrome_progress.py、test_chrome_receipts.py、test_dual_exploration_catalog.py | 42 passed | 受控停点、重发比对、缺证拒收及六种旧件重建，含既有回归 |
+| 空值复查 | pytest test_chrome_receipts.py -k "placeholder or documented" | 5 passed | 明确空列表、空值、缺项及能力缺口，含重复覆盖 |
 
 ## Safety And Privacy
 

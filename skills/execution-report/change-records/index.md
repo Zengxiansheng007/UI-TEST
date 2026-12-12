@@ -2,9 +2,9 @@
 
 ## Latest Changes
 
-- [CR-20261212-102 · 阶段交付区分计划与尝试](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+- [CR-20261212-102 · 阶段交付区分计划与尝试](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。
 
-- [CR-20261212-101 · Chrome progress and failed expectations](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
+- [CR-20261212-101 · Chrome progress and failed expectations](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md) · 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。
 
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 

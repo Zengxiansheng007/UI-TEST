@@ -122,8 +122,12 @@ def render_step(step, anchor, entries, winners):
                   ("核验方", step.get("verification_actor"))]
         if step.get("decision_reason"):
             fields.append(("执行依据", step["decision_reason"]))
-        if step.get("candidates"):
-            fields.append(("候选依据", "、".join(step["candidates"])))
+        if "candidates" in step:
+            fields.append(("候选依据", "、".join(step["candidates"]) or "本次核对未找到候选"))
+        if step.get("candidate_receipt_ref"):
+            fields.append(("候选快照回执", step["candidate_receipt_ref"]))
+        if step.get("missing_capability"):
+            fields.append(("宿主缺少能力", step["missing_capability"]))
         if step.get("read_verified"):
             page = step["page_result"]
             fields.extend((("核对对象", step["guard_after"]["actual"]), ("实际文字", page["actual"])))
@@ -212,8 +216,14 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             identity += f' · 实际派发 {escaped(case["dispatch_count"])} 次'
         if "final_passed" in case:
             identity += " · 整例通过" if case["final_passed"] else " · 整例未通过"
-        last = next((step for step in reversed(case["steps"]) if recorded_action(step)), None)
-        last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else "本次无已记录动作"
+        actions = (step for step in reversed(case["steps"]) if recorded_action(step))
+        if stage == "explore-chrome":
+            last = next((step for step in actions if step.get("action_tool")
+                         and step.get("dispatch_outcome") != "not-dispatched"), None)
+            no_action = "本次无已派发动作"
+        else:
+            last, no_action = next(actions, None), "本次无已记录动作"
+        last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else no_action
         sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case))}</strong>'
                         f'</header><p class="identity">{identity}</p><p>{escaped(case.get("reason", ""))}</p>'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
@@ -224,10 +234,11 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     count = len({(case.get("case_id") or case["node_id"], case.get("branch_id")) for case in cases})
     count_label = f"{count} 条用例" + (f" · {len(cases)} 次尝试" if count != len(cases) else "")
     summary = chrome_summary(stage, cases)
+    if stage == "explore-chrome":
+        attempted = sum(case.get("attempt_progress") != "not_started" for case in cases)
+        count_label = f"{count} 条用例 · {attempted} 次尝试"
     if summary:
-        attempted = sum(case["attempt_progress"] != "not_started" for case in cases)
-        count_label = (f'{count} 条用例 · {attempted} 次尝试 · '
-                       f'执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}')
+        count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     return install_image_viewer(
         f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" '

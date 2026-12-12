@@ -24,12 +24,15 @@
 | File | Section | Change Summary |
 |---|---|---|
 | scripts/observations.py | 阶段交付区分计划与尝试 | 先核对已记录前缀及未启动条件，再投影计划。未启动的批次保留停点，避免进入下一阶段。 |
+| scripts/stage_report.py, scripts/stage_footer.py | 尝试数和原件导航 | 旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。 |
 
 ## Decision And Alternatives
 
 使用原始步骤、批准顺序和停止原因判断尝试。禁止用补造的占位步骤绕过缺证。旧的有原因、无绑定且停于首步的空记录只读解释，不改写原件。
 
 ## Detailed Change
+
+集成评审修复基线为 659c77d。旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。
 
 保留计划归属和原因。未启动计零次尝试。已核对但未派发计一次尝试，业务动作计零。同批其他失败可按原始步骤指针复核。派发数不表示网络请求数或有效写入数。
 
@@ -47,6 +50,7 @@
 | 主入口回归 | pytest test_exploration_route.py、test_dual_exploration_catalog.py、test_run_catalog.py | 15 passed | 主入口、阶段来源、查回 |
 | 占位行与阶段来源复查 | pytest test_chrome_receipts.py、test_stage_origins.py、review/tests、evidence/tests | 28 passed | 含重复覆盖，不与前两组累加 |
 | 结构检查 | validate_create_skill.py --require-change-records | 六包 P0/P1/P2 均为 0 | 仅本地候选检查 |
+| 集成评审回归 | pytest test_chrome_progress.py、test_chrome_receipts.py、test_dual_exploration_catalog.py | 42 passed | 受控停点、重发比对、缺证拒收及六种旧件重建，含既有回归 |
 
 ## Safety And Privacy
 

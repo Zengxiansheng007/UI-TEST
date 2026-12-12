@@ -30,7 +30,7 @@ def test_middle_failure_is_delivered_without_granting_formal_eligibility(tmp_pat
 
 
 @pytest.mark.parametrize("scenario,complete,passed", [
-    ("middle", 1, 0), ("end", 1, 0), ("pass", 1, 1), ("lost", 0, 0), ("stop", 0, 0),
+    ("middle", 1, 0), ("end", 1, 0), ("pass", 1, 1), ("lost", 0, 0), ("stop", 1, 0), ("stop-pass", 1, 1), ("early", 0, 0),
 ])
 def test_report_counts_and_disposition(tmp_path, monkeypatch, scenario, complete, passed):
     main = HERE.parents[1] / "ui-test"
@@ -56,9 +56,32 @@ def test_report_counts_and_disposition(tmp_path, monkeypatch, scenario, complete
         assert "仅展示文字不符，同页对象 T-02 已复核" in html
         assert "Expected format" in html and "Actual #format" in html
         assert "snap-3" in html and "Expected details" in html
-    if not complete:
+    if scenario in {"stop", "stop-pass", "early"}:
+        case, = json.loads(Path(delivery["observations"]).read_bytes())["cases"]
+        assert case["stopped_before"] == plan["stopped_before"] and case["status"] != "observed"
+        assert case["dispatch_count"] == (0 if scenario == "early" else 2)
+        assert "到达批准停点" in html
+        assert ("0 次尝试" if scenario == "early" else "1 次尝试") in html
+    if not complete or scenario in {"stop", "stop-pass"}:
         assert "not_executed · 未执行" in html and "snap-3" not in html
     assert chrome["seal"](suite, tmp_path, proof)["report_html"] == delivery["report_html"]
+    if scenario == "stop-pass":
+        # An older sealed run reported the approved prefix as interrupted. Do not rewrite it.
+        original = Path(delivery["observations"])
+        archive = json.loads(original.read_bytes())
+        old = archive["cases"][0]
+        old["steps"][-1].pop("decision_reason")
+        old["steps"][-1]["disposition"] = "stop"
+        old.update(progress="interrupted", attempt_progress="interrupted", final_passed=False)
+        archive["summary"] = {"completed": 0, "passed": 0}
+        raw = json.dumps(archive).encode()
+        original.write_bytes(raw)
+        assert chrome["seal"](suite, tmp_path, proof)["report_html"] == delivery["report_html"]
+        assert original.read_bytes() == raw
+        receipt["steps"][0]["action_receipt_ref"] = "changed"
+        proof.write_bytes(json.dumps(receipt).encode())
+        with pytest.raises(ValueError, match="E_CHROME_READ_EVIDENCE"):
+            chrome["seal"](suite, tmp_path, proof)
 
 
 def test_later_attempt_does_not_replace_failure(tmp_path):

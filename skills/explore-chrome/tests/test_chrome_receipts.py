@@ -324,3 +324,68 @@ def test_legacy_unstarted_case_keeps_original_and_old_step_index_reviewable(tmp_
         index_file.write_text(json.dumps(index), encoding="utf8")
         with pytest.raises(ValueError, match="E_REVIEW_ORIGINAL_MISMATCH"):
             suite.load_package("review").review_file(index_file)
+
+
+@pytest.mark.parametrize("bound,null_list", [(False, False), (True, False), (True, True)])
+def test_placeholder_is_not_an_attempt_in_receipt_or_original(tmp_path, monkeypatch, bound, null_list):
+    suite, output, plan, receipt = mixed_batch(tmp_path, monkeypatch)
+    batch = build_batch(output, plan, receipt["plan_sha256"], receipt)
+    check = receipt["cases"][2]
+    original = batch["cases"][2]
+    if not bound:
+        check.pop("binding")
+        original["browser_binding"] = None
+    for row in (check, original):
+        row["steps"][0].pop("candidates")
+        if null_list:
+            row["steps"][0]["candidates"] = None
+    source = output / "observations.json"
+    source.write_text(json.dumps(batch), encoding="utf8")
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        build_batch(output, plan, receipt["plan_sha256"], receipt)
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED: /cases/2/steps"):
+        suite.load_package("evidence").build_index(source)
+
+
+@pytest.mark.parametrize("proof", [{"candidates": []}, {"missing_capability": "take_snapshot"}])
+def test_documented_zero_dispatch_remains_reviewable(tmp_path, monkeypatch, proof):
+    suite, output, plan, receipt = mixed_batch(tmp_path, monkeypatch)
+    step = receipt["cases"][2]["steps"][0]
+    step.pop("candidates")
+    step.update(proof, reason="Target or required capability unavailable")
+    batch = build_batch(output, plan, receipt["plan_sha256"], receipt)
+    assert batch["cases"][2]["dispatch_count"] == 0
+    assert batch["cases"][2]["steps"][0].items() >= proof.items()
+    source = output / "observations.json"
+    source.write_text(json.dumps(batch), encoding="utf8")
+    assert suite.load_package("evidence").build_index(source)["cases"][2]["attempted"]
+
+
+@pytest.mark.parametrize("legacy_status", ["blocked", "not-executed", "not_executed"])
+@pytest.mark.parametrize("overlap", [False, True])
+def test_rebuild_counts_legacy_checks_and_labels_reservations(tmp_path, monkeypatch, legacy_status, overlap):
+    suite, output, plan, receipt = mixed_batch(tmp_path, monkeypatch)
+    receipt["cases"][2]["steps"][0]["candidate_receipt_ref"] = "snapshot-check"
+    batch = build_batch(output, plan, receipt["plan_sha256"], receipt)
+    actual, planned = batch["cases"] = batch["cases"][1:][::-1]
+    if overlap:
+        planned["case_id"] = actual["case_id"]
+    planned.update(status=legacy_status, attempt_ref="reserved")
+    batch.pop("summary")
+    for row in batch["cases"]:
+        for field in ("dispatch_count", "attempt_progress", "progress", "final_passed"):
+            row.pop(field)
+    source = output / "observations.json"
+    raw = json.dumps(batch).encode()
+    source.write_bytes(raw)
+    delivery = suite.load_package("execution-report").rebuild(source, None, tmp_path / "rebuild")
+    html = Path(delivery["report_html"]).read_text(encoding="utf8")
+    assert ("1 条用例" if overlap else "2 条用例") + " · 1 次尝试" in html
+    assert "未启动" in html and "计划引用 reserved" in html
+    assert "尝试 reserved" not in html and " / main / reserved" not in html
+    assert "候选快照回执" in html and "snapshot-check" in html
+    assert "最后记录的动作 · Read value" not in html
+    assert "本次无已派发动作" in html
+    index = json.loads(Path(delivery["evidence_index"]).read_bytes())["cases"]
+    assert index[1]["planned_attempt_ref"] == "reserved" and "attempt_ref" not in index[1]
+    assert source.read_bytes() == raw

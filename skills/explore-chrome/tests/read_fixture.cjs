@@ -13,7 +13,7 @@ async function sample(scenario) {
     }))
   };
   if (scenario === 'early') plan.stopped_before = 'title';
-  if (scenario === 'stop') plan.stopped_before = 'details';
+  if (scenario === 'stop' || scenario === 'stop-pass') plan.stopped_before = 'details';
   const actions = [];
   let checks = 0;
   const bound = {
@@ -26,7 +26,7 @@ async function sample(scenario) {
     async begin({visible:{selector,text}}) {
       return {
         async cancel(){},async finish() {
-          const fail = scenario==='end' ? selector==='#details' : scenario!=='pass' && selector==='#format';
+          const fail = scenario==='end' ? selector==='#details' : !['pass','stop-pass'].includes(scenario) && selector==='#format';
           const actual = fail ? 'Actual '+selector : text;
           const status = fail ? 'failed' : 'passed';
           const page_result = {selector,status,actual,...(fail && {cause:'mismatch',expected:text})};

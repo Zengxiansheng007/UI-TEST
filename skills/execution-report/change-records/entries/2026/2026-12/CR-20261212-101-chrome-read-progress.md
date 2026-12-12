@@ -31,6 +31,8 @@ Reuse the selected document, Playwright readback, snapshot adapter and offline r
 
 ## Detailed Change
 
+集成评审修复基线为 659c77d。以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。
+
 The read-only plan binds a unique object and ordered targets. Preserve failed expectations and recompute eligibility to continue at publication. Aggregate completion once per case and branch across attempts. Any known failure precludes a pass. Keep the main workflow review boundary intact.
 
 ## Impact Analysis
@@ -45,6 +47,7 @@ The change is scoped to Chrome. The existing V5 and Midscene sources retain thei
 | Publication and report | python -m pytest skills/explore-chrome/tests skills/execution-report/tests skills/ui-test/tests/test_exploration_route.py | 30 passed, controlled | test_chrome_progress.py covers middle, end, pass, prerequisite loss, stop and attempts |
 | Skill | validate_create_skill.py --require-change-records | validated-candidate | Zero P0, P1 and P2 findings |
 | Sensitive data | Inspect changed files for credentials and private data | zero matches | Staged diff and loopback fixtures |
+| 集成评审回归 | pytest test_chrome_progress.py、test_chrome_receipts.py、test_dual_exploration_catalog.py | 42 passed | 受控停点、重发比对、缺证拒收及六种旧件重建，含既有回归 |
 
 ## Safety And Privacy
 

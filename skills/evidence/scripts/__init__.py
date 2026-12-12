@@ -135,8 +135,25 @@ def chrome_case_attempted(case, prefix):
         raise gap
     unstarted = case.get("status") in {"not-executed", "not_executed"}
     if steps:
-        if unstarted or case.get("attempted") is False:
+        if unstarted or case.get("attempted") is False or case.get("attempt_progress") == "not_started":
             raise gap
+        binding = case.get("browser_binding")
+        for step in steps:
+            if "dispatch_count" not in case and not plan and step.get("actual_result"):
+                continue  # Older standalone observations can lack binding and tool metadata.
+            if (not isinstance(binding, dict) or not binding.get("targetId")
+                    or type(binding.get("pageId")) is not int):
+                raise gap
+            candidates = step.get("candidates")
+            if "candidates" in step and (not isinstance(candidates, list) or any(
+                    not isinstance(value, str) or not value.strip() for value in candidates)):
+                raise gap
+            if step.get("action_tool") is None and not (
+                    candidates is not None or step.get("locator") or step.get("guard_before")
+                    or step.get("missing_capability") in ("take_snapshot", "take_screenshot", "click_at", "click", "fill")
+                    or (step.get("verification_actor") == "playwright" and step.get("actual_result"))
+                    or any(image.get("capture_id") for image in step.get("images", []))):
+                raise gap
         return True
     # Legacy Chrome emitted blocked even before binding. Require its original first-step stop.
     legacy = case.get("status") == "blocked" and plan and "dispatch_count" not in case

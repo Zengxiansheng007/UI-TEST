@@ -6,11 +6,10 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
-- 2026-12-12 · CR-20261212-102 · 阶段交付区分计划与尝试 · applied
-
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-12 | CR-20261212-101 | Chrome progress and failed expectations | changed | Show completion independently of final passes and preserve each attempt and difference in the offline report. | applied |
+| 2026-12-12 | CR-20261212-102 | 阶段交付区分计划与尝试 | fixed | 旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。 | applied |
+| 2026-12-12 | CR-20261212-101 | Chrome progress and failed expectations | changed | Show completion independently of final passes and preserve each attempt and difference in the offline report. 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。 | applied |
 
 - CR-20261207-101 · Exploration evidence
 

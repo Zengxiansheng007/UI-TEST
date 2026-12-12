@@ -6,7 +6,9 @@ Record changes to scripts-and-validation.
 
 ## Outline
 
-- 2026-12-12 · CR-20261212-102 · 含未启动例的失败复核 · applied
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-102 | 含未启动例的失败复核 | fixed | 复核沿用证据核查，不能以无依据的受阻行代替实际尝试。 | applied |
 
 - CR-20261207-103 · P1 case revision and user decisions
 

@@ -49,7 +49,8 @@ def observation_cases(batch, output):
         from ui_test_core.suite import selected_suite
         evidence = selected_suite().load_package("evidence")
         cases = [case if evidence.chrome_case_attempted(case, f"/cases/{i}/steps")
-                 else dict(case, status="not_executed") for i, case in enumerate(cases)]
+                 else dict(case, status="not_executed", attempt_progress="not_started")
+                 for i, case in enumerate(cases)]
     identities = set()
     legacy_owners = Counter((case["case_id"], case["attempt_ref"]) for case in cases)
     for case in cases:
@@ -70,8 +71,9 @@ def observation_cases(batch, output):
     cases = [project_case(case) for case in cases]
     for case in cases:
         case.update(execution_source=str(source), evidence_source=str(source))
+        ref_key = "planned_attempt_ref" if case.get("attempt_progress") == "not_started" else "attempt_ref"
         case["evidence_index"] = {"source": str(source), "case_id": case["case_id"],
-                                  "branch_id": case.get("branch_id", case["case_id"]), "attempt_ref": case["attempt_ref"]}
+                                  "branch_id": case.get("branch_id", case["case_id"]), ref_key: case["attempt_ref"]}
     return cases
 
 
