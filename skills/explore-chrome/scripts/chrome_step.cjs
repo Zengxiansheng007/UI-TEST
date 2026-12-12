@@ -89,7 +89,7 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
       row.locator = {strategy:'viewport',pageId,x,y,image_x:point.x,image_y:point.y,device_pixel_ratio:viewport.dpr,
         viewport_image:source.image,viewport_receipt_ref:source.receipt};
     } else {
-      if (step.action === 'read') armed = await bound.begin(step.verify);
+      if (step.action === 'read') armed = await bound.begin(step.verify,{allowNavigation:false});
       await bound.assertCurrent();
       if (!await bound.assertTarget(step.target)) return stop('blocked','确认范围内没有唯一的可见业务目标');
       const scoped = capabilities.get('take_snapshot').inputSchema?.properties?.selector;
@@ -148,4 +148,63 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   return row;
 }
 
-module.exports = {runChromeStep};
+// Only approved, snapshot-only reads can continue past a display mismatch.
+async function runChromeCase({plan,bound,...adapter}) {
+  const {case_id,branch_id,attempt_ref,read_guard:guard,steps,stopped_before} = plan;
+  if (!guard?.selector?.trim() || !guard.text?.trim() || !steps.length ||
+      plan.target_url !== bound.binding.url ||
+      (stopped_before != null && !steps.some(s=>s.step_id===stopped_before)) ||
+      new Set(steps.map(s=>s.step_id)).size !== steps.length ||
+      steps.some(s=>s.action!=='read' || s.target?.strategy!=='snapshot' ||
+        !s.verify?.visible || Object.keys(s.verify).length!==1 ||
+        s.verify.visible.before_text!==undefined)) throw new Error('E_CHROME_READ_PLAN');
+  const receipt = {case_id,branch_id,attempt_ref,binding:bound.binding,steps:[]};
+  const checkObject = () => bound.assertBefore({selector:guard.selector,before_text:guard.text});
+  for (const step of steps) {
+    if (step.step_id===stopped_before) {
+      if (!receipt.steps.length) delete receipt.binding;
+      receipt.reason = '到达批准停点，未执行 '+step.step_id;
+      break;
+    }
+    let before;
+    try {
+      before = await checkObject();
+    } catch (error) {
+      receipt.reason = '步骤前无法确认同页对象或必要前提，未执行 '+step.step_id;
+      if (!receipt.steps.length) {
+        const actual = error?.actual ?? null;
+        receipt.steps.push({
+          step_id:step.step_id,status:'blocked',reason:receipt.reason,
+          guard_before:{selector:guard.selector,actual,verification_actor:'playwright'},
+          candidates:[guard.selector+' · '+(actual ?? '无法唯一读取')],
+          image_missing_reason:'未确认授权对象，未采集现场图'
+        });
+      }
+      break;
+    }
+    const row = await runChromeStep({...adapter,bound,step});
+    row.guard_before = before;
+    receipt.steps.push(row);
+    if (!row.readback) {
+      receipt.reason = row.reason;
+      break;
+    }
+    try {
+      row.guard_after = await checkObject();
+    } catch {
+      receipt.reason = '回读后无法确认同页对象或必要前提，停止后续读取';
+      break;
+    }
+    const page = row.readback.page_result;
+    const mismatch = row.status==='failed' && page?.status==='failed' && page.cause==='mismatch' &&
+      page.selector===step.verify.visible.selector && page.expected===step.verify.visible.text &&
+      typeof page.actual==='string' && page.actual.trim()!==page.expected;
+    if (row.status!=='passed' && !(step.display_only===true && mismatch)) {
+      receipt.reason = row.reason;
+      break;
+    }
+  }
+  return receipt;
+}
+
+module.exports = {runChromeStep,runChromeCase};

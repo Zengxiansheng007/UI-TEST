@@ -120,6 +120,15 @@ def render_step(step, anchor, entries, winners):
                   ("定位方", step.get("target_actor")), ("定位来源", step.get("observation_method")),
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
                   ("核验方", step.get("verification_actor"))]
+        if step.get("decision_reason"):
+            fields.append(("执行依据", step["decision_reason"]))
+        if step.get("candidates"):
+            fields.append(("候选依据", "、".join(step["candidates"])))
+        if step.get("read_verified"):
+            page = step["page_result"]
+            fields.extend((("核对对象", step["guard_after"]["actual"]), ("实际文字", page["actual"])))
+            if page["status"] == "failed":
+                fields.append(("预期文字", page["expected"]))
         if step.get("action_actor") == "chrome-devtools-mcp":
             fields.extend((("MCP 操作", step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
             locator = step.get("locator") or {}
@@ -151,6 +160,29 @@ def render_step(step, anchor, entries, winners):
                         f'<dl>{explanations}</dl>{pictures}</li>'), "".join(index)
 
 
+def chrome_summary(stage, cases):
+    if stage != "explore-chrome" or not cases or any("progress" not in row for row in cases):
+        return None
+    completed, passed = set(), set()
+    for row in cases:
+        key = (row["case_id"], row["branch_id"])
+        if row["progress"] == "complete":
+            completed.add(key)
+        if row["final_passed"]:
+            passed.add(key)
+    return dict(completed=len(completed), passed=len(passed))
+
+
+def attempt_label_for(case):
+    if case.get("attempt_progress") == "not_started":
+        return "未启动"
+    if case.get("attempt_progress") == "interrupted":
+        return "执行中断"
+    if case.get("attempt_progress") == "complete":
+        return "执行完整，存在失败" if any(step["status"] == "failed" for step in case["steps"]) else "执行完整"
+    return status_label(case["status"])
+
+
 def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None):
     from .stage_footer import agent_footer
     footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder)
@@ -169,15 +201,20 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
-        attempt = escaped(case.get("attempt_ref", ""))
+        attempt = "" if case.get("attempt_progress") == "not_started" else escaped(case.get("attempt_ref", ""))
         attempt_label = f" · 尝试 {attempt}" if attempt else ""
         node_label = " · " + escaped(case["node_id"]) if case.get("node_id") else ""
         contents.append(f'<li><a href="#{anchor}">{label}{node_label}{attempt_label}</a>'
                         f'<ul>{"".join(links)}</ul></li>')
-        identity = " · ".join(escaped(case[k]) for k in ("node_id", "session_id", "run_id", "attempt_ref") if case.get(k))
+        identity = " · ".join(escaped(case[k]) for k in ("node_id", "session_id", "run_id") if case.get(k))
+        identity += attempt_label
+        if "dispatch_count" in case:
+            identity += f' · 实际派发 {escaped(case["dispatch_count"])} 次'
+        if "final_passed" in case:
+            identity += " · 整例通过" if case["final_passed"] else " · 整例未通过"
         last = next((step for step in reversed(case["steps"]) if recorded_action(step)), None)
         last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else "本次无已记录动作"
-        sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(status_label(case["status"]))}</strong>'
+        sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case))}</strong>'
                         f'</header><p class="identity">{identity}</p><p>{escaped(case.get("reason", ""))}</p>'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
         replay = case.get("native_replay_url", "")
@@ -186,6 +223,11 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         diagnostics.append(f'<h3>{label}{attempt_label}</h3>{replay_link}<ul>{"".join(image_index)}</ul><pre>{evidence}</pre>')
     count = len({(case.get("case_id") or case["node_id"], case.get("branch_id")) for case in cases})
     count_label = f"{count} 条用例" + (f" · {len(cases)} 次尝试" if count != len(cases) else "")
+    summary = chrome_summary(stage, cases)
+    if summary:
+        attempted = sum(case["attempt_progress"] != "not_started" for case in cases)
+        count_label = (f'{count} 条用例 · {attempted} 次尝试 · '
+                       f'执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}')
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     return install_image_viewer(
         f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" '
@@ -210,8 +252,12 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     summary = output / "execution-summary.json"
     index = output / "evidence-index.json"
     identities = [{key: case[key] for key in ("case_id", "branch_id", "node_id", "session_id", "run_id", "attempt_ref",
-                                               "status", "reason", "run_result_hash") if key in case} for case in cases]
+                                               "status", "reason", "run_result_hash", "dispatch_count",
+                                               "progress", "attempt_progress", "final_passed") if key in case} for case in cases]
     for path, rows in ((summary, identities), (index, [case.get("evidence_index", {}) for case in cases])):
-        atomic_text(path, json.dumps(dict(stage=stage, run_id=run_id, cases=rows), ensure_ascii=False, indent=2))
+        payload = dict(stage=stage, run_id=run_id, cases=rows)
+        if path == summary and (progress := chrome_summary(stage, cases)):
+            payload["summary"] = progress
+        atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     return dict(report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))

@@ -55,10 +55,10 @@ async function bindChromePage(browser, selected, observeStep) {
     async assertBefore({selector,before_text}) {
       await assertCurrent();
       const target = page.locator(selector);
-      if (await target.count() !== 1 || !await target.isVisible() ||
-          (await target.innerText({timeout:1500})).trim() !== before_text) {
-        throw new Error('E_CHROME_PRECONDITION');
-      }
+      if (await target.count() !== 1 || !await target.isVisible()) throw new Error('E_CHROME_PRECONDITION');
+      const actual = (await target.innerText({timeout:1500})).trim();
+      await assertCurrent();
+      if (actual !== before_text) throw Object.assign(new Error('E_CHROME_PRECONDITION'),{actual});
       return {selector,actual:before_text,verification_actor:'playwright'};
     },
     async viewport() {
@@ -66,7 +66,7 @@ async function bindChromePage(browser, selected, observeStep) {
       return page.evaluate(() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
         scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scrollX,scrollY}));
     },
-    async begin(spec) {
+    async begin(spec,{allowNavigation=true}={}) {
       await assertCurrent();
       let finishAction, cancelAction;
       const action = new Promise((resolve,reject) => {
@@ -84,7 +84,7 @@ async function bindChromePage(browser, selected, observeStep) {
       return {
         async finish() {
           try {
-            await assertCurrent({afterAction:true});
+            await assertCurrent({afterAction:allowNavigation});
           } catch (error) {
             cancelAction(error);
             await observation.catch(() => {});
