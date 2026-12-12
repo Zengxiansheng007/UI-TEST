@@ -41,13 +41,15 @@ Direct invocation reserves its own run once. The main entry passes its existing 
 
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
-| Local regression | node --test skills/explore-chrome/tests/native_selection.test.cjs and python -B -m pytest skills/explore-chrome/tests/test_chrome_receipts.py | See ticket validation for this candidate | Package tests and local test output |
+| Local regression | node --test skills/explore-chrome/tests/native_selection.test.cjs and python -B -m pytest skills/explore-chrome/tests/test_chrome_receipts.py | Passed on ca355d2 | 37 Node tests in explore-chrome and 21 Python checks across the two affected packages |
 | Forward scenario | Choose Option 2 under Dropdown and verify value 2 | Controlled selection and ambiguity variants | Local synthetic fixture |
 | Host verification | Official MCP and same-tab Playwright | Tracked separately by integration owner | No browser claim from offline checks |
 
+The independent CLI check for prepare retained the approved plan exactly and rejected max_actions=2 before run creation. The first combined runner exceeded its timeout after both suites printed their results. Separate reruns exited successfully.
+
 ## Safety And Privacy
 
-Synthetic data only. No credentials, production addresses or raw full-page snapshots are needed in the package. Scan the candidate diff before integration.
+Synthetic data only. No credentials, production addresses or raw full-page snapshots are needed in the package. Candidate patch scan found no matching credential patterns. The structural validator with required change records reported zero findings in both packages.
 
 ## Risks And Follow-up
 
