@@ -67,7 +67,8 @@ async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false
     return {ref:'handle'};
   };
   const options={bound,output,plan_sha256,tools:['click','take_snapshot','handle_dialog'],call};
-  return {run:async()=>(await runChromeCase(options)).steps[0],single:()=>runChromeStep({...options,step}),history};
+  const rebind=()=>bindChromePage({contexts:()=>[context]},{pageId:2,...identity},async()=>{});
+  return {rebind,run:async()=>(await runChromeCase(options)).steps[0],single:()=>runChromeStep({...options,step}),history};
 }
 
 test('unauthorized confirmation stops on the original step with no page read or dialog action',async t=>{
@@ -81,6 +82,7 @@ test('unauthorized confirmation stops on the original step with no page read or 
   assert.equal(row.native_dialog.trigger.receipt,'trigger');
   assert.equal(row.native_dialog.closed_at,undefined);
   assert.match(row.image_missing_reason,/原生/);
+  await assert.rejects(f.rebind,/E_CHROME_DIALOG_PENDING/);
   await f.run();
   assert.equal(f.history.filter(x=>x==='click').length,1);
 });

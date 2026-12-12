@@ -49,6 +49,10 @@ The change affects Chrome exploration. It adds no dependency, model call, server
 | Candidate | validate_create_skill.py --require-change-records | See T05 local evidence | explore-chrome |
 | Sensitive data | Review and scan changed files | Only local synthetic objects | T05 work record |
 
+The local synthetic Chrome 158 run with MCP 1.15.0 verified the web Modal, alert, approved confirm, accepted prompt and an unhandled independent confirm. A click alone, a preparatory click and a trusted input on separate pages all lacked the browser beforeunload prompt. The last variant observed a trusted DOM event and a positive activation flag even though Chrome reported no gesture. No beforeunload choice was attempted. This remains a real-host coverage gap.
+
+The earlier candidate passed 95 Node and 100 Python checks. After integration the targeted checks included 29 Node and 20 Python checks. Eight original deliveries were reconciled offline without replay. Unstructured input, wrong object, automatic handling and withdrawn approval are controlled negative checks. Only the original browser samples establish actual operations.
+
 ## Safety And Privacy
 
 Keep prompt values in the approved local plan. Record a match decision without persisting unsolicited browser text. An unrelated client or operator can still act outside this adapter.

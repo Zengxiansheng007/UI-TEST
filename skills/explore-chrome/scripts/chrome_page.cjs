@@ -42,6 +42,7 @@ async function bindChromePage(browser, selected, observeStep) {
   for (const context of browser.contexts()) {
     for (const page of context.pages()) {
       if (page.url() !== selected.url || page.isClosed()) continue;
+      if (pending.has(page)) throw Error('E_CHROME_DIALOG_PENDING');
       const identity = await documentIdentity(page);
       if (identity.url === selected.url && identity.timeOrigin === selected.timeOrigin)
         matches.push(page);
