@@ -8,10 +8,22 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | CR-20261212-097 | scripts-and-validation | fixed | Frame-bound Chrome readback | applied |
 | 2026-12-09 | CR-20261209-089 | P1 scripts | changed | Reuse verified Midscene P0 originals in an independently callable Chrome P1 package. | applied |
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261212-097 - Frame-bound Chrome readback
+
+- Section changed: scripts-and-validation
+- Before: Top-level locators and snapshot matching could not isolate an embedded business document.
+- After: Bind the approved frame across the MCP snapshot, Playwright readback and natural response. Validate the evidence at publication.
+- Why: UI-TEST #97, C05 and C18.
+- Impact: Same-page observations in Chrome and the shared Midscene callback.
+- Validation: Offline adapter, observer and receipt regressions. Host acceptance is tracked separately.
+- Detail record: [Frame-bound Chrome readback](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 
 - [CR-20261209-925 · Chrome archive validation and screenshot document checks](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 

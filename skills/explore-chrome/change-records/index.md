@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-097 · Frame-bound Chrome readback](entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 - [CR-20261209-925 · Chrome archives, page identity and same-tab evidence](entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 
 | Date | Change | Status | Record |

@@ -67,6 +67,16 @@ def valid_response(response):
     return obj["source"] != "query" or isinstance(obj["value"], str)
 
 
+def valid_frame(frame):
+    if (set(frame) - {"selector", "title", "url", "timeOrigin"} or
+            not all(text(frame.get(key)) for key in ("selector", "title", "url"))):
+        return False
+    url = urlsplit(frame["url"])
+    born = frame.get("timeOrigin", 1)
+    return (url.scheme in {"http", "https"} and bool(url.hostname) and not url.username and not url.password
+            and type(born) in (int, float) and math.isfinite(born) and born > 0)
+
+
 def validate_case(plan):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
@@ -89,11 +99,17 @@ def validate_case(plan):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
         verify = step.get("verify")
-        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response"} or
+        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame"} or
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
         control, visible = verify.get("control", {}), verify.get("visible", {})
-        if ("control" in verify and not (
+        if ("frame" in verify and (not valid_frame(verify["frame"]) or
+                                   not isinstance(step.get("target"), dict) or
+                                   step["target"].get("strategy") != "snapshot") or
+                type(visible.get("require_change", False)) is not bool or
+                any(type(part.get("timeoutMs", 3000)) is not int or not 1 <= part.get("timeoutMs", 3000) <= 60000
+                    for part in (control, visible)) or
+                "control" in verify and not (
                 text(control.get("selector")) and all(isinstance(control[k], str) for k in ("label", "value") if k in control)) or
                 "visible" in verify and not (
                     text(visible.get("selector")) and text(visible.get("text")) and
@@ -192,10 +208,19 @@ def matches_passed_expectations(spec, readback, *, require_origin):
         if (result.get("status") != "passed" or result.get("actual") != visible["text"] or
                 result.get("selector") != visible["selector"]):
             return False
+        if visible.get("require_change"):
+            baseline = result.get("baseline")
+            if not isinstance(baseline, dict) or baseline.get("state") not in {"visible", "absent", "hidden"}:
+                return False
+            if baseline["state"] == "visible" and (
+                    not isinstance(baseline.get("actual"), str) or baseline["actual"].strip() == visible["text"]):
+                return False
+            if "before_text" in visible and baseline.get("actual") != visible["before_text"]:
+                return False
     response = spec.get("response")
     if response:
         result = readback.get("interface_result", {})
-        if (result.get("status") != "passed" or result.get("field") != response["business"]["key"] or
+        if (result.get("matches", 1) != 1 or result.get("status") != "passed" or result.get("field") != response["business"]["key"] or
                 result.get("actual") != response["business"]["value"] or
                 any(result.get(key) != response[key] for key in ("method", "pathname", "object")) or
                 (require_origin or "origin" in result) and result.get("origin") != response.get("origin")):
@@ -265,13 +290,21 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification["before_readback"] = before
     if readback is not None:
+        required_frame = plan_step["verify"].get("frame")
+        frame = readback.get("frame")
+        if required_frame is not None or frame is not None:
+            if (not required_frame or not isinstance(frame, dict) or "timeOrigin" not in frame or
+                    not valid_frame(frame) or not locator or locator.get("frame") != frame or
+                    any(frame.get(key) != value for key, value in required_frame.items())):
+                raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
                 readback.get("status") != status or not text(readback.get("actual_result")) or
                 status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
                                                                       require_origin=require_origin)):
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
-                             "control_result", "page_result", "interface_result") if key in readback})
+                             "control_result", "page_result", "interface_result", "frame", "document",
+                             "timing") if key in readback})
     failure = status != "passed"
     images.extend(image_evidence(output, case, step_id, row, point="failure" if failure else "after",
                                  role="key" if failure else "normal"))

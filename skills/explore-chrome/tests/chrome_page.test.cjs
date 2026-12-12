@@ -99,6 +99,7 @@ for (const secondNavigation of [false,true]) {
       isVisible:async () => true,
       async innerText() {
         visibleReadUrl = document.url;
+        events.emit('waiting-for-response');
         return 'Fixture saved';
       },
     };
@@ -107,10 +108,7 @@ for (const secondNavigation of [false,true]) {
       getByRole:() => ({}),
       mainFrame:() => frame,
       on:events.on.bind(events),
-      off(event,listener) {
-        events.off(event,listener);
-        if (event === 'request') events.emit('waiting-for-response');
-      },
+      off:events.off.bind(events),
     };
     const request = {frame:() => frame,redirectedFrom:() => null,method:() => 'GET',
       url:() => url + 'state?id=fixture'};
@@ -130,7 +128,7 @@ for (const secondNavigation of [false,true]) {
     const step = {step_id:'open',action:'click',capture_viewport:true,
       target:{strategy:'snapshot',selector:'#open',role:'button',name:'Open'},
       verify:{visible:{selector:'#result',text:'Fixture saved'},
-        response:{origin,method:'GET',pathname:'/state',object:{source:'query',key:'id',value:'fixture'},
+        response:{origin,method:'GET',timeoutMs:200,pathname:'/state',object:{source:'query',key:'id',value:'fixture'},
           business:{key:'saved',value:true}}}};
     const running = runChromeStep({bound,step,call,tools:['take_snapshot','click','take_screenshot'],output});
     await responseWaiting;

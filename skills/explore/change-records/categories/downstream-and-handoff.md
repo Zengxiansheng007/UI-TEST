@@ -6,11 +6,26 @@ Track downstream-and-handoff decisions for exploration.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-097 | downstream-and-handoff | fixed | Step-scoped passive observation | applied |
+
 - CR-20261207-102 · Midscene-led exploration
 
 - CR-20261127-075 · Case-scoped write pause.
 
 ## Detailed Records
+
+### CR-20261212-097 - Step-scoped passive observation
+
+- Section changed: downstream-and-handoff
+- Before: Listeners stopped admitting new requests immediately after UI inspection.
+- After: Keep one bounded request window, reject duplicate events and compare the approved UI baseline and current condition.
+- Why: UI-TEST #97, C05 and C18.
+- Impact: Same-page observations in Chrome and the shared Midscene callback.
+- Validation: Offline adapter, observer and receipt regressions. Host acceptance is tracked separately.
+- Detail record: [Step-scoped passive observation](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 
 - [CR-20261209-926 · Chrome reference provenance](../entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)
 

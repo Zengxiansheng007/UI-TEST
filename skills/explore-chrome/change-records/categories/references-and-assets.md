@@ -8,10 +8,22 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | CR-20261212-097 | references-and-assets | fixed | Frame-bound Chrome readback | applied |
 | 2026-12-09 | CR-20261209-089 | P1 reference | changed | Add the independent Chrome P1 runtime and review handoff instructions. | applied |
 | 2026-12-09 | CR-20261209-087 | Runtime reference | changed | Document the local bridge API and eligible screenshot evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261212-097 - Frame-bound Chrome readback
+
+- Section changed: references-and-assets
+- Before: Top-level locators and snapshot matching could not isolate an embedded business document.
+- After: Bind the approved frame across the MCP snapshot, Playwright readback and natural response. Validate the evidence at publication.
+- Why: UI-TEST #97, C05 and C18.
+- Impact: Same-page observations in Chrome and the shared Midscene callback.
+- Validation: Offline adapter, observer and receipt regressions. Host acceptance is tracked separately.
+- Detail record: [Frame-bound Chrome readback](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
+
 
 - [CR-20261209-925 · Chrome P0 screenshot and P1 page identity contracts](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 

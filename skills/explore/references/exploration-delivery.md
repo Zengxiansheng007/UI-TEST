@@ -89,8 +89,8 @@ if (observed.status !== 'passed') stop(observed.actual_result);
 ```
 
 - `control` 只读指定控件、显式关联标签及最近的表单或弹层，给出角色、可访问名称、标识和选中等状态。控件缺失、不唯一或没有实际标签时记录缺口。占位文字不能作为标签依据。仅使用本例可留档的字段、文字和对象值。
-- `visible` 核对唯一可见元素的文字，允许短暂等待页面呈现。纯页面预期省略 `response`，报告显示“接口无需核验”。页面与接口各自保留结论。失败或证据不足时停止依赖步骤。
-- `response` 只核对当前页面主框架、当前动作和页面核验期间发起的自然请求。使用已确认能识别该业务动作的来源、路径、方法以及唯一对象键（URL 参数用 `query`，JSON 请求体顶层字段用 `json`）。如果同一签名也可能来自后台任务，没有可靠归属时记录“接口证据不足”，不要使用这一签名认定成功。多个匹配请求、缺失、超时或业务字段不可读也记为不足。
+- `visible` 核对唯一可见元素的文字，允许短暂等待页面呈现。查询时核对实际条件和包含目标身份的结果。要求变化时加 `require_change: true`，保留唯一可见文字或缺席状态作为基线，旧结果不能证明变化。纯页面预期省略 `response`，报告显示“接口无需核验”。页面与接口各自保留结论。失败或证据不足时停止依赖步骤。
+- `response` 默认核对当前页面主框架，Chrome 传入已独立绑定的子框架时只核对该框架。动作前开始被动监听，直到本步 response.timeoutMs 原时限结束，包括工具返回后才发生的自然请求。即使首条响应成功也要排除同一时段的重复请求。异常和超时均解除监听。使用已确认能识别该业务动作的来源、路径、方法以及唯一对象键（URL 参数用 `query`，JSON 请求体顶层字段用 `json`）。如果同一签名也可能来自后台任务，没有可靠归属时记录“接口证据不足”，不要使用这一签名认定成功。多个匹配请求、缺失、超时或业务字段不可读也记为不足。
 - 成功需 HTTP 成功且 JSON 顶层业务字段与用例预期类型、值均相等。当前实现只支持明确的标量断言；不发布完整请求体或响应体。回调结束总会卸载本次监听。禁止为了捕获响应重做动作、补发请求或拦截流量。
 
 Use Midscene on the approved business page with its full, unmodified viewport. Keep the screenshot shrink factor at 1. The model receives everything visible in that viewport. Confirm that the entire view is in scope before calling the model. Report masks apply only to the local Playwright capture. Never send the local masked PNG, a cropped locator image or a reconstructed page to the model. A local capture receipt proves what the report displays. On an approved public sample, compare the hash of the SDK screenshot bytes with the image digest from the selected model request. Keep request bodies and authentication out of reports.
