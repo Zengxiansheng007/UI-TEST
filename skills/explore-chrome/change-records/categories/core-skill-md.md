@@ -6,6 +6,8 @@ Record changes to core-skill-md.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
+
 - 2026-12-12 · CR-20261212-098 · Bind a button to the current business row · applied
 
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
@@ -63,3 +65,13 @@ Record changes to core-skill-md.
 - Impact: The main handoff and independent plan share this adapter and receipt.
 - Validation: Local synthetic checks. Browser results are tracked by the integration owner.
 - Detail record: [CR-20261212-201](../entries/2026/2026-12/CR-20261212-201-parent-actions.md)
+
+### CR-20261212-099 - Distinguish scoped icons and canvas targets
+
+- Section changed: core-skill-md
+- Before: An image point alone could not establish the owner or distinguish an icon from a canvas.
+- After: Check the approved region and single target, then use its UID or the separately authorized canvas route.
+- Why: UI-TEST #99, C02, C09 and C16.
+- Impact: Record host capabilities, original image, before and after observations, or the stop reason.
+- Validation: Controlled package checks and separate local Chrome trial by the integration owner.
+- Detail record: [CR-20261212-099](../entries/2026/2026-12/CR-20261212-099-visual-target.md)

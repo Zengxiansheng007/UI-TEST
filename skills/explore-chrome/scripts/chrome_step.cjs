@@ -1,3 +1,4 @@
+const {resolveVisual} = require('./visual_target.cjs');
 const {resolveButton} = require('./row_target.cjs');
 const {resolve} = require('node:path');
 const {writeFile} = require('node:fs/promises');
@@ -57,7 +58,7 @@ async function runChromeStep(options) {
   return execute(options);
 }
 
-async function execute({bound,step,call,tools,output,caseIndex,locateViewport},context) {
+async function execute({bound,step,call,tools,output,caseIndex,host,locateViewport},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -66,9 +67,10 @@ async function execute({bound,step,call,tools,output,caseIndex,locateViewport},c
   const capabilities = new Map(tools.map(tool => typeof tool === 'string' ? [tool,{}] : [tool.name,tool]));
   const visible = step.target.strategy === 'viewport';
   const action = visible ? 'click_at' : {read:'take_snapshot',fill:'fill',select:'fill',click:'click'}[step.action];
-  const needs = visible ? [action,'take_screenshot'] : ['take_snapshot',action];
+  const icon = step.target.strategy === 'icon';
+  const visual = icon || visible;
+  const needs = visual ? [] : ['take_snapshot',action];
   let armed;
-  let viewport;
 
   function missingImageReason(error) {
     return error.code ? `当前视口原图不可用（${error.code}）` :
@@ -114,6 +116,10 @@ async function execute({bound,step,call,tools,output,caseIndex,locateViewport},c
     return complete();
   }
 
+  if (visual) {
+    row.visual_evidence = {target:step.target,host:{
+      source:host?.source,version:host?.version,tools:[...capabilities.keys()]}};
+  }
   const missing = needs.find(tool => !capabilities.has(tool));
   if (missing) return stop('blocked',`宿主未提供 ${missing}`);
   const args = {pageId};
@@ -148,26 +154,18 @@ async function execute({bound,step,call,tools,output,caseIndex,locateViewport},c
       if (!result.locator) return stop('blocked',result.reason);
       row.locator = result.locator;
       args.uid = result.locator.uid;
-    } else if (visible) {
-      if (step.action !== 'click' || typeof locateViewport !== 'function' || !row.before_readback) {
-        return stop('blocked','无已确认的视觉目标定位');
-      }
-      viewport = await bound.viewport();
-      const source = await capture('before');
-      if (viewport.scale !== 1 || !Number.isFinite(viewport.dpr) || viewport.dpr <= 0 ||
-          Math.abs(source.width - viewport.width * viewport.dpr) > 1 ||
-          Math.abs(source.height - viewport.height * viewport.dpr) > 1) {
-        return stop('blocked','原图尺寸与 CSS 视口坐标无法可靠对应');
-      }
-      const point = await locateViewport({filePath:source.filePath,width:source.width,height:source.height});
-      if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y) ||
-          point.x < 0 || point.y < 0 || point.x >= source.width || point.y >= source.height) {
-        return stop('blocked','视口原图内没有可确认的点击坐标');
-      }
-      const [x,y] = [point.x / viewport.dpr,point.y / viewport.dpr];
-      Object.assign(args,{x,y});
-      row.locator = {strategy:'viewport',pageId,x,y,image_x:point.x,image_y:point.y,device_pixel_ratio:viewport.dpr,
-        viewport_image:source.image,viewport_receipt_ref:source.receipt};
+    } else if (visual) {
+      const before = row.before_readback;
+      if (!before || before.verification_actor !== 'playwright' || before.selector !== step.verify.visible.selector ||
+          before.actual !== step.verify.visible.before_text)
+        return stop('blocked','缺少经同页独立核验的动作前状态');
+      const result = await resolveVisual({bound,step,call,capabilities,capture,locateViewport,
+        evidence:row.visual_evidence,lines:text=>scopedLines(text),
+        arm:async()=>{armed=await bound.begin(step.verify);}});
+      if (!result.locator) return stop('blocked',result.reason);
+      row.locator=result.locator;
+      if (icon) args.uid=row.locator.uid;
+      else Object.assign(args,{x:row.locator.x,y:row.locator.y});
     } else {
       await bound.assertCurrent();
       if (!await bound.assertTarget(step.target)) return stop('blocked','确认范围内没有唯一的可见业务目标');
@@ -187,10 +185,7 @@ async function execute({bound,step,call,tools,output,caseIndex,locateViewport},c
       args.uid = selected.uid;
       if (step.action === 'fill') args.value = step.value;
     }
-    if (!row.target_evidence) await bound.assertCurrent();
-    if (viewport && JSON.stringify(viewport) !== JSON.stringify(await bound.viewport())) {
-      return stop('blocked','视口在定位后变化，原图坐标已失效');
-    }
+    if (!row.target_evidence && !visual) await bound.assertCurrent();
     armed ??= await bound.begin(step.verify);
   } catch (error) {
     if (error.message === 'E_CHROME_FRAME_IDENTITY') return stop('blocked','未能确认本步唯一的目标框架及文档');

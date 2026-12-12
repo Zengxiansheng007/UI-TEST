@@ -1,4 +1,5 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
+const {inspectVisual} = require('./visual_target.cjs');
 const {inspectActions} = require('./row_target.cjs');
 const {inspectQuery} = require('./step_actions.cjs');
 const {inspectSelections} = require('./native_selection.cjs');
@@ -83,6 +84,10 @@ async function bindChromePage(browser, selected, observeStep) {
     };
     return {
       binding,frame,forFrame,assertCurrent,
+      async visualTarget(target,point) {
+        await assertCurrent();
+        return scope.evaluate(inspectVisual,{target,point});
+      },
       async actionCandidates(target) {
         await assertCurrent();
         return scope.evaluate(inspectActions,target);

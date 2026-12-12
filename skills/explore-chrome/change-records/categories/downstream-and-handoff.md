@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
+
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
@@ -87,3 +89,13 @@ Record changes to downstream-and-handoff.
 - Impact: The main handoff and independent plan share this adapter and receipt.
 - Validation: Local synthetic checks. Browser results are tracked by the integration owner.
 - Detail record: [CR-20261212-201](../entries/2026/2026-12/CR-20261212-201-parent-actions.md)
+
+### CR-20261212-099 - Distinguish scoped icons and canvas targets
+
+- Section changed: downstream-and-handoff
+- Before: An image point alone could not establish the owner or distinguish an icon from a canvas.
+- After: Check the approved region and single target, then use its UID or the separately authorized canvas route.
+- Why: UI-TEST #99, C02, C09 and C16.
+- Impact: Record host capabilities, original image, before and after observations, or the stop reason.
+- Validation: Controlled package checks and separate local Chrome trial by the integration owner.
+- Detail record: [CR-20261212-099](../entries/2026/2026-12/CR-20261212-099-visual-target.md)

@@ -198,9 +198,13 @@ def validate_case(plan):
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
             strategy = target.get("strategy")
             snapshot = strategy == "snapshot" and all(text(target.get(key)) for key in ("selector", "role", "name"))
-            viewport = (strategy == "viewport" and step["action"] == "click" and step.get("capture_viewport") is True
-                        and text(visible.get("before_text")) and visible["before_text"] != visible.get("text"))
-            if not (snapshot or viewport or valid_button_plan(step, target)) or snapshot and step["action"] == "fill" and target["selector"] != control["selector"]:
+            visual = (strategy in ("viewport", "icon") and step["action"] == "click"
+                      and set(target) == {"strategy", "scope", "name"}
+                      and text(target["scope"]) and text(target["name"])
+                      and type(step.get("max_actions", 1)) is int and step.get("max_actions", 1) == 1
+                      and type(step.get("allow_click_at", False)) is bool
+                      and text(visible.get("before_text")) and visible["before_text"] != visible.get("text"))
+            if not (snapshot or visual or valid_button_plan(step, target)) or snapshot and step["action"] == "fill" and target["selector"] != control["selector"]:
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
     if plan.get("stopped_before") is not None and plan["stopped_before"] not in ids:
         raise ValueError("E_CHROME_PLAN_STOP")
@@ -300,6 +304,14 @@ def matches_passed_expectations(spec, readback, *, require_origin):
     return True
 
 
+def png_dimensions(source):
+    with source.open("rb") as stream:
+        header = stream.read(24)
+    if len(header) != 24 or not header.startswith(b"\x89PNG\r\n\x1a\n") or header[12:16] != b"IHDR":
+        raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
 def coordinate_image(output, case, step_id, locator):
     coordinates = (locator.get(key) for key in ("x", "y", "image_x", "image_y", "device_pixel_ratio"))
     if not all(type(value) in (int, float) and math.isfinite(value) and value >= 0 for value in coordinates):
@@ -308,11 +320,7 @@ def coordinate_image(output, case, step_id, locator):
     if not text(image) or not text(receipt):
         raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
     _, source = image_source(output, image)
-    with source.open("rb") as stream:
-        header = stream.read(24)
-    if not header.startswith(b"\x89PNG\r\n\x1a\n") or header[12:16] != b"IHDR":
-        raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
-    width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+    width, height = png_dimensions(source)
     ratio = locator["device_pixel_ratio"]
     if (ratio <= 0 or locator["image_x"] >= width or locator["image_y"] >= height
             or not math.isclose(locator["x"] * ratio, locator["image_x"], abs_tol=1e-6)
@@ -475,6 +483,33 @@ def validate_actions(step, row, binding):
                 **({"from_step": step["from_step"]} if not query else {}))
 
 
+def verify_visual_dispatch(step, actor, evidence, locator, step_id):
+    target, host = step["target"], evidence.get("host", {})
+    viewport, before = evidence.get("viewport", {}), evidence.get("before", {})
+    view = evidence.get("view", {})
+    expected = dict(scope=target["scope"], name=target["name"], count=1)
+    tools = host.get("tools")
+    required = {actor, "take_screenshot"}
+    if actor == "click":
+        required.add("take_snapshot")
+    scale = viewport.get("dpr")
+    if (not text(host.get("source")) or not text(host.get("version")) or not isinstance(tools, list)
+            or any(tool not in tools for tool in required)
+            or evidence.get("confirmed") != expected or view.get("scope") != target["scope"]
+            or view.get("count") != 1 or view.get("hit") is not True
+            or viewport.get("scale") != 1 or viewport.get("offsetLeft", 0) or viewport.get("offsetTop", 0)
+            or type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    for axis in ("width", "height"):
+        dimensions = [before.get(axis), viewport.get(axis)]
+        if (any(type(n) not in (int, float) or not math.isfinite(n) or n <= 0 for n in dimensions)
+                or abs(before[axis] - viewport[axis] * scale) > 1):
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    if actor == "click_at" and (step.get("allow_click_at") is not True or locator["device_pixel_ratio"] != scale
+                                or locator["x"] >= viewport["width"] or locator["y"] >= viewport["height"]):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+
+
 def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
@@ -500,6 +535,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
         elif strategy == "query":
             if not text(locator.get("snapshot_receipt_ref")):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif strategy == "icon":
+            if not text(locator.get("snapshot_receipt_ref")) or not text(locator.get("basis")):
                 raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
         elif strategy in ("row", "unique"):
             if not valid_button_locator(target, locator, row.get("target_evidence", {})):
@@ -529,7 +567,30 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
             verification["target_evidence"] = evidence
         verification["action_count"] = int(actor is not None)
-    if strategy == "viewport" and actor:
+    if strategy in ("icon", "viewport") and "scope" in target:
+        evidence = row.get("visual_evidence")
+        if not isinstance(evidence, dict) or evidence.get("target") != target:
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        verification.update(visual_evidence=evidence, action_count=int(actor is not None))
+        if "before_readback" in row:
+            verification["before_readback"] = row["before_readback"]
+        original = evidence.get("before")
+        if original:
+            if (not isinstance(original, dict) or plan_step.get("capture_viewport") is not True or not text(original.get("receipt"))
+                    or not text(original.get("image"))):
+                raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+            if not images:
+                images.extend(image_evidence(output, case, step_id,
+                                             dict(image=original["image"], image_receipt_ref=original["receipt"]),
+                                             point="before", role="normal"))
+            if (png_dimensions(Path(images[0]["path"])) != (original.get("width"), original.get("height")) or
+                    images[0]["source_ref"] != original["receipt"] or
+                    Path(images[0]["path"]) != image_source(output, original["image"])[1] or
+                    row.get("image") and image_source(output, row["image"])[1] == Path(images[0]["path"])):
+                raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+        if actor:
+            verify_visual_dispatch(plan_step, actor, evidence, locator, step_id)
+    if strategy in ("viewport", "icon") and actor:
         visible = plan_step["verify"]["visible"]
         before = dict(selector=visible["selector"], actual=visible["before_text"], verification_actor="playwright")
         if row.get("before_readback") != before:
