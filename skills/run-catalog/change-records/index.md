@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-416 · 复用 Chrome 计划与尝试绑定](entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
 - [CR-20261213-413 · 按项目、模块与待审状态查回本批](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
 
 - [CR-20261212-102 · 多例计划登记与缺证定位](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 查询沿用证据核查，损坏的受阻记录必须列为缺证。

@@ -1,0 +1,75 @@
+"""Verify the Chrome review at archive time from immutable package objects only."""
+from pathlib import Path
+
+from ui_test_core.suite import selected_suite
+from .artifact_inventory import capture_key
+
+
+def verify_review(files, run, stage, summary, durable):
+    source = (run / "observations.json").as_posix()
+    journal = run / "anomaly-decisions.json"
+    registration = stage.get("anomaly_review")
+    if Path(source) not in files.keys and not registration:
+        return {}, None
+    batch = files.json(source)
+    if not (batch.get("plan_sha256") or registration or journal in files.keys):
+        return {}, None
+    suite = selected_suite()
+    plan = (run / "chrome-plan.json").as_posix()
+    plans = suite.load_package("run-catalog").chrome_plan_bindings(
+        stage, batch, files.json(plan), files.row("", plan)["sha256"], Path(source))
+    sid = stage["stage_id"]
+    if not plans or len(plans) != len(batch["cases"]):
+        raise ValueError("E_ARCHIVE_CHROME_PLAN " + sid)
+    if not all("attempt_progress" in c for c in batch["cases"]):
+        if registration or journal in files.keys:
+            raise ValueError("E_ARCHIVE_REVIEW_SOURCE " + sid)
+        return plans, None  # Legacy scope has no review judgment.
+
+    def image(ref, owner, item):
+        key = capture_key(dict(owner, stage_id=sid), item)
+        target = durable.get(key)
+        # Check the original reference lexically even when the retained copy is content-addressed.
+        path = Path(ref)
+        if path.is_absolute():
+            for root in files.roots:
+                if path.is_relative_to(root / run):
+                    path = path.relative_to(root / run)
+                    break
+        if path.anchor or ".." in path.parts or not path.parts:
+            raise ValueError("E_ARCHIVE_IMAGE_SCOPE " + sid)
+        row = files.row(run, str(target or path))
+        return path.as_posix(), row["sha256"]
+
+    raw = files.path(files.row("", source)["archived_ref"]).read_bytes()
+    expected = suite.load_package("evidence").archived_chrome_index(raw, image)
+    steps = files.json((run / "step-evidence.json").as_posix())
+    for row in steps["steps"]:
+        row.pop("row_order", None)  # Separate, optional locator projection.
+    if steps != expected:
+        raise ValueError("E_ARCHIVE_STEP_EVIDENCE " + sid)
+    try:
+        history = files.json(journal.as_posix()) if registration or journal in files.keys else []
+        view = suite.load_package("review").archived_review(batch, expected, history, registration)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise ValueError(f"E_ARCHIVE_REVIEW_HISTORY {sid} {journal.as_posix()} 答复与原判无法核实") from exc
+    if (summary.get("anomaly_review") != registration or summary.get("summary") != view["summary"]
+            or view["run_id"] != sid):
+        raise ValueError("E_ARCHIVE_REVIEW_SUMMARY " + sid)
+    reports = suite.load_package("execution-report")
+    outcomes = {(c["case_id"], c["branch_id"]): c for c in view["cases"]}
+    labels = []
+    if len(summary["cases"]) != len(batch["cases"]):
+        raise ValueError("E_ARCHIVE_REVIEW_CASES " + sid)
+    for original, recorded in zip(batch["cases"], summary["cases"]):
+        outcome = outcomes[original["case_id"], original["branch_id"]]
+        if (any(original.get(k) != recorded.get(k) for k in
+                ("case_id", "branch_id", "attempt_ref", "attempt_progress", "dispatch_count"))
+                or recorded.get("final_passed") != outcome["final_passed"]
+                or recorded.get("progress") != outcome["progress"]):
+            raise ValueError("E_ARCHIVE_REVIEW_CASE " + sid + " " + original["case_id"])
+        labels.append(reports.stage_report.attempt_label_for(original, view))
+    groups = view["original_groups"]
+    return plans, dict(labels=labels, revision=view["revision"], source_sha256=view["source_sha256"],
+                       original_groups=len(groups), original_occurrences=sum(g["count"] for g in groups),
+                       summary=view["summary"])

@@ -195,6 +195,11 @@ def original_view(source):
     digest = hashlib.sha256(raw).hexdigest()
     if index["source_sha256"] != digest:
         raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+    return indexed_view(document, index, evidence)
+
+
+def indexed_view(document, index, evidence):
+    digest = index["source_sha256"]
     members, gaps = _collect(document, index, evidence)
     groups = _groups(document["run_id"], members)
     return dict(schema_version="ui-test.chrome-anomaly-review.v1", run_id=document["run_id"],

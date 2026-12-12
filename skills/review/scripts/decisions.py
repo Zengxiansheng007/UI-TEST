@@ -9,7 +9,7 @@ from ui_test_core.file_lock import exclusive_file_lock
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json
 
-from .anomaly_review import _original, _label, original_view
+from .anomaly_review import _original, _label, original_view, indexed_view
 
 
 DECISIONS = {"defect", "unrelated", "defer", "request_evidence"}
@@ -77,9 +77,21 @@ def _check_reply(answer, view, index, effective, seen):
 
 
 def _view(source, history):
+    return _replay(*original_view(source), history)
+
+
+def archived_review(batch, index, history, registration):
+    """Replay a verified archive index and its frozen journal without a live registration."""
+    evidence = selected_suite().load_package("evidence")
+    view = _replay(*indexed_view(batch, index, evidence), history)
+    if registration != (_registration(view) if history else None):
+        raise ValueError("E_REVIEW_JOURNAL_CONFLICT")
+    return view
+
+
+def _replay(view, document, history):
     if not isinstance(history, list):
         raise ValueError("E_REVIEW_REPLY_REQUIRED")
-    view, document = original_view(source)
     original = view["groups"]
     effective = {}
     seen = set()

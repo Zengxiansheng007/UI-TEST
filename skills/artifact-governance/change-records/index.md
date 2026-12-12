@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-416 · 核对归档时的复核原件及结论](entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
 - [CR-20261212-314 · Stage evidence review](entries/2026/2026-12/CR-20261212-314-evidence-review.md)
 
 - [CR-20261212-112 · 恢复模块入口与更正前链接](entries/2026/2026-12/CR-20261212-112-restore-modules.md)
@@ -13,6 +15,10 @@
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
 ## Category Index
+
+- [downstream-and-handoff](categories/downstream-and-handoff.md)
+
+- [safety-and-governance](categories/safety-and-governance.md)
 - [core-skill-md](categories/core-skill-md.md)
 - [scripts-and-validation](categories/scripts-and-validation.md)
 - [agent-metadata](categories/agent-metadata.md)
