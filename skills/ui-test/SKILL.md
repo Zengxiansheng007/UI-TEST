@@ -226,3 +226,7 @@ For a standalone project inventory, retention preview, approved archival, releas
 ## 日常报告入口
 
 实际阶段结束仅交付该阶段的一条报告链接。以 `运行/<短号>/stage.json` 中的 `report_ref` 从产品根目录查找正文，以原运行目录读取摘要和截图索引。按批准的首条用例填写业务起步模块，产品不明先询问。没有模块或归属冲突时先交付待归类链接，再由所选套件的 `execution-report --stage-record <stage.json> --start-module <确认模块>` 核实并更正。历史引用和无需补探的 P1 沿用已有证据。
+
+## 按需打包单文件报告
+
+仅在用户明确要求携带一份报告时，按日常链接与项目登记的 `report_ref` 核定唯一原阶段。无法确定时先请用户选定。使用所选主套件的脚本运行 `python ui_test_suite.py --suite <ui-test> execution-report --stage-record <原阶段/stage.json> --portable <项目外已有目录/审阅.html>`。目标使用新的本地 HTML 文件，同内容可重复导出，异名阶段或内容有变时另选文件名。核对返回的 `missing` 和 HTML 中每一处缺图，再交付单文件链接。额外材料仅按点名和授权另行处理。

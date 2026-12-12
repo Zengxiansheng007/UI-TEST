@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-108 · Portable HTML](entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
 - [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - [CR-20261212-105 · Daily stage screenshots](entries/2026/2026-12/CR-20261212-105-daily-images.md)
