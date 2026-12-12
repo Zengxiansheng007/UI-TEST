@@ -6,6 +6,8 @@ Changes affecting core-skill-md.
 
 ## Outline
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 - CR-20261207-104 · Web exploration routing
 
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
@@ -131,3 +133,13 @@ Track normative routing, workflow, validation and escalation changes in `SKILL.m
 - [CR-20261127-068](../entries/2026/2026-11/CR-20261127-068-artifact-governance.md)
 
 - [CR-20261127-072 · Approved multi-stage workflow](../entries/2026/2026-11/CR-20261127-072-selected-workflow.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: core-skill-md
+- Before: Consumers assumed a stage-local report.html.
+- After: Resolve workflow and exploration history through the original stage registration. Expose an offline pending-classification command.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

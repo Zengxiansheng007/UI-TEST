@@ -11,6 +11,7 @@ import sys
 
 from .artifact_layout import ProjectLayout, batch_stage_id, dispatch_task_ref
 from .codex_dispatch_state import publish
+from .stage_origin import report_path
 from .routing import select_exploration, select_packet
 
 
@@ -58,7 +59,8 @@ def load_exploration(layout, run_id, stage="midscene"):
     folder = layout.run_dir(stage, run_id)
     files = {key: folder / name for key, name in [
         ("observations", "observations.json"), ("evidence", "step-evidence.json"),
-        ("stage", "stage.json"), ("report", "report.html")]}
+        ("stage", "stage.json")]}
+    files["report"] = report_path(folder, stage, run_id)
     for path in files.values():
         if not path.is_file():
             raise ValueError("E_WORKFLOW_EXPLORATION_INCOMPLETE: " + str(path))
@@ -152,7 +154,7 @@ def finish_formal(suite, project, layout, trace, env, formal, obs, delivery, fin
         publish(trace / "formal-exit.json", {"exit": code})
     formal_stage = batch_stage_id(dispatch_task_ref(task), batch)
     folder = layout.run_dir("playwright", formal_stage)
-    report = folder / "report.html"
+    report = report_path(folder, "playwright", formal_stage)
     result["deliveries"]["playwright-run"] = dict(stage_id=formal_stage, task=str(task), nodes=selected,
                                                   report=str(report) if report.is_file() else None)
     if not (trace / "formal-exit.json").is_file():

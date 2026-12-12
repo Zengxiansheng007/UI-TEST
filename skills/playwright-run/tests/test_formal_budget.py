@@ -60,7 +60,7 @@ def test_batch_budget_stops_repeated_and_unlisted_clicks(tmp_path, monkeypatch, 
     assert cases[1]["status"] == "not_executed" and cases[1]["reason"] == "E_FORMAL_BUDGET_NODE"
     if interrupted:
         assert [c["node_id"] for c in cases] == nodes and cases[2]["status"] == "unknown"
-    html = report.with_name("report.html")
+    html, = tmp_path.glob("report/*/*.html")
     assert "E_FORMAL_BUDGET_NODE" in html.read_text(encoding="utf8") and html.as_uri().encode() in run.stdout
     again = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, timeout=240)
     assert again.returncode == run.returncode == (75 if interrupted else 1)

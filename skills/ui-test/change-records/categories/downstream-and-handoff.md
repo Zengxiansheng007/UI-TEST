@@ -8,6 +8,8 @@
 
 ## Outline
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 - CR-20261207-104 · Web exploration routing
@@ -66,3 +68,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
 - Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
 - Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: downstream-and-handoff
+- Before: Consumers assumed a stage-local report.html.
+- After: Resolve workflow and exploration history through the original stage registration. Expose an offline pending-classification command.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

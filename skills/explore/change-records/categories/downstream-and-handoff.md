@@ -6,6 +6,8 @@ Track downstream-and-handoff decisions for exploration.
 
 ## Outline
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-097 | downstream-and-handoff | fixed | Step-scoped passive observation | applied |
@@ -49,3 +51,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: P1 comparison and review only. No browser action or new run during comparison.
 - Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
 - Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: downstream-and-handoff
+- Before: Consumers assumed a stage-local report.html.
+- After: Pass confirmed case attribution to the report owner. Require product selection for new automatic publication.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

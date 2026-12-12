@@ -117,20 +117,26 @@ def formal_cases(source, *, session_hash=None, batch_id=None):
     return cases
 
 
-def publish_session(source):
+def publish_session(source, *, project_root=None):
     from .artifact_layout import ProjectLayout
     from .stage_origin import recorded_origin
     source = canonical_display_path(source)
     cases = formal_cases(source)
     _, engine = report_engine()
     project = ProjectLayout.from_evidence(source)
-    output = project.reserve_run("playwright", source.stem) if project else source.parent.parent / "stage-reports" / source.stem
+    if project_root:
+        selected = ProjectLayout(project_root)
+        if (project and selected.root != project.root) or not source.is_relative_to(selected.root):
+            raise ValueError("E_STAGE_PROJECT_AMBIGUOUS: 请确认产品及原件归属")
+        project = selected
+    if not project:
+        raise ValueError("E_STAGE_PRODUCT_REQUIRED: 请确认产品目录，已保留封存会话")
+    output = project.reserve_run("playwright", source.stem)
     delivery = engine.publish_stage_report("playwright", source.stem, cases, output,
                                            origin=recorded_origin(output, "playwright", source.stem))
-    if project:
-        from .catalog_delivery import catalog_delivery
-        catalog_delivery(project.root, source.stem, "playwright", cases, delivery, started_at=cases[0]["started_at"],
-                         ended_at=cases[0]["ended_at"], status=cases[0]["session_status"])
+    from .catalog_delivery import catalog_delivery
+    catalog_delivery(project.root, source.stem, "playwright", cases, delivery, started_at=cases[0]["started_at"],
+                     ended_at=cases[0]["ended_at"], status=cases[0]["session_status"])
     return delivery
 
 
@@ -173,7 +179,16 @@ def batch_location(task, batch_id, batch):
     from .artifact_layout import ProjectLayout, batch_stage_id, dispatch_task_ref
     references = {row["session_ref"] for row in batch["runs"]}
     projects = {project.root if (project := ProjectLayout.from_evidence(source)) else None for source in references}
-    project = ProjectLayout(projects.pop()) if len(projects) == 1 and None not in projects else ProjectLayout(task.parent)
+    if len(projects) != 1:
+        raise ValueError("E_STAGE_PROJECT_AMBIGUOUS: 请确认唯一产品目录")
+    root = projects.pop()
+    if root is None and batch.get("project"):
+        root = Path(batch["project"]).resolve()
+        if not all(Path(ref).resolve().is_relative_to(root) for ref in references):
+            raise ValueError("E_STAGE_PROJECT_AMBIGUOUS: 请确认产品及原件归属")
+    if not root:
+        raise ValueError("E_STAGE_PRODUCT_REQUIRED: 请确认派发批次所属产品")
+    project = ProjectLayout(root)
     return project, batch_stage_id(dispatch_task_ref(task), batch_id)
 
 
@@ -183,7 +198,7 @@ def publish_batch(task, batch_id, batch):
     _, engine = report_engine()
     project, batch_id = batch_location(task, batch_id, batch)
     output = project.reserve_run("playwright", batch_id)
-    delivery = engine.publish_stage_report("playwright", batch_id, cases, output,
+    delivery = engine.publish_stage_report("playwright", batch_id, cases, output, started_at=batch.get("started_at"),
                                            origin=recorded_origin(output, "playwright", batch_id))
     if all(case.get("execution_source") for case in cases):
         from .catalog_delivery import catalog_delivery

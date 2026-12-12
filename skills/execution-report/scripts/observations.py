@@ -90,21 +90,25 @@ def project_case(case):
     return {**case, "steps": steps}
 
 
-def deliver_observations(suite, batch, output, *, archived=False):
+def deliver_observations(suite, batch, output, *, archived=False, require_product=True):
     """Publish the same original, evidence index and report for either exploration."""
     from ui_test_core.codex_dispatch_state import publish
 
     stage, run_id = batch["stage"], batch["run_id"]
     source, steps = output / "observations.json", output / "step-evidence.json"
     cases = observation_cases(batch, output)
+    if archived and source.is_file() and json.loads(source.read_bytes()) != batch:
+        raise ValueError("E_EXPLORATION_ARCHIVE_CONFLICT")
     if not archived:
         # The original is immutable. Index and report publication can be recovered from it.
         with source.open("x", encoding="utf8") as stream:
             json.dump(batch, stream, ensure_ascii=False, indent=2)
+    if require_product and output.parent.name != "运行":
+        raise ValueError("E_STAGE_PRODUCT_REQUIRED: 请确认产品目录，保留观察原件后继续交付")
     if not archived or not steps.is_file():
         index = suite.load_package("evidence").build_index(source, allow_empty_attempts=True)
         publish(steps, index)
-    delivery = publish_stage_report(stage, run_id, cases, output)
+    delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"))
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 

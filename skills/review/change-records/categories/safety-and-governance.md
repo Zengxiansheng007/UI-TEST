@@ -8,6 +8,8 @@ Record changes to safety-and-governance.
 
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
@@ -27,3 +29,13 @@ Record changes to safety-and-governance.
 - Impact: P1 comparison and review only. No browser action or new run during comparison.
 - Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
 - Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: safety-and-governance
+- Before: Consumers assumed a stage-local report.html.
+- After: Check an out-of-run Chrome report against the sealed stage, product boundary and recorded body digest.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

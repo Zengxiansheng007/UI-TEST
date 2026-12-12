@@ -392,7 +392,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
                                 or type(binding.get("timeOrigin")) not in (int, float)
                                 or not math.isfinite(binding["timeOrigin"]) or binding["timeOrigin"] <= 0):
         raise ValueError("E_CHROME_RECEIPT_PAGE")
-    return dict(**identity, status="observed" if complete else "blocked", **({"reason": reason} if reason else {}),
+    return dict(**identity, **{key: plan[key] for key in ("start_module", "topic") if key in plan},
+                status="observed" if complete else "blocked", **({"reason": reason} if reason else {}),
                 stopped_before=before, browser_binding=binding,
                 planned_steps=[dict(step_id=step["step_id"], action=step["intent"],
                                     expected_result=step["expected_result"]) for step in planned],
@@ -457,6 +458,9 @@ def existing_delivery(output):
                  evidence_index="evidence-index.json", stage_record="stage.json",
                  observations="observations.json", step_evidence="step-evidence.json")
     paths = {key: output / name for key, name in names.items()}
+    from ui_test_core.stage_origin import report_path
+    if paths["stage_record"].is_file():
+        paths["report_html"] = report_path(output, STAGE, json.loads(paths["observations"].read_bytes())["run_id"])
     if all(path.is_file() for path in paths.values()):
         return dict(report_url=paths["report_html"].as_uri(), **{key: str(path) for key, path in paths.items()})
     return None

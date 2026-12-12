@@ -6,6 +6,8 @@ Track offline report selection instructions.
 
 ## Outline
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 - [CR-20261212-105 · Daily stage screenshots](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
 
 The formal stage reader accepts the original journal path and batch ID.
@@ -23,3 +25,13 @@ The formal stage reader accepts the original journal path and batch ID.
 - Impact: The daily report relies on the stage image set. Historical diagnostics remain readable.
 - Validation: CLI publication, local viewer, provenance and missing-image regression.
 - [Detail record](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: core-skill-md
+- Before: Consumers assumed a stage-local report.html.
+- After: Resolve one report path from the first business case. Keep the summary, image index and originals in the stage folder. Check the new report and every available image before switching the registration.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

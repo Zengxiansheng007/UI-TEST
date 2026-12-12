@@ -13,6 +13,10 @@ def test_distinct_sessions_same_node_are_distinct_attempts(tmp_path, monkeypatch
                 session_id=row["session_ref"], attempt_ref="attempts/" + row["run_id"],
                 status=status, steps=[])] for row, status in zip(rows, ["failed", "passed"])}
     monkeypatch.setattr(stage_delivery, "formal_cases", lambda source, **kwargs: archives[source])
+    (tmp_path / "ui-test.project.yaml").touch()
+    for row in rows:
+        archives[str(tmp_path / row["session_ref"])] = archives[row["session_ref"]]
+        row["session_ref"] = str(tmp_path / row["session_ref"])
     batch = dict(nodes=["test_case"], runs=rows)
     publish = lambda: stage_delivery.publish_batch(tmp_path / "task", "batch", batch)
     delivery = publish()
