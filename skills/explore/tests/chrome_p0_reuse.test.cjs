@@ -62,7 +62,7 @@ test('Chrome fill is reusable for Midscene aiInput after exact object, value and
   assert.equal(JSON.parse(fs.readFileSync(delivery.p1_handoff, 'utf8')).entries[0].execution, 'not-executed');
 });
 
-test('wrong field, tampered original, missing screenshot and changed condition cannot be covered', (t) => {
+test('ordinary fields use independent readback without an image, wrong fields and changed plans fail', (t) => {
   const {p0, draft, archive, original, write} = inputs(t);
   const row = archive.cases[0].steps[0];
   const base = structuredClone(row);
@@ -72,7 +72,10 @@ test('wrong field, tampered original, missing screenshot and changed condition c
   Object.assign(row, structuredClone(base));
   row.images = [];
   write();
-  assert.equal(classifyP1(p0, draft)[0].classification, 'insufficient-evidence');
+  assert.equal(classifyP1(p0, draft)[0].classification, 'reference');
+  const color = structuredClone(draft);
+  color.steps[0].evidence_required = 'color';
+  assert.equal(classifyP1(p0, color)[0].classification, 'insufficient-evidence');
   Object.assign(row, structuredClone(base));
   write();
   const revised = structuredClone(draft);
@@ -140,6 +143,11 @@ test('a verified Chrome viewport click supports a Midscene reference using the b
   const differentBefore = structuredClone(draft);
   differentBefore.steps[0].observe.visible.before_text = 'Already selected';
   assert.equal(classifyP1(p0, differentBefore)[0].classification, 'insufficient-evidence');
+  const x = row.locator.image_x;
+  delete row.locator.image_x;
+  write();
+  assert.equal(classifyP1(p0, draft)[0].classification, 'insufficient-evidence');
+  row.locator.image_x = x;
   delete image.sha256;
   write();
   assert.equal(classifyP1(p0, draft)[0].classification, 'insufficient-evidence');

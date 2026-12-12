@@ -129,7 +129,7 @@ function provenChrome(p1, selected, observed, row, observations, sameIntent) {
           text(selected.verify?.visible?.text) &&
           verifiedVisible({selector: expect.selector, text: selected.verify.visible.text}, selected, observed)))
   )) return false;
-  return viewport ? verifiedViewport(selected, observed, row, observations) : sourceImage(observations, row, observed);
+  return !viewport || verifiedViewport(selected, observed, row, observations);
 }
 
 module.exports = {readChromePlan, provenChrome};
