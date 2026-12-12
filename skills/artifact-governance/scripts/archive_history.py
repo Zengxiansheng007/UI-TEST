@@ -166,6 +166,38 @@ def restore_target(root, records, destination, record):
     return target
 
 
+def restore_module_entries(folder, manifest):
+    """Recreate only navigation inside the verified copy, never at a working path."""
+    stage = ArchiveFiles(folder, manifest).json(manifest["source_ref"])
+    owner = stage.get("report_owner")
+    if not owner:
+        return  # Earlier, non-module reports still use index.html.
+    if not isinstance(owner, dict):
+        raise ValueError("E_RESTORE_MODULE_REF")
+    entries = owner.get("entry_refs", [])
+    if not isinstance(entries, list):
+        raise ValueError("E_RESTORE_MODULE_REF")
+    content = ('<!doctype html><meta charset="utf-8"><title>历史阶段报告</title>'
+               '<a href="../../index.html">打开历史阶段报告</a>'
+               '<script>location.replace(document.links[0].href+location.hash)</script>').encode()
+    pending = []
+    for ref in [stage["report_ref"], *entries]:
+        if not isinstance(ref, str) or not re.fullmatch(r'report/[^/\\:*?"<>|\x00-\x1f]+/[^/\\:*?"<>|\x00-\x1f]+\.html', ref):
+            raise ValueError("E_RESTORE_MODULE_REF")
+        if any(part.endswith((" ", ".")) or Path(part).is_reserved() for part in ref.split("/")):
+            raise ValueError("E_RESTORE_MODULE_REF")
+        path = checked_path(local_file(folder, ref))
+        if path.exists():
+            if not path.is_file() or path.read_bytes() != content:
+                raise ValueError("E_RESTORE_MODULE_CONFLICT " + ref)
+        else:
+            pending.append(path)
+    for path in dict.fromkeys(pending):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(content)
+
+
 def restore_stage(project, stage_id, destination, manifest_sha256=None):
     root = Path(project).resolve(strict=True)
     records = history_records(root)
@@ -196,11 +228,11 @@ def restore_stage(project, stage_id, destination, manifest_sha256=None):
                     copyfile(local_file(source, name), out)
                 if digest((incoming/"manifest.json").read_bytes()) != checksum:
                     raise ValueError("E_RESTORE_MANIFEST_CHANGED")
-                verify_archive(incoming)
+                restore_module_entries(incoming, verify_archive(incoming))
                 os.rename(incoming, target)
         if readable_package(root, record, target)[0] != "online":
             raise ValueError("E_RESTORE_TARGET_CONFLICT")
-        verify_archive(target)
+        restore_module_entries(target, verify_archive(target))
         pointer = dict(project=str(root), stage_id=stage_id, manifest_sha256=checksum, directory=str(target))
         replace(receipt_path(root, checksum, "恢复"), encoded(pointer))
     from ui_test_core.run_catalog import refresh_catalog
