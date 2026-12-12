@@ -1,4 +1,5 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
+const {watchDialogs,pending} = require('./native_dialog.cjs');
 const {beginSignals} = require('./technical.cjs');
 const {watchFeedback} = require('./feedback.cjs');
 const {inspectVisual} = require('./visual_target.cjs');
@@ -41,6 +42,7 @@ async function bindChromePage(browser, selected, observeStep) {
   for (const context of browser.contexts()) {
     for (const page of context.pages()) {
       if (page.url() !== selected.url || page.isClosed()) continue;
+      if (pending.has(page)) throw Error('E_CHROME_DIALOG_PENDING');
       const identity = await documentIdentity(page);
       if (identity.url === selected.url && identity.timeOrigin === selected.timeOrigin)
         matches.push(page);
@@ -48,10 +50,12 @@ async function bindChromePage(browser, selected, observeStep) {
   }
   if (matches.length !== 1) throw new Error('E_CHROME_PAGE_UNBOUND_OR_AMBIGUOUS');
   const [page] = matches;
+  let supportsEvents;
   async function targetInfo() {
     if (page.isClosed()) throw new Error('E_CHROME_PAGE_CHANGED');
     const session = await page.context().newCDPSession(page);
     try {
+      supportsEvents=typeof session.on==='function';
       return (await session.send('Target.getTargetInfo')).targetInfo;
     } finally {
       await session.detach();
@@ -65,6 +69,7 @@ async function bindChromePage(browser, selected, observeStep) {
   let document = {url:binding.url,timeOrigin:binding.timeOrigin};
   const approvedOrigin = new URL(binding.url).origin;
   const checkPage = async ({afterAction=false}={}) => {
+    if (pending.has(page)) throw Error('E_CHROME_DIALOG_PENDING');
     const target = await targetInfo();
     if (target?.type !== 'page' || target.targetId !== targetId) throw new Error('E_CHROME_PAGE_CHANGED');
     const current = await documentIdentity(page);
@@ -87,6 +92,8 @@ async function bindChromePage(browser, selected, observeStep) {
     };
     return {
       binding,frame,forFrame,assertCurrent,
+      watchDialogs:supportsEvents && page.on
+        ? step=>watchDialogs(page,binding,step) : undefined,
       beginSignals:step=>beginSignals(page,scope,step.verify),
       watchFeedback:step=>watchFeedback(scope,binding,document,frame,step),
       async visualTarget(target,point) {
