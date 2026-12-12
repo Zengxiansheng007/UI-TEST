@@ -47,6 +47,12 @@ async function sample(mode='valid'){
       steps[2].target={strategy:'row',role:'button',name:'发送',source:'本次审核',scope:'已审核',
         fields:[{column:'编号',expected:mode==='row-other'?'T-01':id},{column:'主题'},{column:'状态',expected:'已审核'}]};
     }
+    if(mode.startsWith('single-batch')){
+      const prior={...plan,packet_id:'before',case_id:'first',depends_on:[],steps:[{step_id:'check',action:'read'}]};
+      const later={...plan,packet_id:'later',depends_on:['before']};
+      plan.cases=[prior,later];
+      delete plan.steps;
+    }
     const raw=JSON.stringify(plan);
     const plan_sha256=createHash('sha256').update(raw).digest('hex');
     const approval=path.join(output,'.chrome-plan-approval.json');
@@ -111,6 +117,25 @@ async function sample(mode='valid'){
       return {ref:'act'+index};
     }
     const options={output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
+    if(mode.startsWith('single-batch')){
+      options.caseIndex=2;
+      if(mode.endsWith('-ready')){
+        const {case_id,attempt_ref,branch_id,packet_id}=plan.cases[0];
+        const identity={case_id,attempt_ref,branch_id};
+        await fs.writeFile(path.join(output,'.batch-start.json'),JSON.stringify({run_id:plan.run_id,plan_sha256}));
+        const at='2026-12-13T10:00:00Z';
+        const proof={...identity,packet_id,login_verified:true,login_retained:true,current:{...binding,windowId:1},
+          started_at:at,ended_at:at,actions_started_at:at,actions_ended_at:at};
+        const result={...identity,binding,steps:[{step_id:'check',status:'passed',action_receipt_ref:'snap',
+          readback:{binding,verification_actor:'playwright'}}]};
+        await fs.writeFile(path.join(output,'transfer-1.json'),JSON.stringify({proof,result}));
+      }
+      try {
+        if(mode.startsWith('single-batch-step'))await runChromeStep({...options,step:steps[0]});
+        else await runChromeCase(options);
+      } catch(error) {return {clicks,reason:error.message};}
+      return {clicks};
+    }
     if(mode==='single-unbound')
       return {clicks,result:await runChromeStep({bound,step:steps[0],call,tools:options.tools})};
     const result=mode==='standalone'?await runChromeStep({...options,step:steps[0]}):await runChromeCase(options);

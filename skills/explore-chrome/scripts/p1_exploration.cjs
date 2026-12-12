@@ -93,7 +93,8 @@ function checkedAttempt(p0, approvedUrl) {
         || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin) || !text(binding.targetId)
         || businessUrl(binding.url) !== approvedUrl
         || businessUrl(selected.target_url ?? plan.target_url) !== approvedUrl) return context;
-    return {...context, case_version:selected.case_version, plan: selected.steps, plan_sha256: archive.plan_sha256};
+    return {...context, case_version:selected.case_version, plan: selected.steps, plan_sha256: archive.plan_sha256,
+      caseIndex:(plan.cases ?? [plan]).indexOf(selected)};
   }
 
   const binding = row.binding;
@@ -294,6 +295,13 @@ function unsafeStep(steps, selected, context) {
     if (action.action === 'read') continue;
     const response = action.verify?.response;
     const prior = context.row?.steps?.filter(old => {
+      // An explicit negative tool receipt still has a receipt reference.
+      // Exclude it only after checking this exact sealed attempt.
+      if (context.route===CHROME && context.plan_sha256 && old.dispatch_outcome==='not-dispatched' &&
+          old.dispatch_count===0 && old.status==='blocked') {
+        context.unused ??= unusedWrites(path.dirname(context.observations),context.plan_sha256);
+        if (context.unused.some(([i,id])=>i===context.caseIndex && id===old.step_id)) return false;
+      }
       const original = context.plan.find(s=>s.step_id===old.step_id);
       const previous = original?.verify?.response ?? original?.observe?.response ?? old.interface_result;
       const sameEndpoint = response && previous && text(response.pathname) &&
@@ -336,6 +344,19 @@ function priorClaim(project, steps, selected, url) {
     scanClaims(path.join(project,'运行'),steps,selected,url);
 }
 
+// Only the original publisher can reconcile the registration, receipt,
+// sealed observations and evidence. An unavailable reader proves nothing.
+function unusedWrites(dir,digest) {
+  if (!fs.existsSync(path.join(dir,'stage.json'))) return [];
+  try {
+    const main=path.resolve(__dirname,'../../ui-test');
+    const result=require('node:child_process').spawnSync('python',
+      ['-X','utf8','-B',path.join(__dirname,'publish.py'),'--suite',main,'--project',path.dirname(path.dirname(dir)),
+       'check-undispatched',dir,digest],{windowsHide:true,encoding:'utf8',timeout:60000});
+    return result.status===0 ? JSON.parse(result.stdout) : [];
+  } catch {return [];}
+}
+
 function scanClaims(reviews, steps, selected, url) {
   if (!fs.existsSync(reviews)) return;
   if (fs.realpathSync(reviews)!==reviews) throw Error('Invalid Chrome history directory');
@@ -347,15 +368,22 @@ function scanClaims(reviews, steps, selected, url) {
       if (name!=='chrome-plan.json' && !/^review-[a-f0-9]{32}\.chrome-plan\.json$/.test(name)) continue;
       const file = path.join(dir,name);
       if (fs.realpathSync(file)!==file) throw Error('Invalid P1 history plan');
-      const past = read(file);
-      for (const item of past.cases ?? [past]) {
+      const bytes=fs.readFileSync(file);
+      const past=JSON.parse(bytes);
+      let unused;
+      for (const [index,item] of (past.cases ?? [past]).entries()) {
         if (businessUrl(item.target_url ?? past.target_url)!==url) continue;
         const writes = item.steps.filter(s=>s.verify?.write || s.write_guard ||
           s.action==='click' && s.risk_level==='r2-ui-write-test' && s.target?.strategy!=='query');
         if (!writes.length) continue;
         const recorded = writes.map(s=>({step_id:s.step_id,action:s.intent,operation:s.action,
           write_state:'write_outcome_unknown',status:'unknown'}));
-        const stop = unsafeStep(steps,selected,{row:{steps:recorded},plan:writes});
+        const check=stepsRecorded=>unsafeStep(steps,selected,{row:{steps:stepsRecorded},plan:writes});
+        let stop=check(recorded);
+        if (stop?.prior_step_id && path.basename(reviews)==='运行') {
+          unused ??= unusedWrites(dir,hash(bytes));
+          stop=check(recorded.filter(s=>!unused.some(([i,id])=>i===index && s.step_id===id)));
+        }
         if (stop) return {...stop,prior_run_id:past.run_id,reason:'prior-write-plan-reserved'};
       }
     }

@@ -8,6 +8,11 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-419 | references-and-assets | fixed | 复核登录、批内前置与已证实未派发的写入 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-418 | references-and-assets | fixed | 写入防重与交接核验 | validated |
 
 
@@ -51,6 +56,17 @@ Track references and assets changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Runtime reference | changed | Document the local bridge API and eligible screenshot evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261213-419 - 复核登录、批内前置与已证实未派发的写入
+
+- Section changed: references-and-assets
+- Before: 登录暂缺会误停同身份独立例。直接选取批中单步可能越过依赖。已证实未派发的旧计划仍会阻止新批准。
+- After: 按明确失效记录暂停共享登录。单步入口拒绝批量计划，按序入口核对先前交接。补探仅对经发布器核实的未派发步骤排除原计划占用，其余计划仍需检查。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 419-batch-green.log、419-publication-green.log、419-p1-green.log、419-proof-check.log，详见详情。
+- Detail record: [CR-20261213-419](../entries/2026/2026-12/CR-20261213-419-review-followup.md)
+
 
 ### CR-20261213-418 - 写入防重与交接核验
 

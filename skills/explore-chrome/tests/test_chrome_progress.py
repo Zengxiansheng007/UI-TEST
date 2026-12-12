@@ -227,3 +227,19 @@ def test_report_and_review_keep_the_same_attempt_totals(tmp_path, monkeypatch, v
         assert not view["cases"][1]["final_passed"] and not view["groups"]
     else:
         assert not batch["cases"][1]["steps"][0].get("findings")
+
+
+@pytest.mark.parametrize("invalid,depends,ok", [(False, False, True), (False, True, False), (True, False, False)])
+def test_new_window_may_recheck_an_unverified_but_not_expired_login(tmp_path, invalid, depends, ok):
+    plan, receipt = transfers("pass")
+    first, second = plan["cases"]
+    second["session_guard"] = first["session_guard"]
+    if depends:
+        second["depends_on"] = ["first"]
+    proof = receipt["transfers"][0]
+    proof["login_retained"] = False
+    if invalid:
+        proof["session_invalid"] = True
+    first, later = chrome["build_batch"](tmp_path, plan, "approved", receipt)["cases"]
+    assert first["final_passed"]
+    assert later["final_passed"] == ok

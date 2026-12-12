@@ -82,3 +82,19 @@ test('an ad hoc standalone write cannot bypass the original reservation',async()
   assert.equal(result.status,'blocked');
   assert.equal(result.dispatch_count,0);
 });
+
+for (const mode of ['single-batch-step','single-batch-case']) {
+  test(mode+' never extracts a dependent write before its predecessor',async()=>{
+    const {clicks,reason}=await sample(mode);
+    assert.deepEqual(clicks,[]);
+    assert.match(reason,/E_CHROME_/);
+  });
+}
+
+test('a ready dependency only enables the ordered case entry',async()=>{
+  const step=await sample('single-batch-step-ready');
+  assert.deepEqual(step.clicks,[]);
+  assert.match(step.reason,/E_CHROME_PLAN_APPROVAL/);
+  const ordered=await sample('single-batch-case-ready');
+  assert.deepEqual(ordered.clicks,['送审']);
+});

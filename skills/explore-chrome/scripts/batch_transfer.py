@@ -113,7 +113,9 @@ def audit(output, batch, plans, receipt, finding):
                 retained = proof.get("login_retained") is True
             elif any(k in proof for k in ("actions_started_at", "actions_ended_at", "login_retained")):
                 issues.append("未启动例含动作记录")
-            if proof.get("session_invalid") or proof.get("login_retained") is False:
+            # A failed post-check protects this scene and its dependencies.
+            # Only an observed identity mismatch expires the shared login.
+            if proof.get("session_invalid") is True:
                 expired.add(login)
         if issues:
             _block(case, issues, finding)
