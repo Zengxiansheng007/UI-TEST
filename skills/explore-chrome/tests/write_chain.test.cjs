@@ -1,0 +1,50 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {sample}=require('./chain_sample.cjs');
+
+test('a changed audience at the second snapshot stops review before click',async()=>{
+  const {clicks,result}=await sample('audience');
+  assert.deepEqual(clicks,['送审']);
+  assert.equal(result.steps[0].readback.write_result.acceptance,'accepted');
+  assert.match(result.reason,/受众/);
+});
+
+test('restore and direct calls cannot spend the reserved budget again',async()=>{
+  for(const mode of ['reuse','standalone']){
+    const {clicks}=await sample(mode);
+    assert.deepEqual(clicks,[],mode);
+  }
+});
+
+test('a recorded approval expiring at the snapshot stops the next action',async()=>{
+  const {clicks,result}=await sample('expired');
+  assert.deepEqual(clicks,['送审']);
+  assert.match(result.reason,/授权/);
+});
+
+test('review and send consume their own approved actions despite a display mismatch',async()=>{
+  const {clicks,result}=await sample();
+  assert.deepEqual(clicks,['送审','审核','发送']);
+  for(const step of result.steps){
+    assert.equal(step.guard_before.remaining,1);
+    assert.match(step.claim,/^[0-9a-f]{64}$/);
+    assert.equal(step.guard_after.actual.records,'T-02');
+    assert.equal(step.dispatch_count,1);
+  }
+  assert.equal(result.steps[0].guard_after.actual.display,'AB');
+});
+
+test('each stale or invalid prerequisite independently prevents the next write',async()=>{
+  for(const mode of ['revoked','lost','rollback','cached','double','other','stop']){
+    const {clicks,result}=await sample(mode);
+    assert.deepEqual(clicks,['送审'],mode);
+    assert.equal(result.steps[0].readback.write_result.acceptance,'accepted');
+    assert.ok(result.reason,mode);
+  }
+});
+
+test('a mandatory check may change while observers attach',async()=>{
+  const {clicks,result}=await sample('late');
+  assert.deepEqual(clicks,['送审']);
+  assert.match(result.reason,/授权/);
+});

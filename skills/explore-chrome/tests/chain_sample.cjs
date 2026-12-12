@@ -1,0 +1,82 @@
+'use strict';
+// Controlled public adapter boundary. The fixture never opens a browser.
+const {runChromeCase,runChromeStep}=require('../scripts/chrome_step.cjs');
+const path=require('node:path'), fs=require('node:fs/promises'), os=require('node:os');
+const {createHash}=require('node:crypto');
+const binding={url:'http://127.0.0.1:8123/',timeOrigin:100,pageId:1,targetId:'one-tab'};
+const id='T-02';
+const names=['送审','审核','发送'];
+const stages=['草稿','待审核','已审核','已发送'];
+const field=(key,text)=>({selector:'#'+key,text});
+function step(name,i){
+  return {step_id:'w'+i,action:'click',intent:name,expected_result:stages[i+1],max_actions:1,
+    risk_level:'r2-ui-write-test',target:{strategy:'snapshot',role:'button',name,selector:'#button'+i},
+    write_guard:{object:field('id',id),content:field('body','A\nB'),audience:field('who','甲'),
+      permission:field('allowed','允许'),state:{...field('state',stages[i]),after:stages[i+1]},
+      records:field('records'+i,'无'),...(!i && {display:field('preview','A\nB')})},
+    verify:{write:{level:'accepted',allow_receipt_only:true},
+      response:{origin:binding.url.slice(0,-1),method:'POST',pathname:'/write/'+i,timeoutMs:500,
+        object:{source:'json',key:'id',value:id},business:{key:'accepted',value:true}}}};
+}
+async function sample(mode='valid'){
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'chain-'));
+  const output=path.join(root,'run');
+  try {
+    await fs.mkdir(output);
+    const steps=names.map(step);
+    const plan={run_id:'run',case_id:'case',branch_id:'primary',attempt_ref:'1',approval_ref:'current',
+      target_url:binding.url,steps,...(mode==='stop'&&{stopped_before:'w1'})};
+    const raw=JSON.stringify(plan);
+    const plan_sha256=createHash('sha256').update(raw).digest('hex');
+    const approval=path.join(output,'.chrome-plan-approval.json');
+    await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
+    await fs.writeFile(approval,JSON.stringify({run_id:'run',approval_ref:'current',plan_sha256}));
+    const clicks=[];
+    let index=0;
+    const values={'#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
+      '#records0':'无','#records1':'无','#records2':'无','#preview':'AB'};
+    const bound={binding,async assertCurrent(){},async assertTarget(){return true;},
+      async writeSnapshot(fields){return Object.fromEntries(Object.entries(fields).map(([k,sel])=>[k,values[sel]]));},
+      async watchFeedback(){
+        if(mode==='late' && clicks.length===1)values['#allowed']='禁止';
+      },
+      beginSignals(){return ()=>({signals:[],coverage:{script:'page',network:'object'},elapsed_ms:12});},
+      async begin({response}){
+        return {async cancel(){},async finish(){
+          const event={start_ms:1,response_ms:2,end_ms:3,http_status:200,transport:'finished',accepted:true};
+          const doc={url:binding.url,timeOrigin:binding.timeOrigin};
+          return {binding,document:{before:doc,after:doc},verification_actor:'playwright',actual_result:'已受理',
+            page_result:{status:'not-required'},timing:{dispatch_ms:0,action_return_ms:4},
+            interface_result:{...response,status:'passed',actual:true,field:'accepted',response_object:id,
+              matches:1,http_status:200,events:[event]}};
+        }};
+      }};
+    async function call(tool,args){
+      if(tool==='take_snapshot'){
+        index=clicks.length;
+        if(index===1){
+          if(mode==='audience')values['#who']='乙';
+          if(mode==='rollback')values['#state']='草稿';
+          if(mode==='expired')await fs.writeFile(approval,'{}');
+          if(mode==='revoked')values['#allowed']='禁止';
+          if(mode==='lost')values['#records0']='无';
+        }
+        return {ref:'snap'+index,text:'uid='+index+' button "'+names[index]+'"'};
+      }
+      clicks.push(names[index]);
+      values['#state']=mode==='cached'?'草稿':stages[index+1];
+      values['#records'+index]=mode==='double'?id+'\n'+id:mode==='other'?'T-03':id;
+      return {ref:'act'+index};
+    }
+    const options={output,plan_sha256,bound,tools:['click','take_snapshot'],call};
+    const result=mode==='standalone'?await runChromeStep({...options,step:steps[0]}):await runChromeCase(options);
+    if(mode==='reuse'){
+      Object.assign(values,{'#state':'草稿','#records0':'无'});
+      clicks.length=0;
+      return {plan,result:await runChromeCase(options),clicks};
+    }
+    return {plan,result,clicks};
+  } finally {await fs.rm(root,{recursive:true,force:true});}
+}
+module.exports={sample};
+if(require.main===module)sample(process.argv[2]).then(x=>console.log(JSON.stringify(x)));
