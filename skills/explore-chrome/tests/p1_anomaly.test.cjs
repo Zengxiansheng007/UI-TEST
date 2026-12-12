@@ -28,7 +28,7 @@ function scenario(t, state='write_outcome_unknown') {
   const check={step_id:'detail',condition:'result',action:'Check result',expected_result:'sent',
     business_object:'#detail',chrome:{action:'read',risk_level:'r0-read-only',verify:{visible:{selector:'#detail',text:'sent'}}}};
   const arrival={...check,step_id:'open',action:'Open detail',business_object:'#open',
-    chrome:{...check.chrome,action:'click',target:{selector:'#open'}}};
+    chrome:{...structuredClone(check.chrome),action:'click',target:{selector:'#open'}}};
   const draft={id:'case',version:'1',status:'complete',steps:[arrival,{...check,requires:['open']}]};
   const input={p0,draft,run_id:'P1',branch_id:'main',attempt_ref:'1',target_url,
     approval_ref:'local',approved_step_ids:['detail','open']};
@@ -40,6 +40,7 @@ for (const state of ['write_succeeded_verified','write_outcome_unknown']) {
   test('changing action wording, selector and run cannot replay '+state,t=>{
     const {run,input,arrival,task}=scenario(t,state);
     arrival.chrome.verify.response=task.verify.response;
+    assert.equal(input.draft.steps[1].chrome.verify.response,undefined);
     for (const run_id of ['P1','retry']) {
       input.run_id=run_id;
       const result=run();
@@ -152,4 +153,12 @@ test('a read carrying a write or an extra authorized action cannot masquerade as
   delete read.verify.write;
   read.native_dialog={choice:'accept'};
   assert.throws(run,/read|observation/i);
+});
+
+test('a pure read cannot carry a response assertion for a submission',t=>{
+  const {run,root,input,arrival,task}=scenario(t);
+  input.draft.steps[1].chrome.verify.response=task.verify.response;
+  assert.equal(arrival.chrome.verify.response,undefined);
+  assert.throws(run,/read-only observation/);
+  assert.equal(fs.existsSync(path.join(root,'P1评审')),false);
 });
