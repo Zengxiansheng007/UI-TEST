@@ -44,7 +44,7 @@ Retain `target_evidence.attempts` with the source values in field order, row dif
 
 - Use the [actual official tools](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md) advertised in this host. Confirm page ID using `list_pages`. On that page read only `({url: location.href, timeOrigin: performance.timeOrigin})` via `evaluate_script`. Compare the exact approved URL. Attach Playwright via CDP to the same already-open Chrome browser. Resolve the selected suite's `explore` directory and import its `scripts/step_observation.cjs`. Use the `observeStep` export from that script.
 - Call `await bindChromePage(browser, {pageId, url, timeOrigin}, observeStep)` from `scripts/chrome_page.cjs`. It matches the current document among existing same-URL pages and records the CDP target ID. Retain the bound object in a local session that stays open across MCP calls. After the approved action, Playwright may continue on a same-origin document in the same CDP target. Stop on pre-action document changes, navigation outside the approved origin, or loss of target identity.
-- Read a current `take_snapshot` with the confirmed page ID, match the exact visible control in its business context, and retain the bounded excerpt identifying its UID and label. For a write or visible check, arm `const step = await bound.begin(planStep.verify)` before the selected MCP business action. For a read step the snapshot is the MCP action, so arm the check before taking it. For a write use a named `fill` for input or native select and `click` for the confirmed button. Preserve the actual call reference if available. Immediately after the MCP call, use `await step.finish()` for the current tab's readback. If the call outcome is unknown, call `await step.cancel()` to remove listeners and stop. Do not retry or issue a direct request to fill evidence gaps.
+- Read a current `take_snapshot` with the confirmed page ID, match the exact visible control in its business context, and retain the bounded excerpt identifying its UID and label. For a write or visible check, arm `const step = await bound.begin(planStep.verify)` before the selected MCP business action. For a read step the snapshot is the MCP action, so arm the check before taking it. For a write use a named `fill` for input or native select and `click` for the confirmed button. Preserve the actual call reference if available. Immediately after the MCP call, use `await step.finish()` for the current tab's readback. For a planned write use the adapter to finish the existing read-only observation if the call outcome is unknown. For other actions cancel the observation on an unknown call and stop. Do not retry or issue a direct request to fill evidence gaps.
 - Save the original authorized viewport from `take_screenshot` in the reserved run folder. If MCP cannot write the path, use a host-provided local copy of the tool's image if available. Keep the original failure and record the missing reason if no original can be saved. Preserve the readback's separate page and interface assertions.
 
 
@@ -94,3 +94,22 @@ The receipt contains `run_id`, `plan_sha256` from preparation, ISO timestamps wi
 For a batch receipt, place each case's `binding`, `steps` and optional `reason` alongside its `case_id`, `branch_id` and `attempt_ref` in `cases`, in approved order. An unstarted case has no binding, an empty step list and the reason. Publish once after the batch to get one report for all cases.
 
 Check that publication returns `report_html`, `stage_record`, `observations` and `step_evidence`. Inspect the stop boundary and same-tab identity in observations. If publication fails after the original is sealed, retry only publication with the same receipt. A subsequent preparation requires a separately confirmed run identity.
+
+## Confirm one business write
+
+Use an approved single click with a snapshot, row or unique button. Add this to the approved step as `verify` when the case explicitly accepts a same-object acknowledgement. The observer reads only natural traffic. Do not send a request or trigger a second submission.
+
+```json
+{
+  "write":{"level":"accepted","allow_receipt_only":true},
+  "response":{"origin":"http://127.0.0.1:8442","pathname":"/api/accept","method":"POST",
+    "object":{"source":"json","key":"id","value":"T-02"},
+    "business":{"key":"accepted","value":true},"timeoutMs":6000}
+}
+```
+
+Require a nonempty approved object ID, a unique matching request and the same identifier field and value in its response. An absent identifier, a different ID, HTTP status alone and duplicate events do not prove acceptance. Use a boolean `accepted` field whose false value explicitly means refusal in the approved business contract. Set `level` to `rejected` and `business.value` to false for a negative test. Other response formats need their own reviewed contract.
+
+With `allow_receipt_only: false` or a `sent`, `delivered` or `feedback` expectation, include `visible` with a selector, exact text and `require_change: true`. For object state, require the full ID in the expected text and specify the precise state for that level. Add `write.rejected_text` for a distinct object-specific refusal. For feedback, preserve the observed text separately even if generic. A feedback-only observation cannot establish the write. Inspect `readback.write_result` for acceptance, sent, delivered and feedback. Preserve page and response facts together on disagreement.
+
+Use `runChromeStep` even when the page assertion is omitted. Review `dispatch_count` and any `dispatch_outcome`. A blocked step has zero effects. Count a possible dispatch once and let only the existing observation finish. If the tool receipt or business result is uncertain, preserve the screenshot or reason and stop dependent steps without switching executor. For a later read-only feedback step, cite the original write receipt and independently inspect the current page. Never subscribe again to a prior step's response. Retry only publication with the identical sealed original.

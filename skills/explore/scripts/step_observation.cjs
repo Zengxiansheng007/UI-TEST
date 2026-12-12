@@ -109,7 +109,7 @@ async function readVisible(scope, spec, baseline, elapsed) {
   },result => result.status === 'passed');
 }
 
-function watchResponse(page, spec, frame, timing, elapsed) {
+function watchResponse(page, spec, frame, timing, elapsed, write) {
   const scalar = v => typeof v === 'boolean' || typeof v === 'string' || Number.isFinite(v) || v === null;
   if (!textValue(spec.origin) || new URL(spec.origin).origin !== spec.origin || !spec.pathname?.startsWith('/') ||
       !/^[A-Z]+$/.test(spec.method) || !['query','json'].includes(spec.object?.source) ||
@@ -143,12 +143,23 @@ function watchResponse(page, spec, frame, timing, elapsed) {
   const inspect = async res => {
     const http_status = res.status();
     try {
-      if (!res.ok()) return {status:'failed',http_status,reason:'接口返回非成功 HTTP 状态'};
+      if (!write && !res.ok()) return {status:'failed',http_status,reason:'接口返回非成功 HTTP 状态'};
       const body = await res.json();
       const {key,value} = spec.business;
-      if (!body || !Object.hasOwn(body,key) || !scalar(body[key])) return insufficient('缺少可核验的业务字段');
+      const identity = {};
+      if (write) {
+        const field = spec.object.key;
+        if (!body || !Object.hasOwn(body,field) || !scalar(body[field]))
+          return {...insufficient('响应缺少对象标识'),http_status};
+        identity.response_object = body[field];
+        if (body[field] !== spec.object.value)
+          return {...insufficient('响应对象与本步不符'),http_status,...identity};
+      }
+      if (!body || !Object.hasOwn(body,key) || !scalar(body[key])) return {...insufficient('缺少可核验的业务字段'),...identity};
       const actual = body[key];
-      return {status:actual === value ? 'passed':'failed',http_status,field:key,expected:value,actual,
+      if (write && !res.ok() && actual !== false)
+        return {...insufficient('HTTP 状态不能证明业务成功'),http_status,...identity};
+      return {status:actual === value ? 'passed':'failed',http_status,field:key,expected:value,actual,...identity,
         reason:actual === value ? '接口业务结果符合预期':'接口业务结果不符'};
     } catch { return insufficient('响应业务字段不可读'); }
   };
@@ -204,7 +215,7 @@ async function observeStep(page, spec, action, {scope=page}={}) {
   const timing = {started_at:new Date().toISOString()};
   const start = performance.now();
   const elapsed = () => performance.now() - start;
-  const watch = spec.response && watchResponse(page,spec.response,scope === page ? page.mainFrame() : scope,timing,elapsed);
+  const watch = spec.response && watchResponse(page,spec.response,scope === page ? page.mainFrame() : scope,timing,elapsed,spec.write);
   try {
     const receipt = await action();
     timing.action_return_ms = (receipt?.returnedAt ?? performance.now()) - start;

@@ -6,6 +6,8 @@ Record changes to core-skill-md.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
+
 - 2026-12-12 · CR-20261212-098 · Bind a button to the current business row · applied
 
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
@@ -53,3 +55,13 @@ Record changes to core-skill-md.
 - Impact: Both entry paths share the original plan and delivery contract. No browser or host permissions added.
 - Validation: Local controlled regressions. Official Chrome trial recorded separately by the integration owner.
 - Detail record: [CR-20261212-098](../entries/2026/2026-12/CR-20261212-098-row-action.md)
+
+### CR-20261212-100 - Object-bound write receipts
+
+- Section changed: core-skill-md
+- Before: No object-specific acknowledgement contract for a single approved write.
+- After: Verify matching identity and preserve negative or uncertain outcomes.
+- Why: UI-TEST #100 C19 and C20.
+- Impact: Chrome caller and passive observer, opt-in only.
+- Validation: Controlled events and publication checks in the ticket evidence.
+- Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)

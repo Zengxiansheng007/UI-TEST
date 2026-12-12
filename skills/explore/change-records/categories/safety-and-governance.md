@@ -6,6 +6,8 @@ Track safety-and-governance decisions for exploration.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-097 | safety-and-governance | fixed | Step-scoped passive observation | applied |
@@ -49,3 +51,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: P1 comparison and review only. No browser action or new run during comparison.
 - Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
 - Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
+### CR-20261212-100 - Object-bound write receipts
+
+- Section changed: safety-and-governance
+- Before: No object-specific acknowledgement contract for a single approved write.
+- After: Verify matching identity and preserve negative or uncertain outcomes.
+- Why: UI-TEST #100 C19 and C20.
+- Impact: Chrome caller and passive observer, opt-in only.
+- Validation: Controlled events and publication checks in the ticket evidence.
+- Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)

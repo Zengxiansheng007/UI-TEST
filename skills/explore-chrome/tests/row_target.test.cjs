@@ -6,7 +6,7 @@ const {runChromeStep} = require('../scripts/chrome_step.cjs');
 const unique = {strategy:'unique',role:'button',name:'Remove'};
 const step = {step_id:'remove',action:'click',target:unique,verify:{visible:{selector:'output',text:'Removed'}}};
 
-async function observe(target, views, snapshots, outcome={ref:'clicked'}) {
+async function observe(target, views, snapshots, outcome={ref:'clicked'}, verify=step.verify) {
   const calls = [];
   const bound = {
     binding:{pageId:31},
@@ -22,7 +22,7 @@ async function observe(target, views, snapshots, outcome={ref:'clicked'}) {
     if (tool === 'click') return outcome;
     throw Error('unexpected tool');
   };
-  const row = await runChromeStep({bound,step:{...step,target},call,tools:['click','take_snapshot']});
+  const row = await runChromeStep({bound,step:{...step,target,verify},call,tools:['click','take_snapshot']});
   return {row,clicks:calls.filter(c=>c.tool==='click').map(c=>c.args),calls};
 }
 
@@ -106,4 +106,14 @@ test('when the document keeps changing old UIDs are discarded',async()=>{
   assert.equal(row.status,'blocked');
   assert.deepEqual(clicks,[]);
   assert.equal(row.target_evidence.attempts.length,2);
+});
+
+test('write expectation for a different row stops before the click',async()=>{
+  const verify={write:{level:'accepted',allow_receipt_only:true},response:{
+    origin:'http://127.0.0.1:8442',pathname:'/accept',method:'POST',
+    object:{source:'json',key:'id',value:'Q-1'},business:{key:'accepted',value:true}}};
+  const {row,clicks}=await observe(rowTarget,[table()],[snap()],undefined,verify);
+  assert.deepEqual(clicks,[]);
+  assert.equal(row.dispatch_count,0);
+  assert.equal(row.status,'blocked');
 });
