@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-313 · Stage evidence review](entries/2026/2026-12/CR-20261212-313-evidence-review.md)
+
 - [CR-20261212-113 · Linked feedback](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - [CR-20261212-107 · Shared reports](entries/2026/2026-12/CR-20261212-107-shared-reports.md)

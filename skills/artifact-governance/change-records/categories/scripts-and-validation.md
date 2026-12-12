@@ -6,6 +6,8 @@ Record scripts-and-validation changes.
 
 ## Outline
 
+- [CR-20261212-314 · Stage evidence review](../entries/2026/2026-12/CR-20261212-314-evidence-review.md)
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-112 | scripts-and-validation | changed | 恢复模块入口与更正前链接 | validated |
@@ -48,3 +50,13 @@ Record scripts-and-validation changes.
 - [CR-20261209-288 · 双路线探索目录](../entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
 - [CR-20261127-068](../entries/2026/2026-11/CR-20261127-068-artifact-governance.md)
+
+### CR-20261212-314 - Stage evidence review
+
+- Section changed: scripts-and-validation
+- Before: 更正模块后旧入口可能只保留跳转页。
+- After: 登记旧入口和实际正文依赖，按归档记录核实一次更正，再改写正文链接。统一核对原图持久路径。
+- Why: #94 / #95 review
+- Impact: artifact-governance candidate
+- Validation: origin-green
+- Detail record: [CR-20261212-314 · Stage evidence review](../entries/2026/2026-12/CR-20261212-314-evidence-review.md)

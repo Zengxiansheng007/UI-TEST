@@ -1,3 +1,5 @@
+const {snapshotNode} = require('./snapshot_node.cjs');
+
 'use strict';
 
 // Evaluated on the bound Playwright document. Never scroll, tag or change a node.
@@ -82,10 +84,8 @@ function inspectActions(target) {
 function snapshotActions(lines,name) {
   const stack = [], matches = [];
   for (const line of lines) {
-    const match = /^(\s*)uid=(\S+) ([\w-]+)(?: "((?:[^"\\]|\\.)*)")?/.exec(line);
-    if (!match) continue;
-    const node = {depth:match[1].length,uid:match[2],role:match[3],
-      name:match[4]?.replace(/\\(["\\])/g,'$1'),line:line.trim()};
+    const node = snapshotNode(line);
+    if (!node) continue;
     while (stack.at(-1)?.depth >= node.depth) stack.pop();
     if (node.role === 'button' && node.name === name) {
       const row = stack.findLast(item=>item.role === 'row');

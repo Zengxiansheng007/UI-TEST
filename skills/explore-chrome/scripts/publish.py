@@ -636,6 +636,45 @@ def verify_visual_dispatch(step, actor, evidence, locator, step_id):
         raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
 
 
+def selection_checks(plan_step, row):
+    target, step_id = plan_step["target"], plan_step["step_id"]
+    actor, locator, readback = row.get("action_tool"), row.get("locator"), row.get("readback")
+    status = row["status"]
+    verification = {}
+    verification.update(risk_level=plan_step["risk_level"], action_count=int(actor is not None))
+    if row.get("selection_evidence") is not None:
+        if actor or status != "blocked" or row["selection_evidence"].get("heading") != target["heading"]:
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        verification["selection_evidence"] = row["selection_evidence"]
+    if readback is not None:
+        if not actor or not valid_selection_readback(plan_step, locator, readback):
+            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+        verification.update(selection_result=readback["selection_result"], label_result=readback["label_result"])
+    return verification
+
+
+def readback_checks(plan_step, row, binding, *, require_origin):
+    step_id, action = plan_step["step_id"], plan_step["action"]
+    readback, locator, status = row["readback"], row.get("locator"), row["status"]
+    verification = {}
+    required_frame = plan_step["verify"].get("frame")
+    frame = readback.get("frame")
+    if required_frame is not None or frame is not None:
+        if (not required_frame or not isinstance(frame, dict) or "timeOrigin" not in frame or
+                not valid_frame(frame) or not locator or locator.get("frame") != frame or
+                any(frame.get(key) != value for key, value in required_frame.items())):
+            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+    if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
+            readback.get("status") != status or not text(readback.get("actual_result")) or
+            action != "select" and "write" not in plan_step["verify"] and status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
+                                                                  require_origin=require_origin)):
+        raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+    verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
+                         "control_result", "page_result", "interface_result", "frame", "document",
+                         "timing") if key in readback})
+    return verification
+
+
 def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
@@ -728,31 +767,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification["before_readback"] = before
     if action == "select":
-        verification.update(risk_level=plan_step["risk_level"], action_count=int(actor is not None))
-        if row.get("selection_evidence") is not None:
-            if actor or status != "blocked" or row["selection_evidence"].get("heading") != target["heading"]:
-                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
-            verification["selection_evidence"] = row["selection_evidence"]
-        if readback is not None:
-            if not actor or not valid_selection_readback(plan_step, locator, readback):
-                raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
-            verification.update(selection_result=readback["selection_result"], label_result=readback["label_result"])
+        verification.update(selection_checks(plan_step, row))
     if readback is not None:
-        required_frame = plan_step["verify"].get("frame")
-        frame = readback.get("frame")
-        if required_frame is not None or frame is not None:
-            if (not required_frame or not isinstance(frame, dict) or "timeOrigin" not in frame or
-                    not valid_frame(frame) or not locator or locator.get("frame") != frame or
-                    any(frame.get(key) != value for key, value in required_frame.items())):
-                raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
-        if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
-                readback.get("status") != status or not text(readback.get("actual_result")) or
-                action != "select" and "write" not in plan_step["verify"] and status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
-                                                                      require_origin=require_origin)):
-            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
-        verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
-                             "control_result", "page_result", "interface_result", "frame", "document",
-                             "timing") if key in readback})
+        verification.update(readback_checks(plan_step, row, binding, require_origin=require_origin))
     if linked_result(plan_step):
         verification.update(from_step=plan_step["from_step"], source=row.get("source"))
         if action == "read":

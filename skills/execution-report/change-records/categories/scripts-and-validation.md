@@ -6,6 +6,8 @@ Track report reader behavior and its executable verification.
 
 ## Outline
 
+- [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
+
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
@@ -90,3 +92,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - CR-20261212-113 review repair · Show query row order from scoped snapshots and label reads explicitly. [Record](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - CR-20261212-113 second review · [Bind filtered row excerpts to the original query](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md).
+
+### CR-20261212-313 - Stage evidence review
+
+- Section changed: scripts-and-validation
+- Before: 便携缺件说明可能采用被改写的用例或步骤。
+- After: 日常报告保存外层原始身份，导出核对每处图片与执行缺图。归类和打包共用登记及摘要核对。
+- Why: #94 / #95 review
+- Impact: execution-report candidate
+- Validation: portable-green
+- Detail record: [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
