@@ -10,7 +10,7 @@ Track safety and governance changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 连续写入中的同名行按钮 | applied |
 
-- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
+- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提，含纯读样本复核 · changed · validated
 
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
 
@@ -276,5 +276,5 @@ Track safety and governance changes in `explore-chrome`.
 - After: 核对原动作和已保留计划，带回抵达用途与本轮异常。
 - Why: 区分继续探索、逐项许可与历史写入。
 - Impact: explore-chrome 保留原尝试和正式阶段权限边界。
-- Validation: T15 定向受控回归，双入口隔离核对。
+- Validation: T15 定向受控回归，双入口隔离核对。6024c72 集成失败后隔离两步样本，防重提与纯读互不干扰。本票全文件 9/9，旧提议 3/3。
 - Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)
