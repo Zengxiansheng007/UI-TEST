@@ -113,3 +113,15 @@ def test_unavailable_monitor_has_its_own_verdict(tmp_path, variant, expected):
     assert case["final_passed"] == (expected == "note")
     finding, = case["steps"][0]["findings"]
     assert finding["status"] == expected and "unavailable" in finding["impact"]
+
+@pytest.mark.parametrize("variant,verdicts", [
+    ("success", ["note"]),
+    ("success-other", ["note", "pending"]),
+    ("success-flash", ["pending", "note"]),
+])
+def test_only_the_same_verified_status_node_is_expected(tmp_path, variant, verdicts):
+    plan, receipt = sample(variant)
+    batch = chrome["build_batch"](tmp_path, plan, "approved", receipt)
+    case, = batch["cases"]
+    assert [f["status"] for f in case["steps"][0]["findings"]] == verdicts
+    assert case["final_passed"] == (variant == "success")
