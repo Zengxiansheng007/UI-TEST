@@ -8,6 +8,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
 
+- 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
+
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
@@ -111,3 +113,15 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: Record host capabilities, original image, before and after observations, or the stop reason.
 - Validation: Controlled package checks include the nested-region review repair. The integration owner records the local Chrome trial separately.
 - Detail record: [CR-20261212-099](../entries/2026/2026-12/CR-20261212-099-visual-target.md)
+
+### CR-20261212-100 - Object-bound write receipts
+
+- Section changed: scripts-and-validation
+- Before: No object-specific acknowledgement contract for a single approved write.
+- After: Verify matching identity and preserve negative or uncertain outcomes.
+- Why: UI-TEST #100 C19 and C20.
+- Impact: Chrome caller and passive observer, opt-in only.
+- Validation: Controlled events and publication checks in the ticket evidence.
+- Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+- Review repair CR-20261212-100: non-boolean acceptance preserves uncertainty and the original field. Publication tests 12/12.
+- Review repair CR-20261212-100: retain fresh refusals across late UI timeouts. Both receipt policies and unchanged baseline covered.

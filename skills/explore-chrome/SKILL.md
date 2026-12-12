@@ -15,6 +15,8 @@ For P1, first follow the [P1 comparison and delivery](references/p1-runtime.md) 
 5. Record who found the target, who acted, who verified, the actual result and the source evidence. Capture the original viewport for UI changes or a failure when authorized. Record a concrete reason when a capture is unavailable. An action with uncertain effect ends the attempt without retry.
 6. Publish through the shared stage delivery and return the observations, step evidence, stage record, offline report and any stop reason. End the independent call here. The main Skill decides whether to advance.
 
+For a submission, use the [write verification contract](references/p0-runtime.md#confirm-one-business-write). Require explicit case approval before using a receipt alone. Keep acceptance, final state, visible feedback and dispatch count separate. For uncertain outcomes, stop at the original page for read-only reconciliation.
+
 ## Validation
 
 Use the linked runtime contract for [P1 comparison](scripts/p1_exploration.cjs) or [stage publication](scripts/publish.py). Confirm the delivery resolves to the selected case and attempt, including the stop when present.

@@ -6,6 +6,8 @@ Track downstream-and-handoff decisions for exploration.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
+
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -61,3 +63,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
 - Validation: See the linked record and #106 local receipts.
 - Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+### CR-20261212-100 - Object-bound write receipts
+
+- Section changed: downstream-and-handoff
+- Before: No object-specific acknowledgement contract for a single approved write.
+- After: Verify matching identity and preserve negative or uncertain outcomes.
+- Why: UI-TEST #100 C19 and C20.
+- Impact: Chrome caller and passive observer, opt-in only.
+- Validation: Controlled events and publication checks in the ticket evidence.
+- Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)

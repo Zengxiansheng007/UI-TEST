@@ -134,6 +134,105 @@ def valid_compound(step, previous):
                 and previous.get("target", {}).get("result") == target and check["column"] in columns)
 
 
+def identifies(value, identity):
+    parts = value.split(identity)
+    return len(parts) == 2 and not re.search(r"[A-Za-z0-9_-]", parts[0][-1:] + parts[1][:1])
+
+
+def valid_write_plan(step):
+    verify = step["verify"]
+    write, visible = verify["write"], verify.get("visible")
+    response, target = verify.get("response", {}), step.get("target")
+    if not isinstance(target, dict) or not valid_response(response):
+        return False
+    identity = response["object"]["value"]
+    level, alone = write.get("level"), write.get("allow_receipt_only")
+    count = step.get("max_actions", 1)
+    return (step["action"] == "click" and type(count) is int and count == 1 and "control" not in verify
+            and target.get("strategy") in ("row", "snapshot", "unique") and target.get("role") == "button"
+            and level in ("accepted", "rejected", "sent", "delivered", "feedback")
+            and not set(write) - {"level", "allow_receipt_only", "rejected_text"}
+            and type(alone) is bool and text(identity)
+            and response["business"]["key"] == "accepted" and response["business"]["value"] is (level != "rejected")
+            and (visible.get("require_change") is True if visible else alone and level in ("accepted", "rejected"))
+            and ("rejected_text" not in write or visible and text(write["rejected_text"])
+                 and identifies(write["rejected_text"], identity) and write["rejected_text"] != visible.get("text")))
+
+
+def write_evidence(spec, row):
+    """Reconcile the original facts against the approved write before sealing."""
+    status = row["status"]
+    count = row.get("dispatch_count")
+    result = row.get("readback")
+    if (type(count) is not int or count != int(status != "blocked")
+            or count and row.get("action_tool") != "click" or not count and result is not None
+            or not count and row.get("action_tool") and row.get("dispatch_outcome") != "not-dispatched"):
+        raise ValueError("E_CHROME_STEP_DISPATCH")
+    evidence = dict(action_count=count, dispatch_count=count)
+    if "dispatch_outcome" in row:
+        if row["dispatch_outcome"] != ("unconfirmed" if count else "not-dispatched"):
+            raise ValueError("E_CHROME_STEP_DISPATCH")
+        evidence["dispatch_outcome"] = row["dispatch_outcome"]
+    if not result:
+        if status not in ("blocked", "unknown"):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        return evidence
+    write, response = spec["write"], spec["response"]
+    level, identity = write["level"], response["object"]["value"]
+    receipt, page = result["interface_result"], result["page_result"]
+    if any(receipt.get(key) != response[key] for key in ("origin", "method", "pathname", "object")):
+        raise ValueError("E_CHROME_STEP_WRITE")
+    natural = "unknown"
+    if receipt["status"] in ("passed", "failed"):
+        positive = receipt.get("actual")
+        if (type(positive) is not bool or type(receipt.get("matches")) is not int or receipt["matches"] != 1
+                or receipt.get("response_object") != identity or receipt.get("field") != "accepted"
+                or positive and not 200 <= receipt.get("http_status", 0) < 300
+                or (receipt["status"] == "passed") != (positive is response["business"]["value"])):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        natural = "accepted" if positive else "rejected"
+    visible = spec.get("visible")
+    actual = page.get("actual")
+    current = scoped = False
+    if visible:
+        baseline = page.get("baseline", {})
+        if (page.get("selector") != visible["selector"] or baseline.get("state") not in ("visible", "absent", "hidden")
+                or baseline["state"] == "visible" and not isinstance(baseline.get("actual"), str)
+                or "before_text" in visible and baseline.get("actual") != visible["before_text"]):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        current = text(actual) and actual != baseline.get("actual")
+        scoped = (current and page.get("status") == "passed" and actual == visible["text"]
+                  and identifies(actual, identity) and level != "feedback")
+    elif page != {"status": "not-required"}:
+        raise ValueError("E_CHROME_STEP_WRITE")
+    observed = "unknown"
+    if current and actual == write.get("rejected_text"):
+        observed = "rejected"
+    elif scoped and level in ("accepted", "rejected"):
+        observed = level
+    if (natural != "unknown" and observed not in ("unknown", natural)
+            or natural == "rejected" and scoped and level in ("sent", "delivered")):
+        observed = "conflict"
+    elif observed == "unknown" and write["allow_receipt_only"]:
+        observed = natural
+    expected = dict(object_id=identity, level=level, acceptance=observed, sent="unknown", delivered="unknown",
+                    feedback=actual, feedback_status="recorded" if current else "unverified")
+    verdict = "unknown"
+    if scoped and level in ("sent", "delivered") and observed != "conflict":
+        expected[level], verdict = "verified", "passed"
+    elif observed in ("accepted", "rejected"):
+        if level == "feedback":
+            verdict = "passed" if current else "unknown"
+        elif level in ("accepted", "rejected") or observed == "rejected":
+            verdict = "passed" if level == observed else "failed"
+    if row.get("dispatch_outcome") == "unconfirmed":
+        verdict = "unknown"
+    if result.get("write_result") != expected or status != verdict:
+        raise ValueError("E_CHROME_STEP_WRITE")
+    evidence["write_result"] = expected
+    return evidence
+
+
 def validate_case(plan):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
@@ -156,7 +255,7 @@ def validate_case(plan):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
         verify = step.get("verify")
-        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog"} or
+        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog", "write"} or
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
         if "query" in verify or "dialog" in verify or "from_step" in step or "allowed_actions" in step or isinstance(step.get("target"), dict) and compound_step(step):
@@ -175,6 +274,8 @@ def validate_case(plan):
                     or type(count) is not int or count != 1 or type(step.get("capture_viewport", False)) is not bool):
                 raise ValueError("E_CHROME_PLAN_SELECTION: " + step_id)
             continue
+        if "write" in verify and not valid_write_plan(step):
+            raise ValueError("E_CHROME_PLAN_WRITE: " + step_id)
         if ("frame" in verify and (not valid_frame(verify["frame"]) or
                                    not isinstance(step.get("target"), dict) or
                                    step["target"].get("strategy") != "snapshot") or
@@ -186,7 +287,7 @@ def validate_case(plan):
                 "visible" in verify and not (
                     text(visible.get("selector")) and text(visible.get("text")) and
                     ("before_text" not in visible or isinstance(visible["before_text"], str))) or
-                not (visible or any(key in control for key in ("label", "value"))) or
+                not ("write" in verify or visible or any(key in control for key in ("label", "value"))) or
                 "response" in verify and not valid_response(verify["response"])):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
         if step["action"] == "fill" and (not isinstance(step.get("value"), str)
@@ -567,6 +668,11 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
             verification["target_evidence"] = evidence
         verification["action_count"] = int(actor is not None)
+    if "write" in plan_step["verify"]:
+        if (strategy == "row" and row.get("dispatch_count")
+                and plan_step["verify"]["response"]["object"]["value"] not in locator["identity"]):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        verification.update(write_evidence(plan_step["verify"], row))
     if strategy in ("icon", "viewport") and "scope" in target:
         evidence = row.get("visual_evidence")
         if not isinstance(evidence, dict) or evidence.get("target") != target:
@@ -616,7 +722,7 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
                 readback.get("status") != status or not text(readback.get("actual_result")) or
-                action != "select" and status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
+                action != "select" and "write" not in plan_step["verify"] and status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
                                                                       require_origin=require_origin)):
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",

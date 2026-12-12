@@ -1,6 +1,7 @@
 const {resolveVisual} = require('./visual_target.cjs');
 const {resolveButton} = require('./row_target.cjs');
 const {resolve} = require('node:path');
+const {assessWrite,validWrite} = require('./write_result.cjs');
 const {writeFile} = require('node:fs/promises');
 
 const {resolveSelection,assessSelection} = require('./native_selection.cjs');
@@ -64,6 +65,8 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
     throw new Error('E_CHROME_PLAN_CASES');
   const row = {step_id:step.step_id};
+  const write = step.verify?.write;
+  if (write) row.dispatch_count = 0;
   const capabilities = new Map(tools.map(tool => typeof tool === 'string' ? [tool,{}] : [tool.name,tool]));
   const visible = step.target.strategy === 'viewport';
   const action = visible ? 'click_at' : {read:'take_snapshot',fill:'fill',select:'fill',click:'click'}[step.action];
@@ -110,6 +113,7 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
     return row;
   }
 
+  if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
   if (isCompound(step)) {
     await runActions({step,bound,call,capabilities,context,row,findTarget,lines:text=>scopedLines(text)});
     if (row.status!=='passed') return stop(row.status,row.reason);
@@ -153,6 +157,8 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
         lines:text=>scopedLines(text)});
       if (!result.locator) return stop('blocked',result.reason);
       row.locator = result.locator;
+      if (write && step.target.strategy==='row' && !row.locator.identity.includes(step.verify.response.object.value))
+        return stop('blocked','待核对的回执对象与本次目标行身份不符');
       args.uid = result.locator.uid;
     } else if (visual) {
       const before = row.before_readback;
@@ -195,21 +201,33 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
   if (step.action !== 'read') {
     row.action_tool = action;
     try {
+      if (write) row.dispatch_count = 1;
       const result = await call(action,args);
       if (result?.ref) row.action_receipt_ref = result.ref;
-      if (result?.outcome === 'not-dispatched') return stop('blocked','宿主确认操作未发生');
-      if (result?.error || !result?.ref) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
+      if (result?.outcome === 'not-dispatched') {
+        if (write) Object.assign(row,{dispatch_count:0,dispatch_outcome:'not-dispatched'});
+        return stop('blocked','宿主确认操作未发生');
+      }
+      if (result?.error || !result?.ref) {
+        if (!write) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
+        row.dispatch_outcome = 'unconfirmed';
+      }
     } catch {
-      return stop('unknown','MCP 动作已发起，结果未知',{afterAction:true});
+      if (!write) return stop('unknown','MCP 动作已发起，结果未知',{afterAction:true});
+      row.dispatch_outcome = 'unconfirmed';
     }
   }
   try {
     const result = await armed.finish();
-    row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : result;
+    row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : write ? assessWrite(step.verify,result) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :
       '原业务标签页的独立回读未完成';
     return stop(step.action === 'read' ? 'blocked' : 'unknown',reason);
+  }
+  if (row.dispatch_outcome==='unconfirmed') {
+    row.readback.status='unknown';
+    row.readback.actual_result+='。工具派发回执缺失，保留只读对账，停止后续动作';
   }
   if (row.readback.status !== 'passed') return stop(row.readback.status,row.readback.actual_result);
   return complete();

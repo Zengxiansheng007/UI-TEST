@@ -8,6 +8,8 @@ Record changes to downstream-and-handoff.
 
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
 
+- 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
+
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
 
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
@@ -99,3 +101,13 @@ Record changes to downstream-and-handoff.
 - Impact: Record host capabilities, original image, before and after observations, or the stop reason.
 - Validation: Controlled package checks and separate local Chrome trial by the integration owner.
 - Detail record: [CR-20261212-099](../entries/2026/2026-12/CR-20261212-099-visual-target.md)
+
+### CR-20261212-100 - Object-bound write receipts
+
+- Section changed: downstream-and-handoff
+- Before: No object-specific acknowledgement contract for a single approved write.
+- After: Verify matching identity and preserve negative or uncertain outcomes.
+- Why: UI-TEST #100 C19 and C20.
+- Impact: Chrome caller and passive observer, opt-in only.
+- Validation: Controlled events and publication checks in the ticket evidence.
+- Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
