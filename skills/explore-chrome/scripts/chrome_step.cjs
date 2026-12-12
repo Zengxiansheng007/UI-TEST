@@ -84,7 +84,8 @@ async function execute(options,context) {
   async function dispatch(bound,tool,args,armed) {
     if (!step.write_guard) await startFeedback(bound);
     await monitor?.mark(tool);
-    dialogs?.mark(tool,++sequence);
+    // A query's second browser operation follows its independent field check.
+    dialogs?.mark(tool,step.target.strategy==='query' && tool==='click' ? 3 : ++sequence);
     endSignals ??= bound.beginSignals?.(step);
     armed?.markDispatched?.();
     let answer;
@@ -94,7 +95,7 @@ async function execute(options,context) {
       stopped=true;
       return {error:true};
     }
-    if(dialogs && !await dialogs.check(answer,call,options.tools)) {
+    if(dialogs && !await dialogs.check(answer,call,options.tools,context?.authorized)) {
       stopped=true;
       return {...answer,error:true};
     }
@@ -336,7 +337,10 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     if (step.native_dialog) {
       if (isCompound(step) || !context || !bound.watchDialogs || step.action!=='click' || step.max_actions!==1)
         return stop('blocked','缺少已保留的原生弹框计划或观察能力');
-      try { row.dialog_claim=await context.reserve(step,action,[step.native_dialog.object]); }
+      if (!await context.authorized()) return stop('blocked','原生弹框计划或授权已变化，未派发');
+      try {
+        if (!step.write_guard) row.dialog_claim=await context.reserve(step,action,[step.native_dialog.object]);
+      }
       catch { return stop('blocked','入口已预留或无法保留本次次数，禁止重提'); }
     }
     if (linkedWrite) {
@@ -364,6 +368,7 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
         remaining:row.claim?1:row.budget_error==='reserved'?0:null};
       if (!authorized) return stop('blocked','原授权已失效，未派发');
       if (!row.claim) return stop('blocked','授权次数已用或无法核实，禁止重提');
+      if (step.native_dialog) row.dialog_claim=row.claim;
       if (row.guard_before.changed.length)
         return stop('blocked',guardReason(row.guard_before)+'已变化或无法核验，未派发');
     }
@@ -377,7 +382,10 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
         if (write) row.dispatch_count = 0;
         return stop('blocked','宿主确认操作未发生');
       }
-      if (state.stopped) return stop('unknown','原生弹框停点');
+      if (state.stopped) {
+        if (write && !result?.ref) row.dispatch_outcome='unconfirmed';
+        return stop('unknown','原生弹框停点');
+      }
       if (result?.error || !result?.ref) {
         if (!write) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
         row.dispatch_outcome = 'unconfirmed';

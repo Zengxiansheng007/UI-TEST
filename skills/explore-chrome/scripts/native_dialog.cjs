@@ -79,7 +79,7 @@ async function watchDialogs(page,binding,step) {
     mark(tool,sequence) {
       trigger={step_id:step.step_id,sequence,tool};
     },
-    async check(result,call,tools) {
+    async check(result,call,tools,authorized) {
       if (trigger && result?.ref) trigger.receipt=result.ref;
       const spec=step.native_dialog;
       const dialog=result?.structuredContent?.dialog ?? result?.dialog;
@@ -92,6 +92,8 @@ async function watchDialogs(page,binding,step) {
       if (!record.matched || !capable || !trigger.receipt || result.error || result.isError || record.additional ||
           record.closed_at || dialog?.type!==spec.type || dialog.message!==spec.message ||
           !['accept','dismiss'].includes(spec.choice)) return false;
+      // Approval may be withdrawn after the click. Never consult the blocked renderer.
+      if (!await authorized?.() || record.closed_at || record.additional) return false;
       const args={pageId:binding.pageId,action:spec.choice};
       if (spec.type==='prompt' && spec.choice==='accept') args.promptText=spec.prompt_text;
       record.count=1;

@@ -52,6 +52,8 @@ def evidence(step, row, binding):
     extra = {}
     if spec and row.get("action_tool"):
         require(re.fullmatch("[0-9a-f]{64}", str(row.get("dialog_claim"))))
+        if step.get("write_guard"):
+            require(row["dialog_claim"] == row.get("claim"))
         extra["dialog_claim"] = row["dialog_claim"]
         require(event or row["status"] == "unknown" or row.get("dispatch_outcome") == "not-dispatched")
     if not event:
@@ -64,7 +66,7 @@ def evidence(step, row, binding):
     trigger = event.get("trigger")
     actions = [child for child in row.get("subactions", [row]) if child.get("dispatched", True)]
     require(isinstance(trigger, dict) and trigger.get("step_id") == step["step_id"] and actions
-            and trigger.get("sequence") == len(actions)
+            and trigger.get("sequence") == actions[-1].get("sequence", 1)
             and trigger.get("receipt") == actions[-1].get("action_receipt_ref")
             and trigger.get("tool") == actions[-1].get("tool", row.get("action_tool")))
     opened = timestamp(event.get("opened_at"))

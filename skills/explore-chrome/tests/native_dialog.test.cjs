@@ -55,6 +55,7 @@ async function fixture(t,{choice='observe',auto=false,mismatch=false,delay=false
       };
       if(delay)setImmediate(open);else open();
       const dialog={type:'confirm',message};
+      if (format==='withdrawn')await writeFile(join(output,'.chrome-plan-approval.json'),'{}');
       if (format==='mcp') return {ref:'trigger',structuredContent:{dialog},isError:false};
       if (format==='plain') return {ref:'trigger',text:'Open dialog'};
       if (format==='conflict') return {ref:'trigger',dialog,structuredContent:{dialog:{...dialog,message:'T-99'}}};
@@ -120,7 +121,7 @@ test('a missing CDP opening cannot strand the stop or grant a choice', {timeout:
 });
 
 test('the official structured MCP result works directly and missing or contradictory evidence cannot authorize',async t=>{
-  for(const format of ['mcp','plain','conflict']){
+  for(const format of ['mcp','plain','conflict','withdrawn']){
     const f=await fixture(t,{choice:'accept',format});
     const row=await f.run();
     assert.equal(row.status,format==='mcp'?'passed':'blocked');
