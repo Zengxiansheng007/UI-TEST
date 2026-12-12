@@ -60,3 +60,7 @@ test('read-only arrival, independent display failure and final read keep their o
   assert.deepEqual((await sample('unsafeRead')).clicks,['送审']);
   await assert.rejects(()=>sample('unguardedWrite'),/E_CHROME_WRITE_CHAIN/);
 });
+
+test('a guarded send row may not name a different authorized object',async()=>{
+  await assert.rejects(sample('row-other'),/E_CHROME_WRITE_CHAIN/);
+});

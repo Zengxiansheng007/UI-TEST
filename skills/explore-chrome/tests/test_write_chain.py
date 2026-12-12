@@ -115,3 +115,21 @@ def test_read_only_steps_keep_their_own_authority_and_evidence(tmp_path, mode):
             publish(tmp_path, sample)
     else:
         assert result["status"] == "observed"
+
+
+def test_reordered_send_row_needs_same_id_status_and_latest_same_row_button(tmp_path):
+    data = case("row")
+    assert data["clicks"] == ["送审", "审核", "发送"]
+    result = publish(tmp_path, data)
+    assert result["attempt_progress"] == "complete"
+    last = data["result"]["steps"][-1]
+    assert last["locator"]["uid"] == "14"
+    for key, value in [("snapshot_excerpt", 'uid=11 row "T-01 会议 已审核 发送"\\nuid=14 button "发送"'),
+                       ("actual", ["T-01", "会议", "已审核"])]:
+        damaged = copy.deepcopy(data)
+        damaged["result"]["steps"][-1]["locator"][key] = value
+        with pytest.raises(ValueError, match="E_CHROME"):
+            publish(tmp_path, damaged)
+    changed = case("row-shift")
+    assert changed["clicks"] == ["送审", "审核"]
+    assert publish(tmp_path, changed)["attempt_progress"] == "interrupted"

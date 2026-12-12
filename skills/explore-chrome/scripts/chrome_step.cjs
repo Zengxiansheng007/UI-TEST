@@ -278,7 +278,7 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
       }
       row.target_evidence = {target:step.target,attempts:[]};
       const result = await resolveButton({bound,step,call,evidence:row.target_evidence,
-        arm:async()=>{ armed = await bound.begin(step.verify); },
+        arm:async()=>{ armed = await bound.begin(step.verify,{allowNavigation:!step.write_guard}); },
         cancel:async()=>{ await armed?.cancel(); armed = undefined; },
         lines:text=>scopedLines(text)});
       if (!result.locator) return stop('blocked',result.reason);
@@ -359,7 +359,8 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     if (step.write_guard) {
       try {
         await startFeedback(bound);
-        if (!await bound.assertTarget(step.target)) return stop('blocked','派发前当前按钮已变化');
+        if (step.target.strategy==='snapshot' && !await bound.assertTarget(step.target))
+          return stop('blocked','派发前当前按钮已变化');
       } catch {
         return stop('blocked','派发前无法核实原页面和按钮');
       }
@@ -377,6 +378,16 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
       if (step.native_dialog) row.dialog_claim=row.claim;
       if (row.guard_before.changed.length)
         return stop('blocked',guardReason(row.guard_before)+'已变化或无法核验，未派发');
+      if (step.target.strategy==='row') {
+        // Claim and field checks also take time. Recheck the same row, scroll
+        // and button ownership after them, never reuse a stale row ordinal.
+        const {comparison,basis,selected,snapshot_receipt_ref,...view}=row.target_evidence.attempts.at(-1);
+        try {
+          if (!equal(view,await bound.actionCandidates(step.target)))
+            return stop('blocked','派发前业务行或按钮归属变化，未派发');
+          row.row_rechecked=true;
+        } catch { return stop('blocked','派发前无法核实当前业务行，未派发'); }
+      }
     }
     row.action_tool = action;
     try {

@@ -154,6 +154,7 @@ def chrome_facts(step, review=None):
         if review and (answer := review["effective"].get(item["occurrence_id"])):
             from .review_report import LABELS
             verdict = "原判待确认 · 复核" + LABELS[answer["decision"]]
+            parts[1] = "原始建议 · " + item["recommendation"]
         yield verdict, " · ".join(str(x) for x in parts if x)
     if "review_order" in step:
         order = step["review_order"]
@@ -369,6 +370,20 @@ def attempt_label_for(case, review=None):
     return status_label(case["status"])
 
 
+def case_reason(case, review):
+    """Only replace a stale pending prompt. Keep independent stops and unresolved peers."""
+    reason = case.get("reason", "")
+    if not review or not reason:
+        return reason
+    answers = [review["effective"].get(item["occurrence_id"]) for step in case["steps"]
+               for item in step.get("findings", []) if item["status"] == "pending"
+               and item["recommendation"] == reason]
+    if not answers or not all(answers):
+        return reason
+    from .review_report import LABELS
+    return "当前复核 · " + "、".join(dict.fromkeys(LABELS[a["decision"]] for a in answers))
+
+
 def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None,
                       images=None, stage_folder=None, anomaly_review=None):
     if images is None and folder is None and any(step_images(step) for case in cases for step in case["steps"]):
@@ -425,7 +440,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             last, no_action = next(actions, None), "本次无已记录动作"
         last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else no_action
         sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case, anomaly_review))}</strong>'
-                        f'</header><p class="identity">{identity}</p><p>{escaped(case.get("reason", ""))}</p>'
+                        f'</header><p class="identity">{identity}</p><p>{escaped(case_reason(case, anomaly_review))}</p>'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
         replay = case.get("native_replay_url", "")
         replay_link = (f'<a href="{escaped(replay)}">查看本地原始回放</a>' if replay.startswith("file:///") else "")

@@ -10,6 +10,10 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 批内原生确认 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 批末复核交接 | validated |
 
 - [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
@@ -27,6 +31,16 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261213-417 - 批内原生确认
+
+- Section changed: safety-and-governance
+- Before: 弹框打开时重复读取文档，导致匹配的确认也无法处理。
+- After: 原生弹框期间保留已批准计划、页面编号、浏览器目标、地址与窗口校验。只由 Chrome 执行器在原触发步骤核对弹框类型、消息和处理许可后处理一次。弹框关闭后重新读取同页状态。
+- Why: 同批计划需贯通确认及换序后的授权操作。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
 
 ### CR-20261213-410 - 批末复核交接
 
