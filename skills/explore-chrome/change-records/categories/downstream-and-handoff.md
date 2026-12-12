@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
+
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
@@ -13,3 +15,14 @@ Record changes to downstream-and-handoff.
 - [CR-20261209-925 · Chrome P1 archived business page and step references](../entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 
 - [CR-20261209-089](../entries/2026/2026-12/CR-20261209-089-chrome-p1.md)
+
+
+### CR-20261212-096 - Native selection by heading
+
+- Section changed: downstream-and-handoff
+- Before: Plans required a technical target and missing field labels blocked value-only evidence.
+- After: Match a unique visible native dropdown under the approved heading and retain separate selection and label evidence.
+- Why: UI-TEST #96, C01 and C15.
+- Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
+- Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
+- Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)

@@ -186,8 +186,13 @@ def confirm_chrome_steps(confirmed, approved):
         postcondition = step.get("postcondition")
         intended = step.get("intent")
         risk = step["risk_level"]
-        if (CHROME_ACTIONS.get(action) != planned["action"] or
-                action in CHROME_WRITES and risk not in {"r2-ui-write-test", "r3-high-impact"} or
+        # The semantic step retains its Packet risk. Legacy fill plans keep their original write checks.
+        if planned["action"] == "select":
+            mismatch = action != "select"
+        else:
+            mismatch = (CHROME_ACTIONS.get(action) != planned["action"] or
+                        action in CHROME_WRITES and risk not in {"r2-ui-write-test", "r3-high-impact"})
+        if (mismatch or
                 planned.get("risk_level", risk) != risk or
                 intended is not None and planned["intent"] != intended or
                 postcondition is not None and planned["expected_result"] != postcondition):

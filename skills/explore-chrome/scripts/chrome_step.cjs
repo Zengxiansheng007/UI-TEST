@@ -1,6 +1,8 @@
 const {resolve} = require('node:path');
 const {writeFile} = require('node:fs/promises');
 
+const {resolveSelection,assessSelection} = require('./native_selection.cjs');
+
 function findTarget(snapshot, target) {
   const matches = [];
   for (const line of snapshot.split('\n')) {
@@ -20,7 +22,7 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   const row = {step_id:step.step_id};
   const capabilities = new Map(tools.map(tool => typeof tool === 'string' ? [tool,{}] : [tool.name,tool]));
   const visible = step.target.strategy === 'viewport';
-  const action = visible ? 'click_at' : {read:'take_snapshot',fill:'fill',click:'click'}[step.action];
+  const action = visible ? 'click_at' : {read:'take_snapshot',fill:'fill',select:'fill',click:'click'}[step.action];
   const needs = visible ? [action,'take_screenshot'] : ['take_snapshot',action];
   let armed;
   let viewport;
@@ -68,7 +70,24 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
   const args = {pageId};
   try {
     if (step.verify.visible?.before_text !== undefined) row.before_readback = await bound.assertBefore(step.verify.visible);
-    if (visible) {
+    if (step.action === 'select') {
+      await bound.assertCurrent();
+      const snapshot = await call('take_snapshot',{pageId});
+      if (snapshot?.error || !snapshot?.ref || typeof snapshot.text !== 'string') {
+        return stop('blocked','当前控件快照不可用');
+      }
+      const candidates = await bound.selectionCandidates(step);
+      const {locator,evidence,reason} = resolveSelection(snapshot,step,candidates);
+      if (!locator) {
+        row.selection_evidence = evidence;
+        return stop('blocked',reason+'（快照候选 '+evidence.candidates.length+'，可见控件 '+candidates.length+'）');
+      }
+      row.locator = {...locator,pageId};
+      Object.assign(args,{uid:locator.uid,value:step.value});
+      armed = await bound.begin({control:{...step.verify.control,selector:locator.selector}});
+      if (JSON.stringify(candidates) !== JSON.stringify(await bound.selectionCandidates(step)))
+        return stop('blocked','下拉框或所属选项已变化');
+    } else if (visible) {
       if (step.action !== 'click' || typeof locateViewport !== 'function' || !row.before_readback) {
         return stop('blocked','无已确认的视觉目标定位');
       }
@@ -128,7 +147,8 @@ async function runChromeStep({bound,step,call,tools,output,caseIndex,locateViewp
     }
   }
   try {
-    row.readback = await armed.finish();
+    const result = await armed.finish();
+    row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :
       '原业务标签页的独立回读未完成';

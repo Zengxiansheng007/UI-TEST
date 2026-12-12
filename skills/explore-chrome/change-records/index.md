@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-096 · Native selection by heading](entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
 - [CR-20261209-925 · Chrome archives, page identity and same-tab evidence](entries/2026/2026-12/CR-20261209-925-chrome-archive-and-binding.md)
 
 | Date | Change | Status | Record |

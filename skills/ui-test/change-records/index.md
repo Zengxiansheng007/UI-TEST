@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-096 · Native selection by heading](entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
 - [CR-20261209-928 · Bind Chrome dispatch to the approved Packet and plan](entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
 
 - [CR-20261209-591 · Open and continue P1 review from the selected suite](entries/2026/2026-12/CR-20261209-591-p1-review-route.md)

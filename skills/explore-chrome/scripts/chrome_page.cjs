@@ -1,4 +1,6 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
+const {inspectSelections} = require('./native_selection.cjs');
+
 async function documentIdentity(page) {
   return page.evaluate(() => ({url:location.href,timeOrigin:performance.timeOrigin}));
 }
@@ -47,6 +49,10 @@ async function bindChromePage(browser, selected, observeStep) {
   return {
     binding,
     assertCurrent,
+    async selectionCandidates({target,value}) {
+      await assertCurrent();
+      return page.evaluate(inspectSelections,{target,value});
+    },
     async assertTarget({selector,role,name}) {
       await assertCurrent();
       const scoped = page.locator(selector).and(page.getByRole(role,{name,exact:true}));
