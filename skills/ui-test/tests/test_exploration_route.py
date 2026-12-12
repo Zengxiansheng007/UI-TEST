@@ -78,7 +78,7 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
     else:
         assert steps == []
         assert "未执行" in html
-    assert len(list(tmp_path.rglob("report.html"))) == 1
+    assert len(list(tmp_path.glob("report/*/*.html"))) == 1
 
 
 @pytest.mark.parametrize("change", ["action", "risk", "intent", "postcondition", "verify"])

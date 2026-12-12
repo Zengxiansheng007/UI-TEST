@@ -6,6 +6,8 @@ Record changes to scripts-and-validation.
 
 ## Outline
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
@@ -17,3 +19,13 @@ Record changes to scripts-and-validation.
 - [CR-20261209-589](../entries/2026/2026-12/CR-20261209-589-chrome-p1-evidence.md) · Review Chrome P1 evidence.
 
 - [CR-20261207-103](../entries/2026/2026-12/CR-20261207-103-web-exploration.md) · Use the selected P1 handoff and actual step evidence to revise wording, order or references. Keep conflicting expectations and unverified points visible. Record each reply and execute only an approved point.
+
+### CR-20261212-106 - Module reports
+
+- Section changed: scripts-and-validation
+- Before: Consumers assumed a stage-local report.html.
+- After: Check an out-of-run Chrome report against the sealed stage, product boundary and recorded body digest.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

@@ -176,8 +176,16 @@ function closeChromePoint(state, result, root){
   const runDirectory=path.dirname(observations);
   const runRoot=path.join(root,'运行');
   if(!within(runRoot,runDirectory) || path.dirname(runDirectory)!==runRoot ||
-     ['stage_record','step_evidence','report_html'].some(key=>!within(runDirectory,fs.realpathSync(delivery[key]))))
+     ['stage_record','step_evidence'].some(key=>!within(runDirectory,fs.realpathSync(delivery[key]))))
     fail('Expected a sealed Chrome delivery in the review project run');
+  const report=fs.realpathSync(delivery.report_html);
+  if(report!==path.join(runDirectory,'report.html')){
+    const record=read(path.join(runDirectory,'stage.json'));
+    if(record.stage_id!==point.run_id || record.stage_type!==CHROME ||
+       !within(path.join(root,'report'),report) || path.resolve(root,record.report_ref)!==report ||
+       digest(fs.readFileSync(report))!==record.report_owner?.sha256)
+      fail('Report does not match the approved stage');
+  }
   const plan=fs.readFileSync(path.join(runDirectory,'chrome-plan.json'));
   if(digest(plan)!==point.plan_sha256) fail('Chrome delivery does not match the claimed plan');
   const archive=read(observations);

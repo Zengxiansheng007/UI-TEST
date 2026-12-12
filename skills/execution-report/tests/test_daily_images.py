@@ -61,7 +61,8 @@ def test_rebuild_preserves_only_relative_originals_when_source_is_retired(tmp_pa
 def test_daily_reuses_verified_run_images_and_retains_each_state(stage, tmp_path):
     from scripts.ui_test_core.stage_delivery import report_engine
     _, engine = report_engine()
-    target = tmp_path / "运行" / "stage"
+    from scripts.ui_test_core.artifact_layout import ProjectLayout
+    target = ProjectLayout(tmp_path).run_dir(stage, "stage")
     target.mkdir(parents=True)
     source = target / "凭据 #1 %.gif"
     source.write_bytes(PIXELS)
@@ -76,7 +77,7 @@ def test_daily_reuses_verified_run_images_and_retains_each_state(stage, tmp_path
     assert text.count("<figure ") == 6 and text.count('<details class="ordinary-images">') == 1
     index = json.loads(Path(delivery["evidence_index"]).read_bytes())
     for entry in index["images"]:
-        assert (target / unquote(entry["href"])).resolve() == source
+        assert (report.parent / unquote(entry["href"])).resolve() == source
         assert entry["branch_id"] == "B" and entry["attempt_ref"] == "1"
         assert entry["href"] in text and entry["href"].isascii() and "#" not in entry["href"]
     assert not (target / "review-images").exists()

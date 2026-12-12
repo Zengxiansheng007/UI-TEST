@@ -6,6 +6,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 ## Outline
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -53,3 +55,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
 
 - [CR-20261212-097 · C05 review repair](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6) verifies the live child and snapshot document before UID dispatch.
+
+### CR-20261212-106 - Module reports
+
+- Section changed: scripts-and-validation
+- Before: Consumers assumed a stage-local report.html.
+- After: Preserve case attribution, resolve repeat deliveries through the registration, and verify same-stage P1 links.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

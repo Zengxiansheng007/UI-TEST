@@ -337,8 +337,16 @@ function finish(project, reviewId, deliveryFilename) {
     throw new Error('Current P1 evidence must be a project exploration archive');
   }
   const runDirectory = path.dirname(observations);
-  for (const name of ['step_evidence', 'stage_record', 'report_html']) {
+  for (const name of ['step_evidence', 'stage_record']) {
     if (!within(runDirectory, fs.realpathSync(delivery[name]))) throw new Error('Current P1 delivery path is outside its run');
+  }
+  const report = fs.realpathSync(delivery.report_html);
+  if (report !== path.join(runDirectory, 'report.html')) {
+    const record = read(path.join(runDirectory, 'stage.json'));
+    if (record.stage_id !== reviewId || record.stage_type !== CHROME ||
+        !within(path.join(root, 'report'), report) || path.resolve(root, record.report_ref) !== report ||
+        hash(fs.readFileSync(report)) !== record.report_owner?.sha256)
+      throw new Error('Report does not match the approved stage');
   }
   const original = fs.readFileSync(observations);
   const archive = JSON.parse(original);

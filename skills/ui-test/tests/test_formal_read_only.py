@@ -42,7 +42,7 @@ def test_read_row(ui_test_execution_context, expected):
     nodes = json.loads(session_file.read_text())["nodes"]
     report, = (pytester.path / "运行").rglob("execution-summary.json")
     cases = {c["node_id"]: c for c in json.loads(report.read_text(encoding="utf8"))["cases"]}
-    footer = (report.parent/"report.html").read_text("utf8").split('<footer id="agent">', 1)[1]
+    footer = next(pytester.path.glob("report/*/*.html")).read_text("utf8").split('<footer id="agent">', 1)[1]
     assert "来源未知" in footer and "本阶段证据索引" in footer and "执行时入口" in footer
     assert len(footer.split("<h3>")) - 1 == 3
     for node in nodes:

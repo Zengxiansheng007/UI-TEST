@@ -6,6 +6,8 @@ Track scripts-and-validation decisions for exploration.
 
 ## Outline
 
+- [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-097 | scripts-and-validation | fixed | Step-scoped passive observation | applied |
@@ -46,3 +48,13 @@ Track scripts-and-validation decisions for exploration.
 - [CR-20261127-075](../entries/2026/2026-11/CR-20261127-075-unknown-write.md) Explicit unknown captures respect scope and waiting cases have zero attempts.
 
 - [CR-20261127-077](../entries/2026/2026-11/CR-20261127-077-archive-index.md)
+
+### CR-20261212-106 - Module reports
+
+- Section changed: scripts-and-validation
+- Before: Consumers assumed a stage-local report.html.
+- After: Pass confirmed case attribution to the report owner. Require product selection for new automatic publication.
+- Why: UI-TEST #106 requires module lookup from each actual stage.
+- Impact: One stage retains a single canonical daily HTML and machine-readable evidence.
+- Validation: See the linked record and #106 local receipts.
+- Detail record: [Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)

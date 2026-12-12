@@ -15,7 +15,7 @@ def atomic_text(path, value):
     with NamedTemporaryFile(dir=path.parent, prefix=".stage-", delete=False) as stream:
         temporary = Path(stream.name)
     try:
-        temporary.write_text(value, encoding="utf8")
+        temporary.write_bytes(value.encode("utf8"))
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -164,13 +164,13 @@ def render_step(step, anchor, entries, winners):
 
 
 def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None,
-                      images=None):
+                      images=None, stage_folder=None):
     if images is None and folder is None and any(step_images(step) for case in cases for step in case["steps"]):
         raise ValueError("E_STAGE_IMAGE_FOLDER_REQUIRED")
     if images is None and folder is not None:
         images = DailyImages(folder, original_folder or source_root or folder, folder)
     from .stage_footer import agent_footer
-    footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder)
+    footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder, stage_folder)
     title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
              "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage]
     contents, sections, diagnostics = [], [], []
@@ -186,7 +186,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
-        attempt = escaped(case.get("attempt_ref", ""))
+        attempt = "" if case["status"] in {"not-executed", "not_executed"} else escaped(case.get("attempt_ref", ""))
         attempt_label = f" · 尝试 {attempt}" if attempt else ""
         node_label = " · " + escaped(case["node_id"]) if case.get("node_id") else ""
         contents.append(f'<li><a href="#{anchor}">{label}{node_label}{attempt_label}</a>'
@@ -202,7 +202,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         evidence = escaped(json.dumps(without_inline_pixels(case.get("evidence_index", {})), indent=2, ensure_ascii=False))
         diagnostics.append(f'<h3>{label}{attempt_label}</h3>{replay_link}<ul>{"".join(image_index)}</ul><pre>{evidence}</pre>')
     count = len({(case.get("case_id") or case["node_id"], case.get("branch_id")) for case in cases})
-    count_label = f"{count} 条用例" + (f" · {len(cases)} 次尝试" if count != len(cases) else "")
+    attempts = sum(c["status"] not in {"not-executed", "not_executed"} or bool(c.get("run_result")) for c in cases)
+    count_label = f"{count} 条用例" + (f" · {attempts} 次尝试" if attempts != count else "")
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     return install_image_viewer(
         f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
@@ -214,18 +215,31 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         f'</details>{footer}</main></body></html>')
 
 
-def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None):
+def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None):
     """Call only after the stage adapter has checked source identity and finalized evidence."""
     from .generate_report import scan_sensitive
 
     if scan_sensitive([run_id, cases]):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     output = Path(output_dir).resolve()
-    images = DailyImages(output, original_folder or source_root or output, output)
-    html_document = render_stage_html(stage, run_id, cases, folder=output, origin=origin,
+    owner = None
+    report = output / "report.html"
+    if output.parent.name == "运行" and not source_root:
+        from .module_report import publication
+        report, owner = publication(output, stage, run_id, cases, started_at)
+        source_root, original_folder = output.parent.parent, output
+    images = DailyImages(report.parent, original_folder or source_root or output, output)
+    html_document = render_stage_html(stage, run_id, cases, folder=report.parent, origin=origin, stage_folder=output,
                                       source_root=source_root, images=images, original_folder=original_folder)
     local_io_path(output).mkdir(parents=True, exist_ok=True)
-    report = output / "report.html"
+    if owner:
+        import hashlib
+        from .module_report import owner_label
+        html_document = html_document.replace("</header><nav", owner_label(owner) + "</header><nav", 1)
+        owner["sha256"] = hashlib.sha256(html_document.encode("utf8")).hexdigest()
+    report.parent.mkdir(parents=True, exist_ok=True)
+    if owner and report.is_file() and not (output / "stage.json").exists() and report.read_text("utf8") != html_document:
+        raise ValueError("E_STAGE_REPORT_COLLISION")
     summary = output / "execution-summary.json"
     index = output / "evidence-index.json"
     identities = [{key: case[key] for key in ("case_id", "branch_id", "node_id", "session_id", "run_id", "attempt_ref",
@@ -236,4 +250,4 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             payload["images"] = images.entries
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
-    return dict(report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))
+    return dict(**({"report_owner": owner} if owner else {}), report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))

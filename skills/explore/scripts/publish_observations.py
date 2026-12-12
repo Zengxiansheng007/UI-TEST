@@ -27,7 +27,7 @@ scan_sensitive = owner.scan_sensitive
 def deliver(batch, output, *, archived=False):
     if batch.get("stage") != "midscene":
         raise ValueError("E_EXPLORATION_BATCH_IDENTITY")
-    return owner.deliver_observations(suite, batch, output, archived=archived)
+    return owner.deliver_observations(suite, batch, output, archived=archived, require_product=not archived)
 
 
 if __name__ == "__main__":

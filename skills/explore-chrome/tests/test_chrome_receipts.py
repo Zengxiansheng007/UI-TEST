@@ -123,7 +123,7 @@ def test_chrome_cli_publishes_one_batch_report_with_the_two_attempts(tmp_path):
     result = subprocess.run(command + ["publish", str(receipt_file)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     delivery = json.loads(result.stdout)
-    assert list(tmp_path.rglob("report.html")) == [Path(delivery["report_html"])]
+    assert list(tmp_path.glob("report/*/*.html")) == [Path(delivery["report_html"])]
     html = Path(delivery["report_html"]).read_text(encoding="utf8")
     evidence = json.loads(Path(delivery["step_evidence"]).read_bytes())
     assert {"CASE-1", "CASE-2"} == {row["case_id"] for row in evidence["steps"]}
@@ -175,7 +175,7 @@ def test_negative_coordinate_receipt_seals_originals_and_keeps_the_suffix_unexec
     from ui_test_core.suite import selected_suite
     suite = selected_suite(main)
     publisher["publish_image_receipts"](output, batch, archived=False)
-    report = suite.load_package("execution-report").deliver_observations(suite, batch, output)
+    report = suite.load_package("execution-report").deliver_observations(suite, batch, output, require_product=False)
     html = Path(report["report_html"]).read_text(encoding="utf8")
     assert "CSS (0.5, 0.5) · 原图像素 (0.5, 0.5)" in html
     if status == "failed":
