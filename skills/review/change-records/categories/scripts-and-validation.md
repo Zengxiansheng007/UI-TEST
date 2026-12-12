@@ -16,12 +16,23 @@ Record changes to scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | scripts-and-validation | changed | 按原件摘要、批次与已展示成员重算，并对照四例和拆例受控样本。 | validated |
 | 2026-12-13 | CR-20261213-409 | scripts-and-validation | changed | 按原件、发生标识和来源分组，保留每次提示及相关渠道的原始指针。 | applied |
 | 2026-12-12 | CR-20261212-102 | 含未启动例的失败复核 | fixed | 复核沿用证据核查，不能以无依据的受阻行代替实际尝试。 | applied |
 
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-411 - 按组答复并保留改判历史
+
+- Section changed: scripts-and-validation
+- Before: 仅可读取额外异常的初判。
+- After: 按原件摘要、批次与已展示成员重算，并对照四例和拆例受控样本。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 显式批次、展示范围、所选成员及版本共同绑定答复，重读不重复计数。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
 
 ### CR-20261213-409 - 按批次复核 Chrome 待确认异常
 

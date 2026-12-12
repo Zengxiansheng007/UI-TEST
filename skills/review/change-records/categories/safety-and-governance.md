@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | safety-and-governance | changed | 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。 | validated |
 | 2026-12-13 | CR-20261213-409 | safety-and-governance | changed | 只读核对已登记报告、项目内原件和尝试身份。来源未知单列，身份冲突停下。 | applied |
 
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
@@ -19,6 +20,16 @@ Record changes to safety-and-governance.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-411 - 按组答复并保留改判历史
+
+- Section changed: safety-and-governance
+- Before: 仅可读取额外异常的初判。
+- After: 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 显式批次、展示范围、所选成员及版本共同绑定答复，重读不重复计数。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
 
 ### CR-20261213-409 - 按批次复核 Chrome 待确认异常
 

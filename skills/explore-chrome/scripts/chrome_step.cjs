@@ -71,17 +71,36 @@ async function runChromeStep(options) {
 
 async function execute(options,context) {
   const {step,call}=options;
-  let monitor,row,endSignals;
+  let monitor,row,dialogs,endSignals,stopped=false,sequence=0;
+  const state={get stopped(){return stopped;}};
+  const check=async promise=>{
+    if(!dialogs || dialogs.record) return promise;
+    return Promise.race([promise,dialogs.interrupted.then(()=>{stopped=true;throw Error('E_CHROME_DIALOG');})]);
+  };
   // One observation covers the parent step, including a compound fill and click.
   async function startFeedback(bound) {
+    dialogs ??= await bound.watchDialogs?.(step);
     monitor ??= await bound.watchFeedback?.(step);
   }
   async function dispatch(bound,tool,args,armed) {
     if (!step.write_guard) await startFeedback(bound);
     await monitor?.mark(tool);
+    // A query's second browser operation follows its independent field check.
+    dialogs?.mark(tool,step.target.strategy==='query' && tool==='click' ? 3 : ++sequence);
     endSignals ??= bound.beginSignals?.(step);
     armed?.markDispatched?.();
-    return call(tool,args);
+    let answer;
+    try { answer=await call(tool,args); }
+    catch (error) {
+      if (!dialogs?.record) throw error;
+      stopped=true;
+      return {error:true};
+    }
+    if(dialogs && !await dialogs.check(answer,call,options.tools,context?.authorized)) {
+      stopped=true;
+      return {...answer,error:true};
+    }
+    return answer;
   }
   const observedCall=async(tool,args)=>{
     if (tool!=='take_screenshot') return call(tool,args);
@@ -91,15 +110,25 @@ async function execute(options,context) {
     return result;
   };
   try {
-    row=await perform({...options,call:observedCall,dispatch,startFeedback},context);
+    row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
+    if (dialogs?.record) row.native_dialog=dialogs.record;
+    if (stopped) {
+      const event=dialogs?.record;
+      const unknown=!!step.verify.write || !event?.trigger?.receipt || !event.matched || event.handler!==null;
+      row.status=unknown?'unknown':'blocked';
+      row.reason=unknown?'原生弹框控制权或操作结果未核实，可能已产生效果，禁止重提':
+        step.native_dialog.choice==='observe'?'原生弹框未获准处理，保留现场，禁止重提':'无法核实 MCP 处理能力或控制权，保留原生弹框，禁止重提';
+      row.image_missing_reason=event && !event.closed_at?'原生弹框阻塞页面，未取网页原图':'未取得可证明原生弹框的原图';
+    }
     return row;
   } finally {
+    await dialogs?.close();
     if (endSignals) {
       const technical=endSignals();
       if (row) row.technical=technical;
     }
     if (monitor) {
-      const feedback=await monitor.close();
+      const feedback=stopped ? monitor.interrupt(dialogs.completed) : await monitor.close();
       if (row && (!step.write_guard || row.action_tool)) {
         const read=row.readback;
         const timeout=read && ['visible','control'].some(key=>{
@@ -114,7 +143,7 @@ async function execute(options,context) {
   }
 }
 
-async function perform({bound,step,call,dispatch,startFeedback,tools,output,caseIndex,host,locateViewport},context) {
+async function perform({bound,step,call,dispatch,startFeedback,state,check,tools,output,caseIndex,host,locateViewport},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -158,6 +187,7 @@ async function perform({bound,step,call,dispatch,startFeedback,tools,output,case
   async function stop(status,reason,captureOptions) {
     await armed?.cancel();
     Object.assign(row,{status,reason});
+    if (state.stopped) return row;
     try {
       const evidence = await capture('failure',captureOptions);
       row.image = evidence.image;
@@ -310,6 +340,15 @@ async function perform({bound,step,call,dispatch,startFeedback,tools,output,case
   }
 
   if (step.action !== 'read') {
+    if (step.native_dialog) {
+      if (isCompound(step) || !context || !bound.watchDialogs || step.action!=='click' || step.max_actions!==1)
+        return stop('blocked','缺少已保留的原生弹框计划或观察能力');
+      if (!await context.authorized()) return stop('blocked','原生弹框计划或授权已变化，未派发');
+      try {
+        if (!step.write_guard) row.dialog_claim=await context.reserve(step,action,[step.native_dialog.object]);
+      }
+      catch { return stop('blocked','入口已预留或无法保留本次次数，禁止重提'); }
+    }
     if (linkedWrite) {
       try {
         row.claim=await context.reserve(step,action,row.source.values);
@@ -335,6 +374,7 @@ async function perform({bound,step,call,dispatch,startFeedback,tools,output,case
         remaining:row.claim?1:row.budget_error==='reserved'?0:null};
       if (!authorized) return stop('blocked','原授权已失效，未派发');
       if (!row.claim) return stop('blocked','授权次数已用或无法核实，禁止重提');
+      if (step.native_dialog) row.dialog_claim=row.claim;
       if (row.guard_before.changed.length)
         return stop('blocked',guardReason(row.guard_before)+'已变化或无法核验，未派发');
     }
@@ -348,6 +388,10 @@ async function perform({bound,step,call,dispatch,startFeedback,tools,output,case
         if (write) row.dispatch_count = 0;
         return stop('blocked','宿主确认操作未发生');
       }
+      if (state.stopped) {
+        if (write && !result?.ref) row.dispatch_outcome='unconfirmed';
+        return stop('unknown','原生弹框停点');
+      }
       if (result?.error || !result?.ref) {
         if (!write) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
         row.dispatch_outcome = 'unconfirmed';
@@ -358,7 +402,7 @@ async function perform({bound,step,call,dispatch,startFeedback,tools,output,case
     }
   }
   try {
-    const result = await armed.finish();
+    const result = await check(armed.finish());
     row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : write ? assessWrite(step.verify,result) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :

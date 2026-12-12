@@ -8,6 +8,8 @@ Track safety and governance changes in `explore-chrome`.
 
 - 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
 
+- 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
+
 - 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
 
 - 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
@@ -197,6 +199,16 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: Chrome observation, delivery and review.
 - Validation: T04 controlled write cases, HTML publication and package checks.
 - Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-405 - Native dialogs
+
+- Section changed: safety-and-governance, original Chrome step.
+- Before: Web feedback alone could not prove a native prompt's ownership.
+- After: Bind the native choice to the reserved plan and the triggering receipt.
+- Why: Prevent implicit choices and duplicate submissions.
+- Impact: Browser events, independent verification and publication retain different responsibilities.
+- Validation: Controlled action and publication tests, isolated synthetic Chrome check.
+- Detail record: [CR-20261213-405](../entries/2026/2026-12/CR-20261213-405-native-dialog.md)
 
 ### CR-20261213-407 - Verified writes
 

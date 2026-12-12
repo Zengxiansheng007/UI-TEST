@@ -35,6 +35,10 @@ For missing, ambiguous or conflicting inputs, return the diagnostic and request 
 
 确认模块后执行 `python ui_test_suite.py --suite <ui-test> execution-report --stage-record <原运行目录/stage.json> --start-module 消息管理`。按[归属核验](scripts/module_report.py)检查阶段、摘要、图片及正文，成功后切换原记录、刷新项目目录并为旧链接保留跳转。切换中断可重发同一更正命令。正文或图片冲突先核实原件。历史同名报告、缺件及脚本通过原登记或已配置的历史目录查询，保持原位。显式离线重建和历史诊断输出不增项目登记。
 
+## 核对人工复核
+
+Chrome 探索在原阶段通过 $review 记录答复。复核后从同一日常链接核对原始回读、步骤的原判与当前判断、历次答复、整例结果和有效统计。按 stage.json 的 anomaly_review.revision、summary 与 execution-summary.json 对照。状态未同步时回到原运行复核入口，不把旧快照当成当前结论。已有便携副本保持原时点，不通过改写 observations.json 更新结论。单独离线重建仅使用提交给它的原件。
+
 ## 跨模块批次
 
 在获准清单中逐例核对业务起步模块。按用例和分支提供归属，例如 `{"cases":[{"case_id":"A","branch_id":"main","start_module":"消息管理"},{"case_id":"B","branch_id":"main","start_module":"公告管理"}]}`。先完成的用例和失败顺序均不改变首例归属。首例待归类期间，仍可从其他已确认模块打开报告。

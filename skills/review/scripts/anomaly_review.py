@@ -181,7 +181,7 @@ def _original(source):
     return original, run
 
 
-def review_anomalies(source):
+def original_view(source):
     """Read a single registered report, stage directory, stage.json or observations.json."""
     source, expected = _original(source)
     raw = source.read_bytes()
@@ -199,4 +199,4 @@ def review_anomalies(source):
     groups = _groups(document["run_id"], members)
     return dict(schema_version="ui-test.chrome-anomaly-review.v1", run_id=document["run_id"],
                 source_sha256=digest, groups=groups, group_count=len(groups),
-                occurrence_count=len(members), gaps=gaps)
+                occurrence_count=len(members), gaps=gaps), document

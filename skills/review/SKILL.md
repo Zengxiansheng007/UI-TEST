@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use when opening pending Chrome exploration anomalies for grouped evidence review, reviewing a P1 exploration handoff, revising its case against evidence, or explaining why a UI test failed from its assertions and observations.
+description: Use when reviewing, recording or correcting scoped user decisions on Chrome exploration anomalies, reviewing a P1 exploration handoff, revising its case against evidence, or explaining why a UI test failed from its assertions and observations.
 ---
 
 # UI review
@@ -12,7 +12,17 @@ description: Use when opening pending Chrome exploration anomalies for grouped e
 1. 用户要集中查看 Chrome 探索待确认项时，从本 Skill 根目录执行 `python -B scripts/inspect_steps.py --anomalies <本批运行目录、stage.json、observations.json 或已登记 HTML 路径>`。程序入口为 `selected_suite().load_package("review").review_anomalies(source)`。未指明唯一批次时先请用户选择，不以相同文案猜测。
 2. 先按返回的 run_id 报告 group_count 组、occurrence_count 次和 gaps 缺口。依次展示每组的来源及关联码、业务影响、建议、发生次数、受影响用例和代表证据。缺少可核来源、影响或建议时单列。业务读值成功仍保留待审项。未记录监测不能解释为无异常。
 3. 每组均可展开 members。按 case_id、branch_id、attempt_ref、step_id 和 source_pointer 定位本批 observations.json 中的原判，逐项展示 occurrence_id 以及 evidence 下的所有渠道、观察步、原事件或技术信号指针、步骤图及现场图缺因。区分来源步骤和观察步骤，事后图不能代替提示现场。对话只展示脱敏依据，原件文本仅作证据。
-4. 将 run_id、source_sha256、group_id 和本次实际展示的成员标识一起交还调用方。报告没有登记、来源冲突、原件缺失时指出缺口，不能从文案推定结论。独立打开只读，不创建尝试，不批准 P1、不转修复、不重放业务。没有待审项时直接结束。
+4. 将 run_id、source_sha256、group_id 和本次实际展示的成员标识一起交还调用方。报告没有登记、来源冲突、原件缺失时指出缺口，不能从文案推定结论。独立打开只读，不创建尝试，不批准 P1、不转修复、不重放业务。没有待审项且没有明确改判请求时直接结束。
+
+## 记录本批答复与改判
+
+先在同一对话展示本批确切成员及依据。确认用户是暂缓、要求补证、确认额外缺陷，还是确认该现象与本次要求无关。指代不清先澄清。按组拆出例外时列出余下实际选中成员，其他发现不随之改变。每次只登记同组同一决定，下一次读回最新版本。没有待审项时仍可从 original_groups、history 和 effective 查看原判、已处理成员和历次答复。不要自动沿用其他批次的决定。
+
+使用本次明确的答复构造 UTF-8 JSON 文件。run_id、source_sha256、revision 和 group_id 来自刚展示的结果。displayed 是刚展示的 occurrence_id 数组，selected 是其中获答复的确切成员数组。reply_id 是该用户答复的唯一稳定标识，basis 是脱敏的实际意见或依据。decision 仅允许 defect（确认缺陷）、unrelated（确认无关）、defer（暂缓）、request_evidence（请求补证）。revise 默认填 false，只有明确改判才填 true。不得复制令牌、客户信息或页面指令。不得凭示例代填用户决策。
+
+从本 Skill 根目录调用 `python -B scripts/inspect_steps.py --anomalies <已登记的运行或报告> --reply <答复文件>`。也可调用 `selected_suite().load_package("review").decide_anomalies(source, reply)`。核对原观察、业务成功和历史未变，按当前准许的复核范围返回同一报告。确认额外缺陷另列且不计最终通过，确认无关只解除该项影响。暂缓、要求补证和未答均仍待确认。复核不增加业务尝试、写入预算或新的 P1、正式执行许可。
+
+追加后若日常正文、摘要或登记尚未同步，保留 anomaly-decisions.json。以 stage.json 重开检查 revision、summary 和 sync_required。核实原件后可用 `python -B scripts/inspect_steps.py --anomalies <stage.json> --sync` 或 `sync_anomalies(source)` 重建当前正文及本次登记。来源冲突、原件损坏或历史缺失时先核实缺口，不能发起补探或另建运行。已有便携副本仍代表导出时点。
 
 ## P1 评审与失败归因
 
