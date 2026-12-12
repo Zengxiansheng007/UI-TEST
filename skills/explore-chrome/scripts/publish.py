@@ -13,6 +13,9 @@ from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
 
+feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
+technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
+findings_pass = feedback["findings_pass"]
 STAGE = "explore-chrome"
 TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
 STATUSES = {"passed", "failed", "blocked", "unknown"}
@@ -173,7 +176,8 @@ def valid_write_plan(step):
     return (step["action"] == "click" and type(count) is int and count == 1 and "control" not in verify
             and target.get("strategy") in ("row", "snapshot", "unique") and target.get("role") == "button"
             and level in ("accepted", "rejected", "sent", "delivered", "feedback")
-            and not set(write) - {"level", "allow_receipt_only", "rejected_text"}
+            and not set(write) - {"level", "allow_receipt_only", "rejected_text", "required"}
+            and technical["valid_required"](write)
             and type(alone) is bool and text(identity)
             and response["business"]["key"] == "accepted" and response["business"]["value"] is (level != "rejected")
             and (visible.get("require_change") is True if visible else alone and level in ("accepted", "rejected"))
@@ -232,6 +236,8 @@ def write_evidence(spec, row):
         observed = "rejected"
     elif scoped and level in ("accepted", "rejected"):
         observed = level
+    required = (technical["validate_events"](spec, receipt, result["timing"])
+                if "events" in receipt or "required" in write else {})
     replies = {event["accepted"] for event in receipt.get("events", []) if type(event.get("accepted")) is bool}
     ambiguous = "events" in receipt and receipt.get("matches", 0) > 1
     if (len(replies) > 1 or natural != "unknown" and observed not in ("unknown", natural)
@@ -251,6 +257,12 @@ def write_evidence(spec, row):
             verdict = "passed" if current else "unknown"
         elif level in ("accepted", "rejected") or observed == "rejected":
             verdict = "passed" if level == observed else "failed"
+    if required:
+        expected["required"] = required
+        if "unknown" in required.values():
+            verdict = "unknown"
+        elif verdict == "passed" and "failed" in required.values():
+            verdict = "failed"
     if row.get("dispatch_outcome") == "unconfirmed":
         verdict = "unknown"
     if result.get("write_result") != expected or status != verdict:
@@ -276,6 +288,7 @@ def validate_case(plan):
                                  or not all(text(value) for value in guard.values())):
         raise ValueError("E_CHROME_READ_PLAN")
     ids = set()
+    feedback_sources = set()
     for step in steps:
         if not isinstance(step, dict):
             raise ValueError("E_CHROME_PLAN_STEP")
@@ -284,6 +297,13 @@ def validate_case(plan):
                 not all(text(step.get(k)) for k in ("intent", "expected_result"))):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
+        if "feedback" in step:
+            feedback["validate_spec"](step["feedback"])
+            if "source" in step["feedback"]:
+                source = step["feedback"]["source"]
+                if source in feedback_sources:
+                    raise ValueError("E_CHROME_FEEDBACK")
+                feedback_sources.add(source)
         verify = step.get("verify")
         if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog", "write"} or
                 not all(isinstance(value, dict) for value in verify.values())):
@@ -957,8 +977,13 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                                or item.get("subactions") or item.get("missing_capability")
                                or any(pic.get("capture_id") for pic in item["images"])):
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
-    passed = reached and all(step["status"] == "passed" for step in recorded)
+    feedback["collect_feedback"](planned, rows, recorded, binding, identity)
+    technical["collect_technical"](planned, rows, recorded, binding, identity, feedback["finding"])
+    passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
+    if not reason:
+        reason = next((f["recommendation"] for step in recorded for f in step.get("findings", [])
+                       if f["status"] != "note"), None)
     if before and before == plan.get("stopped_before") and reached and not reason:
         reason = recorded[-1]["decision_reason"]
     if not passed and not text(reason):
@@ -1015,7 +1040,7 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
         progress = "complete" if "complete" in progresses else (
             "interrupted" if "interrupted" in progresses else "not_started")
         success = all(case["attempt_progress"] == "complete" and
-                      all(step["status"] == "passed" for step in case["steps"]) for case in attempts)
+                      all(map(findings_pass, case["steps"])) for case in attempts)
         completed += progress == "complete"
         passed += success
         for case in attempts:

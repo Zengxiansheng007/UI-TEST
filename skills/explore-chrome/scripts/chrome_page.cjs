@@ -1,4 +1,6 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
+const {beginSignals} = require('./technical.cjs');
+const {watchFeedback} = require('./feedback.cjs');
 const {inspectVisual} = require('./visual_target.cjs');
 const {inspectActions} = require('./row_target.cjs');
 const {inspectQuery} = require('./step_actions.cjs');
@@ -84,6 +86,8 @@ async function bindChromePage(browser, selected, observeStep) {
     };
     return {
       binding,frame,forFrame,assertCurrent,
+      beginSignals:step=>beginSignals(page,scope,step.verify),
+      watchFeedback:step=>watchFeedback(scope,binding,document,frame,step),
       async visualTarget(target,point) {
         await assertCurrent();
         return scope.evaluate(inspectVisual,{target,point});

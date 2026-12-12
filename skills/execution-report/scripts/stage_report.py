@@ -101,6 +101,32 @@ def chrome_facts(step):
     """Use sealed case observations only. Raw network records stay in the index."""
     if step.get("operation") == "read":
         yield "操作类型", "只读观察" if recorded_action(step) else "只读，未执行"
+    feedback = step.get("feedback")
+    if feedback:
+        coverage = feedback["coverage"]
+        document = feedback["frame"] or feedback["document"]
+        frame = feedback["frame"]["title"] if feedback["frame"] else "主文档"
+        yield "网页提示观察", (f'页面 {feedback["binding"]["pageId"]} · {frame} · 文档 {document["timeOrigin"]} · '
+                             f'{coverage["started_ms"]} 至 {coverage["ended_ms"]} ms · '
+                             + ("要求无报错" if feedback["expectation"] == "no-error" else "观察额外提示"))
+        yield "结束方式", {"complete": "已收尾", "cancelled": "取消或异常结束", "timeout": "回读超时"}[coverage["termination"]]
+        for action in feedback["actions"]:
+            yield "提示观察期间的动作", f'{action["tool"]} · {action["at_ms"]} ms'
+        changes = {"added": "新增", "removed": "移除", "changed": "变更", "shown": "显示",
+                   "hidden": "隐藏", "unmatched": "不再匹配"}
+        for event in feedback["baseline"] + feedback["events"]:
+            group = feedback["channels"][event["channel"]]["kind"]
+            state = changes[event["change"]] + f' · {event["at_ms"]} ms' if "change" in event else "动作前"
+            yield f'{group} · 节点 {event["node"]}', state + " · " + (event["text"] if event["visible"] else "不可见")
+        if "image_ms" in feedback:
+            yield "取图请求", f'{feedback["image_ms"]} ms · 仅证明取图时画面'
+    for item in step.get("findings", []):
+        label = {"pending": "待确认", "failed": "明确失败", "insufficient": "证据不足", "note": "附注"}
+        parts = [item["impact"], item["recommendation"], item.get("image_missing_reason")]
+        if "duration_ms" in item:
+            parts.append(f'可证实持续 {item["duration_ms"]} ms')
+        parts.append(item["occurrence_id"])
+        yield label[item["status"]], " · ".join(str(x) for x in parts if x)
     if "review_order" in step:
         order = step["review_order"]
         if order:
@@ -274,7 +300,12 @@ def attempt_label_for(case):
     if case.get("attempt_progress") == "interrupted":
         return "执行中断"
     if case.get("attempt_progress") == "complete":
-        return "执行完整，存在失败" if any(step["status"] == "failed" for step in case["steps"]) else "执行完整"
+        states = {f["status"] for step in case["steps"] for f in step.get("findings", [])}
+        if "failed" in states or any(step["status"] == "failed" for step in case["steps"]):
+            return "执行完整，存在失败"
+        if "pending" in states:
+            return "执行完整，存在待确认异常"
+        return "执行完整，证据不足" if "insufficient" in states else "执行完整"
     return status_label(case["status"])
 
 

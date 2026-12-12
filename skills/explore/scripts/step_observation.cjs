@@ -150,7 +150,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       }
     } catch { /* Traffic with no attributable frame or object stays outside this assertion. */ }
   };
-  const inspect = async res => {
+  const inspect = async (res,event) => {
     const http_status = res.status();
     try {
       if (!write && !res.ok()) return {status:'failed',http_status,reason:'接口返回非成功 HTTP 状态'};
@@ -161,16 +161,21 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
         const field = spec.object.key;
         if (!body || !Object.hasOwn(body,field) || !scalar(body[field]))
           return {...insufficient('响应缺少对象标识'),http_status};
-        identity.response_object = body[field];
+        identity.response_object = body[field] === spec.object.value ? body[field] : null;
         if (body[field] !== spec.object.value)
           return {...insufficient('响应对象与本步不符'),http_status,...identity};
       }
       if (!body || !Object.hasOwn(body,key) || !scalar(body[key])) return {...insufficient('缺少可核验的业务字段'),...identity};
       const actual = body[key];
       if (write && typeof actual !== 'boolean')
-        return {...insufficient('受理字段不是布尔值'),http_status,field:key,expected:value,actual,...identity};
+        return {...insufficient('受理字段不是布尔值'),http_status,field:key,expected:value,actual:typeof actual==='string' && !['true','false'].includes(actual)?null:actual,...identity};
       if (write && !res.ok() && actual !== false)
         return {...insufficient('HTTP 状态不能证明业务成功'),http_status,...identity};
+      if (write?.required && !expired()) {
+        event.required = Object.fromEntries(write.required
+          .filter(name=>Object.hasOwn(body,name) && typeof body[name]==='boolean')
+          .map(name=>[name,body[name]]));
+      }
       return {status:actual === value ? 'passed':'failed',http_status,field:key,expected:value,actual,...identity,
         reason:actual === value ? '接口业务结果符合预期':'接口业务结果不符'};
     } catch { return insufficient('响应业务字段不可读'); }
@@ -186,7 +191,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
     event.http_status = res.status();
     responses++;
     if (responses !== 1 && !write) return;
-    const observed = await inspect(res);
+    const observed = await inspect(res,event);
     if (!expired()) {
       if (write && ['passed','failed'].includes(observed.status)) event.accepted = observed.actual;
       if (responses === 1) result = observed;

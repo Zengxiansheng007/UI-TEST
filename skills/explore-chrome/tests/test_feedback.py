@@ -1,0 +1,115 @@
+"""A controlled, network-free run through the Chrome publisher and the daily report."""
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import subprocess
+
+import pytest
+
+
+HERE = Path(__file__).parent
+chrome = runpy.run_path(str(HERE.parent / "scripts/publish.py"))
+
+
+def sample(variant="observe"):
+    pair = json.loads(subprocess.check_output(["node", str(HERE / "feedback.test.cjs"), variant], timeout=20))
+    plan = dict(run_id="feedback", approval_ref="test", target_url=pair["binding"]["url"],
+                case_id="C", branch_id="A", attempt_ref="one", steps=[pair["step"]])
+    receipt = dict(run_id="feedback", binding=pair["binding"], steps=[pair["row"]],
+                   plan_sha256="approved", started_at="2026-12-12T12:10:01+08:00",
+                   ended_at="2026-12-12T12:12:01+08:00")
+    return plan, receipt
+
+
+@pytest.mark.parametrize("variant,status,label", [("observe", "pending", "待确认"), ("strict", "failed", "明确失败")])
+def test_flash_is_separate_from_business_and_survives_reissue(tmp_path, monkeypatch, variant, status, label):
+    main = HERE.parents[1] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    plan, receipt = sample(variant)
+    source = tmp_path / "plan.json"
+    source.write_bytes(json.dumps(plan).encode())
+    receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    proof = tmp_path / "receipt.json"
+    proof.write_bytes(json.dumps(receipt).encode())
+    delivery = chrome["seal"](suite, tmp_path, proof)
+    batch = json.loads(Path(delivery["observations"]).read_bytes())
+    assert batch["summary"] == {"completed": 1, "passed": 0}
+    case, = batch["cases"]
+    assert case["status"] == "blocked"
+    step, = case["steps"]
+    assert step["status"] == "passed"
+    finding, = step["findings"]
+    assert finding["status"] == status and finding["duration_ms"] >= 0
+    assert finding["source_step_id"] == "check" and finding["image_missing_reason"]
+    html = Path(delivery["report_html"]).read_text(encoding="utf8")
+    for line in ("T-02 completed", "flash", "移除", label, "执行完整 1 · 最终通过 0", finding["occurrence_id"]):
+        assert line in html
+    assert "private hidden" not in html
+    assert chrome["seal"](suite, tmp_path, proof)["report_html"] == delivery["report_html"]
+
+
+def test_only_verified_prior_action_can_explain_a_late_signal(tmp_path):
+    import copy
+    plan, receipt = sample("strict")
+    current, row = plan["steps"][0], receipt["steps"][0]
+    current["feedback"]["source"] = "current"
+    earlier, prior = copy.deepcopy((current, row))
+    earlier["step_id"] = prior["step_id"] = prior["feedback"]["step_id"] = "earlier"
+    earlier["feedback"]["source"] = "origin"
+    prior["action_receipt_ref"] = "first"
+    prior["feedback"]["events"] = []
+    plan["steps"].insert(0, earlier)
+    receipt["steps"].insert(0, prior)
+    late = row["feedback"]
+    for item in [late["coverage"], *late["events"], *late["actions"]]:
+        for key in [k for k in item if k.endswith("_ms")]:
+            item[key] += 1000
+    batch = chrome["build_batch"](tmp_path, plan, "approved", receipt)
+    original, next_step = batch["cases"][0]["steps"]
+    assert not next_step.get("findings")
+    late_item, = original["findings"]
+    assert late_item["source_step_id"] == "earlier" and late_item["observed_step_id"] == "check"
+    assert late_item["status"] == "pending"  # Never repair or change an expired assertion.
+    assert original["status"] == next_step["status"] == "passed"
+
+
+def test_publish_checks_trigger_scope_and_order_and_never_trusts_verdict(tmp_path):
+    import copy
+    plan, receipt = sample("strict")
+
+    def change(mutate):
+        altered = copy.deepcopy(receipt)
+        mutate(altered["steps"][0])
+        with pytest.raises(ValueError, match="E_CHROME_FEEDBACK"):
+            chrome["build_batch"](tmp_path, plan, "approved", altered)
+    change(lambda row: row.pop("feedback"))
+    change(lambda row: row.update(findings=[]))
+    change(lambda row: row["feedback"]["binding"].update(pageId=1))
+    change(lambda row: row["feedback"]["document"].update(timeOrigin=111))
+    change(lambda row: row["feedback"]["channels"][0].update(severity="info"))
+    change(lambda row: row["feedback"]["events"][0].update(at_ms=-1))
+    change(lambda row: row["feedback"]["events"][0].update(change="added"))
+    change(lambda row: row["feedback"]["events"].reverse())
+    change(lambda row: row["feedback"]["baseline"][1].update(text="hidden"))
+    change(lambda row: row["feedback"]["actions"].clear())
+    change(lambda row: row["feedback"]["actions"][0].update(tool="fill"))
+    change(lambda row: row["feedback"]["coverage"].update(ended_ms=None))
+    plan["steps"][0]["feedback"]["expectation"] = "pass"
+    with pytest.raises(ValueError, match="E_CHROME_FEEDBACK"):
+        chrome["validate_case"](plan)
+
+
+@pytest.mark.parametrize("variant,expected", [("observe", "note"), ("strict", "insufficient")])
+def test_unavailable_monitor_has_its_own_verdict(tmp_path, variant, expected):
+    plan, receipt = sample(variant)
+    feedback = receipt["steps"][0]["feedback"]
+    feedback.update(events=[], baseline=[], actions=[], coverage=dict(started_ms=None, ended_ms=None, gap="unavailable", termination="complete"))
+    batch = chrome["build_batch"](tmp_path, plan, "approved", receipt)
+    case, = batch["cases"]
+    assert case["final_passed"] == (expected == "note")
+    finding, = case["steps"][0]["findings"]
+    assert finding["status"] == expected and "unavailable" in finding["impact"]

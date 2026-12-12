@@ -6,6 +6,8 @@ Record changes to downstream-and-handoff.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-102 | 未启动例与核对后零派发 | fixed | 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。 | applied |
@@ -36,6 +38,16 @@ Record changes to downstream-and-handoff.
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: downstream-and-handoff
+- Before: The final page state alone could mask an earlier visible error.
+- After: Observe transient web feedback and classify independently of the business status.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
 
 ### CR-20261212-102 - 未启动例与核对后零派发
 
