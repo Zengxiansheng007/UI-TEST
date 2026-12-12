@@ -58,4 +58,10 @@ Only local synthetic inputs. No tool installation, fallback actor, hidden DOM ex
 
 Actual official click_at success remains unverified on a host without that tool. The inspector and MCP dispatch are separate calls. After a possible dispatch only reconcile. Host promotion is separate.
 
+## Nested region review repair after aef5d0c
+
+An image alt attribute can name the parent button in the accessibility tree. The initial snapshot reader could skip that button and choose an anonymous child-region button instead. The bound document inspector already used the nearest region. Align the snapshot reader with that ownership rule and reject an unexpected named button in the selected region.
+
+The controlled regression at the public step entry reproduced a Drafts UID being used in Inbox. Check both zero dispatch for conflicting names and a single direct Inbox UID after exiting Drafts. The local Chrome owner verifies browser behavior separately.
+
 Refs: UI-TEST #94 C02, C09 and C16.

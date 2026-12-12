@@ -42,6 +42,26 @@ test('the scoped unnamed icon takes the current snapshot UID after visual confir
   assert.deepEqual(row.visual_evidence.host.tools,['take_screenshot','take_snapshot','click']);
 });
 
+test('only the closest business region owns a button in a nested snapshot',async t=>{
+  const nested='  uid=1_3 region "Drafts"\n    uid=1_4 generic\n      uid=1_5 button';
+  const parent='uid=1_1 region "Inbox"\n';
+  // A child image's alt text can name the Inbox button in the snapshot.
+  const named=parent+'  uid=1_2 button "Refresh"\n    uid=1_6 image "Refresh"\n'+nested;
+  const blocked=await exercise(t,{snap:named});
+  assert.deepEqual(blocked.actions,[]);
+  assert.equal(blocked.row.status,'blocked');
+  assert.match(blocked.row.reason,/快照/);
+  for (const child of [nested,nested.replace(' "Drafts"','')]) {
+    const missing=await exercise(t,{snap:parent+child});
+    assert.deepEqual(missing.actions,[]);
+    assert.equal(missing.row.status,'blocked');
+  }
+  const direct=await exercise(t,{snap:parent+nested+'\n  uid=1_7 generic\n    uid=1_8 button'});
+  assert.equal(direct.row.status,'passed');
+  assert.deepEqual(direct.actions,[{tool:'click',args:{pageId:5,uid:'1_8'}}]);
+  assert.doesNotMatch(direct.row.locator.snapshot_excerpt,/Drafts|1_5/);
+});
+
 const viewport={...icon,target:{...icon.target,strategy:'viewport'},allow_click_at:true};
 
 test('unresolved object, missing permission, missing original, missing tool and stale viewport all stop independently',async t=>{

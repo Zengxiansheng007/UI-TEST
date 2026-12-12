@@ -27,21 +27,27 @@ function inspectVisual({target,point}) {
 }
 
 function iconUID(lines,scope) {
-  let region,regions=0;
-  const buttons=[];
+  // A named parent may contain other regions. Keep only the nearest owner,
+  // including unnamed regions that must also end the parent's scope.
+  const regions=[], buttons=[];
+  let matches=0;
   for (const line of lines) {
     const match = /^(\s*)uid=(\S+) (\S+)(?:\s+(.*))?$/.exec(line);
     if (!match) continue;
     const [,indent,uid,role,info='']=match;
-    if (region && indent.length <= region.depth) region=undefined;
-    if (role === 'region' && (info === JSON.stringify(scope) || info.startsWith(JSON.stringify(scope)+' '))) {
-      region={depth:indent.length,line:line.trim()};
-      regions++;
-    } else if (region && role === 'button' && !info.includes('disabled') && !/^"[^"]/.test(info)) {
-      buttons.push({uid,snapshot_excerpt:region.line+'\n'+line.trim()});
+    while (regions.at(-1)?.depth >= indent.length) regions.pop();
+    if (role === 'region') {
+      const selected = info === JSON.stringify(scope) || info.startsWith(JSON.stringify(scope)+' ');
+      if (selected) matches++;
+      regions.push({depth:indent.length,line:line.trim(),selected});
+    } else if (role === 'button' && regions.at(-1)?.selected) {
+      // A named button (including an image's accessible name) cannot be
+      // substituted with an anonymous button from the same snapshot.
+      if (info.includes('disabled') || /^"[^"]/.test(info)) return null;
+      buttons.push({uid,snapshot_excerpt:regions.at(-1).line+'\n'+line.trim()});
     }
   }
-  return regions === 1 && buttons.length === 1 ? buttons[0] : null;
+  return matches === 1 && buttons.length === 1 ? buttons[0] : null;
 }
 
 async function resolveVisual({bound,step,call,capabilities,capture,locateViewport,evidence,lines,arm}) {

@@ -87,5 +87,5 @@ Track references and assets changes in `explore-chrome`.
 - After: Check the approved region and single target, then use its UID or the separately authorized canvas route.
 - Why: UI-TEST #99, C02, C09 and C16.
 - Impact: Record host capabilities, original image, before and after observations, or the stop reason.
-- Validation: Controlled package checks and separate local Chrome trial by the integration owner.
+- Validation: Controlled package checks include the nested-region review repair. The integration owner records the local Chrome trial separately.
 - Detail record: [CR-20261212-099](../entries/2026/2026-12/CR-20261212-099-visual-target.md)

@@ -2,7 +2,7 @@
 
 ## Latest Changes
 
-- [CR-20261212-099 · Distinguish scoped icons and canvas targets](entries/2026/2026-12/CR-20261212-099-visual-target.md)
+- [CR-20261212-099 · Distinguish scoped icons and canvas targets, including nested regions](entries/2026/2026-12/CR-20261212-099-visual-target.md)
 
 - [CR-20261212-098 · Bind a button to the current business row](entries/2026/2026-12/CR-20261212-098-row-action.md)
 
