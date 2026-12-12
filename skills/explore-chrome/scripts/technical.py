@@ -1,4 +1,4 @@
-"""Project signed-plan write requirements and bounded technical facts into findings."""
+"""Project approved write requirements and bounded technical facts into findings."""
 import math
 
 
@@ -64,7 +64,9 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
     """Preserve each channel and occurrence, without changing the business verdict."""
     for approved, row, step in zip(planned, rows, recorded):
         data = row.get("technical")
-        if not data:
+        receipt = step.get("interface_result") or {}
+        if "technical" not in row:
+            require("events" not in receipt)
             continue
         require(isinstance(data, dict) and set(data) == {"signals", "coverage", "elapsed_ms"}
                 and isinstance(data["signals"], list) and elapsed(data["elapsed_ms"]) and binding)
@@ -94,15 +96,20 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
             else:
                 require("http_status" not in signal)
             related = signal["linked"] or "pageerror" in channels
+            strict = approved.get("feedback", {}).get("expectation") == "no-error"
+            required_failure = strict and signal["linked"] and ("pageerror" in channels or "error" in channels)
             source = "页面脚本" if "pageerror" in channels else (
                 "未归属网络" if channels[0] in ("http", "failed", "cancelled") else "控制台")
-            add("pending" if related else "note", source,
-                "本步对象或脚本出现异常，影响待核" if related else "未见本步业务关联线索",
+            add("failed" if required_failure else "pending" if related else "note", source,
+                "违反无报错预期" if required_failure else "本步对象或脚本出现异常，影响待核" if related else "未见本步业务关联线索",
                 "核对组件影响" if related else "保留附注", signal_index=index, channels=channels)
         for capability, state in coverage.items():
             if state == "unavailable":
                 add("note", capability, "辅助监测不可用", "保留覆盖缺口")
-        receipt = step.get("interface_result", {})
+        if "write_result" in step:
+            require("events" in receipt)
+        if coverage["network"] != "unavailable":
+            require((coverage["network"] == "object") == ("response" in approved["verify"]))
         for index, event in enumerate(receipt.get("events", [])):
             transport = event["transport"]
             if transport in ("failed", "cancelled") or event.get("http_status", 0) >= 400:

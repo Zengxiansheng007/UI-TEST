@@ -46,3 +46,23 @@ def test_cannot_rewrite_technical_evidence(tmp_path):
     event['unauthorized'] = 'extra body'
     with pytest.raises(ValueError,match='E_CHROME'):
         publisher['build_case'](tmp_path,plan,receipt,'technical',require_origin=True)
+
+def test_html_does_not_conceal_conflicting_replies(tmp_path, monkeypatch):
+    import hashlib
+    main = Path(__file__).resolve().parents[2] / 'ui-test'
+    monkeypatch.syspath_prepend(str(main / 'scripts'))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    plan, receipt = case('conflict')
+    source = tmp_path / 'plan.json'
+    source.write_bytes(json.dumps(plan).encode())
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    publisher['prepare'](suite, tmp_path, source, digest)
+    receipt.update(run_id=plan['run_id'], plan_sha256=digest, started_at='2026-12-12T10:00:00+00:00',
+                   ended_at='2026-12-12T10:00:01+00:00')
+    file = tmp_path / 'receipt.json'
+    file.write_bytes(json.dumps(receipt).encode())
+    html = Path(publisher['seal'](suite, tmp_path, file)['report_html']).read_text(encoding='utf8')
+    assert '自然请求 1' in html and '自然请求 2' in html
+    assert '受理为真' in html and '受理为假' in html and 'HTTP 200' in html
+    assert '禁止重提' in html
