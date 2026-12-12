@@ -66,7 +66,41 @@ async function runChromeStep(options) {
   return execute(options);
 }
 
-async function execute({bound,step,call,tools,output,caseIndex,host,locateViewport},context) {
+async function execute(options,context) {
+  const {step,call}=options;
+  let monitor,row;
+  // One observation covers the parent step, including a compound fill and click.
+  async function dispatch(bound,tool,args,armed) {
+    monitor ??= await bound.watchFeedback?.(step);
+    await monitor?.mark(tool);
+    armed?.markDispatched?.();
+    return call(tool,args);
+  }
+  const observedCall=async(tool,args)=>{
+    if (tool==='take_screenshot') await monitor?.mark(tool);
+    return call(tool,args);
+  };
+  try {
+    row=await perform({...options,call:observedCall,dispatch},context);
+    return row;
+  } finally {
+    if (monitor) {
+      const feedback=await monitor.close();
+      if (row) {
+        const read=row.readback;
+        const timeout=read && ['visible','control'].some(key=>{
+          const result=read[key==='visible'?'page_result':'control_result'];
+          return step.verify[key] && result?.status==='failed' &&
+            (result.cause==='timeout' || read.timing?.ui_checked_ms >= (step.verify[key].timeoutMs??3000));
+        });
+        feedback.coverage.termination=!read?'cancelled':timeout?'timeout':'complete';
+        row.feedback=feedback;
+      }
+    }
+  }
+}
+
+async function perform({bound,step,call,dispatch,tools,output,caseIndex,host,locateViewport},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -144,7 +178,8 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
       row.prior_receipt_ref=previous.row.action_receipt_ref;
     }
   } else if (isCompound(step)) {
-    await runActions({step,bound,call,capabilities,context,row,findTarget,lines:text=>scopedLines(text)});
+    const compoundCall=(tool,args)=>['fill','click'].includes(tool)?dispatch(bound,tool,args):call(tool,args);
+    await runActions({step,bound,call:compoundCall,capabilities,context,row,findTarget,lines:text=>scopedLines(text)});
     if (row.status!=='passed') return stop(row.status,row.reason);
     return complete();
   }
@@ -227,9 +262,10 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
       const scoped = !bound.frame && capabilities.get('take_snapshot').inputSchema?.properties?.selector;
       if (step.action === 'read') {
         armed = await bound.begin(step.verify,{allowNavigation:false});
-        armed.markDispatched?.();
       }
-      const snapshot = await call('take_snapshot',{pageId,...(scoped && {selector:step.target.selector})});
+      const snapshotArgs={pageId,...(scoped && {selector:step.target.selector})};
+      const snapshot = step.action==='read' ? await dispatch(bound,'take_snapshot',snapshotArgs,armed) :
+        await call('take_snapshot',snapshotArgs);
       if (snapshot?.error || !snapshot?.ref || typeof snapshot.text !== 'string') {
         return stop('blocked','当前控件快照不可用');
       }
@@ -266,8 +302,7 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
     row.action_tool = action;
     try {
       if (write) row.dispatch_count = 1;
-      armed.markDispatched?.();
-      const result = await call(action,args);
+      const result = await dispatch(bound,action,args,armed);
       if (result?.ref) row.action_receipt_ref = result.ref;
       if (result?.outcome === 'not-dispatched' && result.ref) {
         row.dispatch_outcome = 'not-dispatched';

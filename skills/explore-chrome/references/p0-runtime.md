@@ -83,6 +83,18 @@ In a batch, pass the case's one-based `caseIndex` to give original screenshots d
 
 Publish the returned rows using the same reserved plan. Scoped snapshot rows carry the selector and snapshot receipt in `locator`. A viewport row carries original-image and CSS coordinates, the original screenshot receipt, the before-state observation and the `click_at` receipt. The stage report lists independently observed assertion statuses and links to the originals.
 
+## Web feedback
+
+Use the existing Chrome step or ordered case adapter. Pass the original step unchanged to both execution and publication. The adapter observes visible notices in the bound document, including notices outside a form. Default selectors cover common toast, message, notification, alert, status and dialog elements. Their severity is unknown. Select approved, non-sensitive containers only. For custom surfaces supply `feedback` beside `verify` on every applicable original step, including reads. Set `expectation` to `no-error` for an explicit no-error requirement, otherwise `observe`.
+
+```json
+{"feedback":{"expectation":"no-error","source":"LOOKUP-02","channels":[{"kind":"toast","selector":".lookup-error","severity":"error"},{"kind":"notification","selector":"[role=status]","severity":"info"}]}}
+```
+
+Custom channels replace defaults. Use distinct CSS selectors in priority order with kind `toast`, `message`, `notification` or `modal`. Use `error` or `info` only when the component's business meaning is established. Use `unknown` for mixed notices. Do not infer severity from red pixels or matching text. An independently verified final value on the very same status node is an annotation. Keep earlier unexpected values and other nodes as separate observations. The optional `source` binds a unique business action identifier in the attempt to a matching DOM `data-action-id`. Omit it when unavailable. A later observation can cite a prior verified source on the same document and frame. Never repair an expired assertion or retry a write.
+
+Keep the original completion signal and time limits. Return the adapter's `feedback` receipt unedited. Times in milliseconds are relative to the observed document's time origin. Check its scope, baseline, changes, coverage and image request against the original step and tool receipt. A missing end leaves duration unknown. The observer covers matching DOM transitions, not arbitrary pixels, native prompts or inaccessible documents. A gap in auxiliary monitoring is an annotation. A gap for a required no-error check leaves evidence insufficient. The publisher derives `findings` separately from the business status. Retain their occurrence IDs when returning pending issues. Reissue only from the same original.
+
 ## Guarded read-only case
 
 When the task requires checking the same object through a sequence of display reads, include a case-level `read_guard` with an approved unique visible `selector` and exact `text` for that object. Use a selector scoped to the authorized, non-sensitive object identifier. A rejected candidate may be retained in the receipt. Use only snapshot targets, `action: "read"` and `verify.visible` for this contract. The target identifies the control, and the scoped visible selector independently identifies the value. Mark a step `display_only: true` only when its text mismatch cannot invalidate later reads. Other mismatches stop the sequence. Do not add this designation to a receipt or revise the plan after seeing a result.

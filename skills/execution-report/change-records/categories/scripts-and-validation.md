@@ -6,6 +6,8 @@ Track report reader behavior and its executable verification.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 - [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
 
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
@@ -28,6 +30,16 @@ Track report reader behavior and its executable verification.
 The selected report owner reads recorded observations or V5 sessions independently.
 
 ## Detailed Records
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: scripts-and-validation
+- Before: The final page state alone could mask an earlier visible error.
+- After: Show the original Chrome feedback window, status and each occurrence in the daily report.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
 
 ### CR-20261212-102 - 阶段交付区分计划与尝试
 

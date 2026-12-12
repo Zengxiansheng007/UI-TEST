@@ -1,0 +1,105 @@
+'use strict';
+// Controlled DOM and MCP boundaries only. No browser or network.
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const {bindChromePage}=require('../scripts/chrome_page.cjs');
+const {runChromeStep}=require('../scripts/chrome_step.cjs');
+const {observeStep}=require('../../explore/scripts/step_observation.cjs');
+
+async function sample(variant='observe'){
+  const selected={pageId:7,timeOrigin:123,url:'http://127.0.0.1:8890/'};
+  const watchers=new Set(),nodes=[];
+  const change=()=>watchers.forEach(w=>w());
+  let done=false;
+  function message(text,visible,source='origin'){
+    const node={innerText:text,visible,checkVisibility(){return this.visible;},
+      getAttribute:key=>key==='data-action-id'?source:null,closest:()=>null,
+      getClientRects(){return this.visible?[{}]:[];},isConnected:true};
+    nodes.push(node);return node;
+  }
+  const old=message('old',true);
+  message('private hidden',false);
+  const success=variant.startsWith('success');
+  const result=success ? message('waiting',true,null) : null;
+  const notices=success ? [result] : [];
+  if(result){
+    nodes.pop(); // The status node has no toast class.
+    result.getAttribute=k=>k==='role'?'status':null;
+  }
+  const doc={querySelectorAll:s=>s==='.toast'?nodes:s==='#result'&&success?[result]:
+      s.includes('[role="status"]')?notices:[],addEventListener(){},removeEventListener(){}};
+  const page={
+    url:()=>selected.url,isClosed:()=>false,context:()=>({newCDPSession:async()=>({
+      send:async()=>({targetInfo:{url:selected.url,type:'page',targetId:'one'}}),async detach(){}})}),
+    evaluate:async()=>({url:selected.url,timeOrigin:123}),
+    async evaluateHandle(fn,arg){
+      const handle=fn(arg);
+      return {evaluate:async(f,param)=>f(handle,param),async dispose(){}};
+    },
+    getByRole(){},locator(){return {and(){return this;},count:async()=>1,
+      isVisible:async()=>true,innerText:async()=>done?'T-02 completed':'waiting'};}
+  };
+  const step={step_id:'check',action:'click',intent:'check',expected_result:'T-02 completed',
+    target:{strategy:'snapshot',selector:'#go',name:'check',role:'button'},
+    feedback:{expectation:variant==='strict'?'no-error':'observe',source:'origin',
+      channels:[{selector:'.toast',kind:'toast',severity:'error'}]},
+    verify:{visible:{selector:'#result',text:'T-02 completed',before_text:'waiting',timeoutMs:500}}};
+  const bound=await bindChromePage({contexts:()=>[{pages:()=>[page]}]},selected,observeStep);
+  if(variant==='timeout')step.verify.visible.timeoutMs=20;
+  if(success || variant==='ordinary')delete step.feedback;
+  const call=async name=>{
+    if(name==='take_snapshot')return {ref:'snap',text:'uid=1_2 button "check"'};
+    assert.equal(name,'click');
+    if(success){
+      if(variant==='success-other'){
+        const other=message('T-02 completed',true,null);nodes.pop();notices.push(other);
+        other.getAttribute=k=>k==='role'?'status':null;
+      }
+      if(variant==='success-flash'){result.innerText='unexpected failure';change();}
+      result.innerText='T-02 completed';change();
+      done=true;
+      return {ref:'once'};
+    }
+    old.innerText='flash';change();change();
+    if(variant!=='persistent'){old.isConnected=false;nodes.shift();change();}
+    if(variant==='cancel')return {ref:'cancelled',error:true};
+    if(variant==='exception')throw new Error('transport lost');
+    done=variant!=='timeout';
+    return {ref:'once'};
+  };
+  global.document=doc;
+  global.MutationObserver=class{
+    constructor(fn){this.fn=fn;}
+    observe(){watchers.add(this.fn);}
+    disconnect(){watchers.delete(this.fn);}
+  };
+  try{
+    const row=await runChromeStep({bound,step,call,tools:['click','take_snapshot']});
+    assert.equal(watchers.size,0);
+    return {row,step,binding:bound.binding};
+  }finally{delete global.document;delete global.MutationObserver;}
+}
+
+if(require.main===module&&!process.env.NODE_TEST_CONTEXT)sample(process.argv[2]).then(x=>console.log(JSON.stringify(x)));
+else {
+test('a changed and removed notice survives the successful readback without logging hidden text',async()=>{
+  const {row}=await sample();
+  assert.equal(row.status,'passed');
+  assert.equal(row.feedback.baseline.length,2);
+  assert.ok(!JSON.stringify(row).includes('private hidden'));
+  assert.deepEqual(row.feedback.events.map(e=>e.change),['changed','removed']);
+  assert.equal(row.feedback.events[0].text,'flash');
+});
+
+for (const [variant,status,termination] of [
+  ['ordinary','passed','complete'], ['persistent','passed','complete'],
+  ['exception','unknown','cancelled'], ['cancel','unknown','cancelled'], ['timeout','failed','timeout']
+]) test('the window closes without cross-step loss: '+variant,async()=>{
+  const {row}=await sample(variant);
+  assert.equal(row.status,status);
+  assert.equal(row.feedback.events[0].text,'flash');
+  assert.equal(row.feedback.coverage.termination,termination);
+  assert.ok(row.feedback.coverage.ended_ms>=row.feedback.events.at(-1).at_ms);
+  assert.equal(row.feedback.events.length,variant==='persistent'?1:2);
+});
+}

@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-403 · Chrome transient feedback](entries/2026/2026-12/CR-20261212-403-transient-feedback.md) · Show the original Chrome feedback window, status and each occurrence in the daily report.
+
 - [CR-20261212-102 · 阶段交付区分计划与尝试](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。
 
 - [CR-20261212-101 · Chrome progress and failed expectations](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md) · 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。

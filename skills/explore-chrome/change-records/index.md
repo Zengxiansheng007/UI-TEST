@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-403 · Chrome transient feedback](entries/2026/2026-12/CR-20261212-403-transient-feedback.md) · Observe transient web feedback and classify independently of the business status.
+
 - [CR-20261212-102 · 未启动例与核对后零派发](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。
 
 - [CR-20261212-101 · Guarded read-only checks](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md) · 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。

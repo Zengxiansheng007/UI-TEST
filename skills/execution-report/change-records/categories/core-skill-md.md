@@ -6,6 +6,8 @@ Track offline report selection instructions.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-101 | Chrome progress and failed expectations | changed | Show completion independently of final passes and preserve each attempt and difference in the offline report. | applied |
@@ -21,6 +23,16 @@ Track offline report selection instructions.
 The formal stage reader accepts the original journal path and batch ID.
 
 ## Detailed Records
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: core-skill-md
+- Before: The final page state alone could mask an earlier visible error.
+- After: Show the original Chrome feedback window, status and each occurrence in the daily report.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
 
 ### CR-20261212-101 - Chrome progress and failed expectations
 

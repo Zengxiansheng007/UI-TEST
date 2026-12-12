@@ -21,7 +21,7 @@ The [daily image resolver](scripts/daily_images.py) reuses durable originals in 
 
 ## Validation
 
-Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. Return those three artifacts and finish.
+Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. On Chrome, read each feedback window and its findings alongside the business result. A later screenshot does not prove an earlier transient message. A pending review or failed expectation prevents a final pass. Return those three artifacts and finish.
 
 ## Safety and escalation
 
