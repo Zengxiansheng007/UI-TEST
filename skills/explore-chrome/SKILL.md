@@ -24,6 +24,8 @@ Use the linked runtime contract for [P1 comparison](scripts/p1_exploration.cjs) 
 
 ## Safety
 
+For a browser prompt, first read the [native dialog contract](references/p0-runtime.md#native-dialogs). Verify exclusive control across clients. Only the official MCP can act on the exact approved prompt. Keep unapproved prompts open and stop without repeating the trigger.
+
 Keep credentials, hidden page data and unapproved visible content outside model input. Keep browser traffic native. Follow the approved action count and stop boundary.
 
 When reviewing an action, compare [technical observations](references/p0-runtime.md#technical-observations-during-a-step) with the approved object and required results. Keep the original negative input. Separate an unconfirmed write from any display failure and do not resubmit.

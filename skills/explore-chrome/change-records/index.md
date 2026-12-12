@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-405 · Native dialogs](entries/2026/2026-12/CR-20261213-405-native-dialog.md) · Bind each choice to the reserved original step.
+
 - [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Distinguish script and console observations, required detail results, missing proof and conflicting writes.
 
 - [CR-20261212-403 · Chrome transient feedback](entries/2026/2026-12/CR-20261212-403-transient-feedback.md) · Observe transient web feedback and classify independently of the business status.

@@ -172,3 +172,17 @@ Use the standard adapter for each dispatch. It listens on the bound tab for cons
 Use verify.response for object-specific requests. Without it only scoped network failure categories and HTTP error status can be observed. A write records each attributable natural request, response status, transport outcome and approved boolean facts. Do not issue any request for verification. An HTTP status alone proves no business result. Distinguish a request made after action return from a reply to a prior step.
 
 When the approved response contract includes required booleans, add verify.write.required with the names attachments or audience, or both. For an expected rejection requiring an explicit no-write assertion, use the single field unchanged. Retain the original invalid input and verify unchanged is true. Do not infer absence of writes by counting requests. If those fields are unavailable, report the missing proof. Inspect the main acceptance independently. Preserve both sides of a conflict, the page failure and any unresolved write. Stop dependent actions and never retry a possible write.
+
+## Native dialogs
+
+Before binding, verify that **every** Playwright connection, including any launching context, observes dialogs passively. An unrelated context with default handling can close them. Use an isolated, exclusively controlled browser. If another client may act, stop before triggering. Keep the official MCP structured dialog field in the action response as `dialog`. Never set an automatic dialog choice on the trigger.
+
+For a known main-document prompt, use the original reserved `runChromeCase` plan with one snapshot button click, `max_actions: 1` and a changing visible assertion. Use the exact object ID in the button name, visible baseline, expected text and dialog message. The browser supplies the message on beforeunload, which requires a real prior activation. Preserve actual prerequisites and verify the destination or the retained page. Require the same ID in any write receipt.
+
+```json
+{"native_dialog":{"type":"prompt","object":"T-02","message":"Review T-02","choice":"accept","prompt_text":"LOCAL"}}
+```
+
+Use the approved type (alert, confirm, prompt or beforeunload), exact message and explicit choice (observe, accept or dismiss). Include the approved prompt text only for prompt acceptance. The original plan and approval digest govern both the trigger and any choice. A web Modal remains a web feedback event. The [native observer](../scripts/native_dialog.cjs) compares browser events with MCP and uses only the official `handle_dialog` on the selected page. Playwright never accepts or dismisses. A choice consumes one allowance even if its result is lost. Verify the same object independently after closure. For each original step inspect the trigger sequence, receipt, frame, opening, closure, actor, effect, choice count and missing native image explanation. The [receipt checks](../scripts/native_dialog.py) reject mismatched authorization or sequence.
+
+An unexpected dialog, a missing capability or conflicting closure evidence stops the affected sequence. Preserve an open prompt without waiting for page responses, mark any possible write unknown and never trigger again. If an unapproved client acted, report a control failure. A viewport screenshot cannot prove a native prompt was visible. Use event evidence and note missing coverage when no opening was captured.
