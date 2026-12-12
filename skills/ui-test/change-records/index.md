@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-408 · 受阻保留与独立换窗](entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
 - [CR-20261212-102 · 未启动原因与阶段来源](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。
 
 - [CR-20261212-107 · Shared reports](entries/2026/2026-12/CR-20261212-107-shared-reports.md)

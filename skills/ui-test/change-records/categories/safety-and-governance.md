@@ -8,6 +8,8 @@
 
 ## Outline
 
+- [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 - CR-20261207-104 · Web exploration routing
@@ -65,3 +67,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
 - Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
 - Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
+### CR-20261212-408 - 受阻保留与独立换窗
+
+- Section changed: safety-and-governance
+- Before: 主入口只核对单例，未关联受阻现场。
+- After: 按项目保留批准引用，阻止换批或换尝试增加授权。
+- Why: #114 T08 需要逐例保留原授权并允许独立接续。
+- Impact: 保留默认路线和正式阶段停点。
+- Validation: 逐例清单、受限宿主及本机合成页验证见明细。
+- Detail record: [受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
