@@ -55,3 +55,11 @@ No console text, error stack, headers or full network bodies are exported by the
 The controlled fixtures cannot demonstrate real browser events. Validate against the independent local application ledger during the allocated serial browser trial. No installation or host promotion.
 
 Refs: UI-TEST #114 T04.
+
+## Serial and integration checks
+
+Local Chrome on 06cb34a produced 11 distinct reports. One approved click per scenario yielded 12 page fetches and 12 logical requests. The application ledger recorded 16 POST arrivals and 6 stored rows. Each disconnect had one click and one failed browser request but three server arrivals. The check equating fetches with arrivals failed in both cases. Original traces were retained and each layer was compared separately. Both writes remain unknown to the browser. No user action was repeated.
+
+Missing auxiliary listeners originally disrupted the independent feedback fixture. Guard subscription and cleanup. The merged T03 fixture keeps CLI output separate from the test runner. The last-step refusal and partial failure initially counted as interrupted. They now count as complete without passing. Uncertain writes and unfinished suffixes remain interrupted. Reissued both affected HTML reports from isolated copies with unchanged input hashes.
+
+Merged regression on the T03 and T08 interfaces passed 11 Node tests and 45 Python tests. See T04 merged-node.log, merged-python.log, corrected/verified.json and final-validation.log. No production actions or installation.
