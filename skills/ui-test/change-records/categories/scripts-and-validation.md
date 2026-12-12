@@ -10,6 +10,8 @@ Changes affecting scripts-and-validation.
 
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
+- [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
@@ -275,3 +277,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: Original catalog, reports, attempts and archives remain unchanged.
 - Validation: See #108 local results in the detail record.
 - Detail record: [Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+### CR-20261212-107 - Shared reports
+
+- Section changed: scripts-and-validation
+- Before: Only the first delivered case determined one directory.
+- After: Use ordered dispatch nodes to retain case order independently of receipt arrival, preserving attempts.
+- Why: #107 requires shared access despite out-of-order completion.
+- Impact: Each stage retains one body, identity and evidence set.
+- Validation: See the shared-report regression and offline receipts.
+- Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
