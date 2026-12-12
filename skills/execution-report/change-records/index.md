@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-105 · Daily stage screenshots](entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
 - [CR-20261209-285 · Chrome stage report](entries/2026/2026-12/CR-20261209-285-chrome-stage-report.md)

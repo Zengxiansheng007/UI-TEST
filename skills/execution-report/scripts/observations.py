@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from ui_test_core.artifact_layout import EXPLORATION_STAGES, run_leaf
 from .generate_report import scan_sensitive
-from .image_viewer import resolve_image_source
+from .image_viewer import local_image_path, read_bitmap
 from .stage_report import check_image_identity, publish_stage_report, step_images
 
 
@@ -27,11 +27,13 @@ def verify_capture(image, owner, output):
             image.get(k) != v or receipt.get(k) != v for k, v in expected.items()):
         raise ValueError("E_EXPLORATION_IMAGE_IDENTITY")
     if image.get("path"):
-        if (image.get("data_uri") or Path(image["path"]).resolve() != Path(receipt["path"]).resolve()
-                or not Path(image["path"]).resolve().is_relative_to(output.resolve())):
+        path = (output / local_image_path(image["path"])).resolve()
+        recorded = (output / local_image_path(receipt["path"])).resolve()
+        if image.get("data_uri") or path != recorded or not path.is_relative_to(output.resolve()):
             raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
-    _, reason = resolve_image_source(image)
-    if image.get("data_uri") and reason:
+        image = {**image, "path": str(path)}
+    pixels, _ = read_bitmap(image)
+    if image.get("data_uri") and pixels is None:
         raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
 
 

@@ -51,7 +51,10 @@ test('live observation captures each write boundary and the asserted target in m
     for (const [image,height] of [[save.images[0],400],[query.images[0],816]]) {
       assert.equal(image.run_id,archive.run_id);
       const bytes = fs.readFileSync(image.path);
-      assert.ok(html.includes(bytes.toString('base64')));
+      assert.ok(!html.includes('data:image/'));
+      const url = new URL('./' + path.relative(path.dirname(delivery.report_html), image.path).split(path.sep).join('/'), delivery.report_url);
+      assert.ok([...html.matchAll(/<img [^>]*src="([^"]+)"/g)].some(([, src]) =>
+        src.startsWith('./') && new URL(src, delivery.report_url).href === url.href));
       assert.equal(bytes.readUInt32BE(16),600);
       assert.equal(bytes.readUInt32BE(20),height);
       const pixel = await page.evaluate(async base64 => {

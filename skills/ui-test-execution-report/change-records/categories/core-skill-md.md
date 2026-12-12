@@ -17,6 +17,8 @@ Track core-skill-md changes for this candidate Skill.
 
 ## Outline
 
+- [CR-20261212-105 · Daily stage screenshots](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-08-22 | CR-20260822-001 | core-skill-md | changed | Require canonical RunResult v2 and make reports read-only hash-preserving projections. | validated |
@@ -38,3 +40,13 @@ Guide reviewers to the controller session entry and the caller's process observa
 - Detail record: `../entries/2026/2026-08/CR-20260822-001-ui-test-asset-governance.md`.
 
 - [CR-20261127-058 · Selected stage report owner](../entries/2026/2026-11/CR-20261127-058-report-suite.md) — Delegate prior commands and imports to the selected report owner.
+
+### CR-20261212-105 - Daily stage screenshots
+
+- Section changed: core-skill-md
+- Before: Daily reports relied on embedded screenshot bytes.
+- After: Verified originals are addressed relative to the daily report.
+- Why: Preserve offline review after temporary inputs retire.
+- Impact: The daily report relies on the stage image set. Historical diagnostics remain readable.
+- Validation: CLI publication, local viewer, provenance and missing-image regression.
+- [Detail record](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
