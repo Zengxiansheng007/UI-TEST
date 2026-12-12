@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261212-202 · Scoped P1 evidence](entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
 - [CR-20261212-097 · Step-scoped passive observation](entries/2026/2026-12/CR-20261212-097-same-page-readback.md)
 
 - [CR-20261209-926 · Chrome reference provenance](entries/2026/2026-12/CR-20261209-926-chrome-reference-provenance.md)

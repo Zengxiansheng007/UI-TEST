@@ -23,3 +23,13 @@ node scripts/p1_exploration.cjs --project PROJECT finish REVIEW_ID DELIVERY.json
 ```
 
 Check `p1_handoff`, the shared offline report and the original evidence. `classification` records coverage from P0, `execution` records an actual `arrival` or `gap` action, and `current_ref` points to this round's sealed evidence when available. Keep the original P0 reference even when a covered step had to be reached again. Stop the independent call after delivering the result. With `$ui-test`, the main Skill passes the returned handoff to `$review`.
+
+## 离线核对事实
+
+在请求顶层传 `compare_only: true`，读取 `entries` 后停止。此次比对不创建评审目录、运行、尝试或报告。要把含缺口的完整初稿一并交评审，可改传 `review_only: true`，只写评审交接。走实际执行时移除两项。全覆盖只写交接，转交评审。需要实际补探时先核对授权范围。
+
+对照完整初稿与原步骤，保留原条件、业务动作、输入和预期。使用原始计划与独立回读核对具体字段。旧版 `business_object` 可以是原选择器。字段定位变化时，用 `field_identity` 指定原回读可证实的角色、稳定 id 或 test_id 及必要容器，例如 `{"id":"region","role":"combobox"}`。原计划缺少业务条件及对象的旧下拉框，仅在条件是绑定页面的完整 URL、另有定位依据、同一字段身份和独立选项及值时，才可引用选值。标签必验时显式提供 `control.label`，不从选项推断标签。不同对象或输入、缺少回读、写入结果未知均保留缺口。原生单选计划以标题标识业务对象。Chrome 步骤使用 select 及 target.heading，Midscene 对照原回读控件。将要核对的页面完整 URL 写入 draft.target_url。
+
+普通字段无需图片证明值。颜色要求在初稿步骤标记 `evidence_required: "color"`，须另外核实对应原图和颜色，比较器不会从文本推断。纯视觉点击使用 `evidence_required: "visual-click"`，核对原 viewport 动作、前图及其摘要、位置映射和前后状态。
+
+`p0_ref` 保存原阶段、用例、版本、运行、分支、尝试、步骤、计划与观察摘要。原件没有单独版本号时以封存计划的 `sha256:` 加摘要标识实际版本。若传入 `p0.version`，必须与之相符。`fact` 记录已验证的值、原状态及采集缺项。原受阻结论保持不变。

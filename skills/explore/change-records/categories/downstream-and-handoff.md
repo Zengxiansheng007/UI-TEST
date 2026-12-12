@@ -10,6 +10,8 @@ Track downstream-and-handoff decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-12 | CR-20261212-097 | downstream-and-handoff | fixed | Step-scoped passive observation | applied |
 
+- 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
+
 - CR-20261207-102 · Midscene-led exploration
 
 - CR-20261127-075 · Case-scoped write pause.
@@ -37,3 +39,13 @@ Track downstream-and-handoff decisions for exploration.
 - [CR-20261207-102](../entries/2026/2026-12/CR-20261207-102-web-exploration.md) · Bind actions to the selected page, verify both visible fields and naturally observed business responses, preserve fresh failure scenes, and explore only evidenced P1 gaps and their arrival steps.
 
 - [CR-20261127-075](../entries/2026/2026-11/CR-20261127-075-unknown-write.md) Explicit unknown captures respect scope and waiting cases have zero attempts.
+
+### CR-20261212-202 - Scoped P1 evidence
+
+- Section changed: downstream-and-handoff
+- Before: A locator change or a blocked label could discard a proven value. The two routes disagreed on missing images.
+- After: Compare historical control values independently of image availability and carry the scoped proof into review.
+- Why: UI-TEST #102, C10 and C12.
+- Impact: P1 comparison and review only. No browser action or new run during comparison.
+- Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
+- Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)

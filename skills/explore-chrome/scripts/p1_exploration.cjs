@@ -1,4 +1,5 @@
 /** Compare a complete Chrome P1 draft with one selected P0 attempt offline. */
+const {classify,sameIntent} = require('./p1_facts.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
@@ -21,12 +22,6 @@ const methods = {
   aiQuery: ['read', 'none'],
   click: ['click', 'playwright'],
 };
-
-// Prose whitespace is cosmetic. Selectors, structured data and quoted literals remain exact.
-const layout = value => typeof value === 'string' ? value.trim().replace(/("[^"]*"|'[^']*'|\x60[^\x60]*\x60|“[^”]*”|‘[^’]*’)|[ \t\r\n]+/g,
-  (match, literal) => literal ?? ' ') : value;
-const sameIntent = (first, second) => ['condition', 'action', 'expected_result'].every(key =>
-  layout(first[key]) === layout(second[key]));
 
 function unique(rows, predicate) {
   const matches = Array.isArray(rows) ? rows.filter(predicate) : [];
@@ -240,9 +235,12 @@ function validateDraft(draft) {
     const {chrome, business_object: scope} = step;
     const {control, visible} = chrome?.verify ?? {};
     const controlKeys = control && ['label', 'value'].filter(key => Object.hasOwn(control, key));
-    if (!text(scope) || !['read', 'fill', 'click'].includes(chrome?.action) ||
+    const native = chrome?.action === 'select';
+    if (!text(scope) || !['read', 'fill', 'select', 'click'].includes(chrome?.action) ||
+        (native && (chrome.target?.heading !== scope || !text(chrome.value) ||
+          typeof control?.value !== 'string' || control.selector !== undefined || visible || chrome.verify.response)) ||
         !(controlKeys?.length || visible) ||
-        (control && (!text(control.selector) || controlKeys.some(key => typeof control[key] !== 'string'))) ||
+        (control && (!native && !text(control.selector) || controlKeys.some(key => typeof control[key] !== 'string'))) ||
         (visible && (!text(visible.selector) || !text(visible.text))) ||
         (chrome.target?.selector !== undefined && chrome.target.selector !== scope) ||
         (chrome.action === 'fill' && (control?.selector !== scope || typeof chrome.value !== 'string' ||
@@ -272,28 +270,23 @@ function deliver(directory, selection, originals = {}) {
 function prepare(project, request, approvedSha256) {
   const bytes = fs.readFileSync(request);
   if (hash(bytes) !== approvedSha256) throw new Error('P1 input differs from the reviewed request');
-  const {draft, p0, run_id, branch_id, attempt_ref, target_url, approval_ref} = JSON.parse(bytes);
+  const {draft, p0, compare_only, review_only, run_id, branch_id, attempt_ref, target_url, approval_ref} = JSON.parse(bytes);
   if (draft?.status !== 'complete' || !safeId(draft.id) || !text(draft.version) || !safeId(p0?.id) ||
       ![run_id, branch_id, attempt_ref].every(safeId) || !text(approval_ref)) {
     throw new Error('Supply the completed, versioned P1 draft, written P0 and approved round identity');
   }
 
+  for (const option of [compare_only,review_only])
+    if (option !== undefined && typeof option !== 'boolean') throw Error('Expected boolean P1 options');
   const approvedUrl = businessUrl(target_url);
   if (!approvedUrl) throw new Error('Invalid P1 target URL');
   validateDraft(draft);
   businessSteps(p0.steps);
-  const {plan, row, observations, plan_sha256, route} = checkedAttempt(p0, approvedUrl);
-  const entries = draft.steps.map(step => {
-    const written = p0.steps.filter(prior => sameIntent(prior, step));
-    const hit = written.find(({step_id}) => {
-      const selected = unique(plan, item => item.step_id === step_id);
-      const observed = unique(row?.steps, item => item.step_id === step_id);
-      return route === CHROME ? provenChrome(step, selected, observed, row, observations) : proven(step, selected, observed);
-    });
-    const p0_ref = hit ? {...evidenceRef(observations, row, hit.step_id, p0.observations_sha256), plan_sha256} : null;
-    return {step_id: step.step_id, classification: hit ? 'reference' : written.length ? 'insufficient-evidence' : 'new-branch',
-      p0_step_ids: written.map(prior => prior.step_id), p0_ref, execution: 'not-executed', current_ref: null, status: 'not-executed'};
-  });
+  const context = {...checkedAttempt(p0, approvedUrl), observations_sha256:p0.observations_sha256};
+  const {row, observations, route} = context;
+  const entries = draft.steps.map(step => classify(step,p0,context,(selected,observed) =>
+    route === CHROME ? provenChrome(step,selected,observed,row,observations) : proven(step,selected,observed)));
+  if (compare_only === true) return {entries,next_action:'compare'};
   const selected = new Set(entries.filter(entry => entry.classification !== 'reference').map(entry => entry.step_id));
   for (const step of [...draft.steps].reverse()) {
     if (selected.has(step.step_id)) for (const dependency of step.requires ?? []) selected.add(dependency);
@@ -305,9 +298,9 @@ function prepare(project, request, approvedSha256) {
   if (fs.realpathSync(reviews) !== reviews) throw new Error('P1 review must stay in the project');
   const directory = path.join(reviews, run_id);
   fs.mkdirSync(directory);
-  const source = {id: p0.id, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations: observations ?? null};
+  const source = {id: p0.id, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations: observations ?? null};
   const selection = {draft, p0: source, entries};
-  if (!selected.size) return deliver(directory, selection);
+  if (review_only || !selected.size) return deliver(directory, selection);
 
   const steps = draft.steps.filter(step => selected.has(step.step_id)).map(step =>
     ({...step.chrome, step_id: step.step_id, condition: step.condition, business_object: step.business_object,

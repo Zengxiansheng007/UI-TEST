@@ -6,6 +6,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 ## Outline
 
+- 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
+
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -53,3 +55,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
 
 - [CR-20261212-097 · C05 review repair](../entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6) verifies the live child and snapshot document before UID dispatch.
+
+### CR-20261212-202 - Scoped P1 evidence
+
+- Section changed: scripts-and-validation
+- Before: A locator change or a blocked label could discard a proven value. The two routes disagreed on missing images.
+- After: Compare historical control values independently of image availability and carry the scoped proof into review.
+- Why: UI-TEST #102, C10 and C12.
+- Impact: P1 comparison and review only. No browser action or new run during comparison.
+- Validation: Dual-entry and review regressions in tests/p1_facts.test.cjs.
+- Detail record: [CR-20261212-202](../entries/2026/2026-12/CR-20261212-202-p1-facts.md)
