@@ -107,11 +107,38 @@ function reservation({handoff:h,runner,approvedSha256}) {
   return approved;
 }
 
+// The matcher is armed before target selection finishes. Use the actual MCP
+// call or SDK Action Space task, keeping the original evidence unchanged.
+function writeTimesMatch(requests,action,h) {
+  const {actor,receipt,tool,pageId}=action;
+  let start,end;
+  if (actor==='chrome-devtools-mcp') {
+    const ref=receipt?.ref;
+    if (typeof ref!=='string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,159}$/.test(ref)) return false;
+    let call;
+    try {
+      const path=join(h.output,ref);
+      if (!fs.lstatSync(path).isFile()) return false;
+      call=read(path);
+    } catch {return false;}
+    if (call?.ref!==ref || call.run_id!==h.run_id || call.tool!==tool ||
+        call.pageId!==pageId || call.outcome!=='dispatched') return false;
+    start=Date.parse(call.started_at);
+    end=Date.parse(call.ended_at);
+  } else if (actor==='midscene' && receipt?.verified===true && receipt.returned===true) {
+    start=receipt.execution?.start_ms;
+    end=receipt.execution?.end_ms;
+    if (!Number.isSafeInteger(receipt.locate?.end_ms) || receipt.locate.end_ms>start) return false;
+  } else return false;
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
+    Date.parse(action.started_at)<=start && start<=end && end<=Date.parse(action.ended_at) &&
+    requests.every(r=>Date.parse(r.started_at)>=start);
+}
+
 // A technical response alone does not establish the business effect. Absence of
 // traffic can only be overcome by an approved, independently re-read transition.
-function settleWrite(requests,checks,proof,step={},action) {
-  // The passive matcher is armed at claim time, before the executor starts.
-  if (action && requests.some(r=>!(r.started_at>=action.started_at))) return 'unknown';
+function settleWrite(requests,checks,proof,step={},action,h) {
+  if (action && !writeTimesMatch(requests,action,h)) return 'unknown';
   if (!text(proof?.actual) || !checks.length || requests.length>1) return 'unknown';
   if (proof.outcome==='rejected') return requests[0]?.accepted===true?'unknown':'rejected';
   const proves=id=>checks.some(c=>c.id===id && c.passed);
@@ -277,6 +304,9 @@ async function runInteractive(host) {
     }};
 
     async function dispatch(planned) {
+      // A follow-up navigation in this step must not erase a conflicting write scene.
+      if (claimed) requireFact(writeTimesMatch(window.traffic.writes(claimed.write),writeAction().evidence,h),
+        'WRITE_UNKNOWN');
       const action={...planned,step_id:key};
       const skip=await host.prepareAction?.(structuredClone(action));
       if (skip) {
@@ -341,7 +371,7 @@ async function runInteractive(host) {
           const traffic=window.traffic.writes(claimed.write);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
-          const outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence);
+          const outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           result(outcome,proof?.actual||'缺少写入结果的独立证明',proof?.transition);
           if (outcome==='accepted') requireFact(!step.expected_rejection,'UNEXPECTED_WRITE');
           else requireFact(expectedRejection(step,observations,row.write),
@@ -380,7 +410,7 @@ async function runInteractive(host) {
       const after=row.checks.filter(c=>c.phase==='after');
       const write=row.write;
       if (['accepted','rejected'].includes(write.outcome) &&
-          settleWrite(write.traffic,after,write,step,writeAction().evidence)!==write.outcome) {
+          settleWrite(write.traffic,after,write,step,writeAction().evidence,h)!==write.outcome) {
         write.outcome='unknown';
         stop=row.stop='E_INTERACTIVE_WRITE_UNKNOWN';
       } else if (write.outcome==='rejected' && !expectedRejection(step,after,write) && !stop) {

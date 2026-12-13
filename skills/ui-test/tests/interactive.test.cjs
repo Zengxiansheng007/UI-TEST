@@ -122,17 +122,35 @@ test('an unproved operation cannot advance on a refresh, HTTP 2xx or an ambiguou
   assert.equal(settleWrite([row],checks,{...proof,outcome:'rejected'}),'rejected');
 });
 
-test('matching traffic before the write action cannot settle either outcome',()=>{
-  const {settleWrite}=require('../scripts/interactive.cjs');
-  const action={started_at:'2025-01-01T00:00:00.350Z'};
-  const early={started_at:'2025-01-01T00:00:00.349Z',transport:'finished',http_status:200};
-  const checks=[{id:'seen',passed:true}];
-  for (const outcome of ['accepted','rejected']) {
-    const proof={outcome,actual:'Record read'};
-    assert.equal(settleWrite([early],checks,proof,{},action),'unknown');
-    assert.equal(settleWrite([{...early,started_at:action.started_at}],checks,proof,{},action),outcome);
-  }
-});
+for (const actor of ['chrome-devtools-mcp','midscene']) {
+  test(actor+' uses the actual write invocation, preserving earlier traffic as unknown',()=>{
+    const {settleWrite}=require('../scripts/interactive.cjs');
+    const at=n=>new Date(n).toISOString();
+    const host={output:mkdtempSync(join(tmpdir(),'receipt-')),run_id:'isolated'};
+    const chrome=actor==='chrome-devtools-mcp', start=chrome?400:353;
+    const receipt={ref:'write.json'};
+    const action={actor,tool:chrome?'click':'aiTap',receipt,started_at:at(350),ended_at:at(450)};
+    if (chrome) {
+      action.pageId=13;
+      const call={...receipt,run_id:host.run_id,pageId:13,tool:'click',outcome:'dispatched',
+        started_at:at(start),ended_at:at(401)};
+      require('node:fs').writeFileSync(join(host.output,receipt.ref),JSON.stringify(call));
+    } else {
+      Object.assign(receipt,{verified:true,returned:true,locate:{start_ms:351,end_ms:352},
+        execution:{operation:'Tap',start_ms:start,end_ms:355}});
+    }
+    const checks=[{id:'seen',passed:true}];
+    for (const outcome of ['accepted','rejected']) {
+      const proof={outcome,actual:'Record read',transition:'seen'};
+      for (const offset of [349,350,start-1,start,start+1]) {
+        const request=Object.freeze({started_at:at(offset),transport:'finished',http_status:200});
+        assert.equal(settleWrite([request],checks,proof,{},action,host),offset<start?'unknown':outcome,
+          outcome+' at '+offset);
+      }
+      assert.equal(settleWrite([],checks,proof,{},action,host),outcome);
+    }
+  });
+}
 
 test('mixed messages cannot assert a failure, even under a strict no-error requirement',()=>{
   const channels=[{kind:'modal'},{kind:'message'},{kind:'error'}];

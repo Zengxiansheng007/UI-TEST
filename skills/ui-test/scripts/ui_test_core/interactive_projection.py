@@ -20,6 +20,10 @@ def within(start, at, end):
     return at
 
 
+def epoch_ms(utc):
+    return round(datetime.fromisoformat(utc).timestamp() * 1000)
+
+
 def owner(case):
     return {k: case[k] for k in ("case_id", "branch_id", "attempt_ref")}
 
@@ -33,6 +37,7 @@ def chrome(row, evidence, action, read, lower):
     receipt = evidence["receipt"]
     require(receipt or outcome == "unknown", "MCP")
     upper = evidence["ended_at"]
+    invoked = None
     for key, operation in ((evidence["selection_ref"], "take_snapshot"),
                            (evidence["snapshot_ref"], "take_snapshot"), ((receipt or {}).get("ref"), tool)):
         if not key:
@@ -45,7 +50,10 @@ def chrome(row, evidence, action, read, lower):
             require(original["outcome"] == outcome, "MCP")
             lower = max(lower, evidence["started_at"])
         lower = within(lower, original["started_at"], upper)
+        if operation == tool:
+            invoked = epoch_ms(lower)
         lower = within(lower, original["ended_at"], upper)
+    return invoked
 
 
 SDK_ACTIONS = {"click": ("aiTap", "Tap"), "fill": ("aiInput", "Input"), "hover": ("aiHover", "Hover"),
@@ -92,11 +100,12 @@ def midscene(row, evidence, action, read, state):
     for key in tasks:
         require(re.fullmatch("[a-f0-9]{64}", key) and key not in state["tasks"], "SDK_TRACE")
         state["tasks"].add(key)
-    lower = round(datetime.fromisoformat(proof["started_at"]).timestamp() * 1000)
-    upper = round(datetime.fromisoformat(proof["ended_at"]).timestamp() * 1000)
+    lower = epoch_ms(proof["started_at"])
+    upper = epoch_ms(proof["ended_at"])
     for at in times:
         require(type(at) is int and lower <= at <= upper, "SDK_TIME")
         lower = at
+    return invoke["start_ms"]
 
 
 def actions(row, step, state, read):
@@ -105,6 +114,7 @@ def actions(row, step, state, read):
             and (row["stop"] or len(recorded) == len(planned)), "ACTIONS")
     lower = row["signals"]["started_at"]
     result = []
+    write_start = None
     for number, (entry, original) in enumerate(zip(recorded, planned), 1):
         extra = {"dispatched", "disposition", "evidence", "reason"}
         require(same({k: v for k, v in entry.items() if k not in extra}, dict(original, step_id=row["step_id"])),
@@ -121,9 +131,11 @@ def actions(row, step, state, read):
             begin = within(lower, proof["started_at"], row["signals"]["ended_at"])
             end = within(begin, proof["ended_at"], row["signals"]["ended_at"])
             if row["stage"] == "explore-chrome" or step.get("credential_entry"):
-                chrome(row, proof, entry, read, lower)
+                invoked = chrome(row, proof, entry, read, lower)
             else:
-                midscene(row, proof, entry, read, state)
+                invoked = midscene(row, proof, entry, read, state)
+            if original.get("write"):
+                write_start = invoked
             lower = end
         else:
             require(outcome != "dispatched", "RECEIPT")
@@ -144,7 +156,7 @@ def actions(row, step, state, read):
             # The standard short subaction layout does not turn an unknown dispatch into zero.
             result[-1].pop("operation")
             result[-1]["dispatch_outcome"] = "派发状态未知，禁止重提"
-    return result
+    return result, write_start
 
 
 def check_timing(row, step=None):
@@ -412,7 +424,7 @@ def monitor(row, basis, step):
             within(at, event["ended_at"], signals["ended_at"])
 
 
-def verify_write(row, step, state, scope, read):
+def verify_write(row, step, state, scope, read, write_start):
     entry = next((a for a in row["actions"] if a.get("write")), None)
     write = row["write"]
     traffic = [t for t in row["signals"]["traffic"] if t.get("write")]
@@ -445,8 +457,10 @@ def verify_write(row, step, state, scope, read):
     require(all(c["at"] <= at for c in row["checks"] if c["phase"] == "before"), "PRECONDITION")
     require(same(write["traffic"], traffic) and all(t["write"] == write["id"] for t in traffic), "TRAFFIC")
     if outcome in ("accepted", "rejected"):
-        # The matcher starts before the executor. Earlier requests prove neither outcome.
-        require(all(t["started_at"] >= entry["evidence"]["started_at"] for t in traffic), "WRITE_TIME")
+        # The wrapper may include target selection. Compare with the verified
+        # tool invocation or SDK Action Space task, never the wrapper start.
+        require(write_start is not None and all(epoch_ms(t["started_at"]) >= write_start for t in traffic),
+                "WRITE_TIME")
     if outcome == "rejected":
         require(len(traffic) <= 1 and all(t.get("accepted") is not True for t in traffic), "REJECTION")
     if rejection_check(row, step):
@@ -515,10 +529,10 @@ def pages(folder, row, state):
 
 def project(folder, row, spec, step, scope, basis, state, read):
     monitor(row, basis, step)
-    children = actions(row, step, state, read)
+    children, write_start = actions(row, step, state, read)
     late_responses(row, state)
     failed, values = checks(row, step)
-    verify_write(row, step, state, scope, read)
+    verify_write(row, step, state, scope, read, write_start)
     pages(folder, row, state)
     write = row["write"]
     unknown = any(a["disposition"] == "unknown" for a in row["actions"]) or write and write["outcome"] == "unknown"
