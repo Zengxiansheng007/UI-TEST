@@ -1,7 +1,6 @@
 """Collect host-dispatched independent reviews on a single registered daily report."""
 from pathlib import Path
 
-from ui_test_core.codex_dispatch_state import publish
 from ui_test_core.file_lock import exclusive_file_lock
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json
@@ -61,6 +60,9 @@ def review_delivery(stage):
 
 
 def _update(source, change):
+    # A relocated offline reader has no execution controller or writable stage.
+    from ui_test_core.codex_dispatch_state import publish
+
     stage = Path(source).absolute()
     folder, root = stage_location(stage)
     lock = folder / ".report.lock"
