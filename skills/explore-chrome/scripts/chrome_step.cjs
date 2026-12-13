@@ -605,4 +605,5 @@ async function runGuardedReads({plan,bound,...adapter}) {
   return receipt;
 }
 
-module.exports = {runChromeStep,runChromeCase};
+module.exports = {runChromeStep,runChromeCase,
+  revisitStable:options=>require('./revisit.cjs').revisitStable('explore-chrome',options)};

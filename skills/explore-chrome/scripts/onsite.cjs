@@ -21,19 +21,21 @@ async function inspect(reviewPage,image,original,readback) {
 
 // Only an already-authorized, stable read with independently verified fields
 // can defer a missing result. A dialog, transient receipt or submission cannot.
-async function revisit(rule,image,readFields) {
-  if (!rule || !['query','ordinary','final'].includes(image.point) || !text(rule.permission_ref) ||
+async function revisit(rule,image,readFields,url,masks,reveal) {
+  if (!rule || rule.original_moment || rule.transient || !['query','ordinary','final'].includes(image.point) || !text(rule.permission_ref) ||
       !text(image.object_ref) || rule.object?.text!==image.object_ref) return;
   const keys=['object','version','result'];
   if (!keys.every(k=>text(rule[k]?.selector) && text(rule[k].text)) ||
       new Set(keys.map(k=>rule[k].selector)).size!==3) return;
-  const values=await readFields(Object.fromEntries(keys.map(k=>[k,rule[k].selector])));
+  const selectors=Object.fromEntries(keys.map(k=>[k,rule[k].selector]));
+  const values=await readFields(selectors);
   if (keys.every(k=>values?.[k]===rule[k].text))
     return {permission_ref:rule.permission_ref,object_ref:values.object,version:values.version,
-      result:values.result,checked_at:now(),verification_actor:'playwright'};
+      result:values.result,selectors,masks,reveal,
+      url_sha256:url && require('node:crypto').createHash('sha256').update(url).digest('hex'),checked_at:now(),verification_actor:'playwright'};
 }
 
-async function collect({image,images,take,reviewPage,repairPage,readback,rule,readFields,protect}) {
+async function collect({image,images,take,reviewPage,repairPage,readback,rule,readFields,protect,url,masks=[],reveal}) {
   const base=structuredClone(image);
   async function capture(item) {
     images.push(item);
@@ -67,10 +69,10 @@ async function collect({image,images,take,reviewPage,repairPage,readback,rule,re
   }
   let proof;
   try { if (current.document_time_origin===image.document_time_origin && Number.isFinite(image.document_time_origin))
-      proof=await revisit(rule,current,readFields); } catch { /* No verified revisit. */ }
+      proof=await revisit(rule,current,readFields,url,masks,reveal); } catch { /* No verified revisit. */ }
   current.onsite={...fault,reason:current.missing_reason,at:now(),
     decision:proof?'revisit':protect?'pause':'missing',...(proof && {proof})};
   return current;
 }
 
-module.exports={collect};
+module.exports={collect,inspect};

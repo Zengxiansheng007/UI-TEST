@@ -124,7 +124,7 @@ def review_version(document, index, summary):
     return digest(encoded([digest(body.encode()), index, summary]))
 
 
-def snapshot(delivery):
+def snapshot(delivery, *, include_images=False):
     path = Path(delivery["evidence_index"]).resolve(strict=True)
     root = path.parent
     report = Path(delivery["report_html"]).resolve(strict=True)
@@ -136,20 +136,40 @@ def snapshot(delivery):
     current = review_version(report.read_bytes().decode(), index, load_strict_json(summary))
     if current != delivery["review_version"]:
         raise ValueError("E_BUSINESS_REVIEW_VERSION")
+    source = None
     if material.get("observation_sha256"):
         source = Path(delivery["observations"]).resolve(strict=True)
         if source.name != "observations.json" or digest(source.read_bytes()) != material["observation_sha256"]:
             raise ValueError("E_BUSINESS_REVIEW_SOURCE")
     rows = {row["anchor"]: row for row in material["steps"]}
     originals = {}
-    for n, image in enumerate(index["images"], 1):
+    from .review_repairs import review_images
+    images = review_images(source, index)
+    linked = {r["history"]["repair_anchor"] for r in images if r.get("history")}
+    for n, image in enumerate(images, 1):
         row = rows[image["anchor"].rsplit("-image-", 1)[0]]
         picture = fields(image, "captured_at", "full_page")
+        if image.get("history") or image["anchor"] in linked:
+            picture["anchor"] = image["anchor"]
+        if image.get("history"):
+            picture["history"] = image["history"]
+        if image.get("revisit_of"):
+            picture["revisit"] = fields(image["revisit"], "object_ref", "version", "result")
         if image.get("point") in ("before", "after", "pre_submit", "receipt", "final", "query"):
             picture["point"] = image["point"]
         row["images"].append(picture)
         if not image.get("href"):
             picture["available"] = False
+            if image.get("rejected_original"):
+                path = Path(image["rejected_original"])
+                raw = local_io_path(path).read_bytes()
+                if digest(raw) != image["sha256"]:
+                    raise ValueError("E_BUSINESS_REVIEW_IMAGE")
+                # Retain rejected originals for inspection, but never as a direct evidence reference.
+                suffix = path.suffix.lower()
+                name = f"{n:04d}" + (suffix if suffix in {".png", ".jpg", ".jpeg", ".gif", ".webp"} else ".png")
+                picture["rejected_file"] = name
+                originals[name] = raw
             continue
         path = (report.parent / unquote(image["href"])).resolve(strict=True)
         if not path.is_relative_to(root):
@@ -162,7 +182,8 @@ def snapshot(delivery):
         picture.update(file=name, sha256=digest(data))
         originals[name] = data
     blind = dict(version=current, cases=material["cases"], steps=material["steps"])
-    return blind, originals, material["original"]
+    result = blind, originals, material["original"]
+    return (*result, images) if include_images else result
 
 
 def write_new(path, data):

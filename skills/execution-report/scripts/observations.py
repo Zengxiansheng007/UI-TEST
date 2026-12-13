@@ -132,7 +132,8 @@ def _observation_cases(batch, output):
                 if "branch_id" in image or legacy_owners[case["case_id"], case["attempt_ref"]] > 1:
                     expected["branch_id"] = identity[1]
                 verify_capture(image, expected, output)
-    cases = [project_case(case) for case in cases]
+    from .revisit_evidence import project_revisits
+    cases = project_revisits(batch, [project_case(case) for case in cases], output)
     from .timeline import bind_timeline
     bind_timeline(batch, cases)
     if stage == "explore-chrome":

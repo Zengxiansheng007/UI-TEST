@@ -128,7 +128,11 @@ def refresh_review(original, view, registration):
         if any(row.get(k) != case[k] for k in ("case_id", "branch_id", "attempt_ref")):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         row.update(progress=case["progress"], final_passed=case["final_passed"])
-    summary.update(summary=view["summary"], anomaly_review=registration)
+    summary.update(summary=view["summary"], anomaly_review=registration, page_quality=images.page_quality)
+    index = load_strict_json(folder / "evidence-index.json")
+    if any(row.get("revisit_of") for row in images.entries):
+        index["images"] = images.entries
+        publish(folder / "evidence-index.json", index)
     publish(folder / "execution-summary.json", summary)
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_text(target, document)

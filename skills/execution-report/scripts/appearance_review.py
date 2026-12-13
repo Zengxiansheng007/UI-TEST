@@ -10,12 +10,19 @@ def _task(delivery, folder):
     stage = Path(delivery["evidence_index"]).resolve().parent
     if folder.is_relative_to(stage.parents[1] if stage.parent.name == "运行" else stage):
         raise ValueError("E_APPEARANCE_OUTPUT")
-    blind, _, _ = snapshot(delivery)
+    blind, _, _, images = snapshot(delivery, include_images=True)
     index = load_strict_json(stage / "evidence-index.json")
-    images = index["images"]
     order = {s["anchor"]: i for i, s in enumerate(blind["steps"])}
     instructions = Path(__file__).resolve().parents[1] / "references" / "appearance-task.md"
-    return dict(instructions=instructions.read_text("utf8").strip(), review_protocol="appearance-v2",
+    text = instructions.read_text("utf8").strip()
+    if any(i.get("history") or i.get("rejected_original") for i in images):
+        text += ("\n例外只适用于明确标记的历史记录。history 表示已核实同请求的补拍关联。"
+                 "按原步骤、尝试、对象、时点和实际补拍时间核查原故障与补图。same-document 限原地修复，"
+                 "stable-result 只补足同对象、同版本的稳定结果。核实后在历史行返回 ok、repair_anchor 和依据，"
+                 "无原文件时 original 为 null，viewer 为 null，comparison 为 unseen。未核实填 unseen，冲突填 source。"
+                 "补图仍须单独查看原图和弹窗。rejected_original 是已拒绝的原文件，另行打开并记录实见，"
+                 "极窄原图有 history 时须填写 original.head 和 tail 的实见特征，不能只记尺寸，仍须另查补图。其他错图和未查项按 source 或 unseen 处理。")
+    return dict(instructions=text, review_protocol="appearance-v2",
                 version=blind["version"], report_html=delivery["report_html"],
                 evidence_index=delivery["evidence_index"], execution_summary=delivery["execution_summary"],
                 cases=blind["cases"], steps=index["review_material"]["steps"],
@@ -71,7 +78,7 @@ def _review(task, opinion, reviewer):
             or scan_sensitive([opinion, reviewer])):
         raise ValueError("E_APPEARANCE_OPINION")
     issues, gaps, coverage, kinds = [], [], {}, set()
-    unseen = []
+    unseen, repairs, rejected = [], [], []
     for key in keys:
         required = {"anchor", "result", "basis"}
         allowed = required | {"original", "viewer", "comparison"} if key == "images" else required
@@ -82,7 +89,9 @@ def _review(task, opinion, reviewer):
             raise ValueError("E_APPEARANCE_COVERAGE")
         coverage[key] = 0
         for i, (anchor, row) in enumerate(zip(expected, rows)):
-            if (not isinstance(row, dict) or not required <= set(row) <= allowed
+            history = task[key][i].get("history") if key == "images" else None
+            row_fields = allowed | {"repair_anchor"} if history else allowed
+            if (not isinstance(row, dict) or not required <= set(row) <= row_fields
                     or row["anchor"] != anchor or not nonempty(row["basis"])
                     or row["result"] not in RESULTS):
                 raise ValueError("E_APPEARANCE_COVERAGE")
@@ -92,6 +101,20 @@ def _review(task, opinion, reviewer):
             if kind == "na" and (len(task["cases"]) > 1 if anchor == "filter" else
                                  any(x["href"] for x in task["images"])):
                 raise ValueError("E_APPEARANCE_SCOPE")
+            if history and kind == "ok":
+                if (row.get("repair_anchor") != history["repair_anchor"] or row.get("viewer") is not None
+                        or row.get("comparison", "unseen") != "unseen"):
+                    raise ValueError("E_APPEARANCE_REPAIR")
+                seen = row.get("original")
+                if task[key][i].get("rejected_original"):
+                    if (not isinstance(seen, dict) or set(seen) != {"head", "tail"}
+                            or not all(nonempty(v) and not _PARAMETER.fullmatch(v.strip()) for v in seen.values())):
+                        raise ValueError("E_APPEARANCE_REPAIR")
+                    rejected.append(anchor)
+                elif seen is not None:
+                    raise ValueError("E_APPEARANCE_REPAIR")
+                repairs.append(anchor)
+                continue
             if key == "images" and not task[key][i]["href"] and kind not in ("source", "unseen"):
                 raise ValueError("E_APPEARANCE_MISSING")
             if key == "images" and kind != "unseen":
@@ -113,6 +136,8 @@ def _review(task, opinion, reviewer):
     action = ("collection" if "source" in kinds else "review" if "unseen" in kinds else
               "regenerate" if "display" in kinds else "none")
     return dict(review_protocol=task["review_protocol"], unseen=unseen,
+                **({"reviewed_repairs": repairs} if repairs else {}),
+                **({"reviewed_rejected": rejected} if rejected else {}),
                 version=task["version"], input_sha256=digest(encoded(task)), reviewer=reviewer,
                 opinion=opinion, coverage=coverage, issues=issues, gaps=gaps, action=action,
                 state="issues" if issues else "incomplete" if gaps else "checked")
