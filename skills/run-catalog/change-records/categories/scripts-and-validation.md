@@ -8,6 +8,11 @@ Track changes to the published run catalog and query behavior.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-509 | scripts-and-validation | changed | 两条探索路线按批复核与限定引用 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-511 | scripts-and-validation | fixed | 首次交付绑定原尝试版本 | applied |
 | 2026-12-13 | CR-20261213-416 | scripts-and-validation | changed | 复用 Chrome 计划与尝试绑定 | applied |
 | 2026-12-13 | CR-20261213-413 | scripts-and-validation | changed | 按项目、模块与待审状态查回本批 | validated |
@@ -20,6 +25,17 @@ Track changes to the published run catalog and query behavior.
 - CR-20261209-288 · 双路线探索目录
 
 ## Detailed Records
+
+### CR-20261213-509 - 两条探索路线按批复核与限定引用
+
+- Section changed: scripts-and-validation
+- Before: Chrome 独有的阶段查回导致 Midscene 待审组无法通过已登记报告、项目和主入口查回。原引用未核对回读冲突。
+- After: 依登记身份定位本批，重放逐次答复和有效统计，按原件与当前报告版本刷新。仅明确记住且环境、预期、证据均相符时提供跨批参考。
+- Why: Web 探索执行一致性与阶段报告 T09
+- Impact: 既有运行原件保留。仅隔离合成输入，未接入客户业务或安装到全局。
+- Validation: T09/实现与回归.md。双路线四例、单例多项、重开、目录查回、跨批正反例及报告版本。
+- Detail record: [CR-20261213-509](../entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
 
 ### CR-20261212-102 - 多例计划登记与缺证定位
 

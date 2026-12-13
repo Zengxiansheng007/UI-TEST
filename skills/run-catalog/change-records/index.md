@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
 - [CR-20261213-511 · 首次交付绑定原尝试版本](entries/2026/2026-12/CR-20261213-511-first-delivery.md)
 
 - [CR-20261213-416 · 复用 Chrome 计划与尝试绑定](entries/2026/2026-12/CR-20261213-416-archive-review.md)

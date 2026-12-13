@@ -118,7 +118,7 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
             # A pending batch may contain unrelated cases or earlier attempts.
             if review == "pending" and any(v is not None for v in (case, branch, attempt)):
                 if sid not in pending:
-                    source = layout.run_dir("explore-chrome", sid) / "stage.json"
+                    source = layout.run_dir(row["stage_type"], sid) / "stage.json"
                     view = selected_suite().load_package("review").review_anomalies(source)
                     if (view["revision"], view["source_sha256"]) != (current["revision"], current["source_sha256"]):
                         raise ValueError("E_REVIEW_SYNC_REQUIRED")

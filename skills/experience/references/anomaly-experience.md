@@ -1,8 +1,8 @@
-# Chrome 异常的有限引用
+# Midscene 和 Chrome 异常的有限引用
 
 ## 确定当批事实
 
-将选定的 ui-test 的 scripts 放在 PYTHONPATH，UI_TEST_SUITE 指向对应主 Skill 目录。通过 `from ui_test_core.suite import selected_suite`，取 `experience = selected_suite().load_package("experience")`。从 project 绝对目录内已登记的运行选取 run_id 和刚查回的 occurrence_id。每次只操作一个发生项。复核、补证请求和改判仍归 review。只把脱敏且经用户明确确认的决定用于以下独立登记。
+将选定的 ui-test 的 scripts 放在 PYTHONPATH，UI_TEST_SUITE 指向对应主 Skill 目录。通过 `from ui_test_core.suite import selected_suite`，取 `experience = selected_suite().load_package("experience")`。从 project 绝对目录内已登记的运行选取 run_id 和刚查回的 occurrence_id。每次只操作一个发生项。运行号必须唯一指向本项目中一批已登记的探索。来源冲突、页面与回读不一致或监测范围不符时保留待确认。复核、补证请求和改判仍归 review。只把脱敏且经用户明确确认的决定用于以下独立登记。
 
 ## 登记
 
