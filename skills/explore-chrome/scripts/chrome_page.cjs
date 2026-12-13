@@ -93,6 +93,8 @@ async function bindChromePage(browser, selected, observeStep) {
     };
     return {
       binding,frame,forFrame,assertCurrent,
+      capturePage:(output,image,options)=>require('./page_evidence.cjs').savePage(
+        page,output,image,{...options,check:assertCurrent}),
       watchDialogs:supportsEvents && page.on
         ? step=>watchDialogs(page,binding,step) : undefined,
       beginSignals:(step,pendingWrites)=>beginSignals(page,scope,step.verify,pendingWrites,document),

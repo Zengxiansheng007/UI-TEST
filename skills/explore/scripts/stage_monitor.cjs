@@ -54,7 +54,7 @@ function monitorCase(page,shared,linked) {
   const {watchDialogs}=require(join(shared,'native_dialog.cjs'));
   const pendingWrites=linked?.pendingWrites??new Map();
   let binding=linked?.binding,prior,revoked;
-  return async function observe(s,step,chooseTarget,act,read,recover) {
+  return async function observe(s,step,chooseTarget,act,read,recover,atAction) {
     const verify=s.observe??{};
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
         target:{role:s.interactive?.role??'button',strategy:'snapshot'}}))) throw Error('Invalid write plan');
@@ -76,7 +76,7 @@ function monitorCase(page,shared,linked) {
     }
     const plan={...s,verify};
     step.action_target=step.choice?.name??s.target;
-    let monitor,finish,dialogs,markDispatched,termination='cancelled';
+    let monitor,finish,dialogs,markDispatched,immediate,termination='cancelled';
     const started_at=new Date().toISOString();
     async function dispatch(activate) {
       await check();
@@ -122,6 +122,9 @@ function monitorCase(page,shared,linked) {
         step.subactions=[];
         await action(step.action_target);
         await check();
+        // The confirmation dialog is the final pre-submit scene of this write.
+        await atAction?.('before',document);
+        await check();
         await linked.guard(step,document,true);
         if (dialogs?.record) throw Error('native dialog');
         await monitor.mark(tool);
@@ -135,9 +138,14 @@ function monitorCase(page,shared,linked) {
       if (!activate || result) step.dispatch_outcome='returned';
       if (linked && s.rebind_to) activeDocument=await linked.rebind(step,s.rebind_to);
       if (s.operation!=='goto') await check();
+      if (verify.write && !activate) immediate=atAction?.('returned',document);
       return result;
     }
     try {
+      if (verify.write && !s.confirmation || s.capture_viewport===true) {
+        await atAction?.('before',document);
+        await check();
+      }
       if (s.observe) {
         const observed=await observeStep(page,verify,dispatch,{scope,onArmed:mark=>{markDispatched=mark;},
           onPending:(req,request_index,started)=>{
@@ -177,6 +185,7 @@ function monitorCase(page,shared,linked) {
       if (verify.write && step.dispatch_count) step.write_state='write_outcome_unknown';
       throw err;
     } finally {
+      await immediate;
       if (finish) {
         step.technical=finish();
         if (step.technical.late_responses?.some(e=>e.accepted===false)) revoked=true;

@@ -23,7 +23,7 @@ Midscene 关联审核、原对象重核和中断接续
 
 | File | Section | Change Summary |
 |---|---|---|
-| scripts/stage_report.py、tests/test_timeline.py | T08 | Midscene 关联审核、原对象重核和中断接续 |
+| scripts/stage_report.py、scripts/timeline.py、tests/test_timeline.py | T08 | Midscene 关联审核、原对象重核和中断接续 |
 
 ## Decision And Alternatives
 
@@ -43,6 +43,8 @@ Midscene 关联审核、原对象重核和中断接续
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | node --test skills/explore/tests/linked_stage.test.cjs 及本机合成页对照。工作区工单 T08 验收记录另列各组实测。 test_timeline.py、test_business_review.py 回归及已采集原件只读恢复。 |
 | 结构与记录 | validate_create_skill.py skills/execution-report --require-change-records | 见分票验收 | T08 结构验证日志 |
+
+集成验证另见 T08 的整页时点、回读与换页样本。初次独立样本生成报告时缺少子动作兼容字段，已保存原件并另行只读重建。
 
 ## Safety And Privacy
 

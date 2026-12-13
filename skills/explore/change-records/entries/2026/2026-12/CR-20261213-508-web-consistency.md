@@ -23,7 +23,7 @@ Midscene 关联审核、原对象重核和中断接续
 
 | File | Section | Change Summary |
 |---|---|---|
-| SKILL.md、references/exploration-delivery.md、scripts/exploration_stage.cjs、scripts/linked_stage.cjs、scripts/page_actions.cjs、scripts/publish_observations.py、scripts/stage_monitor.cjs、scripts/stage_monitor.py、tests/linked_stage.test.cjs | T08 | Midscene 关联审核、原对象重核和中断接续 |
+| SKILL.md、references/exploration-delivery.md、scripts/exploration_stage.cjs、scripts/linked_stage.cjs、scripts/page_actions.cjs、scripts/publish_observations.py、scripts/stage_capture.cjs、scripts/stage_monitor.cjs、scripts/stage_monitor.py、tests/linked_stage.test.cjs | T08 | Midscene 关联审核、原对象重核和中断接续 |
 
 ## Decision And Alternatives
 
@@ -32,6 +32,8 @@ Midscene 关联审核、原对象重核和中断接续
 ## Detailed Change
 
 标准主入口和独立探索入口复用同一已选套件的关联时间线、接续对账和写入账。每步重读当前页面事实和权限。纯读不产生点击，双确认保留两次 SDK 调用但只登记一项业务写入。失败或未知时停止依赖步骤，独立例另开窗口。 新旧子动作回执均可在报告中查看。旧版只展示能核实的字段，来源冲突时不采信自动操作。
+
+合入已通过的整页采集后，审核提交前图取自确认框已出现、二次守卫之前。只允许重新核实过的切页结果以新文档身份采集。工具回执失联后保留未知，不用最终画面替代即时回执。
 
 ## Impact Analysis
 
@@ -43,6 +45,8 @@ Midscene 关联审核、原对象重核和中断接续
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | node --test skills/explore/tests/linked_stage.test.cjs 及本机合成页对照。工作区工单 T08 验收记录另列各组实测。 test_timeline.py、test_business_review.py 回归及已采集原件只读恢复。 |
 | 结构与记录 | validate_create_skill.py skills/explore --require-change-records | 见分票验收 | T08 结构验证日志 |
+
+集成验证另见 T08 的整页时点、回读与换页样本。初次独立样本生成报告时缺少子动作兼容字段，已保存原件并另行只读重建。
 
 ## Safety And Privacy
 

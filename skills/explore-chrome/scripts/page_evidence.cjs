@@ -1,0 +1,113 @@
+'use strict';
+// Local, masked evidence. This module has no browser action or model adapter.
+const fs=require('node:fs');
+const path=require('node:path');
+const {randomUUID,createHash}=require('node:crypto');
+const {inflateSync}=require('node:zlib');
+const standardMask='input[type=password], [data-ui-sensitive], [autocomplete=cc-number], [autocomplete=one-time-code]';
+
+// A browser PNG is non-interlaced RGB(A). Reject blank frames as well as
+// cropped or broken images. Pixel variation alone is never a visual verdict.
+function problem(bytes,image,extent) {
+  const {width,height}=image;
+  if (!width || !height || bytes.length<33 || bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a' ||
+      bytes.toString('ascii',12,16)!=='IHDR') return '无有效 PNG 画面';
+  if (!image.full_page) return;
+  if (Math.min(width,height)<40) return '整页过窄，无法核对';
+  if (!Number.isFinite(extent?.width) || !Number.isFinite(extent.height) || width+2<extent.width || height+2<extent.height) return '未覆盖当前文档，可能只有视口或控件';
+  const channels=({2:3,6:4})[bytes[25]];
+  if (!channels || bytes[24]!==8 || bytes[28]) return '无法检查页面像素';
+  const chunks=[];
+  for (let i=8;i+12<=bytes.length;) {
+    const n=bytes.readUInt32BE(i);
+    if (i+12+n>bytes.length) return '截图数据不完整';
+    if (bytes.toString('ascii',i+4,i+8)==='IDAT') chunks.push(bytes.subarray(i+8,i+8+n));
+    i+=12+n;
+  }
+  const stride=width*channels+1;
+  const rows=inflateSync(Buffer.concat(chunks),{maxOutputLength:Math.min(stride*height,256*1024*1024)});
+  if (rows.length!==stride*height) return '页面像素不完整';
+  // Compare each filtered byte against a uniform frame of its first pixel.
+  for (let y=0;y<rows.length;y+=stride) {
+    const filter=rows[y];
+    if (filter>4) return '截图编码异常';
+    for (let x=0;x<stride-1;x++) {
+      const color=rows[1+x%channels],left=x>=channels?color:0,up=y?color:0;
+      const predictor=filter===0?0:filter===1?left:filter===2?up:filter===3?(left+up)>>1:left||up;
+      if (rows[y+1+x]!==((color-predictor)&255)) return;
+    }
+  }
+  return '整页无可辨内容';
+}
+
+async function savePage(page,output,image,{masks=[],missingReason,check,reveal}={}) {
+  image.requested_at=new Date().toISOString();
+  const missing=reason=>Object.assign(image,{missing_reason:reason});
+  if (missingReason) return missing(missingReason);
+  if (!page || page.isClosed?.()) return missing('Business page was already closed before screenshot capture');
+  const directory=path.join(output,'images');
+  let operation='prepare the local image directory';
+  try {
+    fs.mkdirSync(directory,{recursive:true});
+    if (fs.realpathSync(directory)!==path.join(fs.realpathSync(output),'images'))
+      throw Object.assign(Error('Invalid capture directory'),{code:'E_CAPTURE_ESCAPE'});
+    operation='confirm the same business document';
+    await check?.();
+    if (reveal) {
+      const target=page.locator(reveal);
+      if (await target.count()!==1 || !await target.isVisible()) return missing('无法确认唯一滚动目标');
+      await target.scrollIntoViewIfNeeded({timeout:2500});
+      if (!await target.evaluate(node=>new Promise(resolve=>{
+        const observer=new IntersectionObserver(([item])=>{
+          observer.disconnect();
+          resolve(item.isIntersecting && item.intersectionRatio>0);
+        });
+        observer.observe(node);
+      }),undefined,{timeout:2500})) return missing('目标仍被滚动容器裁切');
+      image.revealed=true;
+      await check?.();
+    }
+    const measure=()=>page.evaluate?.(()=>({
+      // Scroll dimensions cover the overflowing body but exclude browser
+      // scrollbar chrome. Zoom and display scaling both affect PNG pixels.
+      width:Math.max(document.scrollingElement.scrollWidth,document.documentElement.clientWidth)*devicePixelRatio,
+      height:Math.max(document.scrollingElement.scrollHeight,document.documentElement.clientHeight)*devicePixelRatio,
+      dpr:devicePixelRatio,viewport:innerWidth,
+      origin:performance.timeOrigin
+    }));
+    const extent=await measure();
+    if (Number.isFinite(extent?.origin)) Object.assign(image,{document_time_origin:extent.origin,
+      document_extent:{width:extent.width,height:extent.height,dpr:extent.dpr,viewport:extent.viewport}});
+    operation='prepare the configured local screenshot masks';
+    // Full-page rasterization can reflow a centered field when a native
+    // scrollbar disappears. Hide its contents in addition to the overlay.
+    const selectors=[standardMask,...masks];
+    if (selectors.some(s=>typeof s!=='string' || !s.trim() || /[{}@;]/.test(s))) return missing('遮罩范围无法核实');
+    const mask=page.frames().flatMap(frame=>selectors.map(s=>frame.locator(s)));
+    const style=selectors.map(s=>s+' { visibility:hidden !important }').join('\n');
+    operation='capture the current business page';
+    image.captured_at=new Date().toISOString();
+    const bytes=await page.screenshot({fullPage:image.full_page,style,mask,maskColor:'#000000',type:'png',timeout:10000});
+    image.completed_at=new Date().toISOString();
+    await check?.();
+    if (extent?.origin!==(await measure())?.origin) return missing('截图前后文档变化');
+    if (!Buffer.isBuffer(bytes) || bytes.length<24) return missing('无有效 PNG 画面');
+    const size={width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)};
+    const issue=problem(bytes,{...image,...size},extent);
+    if (issue) missing(issue);
+    operation='write the local image and its capture receipt';
+    const id=randomUUID(),file=path.join(directory,id+'.png');
+    const receipt={...image,...size,path:file,capture_id:id,sha256:createHash('sha256').update(bytes).digest('hex')};
+    fs.writeFileSync(file,bytes,{flag:'wx'});
+    fs.writeFileSync(path.join(directory,id+'.json'),JSON.stringify(receipt),{flag:'wx'});
+    return Object.assign(image,receipt);
+  } catch (error) {
+    if (error.code==='E_CAPTURE_ESCAPE') return missing('截图目录与当前运行不符');
+    return missing(page.isClosed?.()?'Business page closed during screenshot capture':
+      error.name==='TimeoutError'?'Playwright timed out while capturing the business page':
+      ['EACCES','EPERM','ENOSPC','EROFS'].includes(error.code)?'Local screenshot storage failed ('+error.code+')':
+        'Unable to '+operation);
+  }
+}
+
+module.exports={savePage};

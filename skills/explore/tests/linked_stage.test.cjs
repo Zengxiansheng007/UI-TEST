@@ -148,7 +148,10 @@ async function execute(t,variant){
   const ok=['normal','reload'].includes(variant);
   assert.deepEqual(logs,ok?[0,1,2]:[0,1]);
   assert.equal(final.trace.reconciliations[0].can_continue,ok);
-  assert.equal(rows[1].steps[0].dispatch_count,2);
+  const approval=rows[1].steps[0];
+  assert.equal(approval.dispatch_count,2);
+  assert.deepEqual(approval.images.filter(i=>i.point==='pre_submit').map(i=>i.moment_ref),['pre_submit-1']);
+  assert.equal(approval.images.filter(i=>i.point==='receipt').length,variant==='lost'?0:1);
   assert.deepEqual(final.trace.timeline.map(e=>e.step_id),ok?['A09','B02','A10','A12']:['A09','B02']);
   assert.equal(rows[1].steps.length,1);
   if(variant==='lost')assert.equal(rows[1].steps[0].status,'unknown');

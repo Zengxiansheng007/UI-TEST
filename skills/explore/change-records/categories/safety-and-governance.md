@@ -9,6 +9,7 @@ Track safety-and-governance decisions for exploration.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-508 | safety-and-governance | changed | Midscene 关联审核、原对象重核和中断接续 | applied |
+| 2026-12-13 | CR-20261213-513 | safety-and-governance | changed | 两条探索路线按原步骤留存整页 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -55,6 +56,16 @@ Track safety-and-governance decisions for exploration.
 - Impact: 既有运行原件保留。隔离样本使用明确标识的替代执行器，未调用真实模型、访问客户系统或更新安装。目标由真实 SDK 自行定位，运行后还需独立核实业务效果。
 - Validation: node --test skills/explore/tests/linked_stage.test.cjs 及本机合成页对照。工作区工单 T08 验收记录另列各组实测。 test_timeline.py、test_business_review.py 回归及已采集原件只读恢复。
 - Detail record: [CR-20261213-508](../entries/2026/2026-12/CR-20261213-508-web-consistency.md)
+
+### CR-20261213-513 - 两条探索路线按原步骤留存整页
+
+- Section changed: safety-and-governance
+- Before: 探索交付仅有视口或缺图，纯读与停点不能逐步核对整页。
+- After: 按原步骤保留本地脱敏整页及独立定位视口。提交前、操作返回、最终读值、失败和获准滚动分别绑定同一对象与时点。报告按尝试核对回执和缺图，保留原判。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。本机合成材料，内容仍需看图核实。不表示模型验收或安装许可。
+- Validation: capture_page、chrome_capture、page_faults、test_page_evidence 及时间线和接手回归，详见 T13 本机验收。
+- Detail record: [CR-20261213-513](../entries/2026/2026-12/CR-20261213-513-web-consistency.md)
 
 
 ### CR-20261213-607 - 在原步骤内连续观察获准接手及其回读

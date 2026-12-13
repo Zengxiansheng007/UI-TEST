@@ -136,3 +136,20 @@ def test_linked_sdk_receipts_remain_read_only_in_report():
     assert json.dumps(review) == before
     review["monitoring"]["source"] = "conflict"
     assert "tap-first" not in str(list(facts(review)))
+
+
+def test_post_action_guard_preserves_unknown_and_requires_the_same_binding():
+    from importlib import import_module
+
+    owner = selected_suite().load_package("execution-report")
+    facts = import_module(owner.__name__ + ".stage_report").chrome_facts
+    channel = dict(status="partial", events=0, reason="cancelled")
+    binding = dict(page_ref="p", timeOrigin=10)
+    step = dict(step_id="B02", operation="aiTap", status="unknown", verification_actor="none",
+                readback=dict(binding=binding), monitoring=dict(source="standard", feedback=channel, technical=channel),
+                guard_after=dict(binding=binding, verification_actor="playwright", actual=dict(object="T-02", state="已审核")))
+    details = dict(facts(step))
+    assert details["事后只读对账"] == "Playwright · T-02 · 已审核 · 原动作结果未知，禁止重提"
+    assert step["verification_actor"] == "none" and step["status"] == "unknown"
+    step["guard_after"]["binding"] = dict(page_ref="different", timeOrigin=10)
+    assert "事后只读对账" not in dict(facts(step))
