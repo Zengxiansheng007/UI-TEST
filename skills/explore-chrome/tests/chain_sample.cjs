@@ -53,6 +53,15 @@ async function sample(mode='valid',reserved){
       plan.cases=[prior,later];
       delete plan.steps;
     }
+    if(mode.startsWith('link')){
+      const meta={attempt_ref:'1',branch_id:'main',approval_ref:'current',target_url:binding.url,case_version:'1',
+        session_guard:field('signed','创建人'),depends_on:[]};
+      const linked_call={packet_id:'pb',resume_step:'w2',object:field('id',id),
+        state:{...field('state','待审核'),after:'已审核'},permission:{...field('allowed','允许'),after:'允许'}};
+      plan.cases=[{...meta,packet_id:'pa',case_id:'A',steps:[steps[0],steps[2]],linked_call},
+        {...meta,packet_id:'pb',case_id:'B',steps:[steps[1]]}];
+      for(const k of ['case_id','branch_id','attempt_ref','steps'])delete plan[k];
+    }
     const raw=reserved?await fs.readFile(path.join(output,'chrome-plan.json')):JSON.stringify(plan);
     const plan_sha256=createHash('sha256').update(raw).digest('hex');
     const approval=path.join(output,'.chrome-plan-approval.json');
@@ -60,7 +69,7 @@ async function sample(mode='valid',reserved){
     if (!reserved) await fs.writeFile(approval,JSON.stringify({run_id:'run',approval_ref:'current',plan_sha256}));
     const clicks=[];
     let index=0;
-    const values={'#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
+    const values={'#signed':'创建人','#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
       '#records0':'无','#records1':'无','#records2':'无','#preview':'AB'};
     const bound={binding,
       async assertBefore({selector,before_text}){
@@ -111,6 +120,8 @@ async function sample(mode='valid',reserved){
         return {ref:'snap'+(++snapshot),text:'uid=17 heading "详情"\nuid='+index+' button "'+names[index]+'"'};
       }
       clicks.push(names[index]);
+      if(mode==='link-user'&&index===0)values['#signed']='另一人';
+      if(mode==='link-revoke'&&index===1)values['#allowed']='禁止';
       values['#state']=mode==='cached'?'草稿':stages[index+1];
       values['#records'+index]=mode==='double'?id+'\n'+id:mode==='other'?'T-03':id;
       if(mode.startsWith('single-'))throw Error('lost');
@@ -135,6 +146,10 @@ async function sample(mode='valid',reserved){
         else await runChromeCase(options);
       } catch(error) {return {clicks,reason:error.message};}
       return {clicks};
+    }
+    if(mode.startsWith('link')){
+      options.caseIndex=mode==='link-direct'?2:1;
+      return {plan,result:await runChromeCase(options),clicks};
     }
     if(mode==='single-unbound')
       return {clicks,result:await runChromeStep({bound,step:steps[0],call,tools:options.tools})};

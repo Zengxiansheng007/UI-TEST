@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-505 · 在原批次调用审核并接续同一对象](entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
 - [CR-20261213-503 · 交互式 Chrome 步骤沿用标准执行和来源核对](entries/2026/2026-12/CR-20261213-503-web-consistency.md)
 
 - [CR-20261213-512 · 正式执行按步骤保留整页和现场时点](entries/2026/2026-12/CR-20261213-512-web-consistency.md)

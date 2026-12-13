@@ -233,3 +233,23 @@ Feedback covers the declared channels in the bound document during the recorded 
 Use the bound adapter even without feedback configuration. Preserve both feedback and technical receipts through the same-page read. Submit supplementary material with evidence_source manual or external at receipt, case or row scope. Conflicting source labels cannot prove standard execution. The publisher records monitoring.kind, source, required, basis and independent feedback and technical status, events and reason. A missing count means unknown. Review incomplete intervals with their known events. An optional gap is a note and cannot invalidate independent business success. A required gap is insufficient, even if the final page looks correct. Keep references out of the current attempt. For read-only historical display, mark only non-executing references with reference_only true. An image request and return inside one observed event give a candidate contemporaneous image. Verify its actual pixels. Later images never replace it. Compare each independent sample timeline after execution, splitting untriggered, outside-window, uncovered and in-window missed events. Record each known miss as failed monitoring, never as detection or invented business evidence.
 
 For a bounded two-step read-only navigation use runChromeCase with the reserved original. Both separately approved snapshot button clicks need risk_level r0-read-only, max_actions 1 and the same changing verify.visible field with require_change true and distinct before_text values. The second button has a distinct name and navigation_recovery containing from_step and object (selector and text). Its before_text must match the specific first failure. Preserve both checks even after success. Stop if the document, original object, authorization or outcome is uncertain. No refresh, changed input or write retry is allowed.
+
+## Linked cases
+
+For a creation case that calls a review in the same approved round, list each Packet once. The adjacent caller and callee share the session guard, earlier dependencies, target URL and approval. Keep the common setup on the caller. Copy this example's shape to both its Packet entry and Chrome case, substituting approved fields and values.
+
+```json
+{
+  "linked_call": {
+    "packet_id": "P-B",
+    "resume_step": "A10",
+    "object": {"selector": "#task-id", "text": "T-02"},
+    "state": {"selector": "#state", "text": "待审核", "after": "已审核"},
+    "permission": {"selector": "#permission", "text": "可审核", "after": "可发送"}
+  }
+}
+```
+
+Before the named original step, run the listed Packet in the same tab. Use the consecutive write guards across the actual sequence, including the caller's creation and the child's review. Keep the stable identifier, source, audience and write records available to Playwright. A title alone is insufficient. Re-resolve each button from its own row. A missing identity, state, permission, prior record or valid approval stops dependent work.
+
+Use the selected suite's `runChromeBatch` once. For direct exploration, prepare the approved batch as usual and supply its original `packet` path and approved `packet_sha256`, this package as `child_skill` and the selected explore package as `observation_skill` on the prepared handoff. Return after publishing this one receipt. Keep the original `transfer-N.json` and step evidence. In observations, `timeline` indexes actual steps by sequence, Packet and attempt. Both cases use `linked_call.index` to refer to one entry in `linked_calls`, recording the source, return point, observed fields and spent claims. A missing return does not authorize a retry.

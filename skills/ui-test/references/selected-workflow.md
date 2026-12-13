@@ -51,6 +51,8 @@ For an approved batch set `plan.kind` to `packets` and bind both files in `explo
 
 Use the selected handoff's `batch_entry` once in the current host. Invoke `runChromeBatch({handoff,browser,call,tools,official_guides})` with the CDP-connected browser and the official MCP adapter described by the child. The main workflow loads the reserved plans, passes each eligible case to the selected Chrome executor in order, and returns one `chrome-receipt.json` in the reserved output. Each `transfer-N.json` retains the session check, observed window and target identities, order or specific stop. Preserve blocked windows. When independent continuation is possible the host opens only a blank top-level window. MCP selects the identified page by ID and navigates. If the host cannot verify a distinct window, the earlier target or the new session, leave the case unstarted.
 
+For a creation case that calls a listed review, declare the same `linked_call` on the caller's Packet entry and its Chrome case. Follow the selected Chrome child's linked case contract. Place the review Packet immediately after its caller. Do not dispatch the listed review separately or represent the call as an extra action. Read the original indices from `observations.json` before advancing.
+
 Publish the single receipt through the selected Chrome child and read the returned delivery with the original workflow. Preserve the original files on interruption. Inspect an unknown write without resubmitting. Reopening the delivery does not authorize dispatch.
 
 ## Review a delivered P1 round
