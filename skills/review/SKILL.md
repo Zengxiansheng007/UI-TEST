@@ -48,3 +48,7 @@ Run the tests in this Skill's tests directory against the selected installation.
 ### 按获准目标判定写入未知
 
 独立核实发送或送达后，不因上一层受理未核单独新增写入未知。显式未知、必验项未知及同层冲突继续阻止通过。不要据此推定其他层成功。 交付中断时仅核对本批原件后重发，禁止重新派发。
+
+### 报告代理提出的业务疑点
+
+原观察的异常仍按上面的批末入口处理。独立业务复判发现的疑点从所选套件的 execution-report 读取 review_status(stage)，核对原判、复判、建议、影响与同一尝试的步骤。按[相同分组与确切答复范围](scripts/__init__.py)和[答复约束](scripts/decisions.py)展示。使用疑点本身的版本与成员，经 execution-report 的 decide_review(stage, reply) 记录真实用户意见。不得把两种来源的组号、答复和版本混用。维持原判用 unrelated，确认缺陷用 defect，明确裁定通过或失败用 confirm_pass 或 confirm_fail，暂缓或补证沿用原字段。缺少证据不能自行补成成功。只对授权的具体问题改判，其他明确失败、未知和未决项保留。新版结论仍需两位独立代理核实。

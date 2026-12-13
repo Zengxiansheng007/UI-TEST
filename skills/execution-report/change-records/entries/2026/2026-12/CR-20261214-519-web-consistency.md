@@ -1,0 +1,55 @@
+# CR-20261214-519 - 日常报告同版独立校验与逐项裁决
+
+| Field | Value |
+|---|---|
+| Status | applied |
+| Target Skill | execution-report |
+| Change Type | changed |
+| Scope | core-skill-md / scripts-and-validation / downstream-and-handoff / safety-and-governance / references-and-assets |
+| Source | UIT-WEB-CONSISTENCY-20261213-V10 T19 |
+| Baseline | 5152e4d29ec5d9594934e18db45907f7fc86ef0d |
+| Author | Codex |
+| Related Records | 同批各包 CR-20261214-519 |
+
+## Summary
+
+日常报告同版独立校验与逐项裁决
+
+## Context And Problem
+
+两路独立判定缺少同版展示、恢复和用户处理入口。
+
+## Sections Changed
+
+| File | Section | Change Summary |
+|---|---|---|
+| SKILL.md、references/review-progress.md、scripts/__init__.py、scripts/business_review.py、scripts/dual_review.py、scripts/review_panel.py、scripts/review_report.py、scripts/stage_report.py、tests/test_dual_review.py | T19 | 日常报告同版独立校验与逐项裁决 |
+
+## Decision And Alternatives
+
+沿用套件的阶段与运行身份。缺证时保留当时记录，单独说明受影响的范围。
+
+## Detailed Change
+
+沿用已选套件登记、业务两轮封存、格式逐图验收与批末答复约束。原链接保存进度、覆盖、争议及答复。更正材料重新双检。
+
+## Impact Analysis
+
+两路独立判定缺少同版展示、恢复和用户处理入口。 现通过上述入口统一处理，历史交付保留。
+
+## Validation Evidence
+
+| Check | Command or Method | Result | Evidence |
+|---|---|---|---|
+| 行为 | 本地隔离回归 | 见分票验收 | test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。 |
+| 结构与记录 | validate_create_skill.py skills/execution-report --require-change-records | 见分票验收 | T19 结构验证日志 |
+
+## Safety And Privacy
+
+合成输入不使用客户数据。差异与敏感数据扫描结果详见本地 T19 验证记录。
+
+## Risks And Follow-up
+
+程序核对同版身份和范围，实际独立上下文及其操作仍须宿主核验。无业务重放或安装。
+
+Refs: UIT-WEB-CONSISTENCY-20261213-V10 T19

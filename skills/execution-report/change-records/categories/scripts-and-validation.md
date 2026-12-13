@@ -8,6 +8,11 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-519 | scripts-and-validation | changed | 日常报告同版独立校验与逐项裁决 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-518 | scripts-and-validation | changed | 独立格式复核与原件修正复查 | applied |
 | 2026-12-13 | CR-20261213-514 | scripts-and-validation | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
 
@@ -98,6 +103,17 @@ Track report reader behavior and its executable verification.
 The selected report owner reads recorded observations or V5 sessions independently.
 
 ## Detailed Records
+
+### CR-20261214-519 - 日常报告同版独立校验与逐项裁决
+
+- Section changed: scripts-and-validation
+- Before: 两路独立判定缺少同版展示、恢复和用户处理入口。
+- After: 沿用已选套件登记、业务两轮封存、格式逐图验收与批末答复约束。原链接保存进度、覆盖、争议及答复。更正材料重新双检。
+- Why: Web 探索执行一致性与阶段报告 T19
+- Impact: 既有运行原件保留。程序核对同版身份和范围，实际独立上下文及其操作仍须宿主核验。无业务重放或安装。
+- Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
+- Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
 
 ### CR-20261213-518 - 独立格式复核与原件修正复查\n\n- Follow-up: 实际审阅任务随清单提供，原文件与放大查看器各自记录头尾内容。未核实的图片不计作通过，保留旧意见。
 

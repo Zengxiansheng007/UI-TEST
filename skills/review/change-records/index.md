@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-519 · 日常报告同版独立校验与逐项裁决](entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
 - [CR-20261213-510 · 按原始事实引用双路线 P0 并限定 P1 补探](entries/2026/2026-12/CR-20261213-510-web-consistency.md)
 
 - [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)

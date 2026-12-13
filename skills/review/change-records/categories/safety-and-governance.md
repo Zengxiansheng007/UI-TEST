@@ -8,6 +8,11 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-519 | safety-and-governance | changed | 日常报告同版独立校验与逐项裁决 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-510 | safety-and-governance | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
 
 
@@ -55,6 +60,17 @@ Record changes to safety-and-governance.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261214-519 - 日常报告同版独立校验与逐项裁决
+
+- Section changed: safety-and-governance
+- Before: 两路独立判定缺少同版展示、恢复和用户处理入口。
+- After: 沿用已选套件登记、业务两轮封存、格式逐图验收与批末答复约束。原链接保存进度、覆盖、争议及答复。更正材料重新双检。
+- Why: Web 探索执行一致性与阶段报告 T19
+- Impact: 既有运行原件保留。程序核对同版身份和范围，实际独立上下文及其操作仍须宿主核验。无业务重放或安装。
+- Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
+- Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
 
 ### CR-20261213-510 - 按原始事实引用双路线 P0 并限定 P1 补探
 
