@@ -8,6 +8,11 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-514 | scripts-and-validation | changed | 使用本批批准计划和目录核对合成联调回执 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-515 | scripts-and-validation | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
 
 
@@ -121,6 +126,17 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261214-514 - 使用本批批准计划和目录核对合成联调回执
+
+- Section changed: scripts-and-validation
+- Before: 原测试在临时目录执行后修改运行身份，导致同一张图片被归到另一运行。写入反馈样本将未获授权的定位视口提示当作整页报告内容。
+- After: 两个入口均先预留，再在同一批准计划和目录执行受控测试。检查图像原件、摘要、观察封存、归属拒绝、原视口未授权记录，以及提交前、操作返回和最终整页的报告引用。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。只调整本包受控测试及其变更记录。未改产品运行入口或报告逻辑，未进行真实浏览器、模型或安装验收。
+- Validation: Node step_actions.test.cjs 7 项及 pytest test_step_actions.py 5 项通过，明细见本机 T14 联调补验。
+- Detail record: [CR-20261214-514](../entries/2026/2026-12/CR-20261214-514-web-consistency.md)
+
 
 ### CR-20261213-515 - 在执行方只读重访稳定结果并独立统计整页缺口
 

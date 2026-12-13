@@ -8,19 +8,12 @@ const os = require('node:os');
 const {createHash} = require('node:crypto');
 const {runChromeCase,runChromeStep} = require('../scripts/chrome_step.cjs');
 
-const target = {strategy:'row',role:'button',name:'发布',scope:'待发布',source:'创建回读',
-  fields:[{column:'编号'},{column:'名称'},{column:'状态',expected:'可用'}]};
-const query = {step_id:'find',intent:'找本次记录',action:'click',risk_level:'r2-ui-write-test',
-  target:{strategy:'query',scope:'筛选',field:'名称',name:'检索',result:target},
-  allowed_actions:['fill','check','click','wait'],max_actions:1,expected_result:'已刷新',
-  verify:{query:{text:'当前 {value}',timeoutMs:100}}};
-const open = {step_id:'open',intent:'打开发布',action:'click',risk_level:'r2-ui-write-test',target,
-  from_step:'find',allowed_actions:['click','inspect'],max_actions:1,expected_result:'确认前停',
-  verify:{dialog:{column:'编号',text:'确认发布 {value}？',timeoutMs:100}}};
+const {query,open,send,read}=require('./step_plans.cjs');
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(),'query-'));
-  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const handoff = process.env.TEST_STEP_HANDOFF && JSON.parse(process.env.TEST_STEP_HANDOFF);
+  const root = handoff ? null : await fs.mkdtemp(path.join(os.tmpdir(),'query-'));
+  if (root) t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const binding = {pageId:1,targetId:'doc1',url:'http://127.0.0.1:8442/',timeOrigin:123};
   const source = ['M-7','月报','可用'];
   const calls = [];
@@ -45,6 +38,18 @@ async function fixture(t) {
     return {ref};
   }
   async function reserve(run_id,steps=[query,open],stopped_before){
+    const adapter = {bound,call,reviewPage:require('./page_sample.cjs').reviewPage,tools:['take_snapshot','fill','click']};
+    if (handoff) {
+      const {output,plan_sha256} = handoff;
+      assert.equal(path.resolve(handoff.plan),path.resolve(output,'chrome-plan.json'));
+      const raw = await fs.readFile(handoff.plan);
+      assert.equal(createHash('sha256').update(raw).digest('hex'),plan_sha256);
+      const plan = JSON.parse(raw);
+      assert.equal(plan.run_id,handoff.run_id);
+      assert.equal(plan.target_url,binding.url);
+      assert.deepEqual(plan.steps,steps);
+      return {...adapter,output,plan_sha256};
+    }
     const output = path.join(root,run_id);
     await fs.mkdir(output);
     const plan = {run_id,approval_ref:'approval-1',case_id:'monthly',branch_id:'main',attempt_ref:run_id,
@@ -53,19 +58,29 @@ async function fixture(t) {
     const plan_sha256 = createHash('sha256').update(raw).digest('hex');
     await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
     await fs.writeFile(path.join(output,'.chrome-plan-approval.json'),JSON.stringify({run_id,plan_sha256,approval_ref:plan.approval_ref}));
-    return {output,plan_sha256,bound,call,reviewPage:require('./page_sample.cjs').reviewPage,tools:['take_snapshot','fill','click']};
+    return {...adapter,output,plan_sha256};
   }
   return {source,calls,state,reserve};
+}
+
+// No re-stamping from the publisher. The run and its images have one owner.
+async function executeSample(options) {
+  if (!process.env.TEST_STEP_HANDOFF) return runChromeCase(options);
+  const destination=path.join(options.output,'chrome-receipt.json');
+  const plan=JSON.parse(await fs.readFile(path.join(options.output,'chrome-plan.json')));
+  const {run_id,case_id,branch_id,attempt_ref}=plan;
+  const started_at=new Date().toISOString();
+  const result=await runChromeCase(options);
+  const receipt={run_id,case_id,branch_id,attempt_ref,plan_sha256:options.plan_sha256,
+    started_at,ended_at:new Date().toISOString(),...result};
+  await fs.writeFile(destination,JSON.stringify(receipt),{flag:'wx'});
+  return result;
 }
 
 test('derive query from the original result, retain four actions, stop at the matching dialog',async t=>{
   const {reserve,calls} = await fixture(t);
   const opts = await reserve('run1');
-  const result = await runChromeCase(opts);
-  if (process.env.TEST_QUERY_EXPORT) {
-    const plan = JSON.parse(await fs.readFile(path.join(opts.output,'chrome-plan.json'),'utf8'));
-    await fs.writeFile(process.env.TEST_QUERY_EXPORT,JSON.stringify([plan,result]),{flag:'wx'});
-  }
+  const result = await executeSample(opts);
   const [find,action] = result.steps;
   assert.equal(find.status,'passed',find.reason);
   assert.deepEqual(find.subactions.map(a=>[a.parent_step_id,a.operation,a.dispatched]),
@@ -129,16 +144,6 @@ test('incorrect input, stale results and wrong or lost dialog never cause anothe
   }
 });
 
-const send = {...open,step_id:'send',intent:'立即发布',expected_result:'只核实受理',
-  allowed_actions:['click'],verify:{
-    write:{level:'accepted',allow_receipt_only:true},
-    visible:{selector:'#notice',text:'M-7 已受理',require_change:true},
-    response:{origin:'http://127.0.0.1:8442',pathname:'/accept',method:'POST',
-      object:{source:'json',key:'id',value:'M-7'},business:{key:'accepted',value:true}}}};
-const read = {step_id:'feedback',action:'read',intent:'只读反馈',expected_result:'记录反馈',
-  from_step:'send',risk_level:'r0-read-only',target:{strategy:'snapshot',selector:'h1',role:'heading',name:'发布列表'},
-  verify:{visible:{selector:'#notice',text:'M-7 已受理'}}};
-
 test('query then send once, retain receipt and read feedback with no new write',async t=>{
   const {reserve,calls}=await fixture(t);
   const opts=await reserve('feedback',[query,send,read]);
@@ -156,17 +161,13 @@ test('query then send once, retain receipt and read feedback with no new write',
       ...(spec.write && {interface_result:{...spec.response,status:'passed',matches:1,field:'accepted',
         actual:true,http_status:200,response_object:'M-7'}})})
   });
-  const result=await runChromeCase(opts);
+  const result=await executeSample(opts);
   assert.deepEqual(result.steps.map(r=>r.status),['passed','passed','passed'],result.reason);
   assert.equal(result.steps[1].dispatch_count,1);
   assert.equal(result.steps[2].action_tool,'take_snapshot');
   assert.equal(result.steps[2].prior_write.acceptance,'accepted');
   assert.equal(result.steps[2].prior_write.delivered,'unknown');
   assert.equal(calls.filter(([,args])=>args.uid==='4').length,1);
-  if(process.env.TEST_FEEDBACK_EXPORT){
-    const plan=JSON.parse(await fs.readFile(path.join(opts.output,'chrome-plan.json'),'utf8'));
-    await fs.writeFile(process.env.TEST_FEEDBACK_EXPORT,JSON.stringify([plan,result]),{flag:'wx'});
-  }
 });
 
 test('linked write requires the same object, stops on unknown, and cannot run outside its case',async t=>{

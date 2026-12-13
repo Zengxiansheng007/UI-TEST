@@ -8,6 +8,11 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-514 | downstream-and-handoff | changed | 使用本批批准计划和目录核对合成联调回执 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-521 | downstream-and-handoff | changed | 补充所选包的真实导入与关联身份绑定边界 | applied |
 
 
@@ -121,6 +126,17 @@ Record changes to downstream-and-handoff.
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
+
+### CR-20261214-514 - 使用本批批准计划和目录核对合成联调回执
+
+- Section changed: downstream-and-handoff
+- Before: 原测试在临时目录执行后修改运行身份，导致同一张图片被归到另一运行。写入反馈样本将未获授权的定位视口提示当作整页报告内容。
+- After: 两个入口均先预留，再在同一批准计划和目录执行受控测试。检查图像原件、摘要、观察封存、归属拒绝、原视口未授权记录，以及提交前、操作返回和最终整页的报告引用。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。只调整本包受控测试及其变更记录。未改产品运行入口或报告逻辑，未进行真实浏览器、模型或安装验收。
+- Validation: Node step_actions.test.cjs 7 项及 pytest test_step_actions.py 5 项通过，明细见本机 T14 联调补验。
+- Detail record: [CR-20261214-514](../entries/2026/2026-12/CR-20261214-514-web-consistency.md)
+
 
 ### CR-20261214-521 - 补充所选包的真实导入与关联身份绑定边界
 
