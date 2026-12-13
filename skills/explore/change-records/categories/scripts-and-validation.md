@@ -86,6 +86,8 @@ Track scripts-and-validation decisions for exploration.
 - Why: Web 探索执行一致性与阶段报告 T23
 - Impact: 既有运行原件保留。本地契约与构造验证。真实模型、业务、报告与独立复核由主流程另行核实。
 - Validation: node --test skills/explore/tests/interactive.test.cjs 及原有阶段回归。宿主另据本机已装 SDK 验证构造、日志隔离和未授权拦截。
+- 补充验证：同用例、同步骤的当前焦点按键与追加输入，含丢失焦点和重复按键拦截。
+
 - Detail record: [CR-20261214-523](../entries/2026/2026-12/CR-20261214-523-web-consistency.md)
 
 

@@ -66,15 +66,20 @@ function createInteractiveAgent({page,midsceneRoot}) {
 }
 const tools = new Map([
   ['click',['aiTap','Tap']], ['hover',['aiHover','Hover']],
-  ['fill',['aiInput','Input']], ['press_key',['aiKeyboardPress','KeyboardPress']]
+  ['fill',['aiInput','Input']], ['type_text',['aiInput','Input']], ['press_key',['aiKeyboardPress','KeyboardPress']]
 ]);
 
 function validate(action) {
-  if (!id(action?.id) || action.step_id!==undefined && !id(action.step_id) ||
+  if (!id(action?.id) || action.case_id!==undefined && !id(action.case_id) ||
+      action.step_id!==undefined && !id(action.step_id) ||
       typeof action.intent!=='string' || !action.intent.trim() || action.secret ||
       !tools.has(action.kind)) reject('ACTION');
   const {kind,value,value_ref,key}=action;
-  if (kind==='fill') {
+  if (action.focused!==undefined && typeof action.focused!=='boolean' ||
+      action.focused && (kind!=='press_key' || key!=='Enter' || action.write)) reject('FOCUS');
+  if (kind==='type_text') {
+    if (!id(value_ref) || value!==undefined || action.write) reject('INPUT');
+  } else if (kind==='fill') {
     if (value_ref===undefined ? typeof value!=='string' : !id(value_ref) || value!==undefined) reject('INPUT');
   } else if (value!==undefined || value_ref!==undefined) reject('INPUT');
   if (kind==='press_key' ? typeof key!=='string' || !key.trim() : key!==undefined) reject('KEY');
@@ -89,9 +94,22 @@ function taskTrace(task,kind) {
 
 // Select only numeric geometry and opaque references. The original SDK objects
 // can include prompts, screenshots, field values, raw model replies and errors.
-function trace(added,operation,start,end) {
+function trace(added,operation,start,end,source) {
   const entry = added.length===1 ? added[0] : null;
   const tasks = Array.isArray(entry?.tasks) ? entry.tasks : [];
+  if (source) {
+    const [press]=tasks;
+    const execution=taskTrace(press,'Action');
+    if (press?.subType===operation) execution.operation=operation;
+    const times=[start,execution.start_ms,execution.end_ms,end];
+    const verified=tasks.length===1 && !!entry.id && !!execution.task_ref &&
+      press.type==='Action Space' && execution.operation==='KeyboardPress' &&
+      execution.status==='finished' &&
+      times.every((stamp,i)=>Number.isSafeInteger(stamp) && (!i || times[i-1]<=stamp));
+    return {execution_ref:safeRef(entry?.id),execution,verified,locate:{
+      status:'inherited',source_action_id:source.action_id,source_execution_ref:source.execution_ref,
+      source_receipt_ref:source.ref,source_sha256:source.sha256,task_ref:source.locate.task_ref}};
+  }
   const [first,second] = tasks;
   const locate = taskTrace(first,'Ai');
   const execution = taskTrace(second,'Action');
@@ -135,11 +153,19 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
     ready();
     if (state.busy) reject('BUSY');
     const [tool,operation]=validate(action);
-    const {intent,id:action_id,step_id,value,value_ref,key}=action;
-    const checkHit=!!(action.write || action.require_hit);
+    const {kind,intent,id:action_id,case_id,step_id,value,value_ref,key,focused}=action;
+    const append=kind==='type_text';
+    const prior=state.previous;
+    if (focused || append) {
+      if (!id(case_id) || !id(step_id) || prior?.kind!==(focused?'fill':'enter') ||
+          prior.run_id!==runId || prior.case_id!==case_id || prior.step_id!==step_id ||
+          prior.execution_ref!==safeRef(agent.dump.executions.at(-1)?.id)) reject('FOCUS');
+    }
+    const checkHit=!!(focused || append || action.write || action.require_hit);
     if (checkHit && typeof verifyHit!=='function') reject('HIT');
     if (state.attempted.has(action_id)) reject('DUPLICATE');
     if (value_ref!==undefined && typeof resolveInput!=='function') reject('INPUT');
+    state.previous=undefined;
     state.busy=true;
     try {
       let upload;
@@ -148,14 +174,15 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       let allowed;
       try {allowed=await beforeDispatch(action);} catch {reject('AUTHORITY');}
       if (allowed===false) reject('AUTHORITY');
-      const args=[intent];
+      // A target on KeyboardPress would click again and move the caret.
+      const args=focused?[key]:[intent];
       if (operation==='Input') {
         let input;
         try {input=value_ref===undefined?value:await resolveInput(value_ref);} catch {reject('INPUT');}
-        if (typeof input!=='string') reject('INPUT');
-        args.push({value:input});
+        if (typeof input!=='string' || append && (!input || /[\r\n]/.test(input))) reject('INPUT');
+        args.push(append?{value:input,mode:'typeOnly'}:{value:input});
       }
-      if (operation==='KeyboardPress') args.push({keyName:key});
+      if (!focused && operation==='KeyboardPress') args.push({keyName:key});
       ready();
       const {executions,sdkVersion}=agent.dump;
       const count=executions.length;
@@ -168,6 +195,19 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
         if (name!==operation || checked) reject('HIT');
         checked=true;
         if (!checkHit) return;
+        if (focused) {
+          const tasks=executions[count]?.tasks;
+          const press=tasks?.[0];
+          if (executions.length!==count+1 || tasks?.length!==1 || param?.locate ||
+              param?.keyName!=='Enter' || press?.type!=='Action Space' ||
+              press.subType!==operation || press.status!=='running') reject('FOCUS');
+          hit={focused:true,approved:false};
+          if (await verifyHit(action,{focused:true})!==true) reject('FOCUS');
+          ready();
+          hit.approved=true;
+          return;
+        }
+        if (append && param?.mode!=='typeOnly') reject('INPUT');
         // 1.17.7 passes the raw screenshot center to beforeInvokeAction.
         // Match parseActionParam's conversion to the Playwright CSS point.
         const [locate,task]=executions[count]?.tasks??[];
@@ -193,17 +233,22 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       } catch { /* Never export SDK exceptions. They may contain the input. */ }
       finally {state.check=undefined;}
       const end=Date.now();
-      const evidence=trace(executions.slice(count),operation,start,end);
+      const evidence=trace(executions.slice(count),operation,start,end,focused?prior:undefined);
       evidence.verified=!!(evidence.verified && checked && (!checkHit || hit?.approved));
       const ref='midscene-'+randomUUID()+'.json';
-      const summary={run_id:runId,step_id,action_id,sequence:++state.sequence,actor:'midscene',tool,
+      const summary={run_id:runId,case_id,step_id,action_id,sequence:++state.sequence,actor:'midscene',tool,
         started_at:new Date(start).toISOString(),ended_at:new Date(end).toISOString(),returned,
         sdk_version:sdkVersion,hit,...evidence};
       const bytes=JSON.stringify(summary);
       try {fs.writeFileSync(join(output,ref),bytes,{flag:'wx',flush:true});} catch {reject('TRACE');}
       const receipt={...summary,ref,sha256:digest(bytes)};
       if (!returned || !evidence.verified) throw Object.assign(Error('E_MIDSCENE_UNCONFIRMED'),{receipt});
-      return {actor:'midscene',tool,basis:'PlaywrightAgent · Planning/Locate → Action Space',receipt,
+      if ((kind==='fill' && !action.write) || focused) {
+        state.previous={...structuredClone(receipt),kind:focused?'enter':'fill'};
+      }
+      const basis=focused?'PlaywrightAgent · verified focus → KeyboardPress':
+        'PlaywrightAgent · Planning/Locate → Action Space';
+      return {actor:'midscene',tool,basis,receipt,
         started_at:summary.started_at,ended_at:summary.ended_at};
     } finally { state.busy=false; }
   }

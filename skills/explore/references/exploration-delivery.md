@@ -25,6 +25,8 @@
 - 独立进程中，在加载 SDK 之前调用 `createInteractiveAgent({page,midsceneRoot})`。使用本机批准的运行目录，网页端及实际依赖 core、shared 适配版本为 1.17.7。原视口须已获准，禁止携带登录凭据、隐藏状态、调试输出和额外上传。登录在获准的无模型准备阶段处理。通过 SDK 自身的进程内文件日志目录和控制台回调隔离敏感输出，保留主流程审计及动作摘要。模型定位和实际动作均由该页面代理完成。
 - `createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit})` 绑定已有运行目录及本页。调用 `ready()` 校验，按序 `await actor.act(action)`，最终 `await actor.close()`。只传非敏的步骤号和本轮唯一动作号。动作提供 `step_id`、`id`、单目标 `intent` 和 `kind`。支持 click、hover、fill、press_key。fill 使用获准的非敏字符串 value 或由 resolveInput 按 value_ref 读取的获准内容，press_key 使用 key。
 - 由宿主核实可见范围、批准、当前对象、监测及写入额度，`beforeDispatch(action)` 不允许时必须返回 false 或抛错。写入标注 write，其他关键目标可加 require_hit。SDK 执行前由宿主 `verifyHit(action,{x,y})` 只读确认 CSS 坐标命中当前唯一可操作目标，严格返回 true 才执行。核对后页面仍可能变化，结果未知保留停点，不重提。代理只防当前实例内重复动作号，跨页和重启沿用主流程防重记录。
+- 多行输入按同一代理、运行号、case_id 与 step_id 传入连续的 fill、press_key（focused 为 true 且 key 为 Enter）、type_text 三个唯一动作。回车只沿用紧邻成功填写的定位，由 SDK 对当前焦点按键一次。此时 verifyHit 接收 {focused:true}，宿主须在授权和命中核验时确认仍是同一可编辑控件、预期内容、光标位于末尾且没有选区。随后 type_text 仅接受非凭据、单行、非空的 value_ref 输入，禁用 write，不额外指定 key 或明文。SDK 再次按语义定位，verifyHit 按 CSS 坐标核对同一字段、焦点、实际换行和末尾光标。采用 typeOnly 继续输入，不能用整段覆盖或将回车标作新定位。
+
 - 保存 receipt.ref 对应的逐动作摘要和 sha256。保留本轮定位、调用时段、命中与实际执行痕迹，不落原始 SDK 录像、输入和回执正文。出错时保留可用的 error.receipt。工具返回与业务生效独立判定，SDK 身份和耗时不足以证明真实模型来源，需另核对本轮批准范围、模型来源与观察原件。
 
 For live runs follow the [shared browser traffic rules](../../ui-test/references/browser-traffic.md).
