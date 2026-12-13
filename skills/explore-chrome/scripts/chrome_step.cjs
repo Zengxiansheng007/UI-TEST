@@ -90,8 +90,8 @@ const {snapshotNode} = require('./snapshot_node.cjs');
 async function chooseCurrent({step,bound,call,chooseTarget,row}) {
   const {pageId}=bound.binding, {frame}=bound;
   const {role,name_prefix}=step.target;
-  const snapshot=await call('take_snapshot',{pageId});
   row.candidates=[];
+  const snapshot=await call('take_snapshot',{pageId});
   if (snapshot?.error || !snapshot?.ref || typeof snapshot.text!=='string')
     throw Error('E_CHROME_SNAPSHOT');
   row.candidate_receipt_ref=snapshot.ref;
@@ -114,14 +114,14 @@ async function chooseCurrent({step,bound,call,chooseTarget,row}) {
 const {runReserved,isCompound,runActions} = require('./step_actions.cjs');
 
 async function runChromeCase(options) {
-  if (options.plan?.read_guard && !options.plan.steps?.some(s=>s.verify?.write))
+  if (options.plan?.read_guard && !options.output && !options.plan.steps?.some(s=>s.verify?.write))
     return runGuardedReads(options);
   return runReserved(options,execute,runGuardedReads);
 }
 
 async function runChromeStep(options) {
   const {step}=options;
-  if (step.verify?.write && !step.write_guard && !step.native_dialog && !isCompound(step)
+  if ((step.verify?.write || step.target?.name_prefix) && !step.write_guard && !step.native_dialog && !isCompound(step)
       && options.output && options.plan_sha256) {
     const result=await runReserved(options,execute,runGuardedReads,step);
     return result.steps[0];
@@ -366,6 +366,8 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
       await bound.assertCurrent();
       const choice = Object.hasOwn(step.target,'name_prefix')
         ? await chooseCurrent({step,bound,call,chooseTarget,row}) : null;
+      if (choice && context && !await context.authorized())
+        return stop('blocked','交互选择后原计划或授权已变化');
       const target = choice ? {...step.target,name:choice.name} : step.target;
       const candidates = [];
       if (!await bound.assertTarget(target,candidates)) {
@@ -561,7 +563,7 @@ async function runGuardedReads({plan,bound,...adapter}) {
       }
       break;
     }
-    const row = await runChromeStep({...adapter,bound,step});
+    const row = await execute({...adapter,bound,step},adapter.readContext);
     row.guard_before = before;
     receipt.steps.push(row);
     if (!row.readback) {

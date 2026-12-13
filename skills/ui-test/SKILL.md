@@ -212,6 +212,8 @@ Ask before private-page model export, any R2 write, global Skill installation, d
 
 For a multi-stage task, use the [workflow request and approval contract](references/selected-workflow.md) and run the main suite's `workflow` command. Check each returned delivery and stop reason. An explicit child task returns after that child's delivery. Continue to use the documented compatibility entry for any owner awaiting migration.
 
+Keep [interactive selection](references/selected-workflow.md#chrome-exploration-handoff) inside the same reserved executor.
+
 Choose the exploration executor using the current round's instruction. Default to Midscene via `$explore`. For an explicit Chrome round, resolve and invoke `$explore-chrome` with the same Packet, confirmed order, data, expected results and authorization boundary. Handle the returned delivery or stop before deciding the next stage. A new round starts from the default when the user gives no choice.
 
 ## Selected installation

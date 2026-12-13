@@ -795,7 +795,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                     or choice.get("actor") != "codex" or choice.get("role") != target["role"]
                     or not all(text(choice.get(k)) for k in ("uid", "name", "basis", "snapshot_receipt_ref"))
                     or not choice["name"].startswith(target["name_prefix"])
-                    or locator.get("frame") != plan_step["verify"].get("frame")
+                    or any((locator.get("frame") or {}).get(k) != v
+                           for k, v in plan_step["verify"].get("frame", {}).items())
+                    or bool(locator.get("frame")) != bool(plan_step["verify"].get("frame"))
                     or locator["snapshot_excerpt"] != "uid={} {} {}".format(
                         locator["uid"], choice["role"], json.dumps(choice["name"], ensure_ascii=False))):
                 raise ValueError("E_CHROME_STEP_CHOICE: " + step_id)
@@ -808,6 +810,12 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     if target and status == "passed" and not text(row.get("action_receipt_ref")):
         raise ValueError("E_CHROME_ACTION_RECEIPT: " + step_id)
     verification = {}
+    if strategy == "snapshot" and row.get("before_readback"):
+        visible = plan_step["verify"].get("visible", {})
+        before = dict(selector=visible.get("selector"), actual=visible.get("before_text"), verification_actor="playwright")
+        if "before_text" not in visible or row["before_readback"] != before:
+            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+        verification["before_readback"] = before
     if strategy in ("row", "unique"):
         evidence = row.get("target_evidence")
         if evidence is not None:
@@ -1234,6 +1242,16 @@ def seal(suite, project, receipt_path):
                 return existing
             if approved is None:
                 raise ValueError("E_CHROME_LEGACY_DELIVERY_INCOMPLETE")
+        if archived is None:
+            # A direct renderer call cannot make its own monitoring labels authoritative.
+            path = output / ".chrome-projection.sha256"
+            digest = hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest()
+            try:
+                with path.open("x", encoding="ascii") as stamp:
+                    stamp.write(digest)
+            except FileExistsError:
+                if path.is_symlink() or path.read_bytes() != digest.encode():
+                    raise ValueError("E_CHROME_PROJECTION_CONFLICT") from None
         return reporter.deliver_observations(suite, batch, output, archived=archived is not None)
 
 

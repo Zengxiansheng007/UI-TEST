@@ -12,8 +12,8 @@ HERE = Path(__file__).parent
 chrome = runpy.run_path(str(HERE.parent / "scripts/publish.py"))
 
 
-def sample(variant="observe"):
-    pair = json.loads(subprocess.check_output(["node", str(HERE / "feedback.test.cjs"), variant], timeout=20))
+def sample(variant="observe", *reserved):
+    pair = json.loads(subprocess.check_output(["node", str(HERE / "feedback.test.cjs"), variant, *reserved], timeout=20))
     plan = dict(run_id="feedback", approval_ref="test", target_url=pair["binding"]["url"],
                 case_id="C", branch_id="A", attempt_ref="one", steps=[pair["step"]])
     receipt = dict(run_id="feedback", binding=pair["binding"], steps=[pair["row"]],
@@ -32,7 +32,8 @@ def test_flash_is_separate_from_business_and_survives_reissue(tmp_path, monkeypa
     source = tmp_path / "plan.json"
     source.write_bytes(json.dumps(plan).encode())
     receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-    chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    ready = chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    receipt["steps"] = sample(variant, ready["output"], receipt["plan_sha256"])[1]["steps"]
     proof = tmp_path / "receipt.json"
     proof.write_bytes(json.dumps(receipt).encode())
     delivery = chrome["seal"](suite, tmp_path, proof)

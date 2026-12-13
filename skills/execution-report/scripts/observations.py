@@ -1,4 +1,5 @@
 from collections import Counter
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -37,7 +38,58 @@ def verify_capture(image, owner, output):
         raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
 
 
+def verified_coverage(batch, output):
+    """Return an independent display copy for unverified imported Chrome projections."""
+    if batch["stage"] != "explore-chrome":
+        return batch
+    stamp = output / ".chrome-projection.sha256"
+    try:
+        digest = hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest()
+        if not stamp.is_symlink() and stamp.read_bytes() == digest.encode():
+            return batch
+    except OSError:
+        pass
+    cases = []
+    changed = False
+    for case in batch["cases"]:
+        # Keep malformed attempts intact for the existing material diagnostics.
+        if not isinstance(case.get("steps"), list) or any(not isinstance(s, dict) for s in case["steps"]):
+            cases.append(case)
+            continue
+        steps = []
+        affected = False
+        for step in case["steps"]:
+            if "monitoring" in step:
+                missing = dict(status="missing", events=None, reason="未核实本次标准执行来源")
+                monitoring = dict(source="conflict", feedback=missing, technical=missing,
+                                  kind="read" if step.get("operation") == "read" else "action",
+                                  verdict="insufficient")
+                step = {k: v for k, v in step.items() if k not in ("technical", "feedback")}
+                step["monitoring"] = monitoring
+                if "findings" in step:
+                    step["findings"] = [dict(item, impact="未核实来源 · " + item.get("impact", ""))
+                                        for item in step["findings"]]
+                affected = True
+            steps.append(step)
+        if affected:
+            case = dict(case, steps=steps, final_passed=False, status="blocked",
+                        reason=case.get("reason") or "未核实本次标准执行来源")
+            changed = True
+        cases.append(case)
+    if not changed:
+        return batch
+    result = dict(batch, cases=cases)
+    if "summary" in result:
+        result["summary"] = dict(result["summary"], passed=sum(
+            c.get("final_passed") is True for c in cases))
+    return result
+
+
 def observation_cases(batch, output):
+    return _observation_cases(verified_coverage(batch, output), output)
+
+
+def _observation_cases(batch, output):
     run_id = batch["run_id"]
     stage = batch["stage"]
     cases = batch["cases"]
@@ -127,9 +179,12 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
 
     stage, run_id = batch["stage"], batch["run_id"]
     source, steps = output / "observations.json", output / "step-evidence.json"
-    cases = observation_cases(batch, output)
     if archived and source.is_file() and json.loads(source.read_bytes()) != batch:
         raise ValueError("E_EXPLORATION_ARCHIVE_CONFLICT")
+    verified = verified_coverage(batch, output)
+    imported = verified is not batch
+    batch = verified
+    cases = _observation_cases(batch, output)
     if not archived:
         # The original is immutable. Index and report publication can be recovered from it.
         with source.open("x", encoding="utf8") as stream:
@@ -143,7 +198,7 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
             add_order_evidence(index, cases)
         publish(steps, index)
     view = None
-    if stage == "explore-chrome" and all("attempt_progress" in c for c in batch["cases"]):
+    if stage == "explore-chrome" and not imported and all("attempt_progress" in c for c in batch["cases"]):
         from .review_report import project_review
         view = suite.load_package("review").review_anomalies(source)
         if view.get("sync_required"):

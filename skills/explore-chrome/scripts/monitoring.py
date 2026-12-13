@@ -20,9 +20,7 @@ def reconcile(output, digest, index, steps, rows, binding):
     """Independent first-seal check. A raw label alone never proves collection."""
     result = []
     for step, row in zip(steps, rows):
-        if evidence_source(row) == "standard" and (
-                "technical" in row or "feedback" in row or "choice" in (row.get("locator") or {})
-                or "evidence_source" in row):
+        if evidence_source(row) == "standard":
             path = output / f".chrome-observation-{index}-{step['step_id']}.sha256"
             observed = {k: v for k, v in row.items() if k not in ("guard_before", "guard_after")}
             material = canonical([digest, step, binding, observed])
@@ -33,7 +31,8 @@ def reconcile(output, digest, index, steps, rows, binding):
             except OSError:
                 match = False
             if not match:
-                row = dict(row, evidence_source="conflict")
+                claimed = any(key in row for key in ("feedback", "technical", "evidence_source"))
+                row = dict(row, evidence_source="conflict" if claimed else "external")
         result.append(row)
     return result
 

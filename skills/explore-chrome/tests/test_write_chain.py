@@ -10,9 +10,9 @@ import pytest
 from test_write_result import publisher
 
 
-def case(mode="valid"):
+def case(mode="valid", *reserved):
     return json.loads(subprocess.check_output(
-        ["node", str(Path(__file__).with_name("chain_sample.cjs")), mode], timeout=45))
+        ["node", str(Path(__file__).with_name("chain_sample.cjs")), mode, *reserved], timeout=45))
 
 
 def publish(tmp_path, sample):
@@ -29,7 +29,8 @@ def test_display_failure_and_approved_progress_reach_same_report(tmp_path, monke
     source = tmp_path / "plan.json"
     source.write_bytes(json.dumps(plan).encode())
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    publisher["prepare"](suite, tmp_path, source, digest)
+    ready = publisher["prepare"](suite, tmp_path, source, digest)
+    receipt = case("valid", ready["output"])["result"]
     receipt.update(run_id="run", plan_sha256=digest, started_at="2026-12-13T10:00:00+00:00",
                    ended_at="2026-12-13T10:00:05+00:00")
     file = tmp_path / "receipt.json"

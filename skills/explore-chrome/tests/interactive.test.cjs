@@ -61,4 +61,3 @@ for(const mode of ['foreign','swap','gone','different','duplicate','missing'])
     assert.equal(row.status,'blocked');
     assert.ok(!events.includes('click'));
   });
-

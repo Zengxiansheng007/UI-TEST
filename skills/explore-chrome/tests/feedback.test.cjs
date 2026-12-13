@@ -6,7 +6,7 @@ const {bindChromePage}=require('../scripts/chrome_page.cjs');
 const {runChromeStep}=require('../scripts/chrome_step.cjs');
 const {observeStep}=require('../../explore/scripts/step_observation.cjs');
 
-async function sample(variant='observe'){
+async function sample(variant='observe',output,plan_sha256){
   const selected={pageId:7,timeOrigin:123,url:'http://127.0.0.1:8890/'};
   const watchers=new Set(),nodes=[];
   const change=()=>watchers.forEach(w=>w());
@@ -36,7 +36,7 @@ async function sample(variant='observe'){
       const handle=fn(arg);
       return {evaluate:async(f,param)=>f(handle,param),async dispose(){}};
     },
-    getByRole(){},locator(){return {and(){return this;},count:async()=>1,
+    getByRole(){return this.locator();},locator(){return {and(){return this;},or(){return this;},getByRole(){return this;},count:async()=>1,
       isVisible:async()=>true,innerText:async()=>done?'T-02 completed':'waiting'};}
   };
   if(variant!=='withoutListeners') Object.setPrototypeOf(page,new (require('node:events').EventEmitter)());
@@ -48,8 +48,19 @@ async function sample(variant='observe'){
   const bound=await bindChromePage({contexts:()=>[{pages:()=>[page]}]},selected,observeStep);
   if(variant==='timeout')step.verify.visible.timeoutMs=20;
   if(success || variant==='ordinary')delete step.feedback;
-  const call=async name=>{
-    if(name==='take_snapshot')return {ref:'snap',text:'uid=1_2 button "check"'};
+  const interactive=variant==='interactive';
+  if (interactive) {
+    delete step.target.name;
+    step.target.name_prefix='check ';
+  }
+  let number=0;
+  const chooseTarget=({candidates})=>({uid:candidates[0].uid,basis:'Current task T-02'});
+  const call=async (name,args)=>{
+    if(name==='take_snapshot'){
+      if(interactive) return {ref:'snap'+(++number),text:'uid=1_'+number+' button "check T-02"'};
+      return {ref:'snap',text:'uid=1_2 button "check"'};
+    }
+    if(interactive) assert.deepEqual(args,{uid:'1_2',pageId:7});
     assert.equal(name,'click');
     if(success){
       if(variant==='success-other'){
@@ -75,13 +86,13 @@ async function sample(variant='observe'){
     disconnect(){watchers.delete(this.fn);}
   };
   try{
-    const row=await runChromeStep({bound,step,call,tools:['click','take_snapshot']});
+    const row=await runChromeStep({bound,step,call,output,plan_sha256,chooseTarget,tools:['click','take_snapshot']});
     assert.equal(watchers.size,0);
     return {row,step,binding:bound.binding};
   }finally{delete global.document;delete global.MutationObserver;}
 }
 
-if(require.main===module&&!process.env.NODE_TEST_CONTEXT)sample(process.argv[2]).then(x=>console.log(JSON.stringify(x)));
+if(require.main===module&&!process.env.NODE_TEST_CONTEXT)sample(...process.argv.slice(2)).then(x=>console.log(JSON.stringify(x)));
 else {
 test('a changed and removed notice survives the successful readback without logging hidden text',async()=>{
   const {row}=await sample();

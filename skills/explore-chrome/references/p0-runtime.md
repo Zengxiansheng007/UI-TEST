@@ -12,6 +12,15 @@ The approved bytes name `run_id`, `case_id`, `branch_id`, `attempt_ref`, `approv
 
 For a standalone batch, put `case_id`, `branch_id`, `attempt_ref`, ordered `steps` and optional `stopped_before` in each entry of an ordered `cases` array. Keep `run_id` and `approval_ref` at the top level. Supply the approved `target_url` at the top level for all cases or override it in the applicable case. Preparation saves the approved plan hash independently. Before opening the page, check the reserved plan against the preparation result's `plan_sha256`.
 
+## Current snapshot choices
+
+Use the same approved `runChromeCase({output,plan_sha256,bound,call,tools,chooseTarget})` for ordinary and interactive steps. Keep `caseIndex` one-based in a batch. For step calls also supply the original step and the same reservation. The official MCP acts and Playwright independently verifies the same page and frame. Inspect the approved scope, write budget and available monitors first.
+
+- Fixed steps retain `target.name`. For a current-name choice use `target: {strategy:"snapshot", selector:"#task-area", role:"button", name_prefix:"Review "}`. The selector identifies the approved region or control. Supply the visible precondition in `verify.visible.before_text` where required. Keep original side-effect limits. A row, a guarded chain, a native prompt or navigation recovery retains its dedicated object and authorization checks.
+- Only a prefix step calls `await chooseTarget({step,pageId,frame,snapshot,candidates})`. Compare the current approved identity and state with the scoped candidates and the official snapshot. Return `{uid,basis}` for a unique business match or return null. Do not issue browser operations from the callback. Never forward unapproved content. The adapter rechecks the current document, unique accessible name, region, precondition and fresh UID before dispatch. A missing chooser, stale page or ambiguous target stops the step. An ordinary following step uses its own action and observation window.
+- Return the exact row, including `locator.choice`, the fresh locator, MCP receipt, readback and both channels. Keep receipt-level times and manual notes outside the row. Missing or changed execution evidence cannot earn automatic monitoring. Preserve the stage-local `.chrome-observation-*.sha256` and `.chrome-projection.sha256` with the originals. These are local consistency checks. They cannot attest to an independently controlled host.
+- Publish with the original plan, then compare the action reference, selected identity, precondition, timing, monitoring and independent result with that step in the registered report. A copied status never authorizes another action.
+
 ## Business selection under a heading
 
 For an approved native, single-choice dropdown, use the same business plan for either entry. Example step

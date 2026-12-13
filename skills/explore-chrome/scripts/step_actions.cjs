@@ -80,6 +80,9 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
       return key;
     },
   };
+  if (current.read_guard && !singleStep && current.steps.every(s=>s.action==='read'))
+    return runGuardedReads({...options,readContext:context,
+      plan:{...current,target_url:current.target_url??plan.target_url}});
   if (current.steps.some(step=>Object.hasOwn(step,'navigation_recovery')))
     return navigate(current,options,context,execute,result);
   for (const step of current.steps) {
@@ -90,7 +93,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     }
     if (current.read_guard && step.action==='read') {
       // Preserve the existing before/after object check and display-only rule.
-      const read=await runGuardedReads({...options,plan:{...current,steps:[step],
+      const read=await runGuardedReads({...options,readContext:context,plan:{...current,steps:[step],
         target_url:bound.binding.url,stopped_before:null}});
       result.steps.push(...read.steps);
       if (read.reason) {result.reason=read.reason;break;}

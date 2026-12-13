@@ -6,6 +6,11 @@ Record changes to core-skill-md.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-503 | core-skill-md | changed | 交互式 Chrome 步骤沿用标准执行和来源核对 | applied |
+
+
 - 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
 
 - 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
@@ -36,6 +41,17 @@ Record changes to core-skill-md.
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
+
+### CR-20261213-503 - 交互式 Chrome 步骤沿用标准执行和来源核对
+
+- Section changed: core-skill-md
+- Before: 动态选择未接入原步骤执行。再次整理的观察材料可凭自述获得标准监测标记。
+- After: 主入口与独立入口使用当前官方快照选择、同页复核和原动作监测。按本轮计划及每步执行摘要核对采集来源，报告重建复核封存投影。人工与缺口另列。
+- Why: Web 探索执行一致性与阶段报告 T03
+- Impact: 既有运行原件保留。本机一致性检查。正式工具联验按所用提交单列。未证明宿主防篡改或安装状态。
+- Validation: T03/实现与回归.md，interactive.test.cjs、test_interactive.py、test_delivery_origin.py 和分票验证日志
+- Detail record: [CR-20261213-503](../entries/2026/2026-12/CR-20261213-503-web-consistency.md)
+
 
 ### CR-20261212-403 - Chrome transient feedback
 
