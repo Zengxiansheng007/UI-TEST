@@ -137,3 +137,88 @@ def test_missing_original_cannot_be_checked_or_display_only(tmp_path):
     assert result["state"] == "incomplete"
     assert result["coverage"]["images"] == 0
     assert result["gaps"] == ["case-1-step-1-image-1"]
+
+
+def visual_delivery(tmp_path, stage="midscene"):
+    from ui_test_core.suite import selected_suite
+    from test_daily_images import DIGEST, GIF
+
+    engine = selected_suite().load_package("execution-report")
+    image = dict(point="query", data_uri=GIF, sha256=DIGEST)
+    step = dict(step_id="P", status="passed", action="查单据", images=[image])
+    case = dict(case_id="N", run_id="run", branch_id="b", attempt_ref="2", status="passed", steps=[step])
+    delivery = engine.publish_stage_report(stage, "run", [case], tmp_path / "report")
+    directory = tmp_path / "handoff"
+    packet = engine.prepare_appearance_review(delivery, directory)
+    task = json.loads(Path(packet["input"]).read_bytes())
+    return engine, delivery, directory, task
+
+
+def test_file_only_or_scroll_metrics_cannot_certify_rendered_content(tmp_path):
+    engine, delivery, folder, task = visual_delivery(tmp_path)
+    answer = fixture_opinion(task)
+    answer["images"][0]["basis"] = "原文件有底部，缩放 125%，滚动到底部"
+    result = engine.complete_appearance_review(delivery, folder, answer, reviewer="double")
+    assert result["state"] == "incomplete" and result["action"] == "review"
+    assert result["coverage"]["images"] == 0
+    assert result["gaps"] == ["case-1-step-1-image-1"]
+    assert result["opinion"] == answer
+    assert result["unseen"] == result["gaps"]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome", "playwright"])
+def test_rendered_landmarks_and_source_are_separate_same_version_facts(tmp_path, stage):
+    engine, delivery, folder, task = visual_delivery(tmp_path, stage)
+    assert task["review_protocol"] == "appearance-v2"
+    assert all(word in task["instructions"] for word in ("放大", "原图", "head", "tail", "viewer", "comparison"))
+    assert delivery["review_version"] == task["version"]
+    answer = fixture_opinion(task)
+    image = answer["images"][0]
+    original = dict(head="单据标题", tail="确认记录")
+    image.update(original=original, viewer=dict(head="单据标题", tail="全黑区域"), comparison="different")
+    with pytest.raises(ValueError, match="COMPARISON"):
+        engine.complete_appearance_review(delivery, folder, answer, reviewer="double")
+    image.update(result="display", basis="实际弹窗中未见确认记录，底部为纯黑")
+    result = engine.complete_appearance_review(delivery, folder, answer, reviewer="double")
+    assert result["issues"] == [image["anchor"]] and not result["gaps"]
+    assert result["action"] == "regenerate" and result["coverage"]["images"] == 1
+    assert result["opinion"] == answer
+    assert result["version"] == delivery["review_version"]
+    assert result["review_protocol"] == task["review_protocol"]
+
+@pytest.mark.parametrize("tail, comparison, state", [
+    ("确认记录", "same", "checked"), (None, "same", "incomplete"),
+    ("", "same", "incomplete"), ("确认记录", "unseen", "incomplete"),
+    ("1200×865", "same", "incomplete"), ("a" * 64, "same", "incomplete"),
+    ("滚动上限为 877 像素", "same", "incomplete"), ("未查看", "same", "incomplete"),
+])
+def test_visual_coverage_needs_both_views_and_a_comparison(tmp_path, tail, comparison, state):
+    engine, delivery, folder, task = visual_delivery(tmp_path)
+    answer = fixture_opinion(task)
+    answer["images"][0].update(original=dict(head="单据标题", tail="确认记录"),
+                               viewer=dict(head="单据标题", tail=tail), comparison=comparison)
+    result = engine.complete_appearance_review(delivery, folder, answer, reviewer="double")
+    assert result["state"] == state
+    assert result["coverage"]["images"] == int(state == "checked")
+    assert bool(result["unseen"]) == (state == "incomplete")
+
+
+def test_incomplete_source_remains_a_collection_issue(tmp_path):
+    engine, delivery, folder, task = visual_delivery(tmp_path)
+    answer = fixture_opinion(task)
+    image = answer["images"][0]
+    image.update(result="source", basis="无法确认原图归属", original=None, viewer=None, comparison="unseen")
+    result = engine.complete_appearance_review(delivery, folder, answer, reviewer="double")
+    assert result["action"] == "collection" and result["state"] == "issues"
+    assert result["unseen"] == result["gaps"] == result["issues"] == [image["anchor"]]
+    assert result["coverage"]["images"] == 0
+
+
+def test_legacy_packet_is_not_retroactively_certified(tmp_path):
+    engine, delivery, folder, task = visual_delivery(tmp_path)
+    task.pop("instructions")
+    task.pop("review_protocol")
+    (folder / "appearance-input.json").write_text(json.dumps(task), encoding="utf8")
+    with pytest.raises(ValueError, match="INPUT"):
+        engine.complete_appearance_review(delivery, folder, fixture_opinion(task), reviewer="double")
+    assert not (folder / "appearance.json").exists()

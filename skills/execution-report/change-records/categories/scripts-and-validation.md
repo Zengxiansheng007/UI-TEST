@@ -99,7 +99,7 @@ The selected report owner reads recorded observations or V5 sessions independent
 
 ## Detailed Records
 
-### CR-20261213-518 - 独立格式复核与原件修正复查
+### CR-20261213-518 - 独立格式复核与原件修正复查\n\n- Follow-up: 实际审阅任务随清单提供，原文件与放大查看器各自记录头尾内容。未核实的图片不计作通过，保留旧意见。
 
 - Section changed: scripts-and-validation
 - Before: 业务交接已绑定版本，但没有实际页面和原图的独立格式交接、受影响范围及修正复查。

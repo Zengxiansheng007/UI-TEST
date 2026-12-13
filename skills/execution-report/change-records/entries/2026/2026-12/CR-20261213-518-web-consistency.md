@@ -23,7 +23,7 @@
 
 | File | Section | Change Summary |
 |---|---|---|
-| SKILL.md、references/appearance-review.md、scripts/__init__.py、scripts/appearance_review.py、tests/test_appearance_review.py | T18 | 独立格式复核与原件修正复查 |
+| SKILL.md、references/appearance-review.md、references/appearance-task.md、scripts/__init__.py、scripts/appearance_review.py、tests/test_appearance_review.py | T18 | 独立格式复核与原件修正复查 |
 
 ## Decision And Alternatives
 
@@ -32,6 +32,10 @@
 ## Detailed Change
 
 交付时向独立格式代理提供同版正文、摘要、时间线和原图索引。按每个锚点核对原序与覆盖，区分呈现问题、原件缺口和未查。仅对原件可核对的呈现意见重新生成离线副本，关联前版意见并重新复核。
+
+## Follow-up after the first independent read
+
+首轮实际材料中，代理核对了文件内容与查看器滚动范围，遗漏渲染后丢失的画面。原始答复和当时的通过状态保持不变。程序在同版清单附带完整审阅任务，逐图核实原文件和放大查看器两处的上部及下部观察与实际对照，缺项与明显参数占位计为未查。保持统一报告版本，另绑定任务版本和输入摘要。旧意见仅供查阅。程序不能自行证明代理所述画面属实。
 
 ## Impact Analysis
 
@@ -43,6 +47,7 @@
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | test_appearance_review.py、业务复判、页面整图和时间线隔离回归，真实交付复核按 T18 分票记录。 |
 | 结构与记录 | validate_create_skill.py skills/execution-report --require-change-records | 见分票验收 | T18 结构验证日志 |
+| 漏检修正 | test_appearance_review.py 及隔离首轮原答复复现 | 旧输入缺少实际画面时列未查 | T18 复现、定向回归及独立复验分开记录 |
 
 ## Safety And Privacy
 

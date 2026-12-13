@@ -1,5 +1,6 @@
 """Read-only appearance handoff tied to one actual report and its indexed pixels."""
 from pathlib import Path
+import re
 
 from ui_test_core.strict_json import load_strict_json
 from .business_review import digest, encoded, nonempty, preserve, snapshot, write_new
@@ -13,7 +14,9 @@ def _task(delivery, folder):
     index = load_strict_json(stage / "evidence-index.json")
     images = index["images"]
     order = {s["anchor"]: i for i, s in enumerate(blind["steps"])}
-    return dict(version=blind["version"], report_html=delivery["report_html"],
+    instructions = Path(__file__).resolve().parents[1] / "references" / "appearance-task.md"
+    return dict(instructions=instructions.read_text("utf8").strip(), review_protocol="appearance-v2",
+                version=blind["version"], report_html=delivery["report_html"],
                 evidence_index=delivery["evidence_index"], execution_summary=delivery["execution_summary"],
                 cases=blind["cases"], steps=index["review_material"]["steps"],
                 images=sorted(images, key=lambda row: order[row["anchor"].rsplit("-image-", 1)[0]]))
@@ -32,6 +35,34 @@ CHECKS = ("structure", "counts", "order", "attempts", "filter", "viewer", "focus
 RESULTS = ("ok", "display", "source", "unseen", "na")
 
 
+_PARAMETER = re.compile(
+    r"(?:sha256:)?[0-9a-f]{64}|(?:[\d\s×x.%+−:=，,、-]|px|像素|宽度?|高度?|尺寸|"
+    r"滚动|上限|范围|为|缩放|放大|到底部?|scroll(?:top|height|width)|zoom|width|height)+|"
+    r"未查(?:看)?|未核实|未确认|未知|unseen|unknown|null|n/a",
+    re.I,
+)
+
+
+def _observed_image(row):
+    """A file description or scroll extent alone never attests to rendered content."""
+    for name in ("original", "viewer"):
+        view = row.get(name)
+        if view is None:
+            return False
+        if not isinstance(view, dict) or set(view) - {"head", "tail"}:
+            raise ValueError("E_APPEARANCE_VIEW")
+        for edge in ("head", "tail"):
+            text = view.get(edge)
+            if not nonempty(text) or _PARAMETER.fullmatch(text.strip()):
+                return False
+    comparison = row.get("comparison")
+    if comparison not in (None, "same", "different", "unseen"):
+        raise ValueError("E_APPEARANCE_COMPARISON")
+    if row["result"] == "ok" and comparison == "different":
+        raise ValueError("E_APPEARANCE_COMPARISON")
+    return comparison in ("same", "different")
+
+
 def _review(task, opinion, reviewer):
     from .generate_report import scan_sensitive
     keys = ("checks", "cases", "steps", "images")
@@ -40,7 +71,10 @@ def _review(task, opinion, reviewer):
             or scan_sensitive([opinion, reviewer])):
         raise ValueError("E_APPEARANCE_OPINION")
     issues, gaps, coverage, kinds = [], [], {}, set()
+    unseen = []
     for key in keys:
+        required = {"anchor", "result", "basis"}
+        allowed = required | {"original", "viewer", "comparison"} if key == "images" else required
         expected = list(CHECKS) if key == "checks" else [x["anchor"] for x in task[key]]
         rows = opinion[key]
         if (not isinstance(rows, list) or len(set(expected)) != len(expected)
@@ -48,7 +82,7 @@ def _review(task, opinion, reviewer):
             raise ValueError("E_APPEARANCE_COVERAGE")
         coverage[key] = 0
         for i, (anchor, row) in enumerate(zip(expected, rows)):
-            if (not isinstance(row, dict) or set(row) != {"anchor", "result", "basis"}
+            if (not isinstance(row, dict) or not required <= set(row) <= allowed
                     or row["anchor"] != anchor or not nonempty(row["basis"])
                     or row["result"] not in RESULTS):
                 raise ValueError("E_APPEARANCE_COVERAGE")
@@ -60,6 +94,15 @@ def _review(task, opinion, reviewer):
                 raise ValueError("E_APPEARANCE_SCOPE")
             if key == "images" and not task[key][i]["href"] and kind not in ("source", "unseen"):
                 raise ValueError("E_APPEARANCE_MISSING")
+            if key == "images" and kind != "unseen":
+                if not task[key][i]["href"] or not _observed_image(row):
+                    # Keep a reported source fault even when the image cannot be viewed.
+                    if kind == "source":
+                        issues.append(anchor)
+                        kinds.add(kind)
+                    kind = "unseen"
+            if kind == "unseen":
+                unseen.append(anchor)
             kinds.add(kind)
             if kind in ("display", "source"):
                 issues.append(anchor)
@@ -69,7 +112,8 @@ def _review(task, opinion, reviewer):
                 coverage[key] += 1
     action = ("collection" if "source" in kinds else "review" if "unseen" in kinds else
               "regenerate" if "display" in kinds else "none")
-    return dict(version=task["version"], input_sha256=digest(encoded(task)), reviewer=reviewer,
+    return dict(review_protocol=task["review_protocol"], unseen=unseen,
+                version=task["version"], input_sha256=digest(encoded(task)), reviewer=reviewer,
                 opinion=opinion, coverage=coverage, issues=issues, gaps=gaps, action=action,
                 state="issues" if issues else "incomplete" if gaps else "checked")
 
