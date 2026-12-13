@@ -9,6 +9,11 @@ Record changes to downstream-and-handoff.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-508 | downstream-and-handoff | changed | Midscene 关联审核、原对象重核和中断接续 | applied |
+| 2026-12-13 | CR-20261213-509 | downstream-and-handoff | changed | 两条探索路线按批复核与限定引用 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-513 | downstream-and-handoff | changed | 两条探索路线按原步骤留存整页 | applied |
 
 
@@ -90,6 +95,17 @@ Record changes to downstream-and-handoff.
 - Impact: 既有运行原件保留。隔离样本使用明确标识的替代执行器，未调用真实模型、访问客户系统或更新安装。目标由真实 SDK 自行定位，运行后还需独立核实业务效果。
 - Validation: node --test skills/explore/tests/linked_stage.test.cjs 及本机合成页对照。工作区工单 T08 验收记录另列各组实测。 test_timeline.py、test_business_review.py 回归及已采集原件只读恢复。
 - Detail record: [CR-20261213-508](../entries/2026/2026-12/CR-20261213-508-web-consistency.md)
+
+### CR-20261213-509 - 两条探索路线按批复核与限定引用
+
+- Section changed: downstream-and-handoff
+- Before: Chrome 独有的阶段查回导致 Midscene 待审组无法通过已登记报告、项目和主入口查回。原引用未核对回读冲突。
+- After: 依登记身份定位本批，重放逐次答复和有效统计，按原件与当前报告版本刷新。仅明确记住且环境、预期、证据均相符时提供跨批参考。
+- Why: Web 探索执行一致性与阶段报告 T09
+- Impact: 既有运行原件保留。仅隔离合成输入，未接入客户业务或安装到全局。
+- Validation: T09/实现与回归.md。双路线四例、单例多项、重开、目录查回、跨批正反例及报告版本。
+- Detail record: [CR-20261213-509](../entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
 
 ### CR-20261213-513 - 两条探索路线按原步骤留存整页
 

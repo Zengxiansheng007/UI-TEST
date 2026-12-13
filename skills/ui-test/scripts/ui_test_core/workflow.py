@@ -354,7 +354,8 @@ def workflow(suite, request_path, approved_sha256):
                 evidence.chrome_case_attempted(case, f"/cases/{index}/steps")
         result["deliveries"]["explore"] = delivery
         delivery["execution_method"] = method
-        if chrome_plan and all("attempt_progress" in case for case in obs["cases"]):
+        view = None
+        if all("attempt_progress" in case for case in obs["cases"]):
             view = suite.load_package("review").review_anomalies(delivery["observations"])
             if view.get("sync_required"):
                 raise ValueError("E_REVIEW_SYNC_REQUIRED")
@@ -373,7 +374,17 @@ def workflow(suite, request_path, approved_sha256):
                        chrome_plan and case["status"] in {"not_executed", "not-executed"}]
             formal_review = (request.get("formal") or {}).get("reviewed_blockers")
             result["exploration_blockers"] = blocked
+            if view and view["history"]:
+                # Keep the original blocker binding for authorization. Never ask
+                # again about a settled occurrence when reopening this batch.
+                reason = owned(suite, "execution-report", "stage_report").case_reason
+                rows = {(c["case_id"], c["branch_id"], c["attempt_ref"]): c for c in obs["cases"]}
+                result["exploration_blockers"] = [
+                    dict(b, reason=reason(rows[b["case_id"], b["branch_id"], b["attempt_ref"]], view))
+                    for b in blocked]
             if chrome_plan or not blocked or formal_review != blocked or request.get("build"):
+                if view and view["history"] and not view["groups"] and all(c["final_passed"] for c in view["cases"]):
+                    return dict(result, reason="E_WORKFLOW_EXPLORATION_REVIEWED")
                 raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
         if request.get("build"):
             result["deliveries"]["script-build"] = build_script(suite, request["build"], project, env, obs, delivery)

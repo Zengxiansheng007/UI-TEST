@@ -364,7 +364,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
                 if result and result.get("status") not in {None, "not-required"}:
                     fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
-    if chrome or step.get("monitoring"):
+    if chrome or step.get("monitoring") or review and step.get("findings"):
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
                                 for label, value in chrome_facts(step, review))
     if chrome and not important and step.get("status") == "passed" and not step.get("findings"):
@@ -577,7 +577,14 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     if owner and report.is_file() and not (output / "stage.json").exists() and report.read_text("utf8") != html_document:
         raise ValueError("E_STAGE_REPORT_COLLISION")
     from .business_review import digest, review_material, review_version
-    material = review_material(cases)
+    # Reissuing a reviewed report must preserve the execution verdicts in
+    # the independent review packet. Only the displayed summary is current.
+    execution_cases = cases
+    if anomaly_review and anomaly_review["history"]:
+        from .review_report import project_review
+        execution_cases = [dict(case) for case in cases]
+        project_review(execution_cases, {"cases": anomaly_review["original_cases"]})
+    material = review_material(execution_cases)
     source = observation_source or output / "observations.json"
     if stage in {"midscene", "explore-chrome"} and source.is_file():
         material["observation_sha256"] = digest(source.read_bytes())
