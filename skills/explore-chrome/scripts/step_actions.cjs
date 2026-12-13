@@ -69,7 +69,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
       try {
         const file=await readFile(join(output,'chrome-plan.json'));
         const now=JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
-        return sha(file)===plan_sha256 && equal(approval,now);
+        return !options.signal?.aborted && sha(file)===plan_sha256 && equal(approval,now);
       } catch {return false;}
     },
     async reserve(step,operation,identity) {
@@ -78,13 +78,17 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
       const name = step.target.name;
       const key = sha(JSON.stringify([plan.approval_ref,identity,operation,name]));
       const claim = {run_id:plan.run_id,step_id:step.step_id,operation,plan_sha256};
+      if (step.verify?.write) {
+        const {reserveEffect}=require('./linked_recovery.cjs');
+        await reserveEffect(output,plan.approval_ref,step,claim,key);
+      }
       await writeFile(join(dirname(output),'.chrome-'+key+'.json'),JSON.stringify(claim),{flag:'wx'});
       return key;
     },
   };
   if (current.linked_call) {
     const {runLinked}=require('./linked_case.cjs');
-    return runLinked({plan,caseIndex,context,bound,result,run:async(item,steps,index,record)=>{
+    return runLinked({plan,caseIndex,context,bound,result,options,run:async(item,steps,index,record)=>{
       await runSegment({...item,steps},{...options,caseIndex:index},context,record,execute,runGuardedReads);
     }});
   }

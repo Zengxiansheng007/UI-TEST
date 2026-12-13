@@ -8,6 +8,11 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-506 | scripts-and-validation | changed | 原批次关联中断只读对账并共享写入次数 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-505 | scripts-and-validation | changed | 在原批次调用审核并接续同一对象 | applied |
 | 2026-12-13 | CR-20261213-504 | scripts-and-validation | changed | 核对行内操作、拒绝提示、可读性与迟到响应 | applied |
 
@@ -91,6 +96,17 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261213-506 - 原批次关联中断只读对账并共享写入次数
+
+- Section changed: scripts-and-validation
+- Before: 按按钮名预留可能在另一入口重复办理。关联中断后无法核对原进度。
+- After: 按批准对象和状态迁移共享独占预留。保留原批和原步骤，恢复先在原窗口独立核对最新状态与已用次数。未知停止依赖操作，独立例另开顶层窗口。
+- Why: Web 探索执行一致性与阶段报告 T06
+- Impact: 既有运行原件保留。只在原项目和同一文档恢复。封存批次仅供只读查询。
+- Validation: recovery.test.cjs、linked.test.cjs、write_chain.test.cjs 与 chrome_batch.test.cjs 通过定向回归。实测及变更记录检查见工单验收。
+- Detail record: [CR-20261213-506](../entries/2026/2026-12/CR-20261213-506-web-consistency.md)
+
 
 ### CR-20261213-505 - 在原批次调用审核并接续同一对象
 

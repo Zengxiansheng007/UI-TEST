@@ -3,7 +3,7 @@ const {join} = require('node:path');
 
 // Host control is limited to an empty window and read-only target inspection.
 // Only MCP navigates; a page ordinal or URL alone never selects the blank page.
-async function openCase({browser,call,handoff},url,protectedScene,proof) {
+async function openCase({browser,call,handoff},url,protectedScene,proof,rebind) {
   const {bindChromePage}=require(join(handoff.child_skill,'scripts/chrome_page.cjs'));
   const {observeStep}=require(join(handoff.observation_skill,'scripts/step_observation.cjs'));
   const {openContinuationWindow}=require(join(handoff.observation_skill,'scripts/continuation_window.cjs'));
@@ -26,7 +26,10 @@ async function openCase({browser,call,handoff},url,protectedScene,proof) {
     return Number(rows[0][1]);
   };
   let pageId, target;
-  if (protectedScene) {
+  if (rebind) {
+    pageId=rebind.pageId;
+    target=rebind.targetId;
+  } else if (protectedScene) {
     proof.original=await inspect(browser,protectedScene);
     const before=new Set((await pages()).map(row=>row[1]));
     const opened=await openContinuationWindow(protectedScene.page);
@@ -55,6 +58,8 @@ async function openCase({browser,call,handoff},url,protectedScene,proof) {
   if (matches.length!==1) throw Error('E_CHROME_PAGE_IDENTITY');
   const scene={page:matches[0],bound,windowId:proof.blank?.windowId};
   proof.current=await inspect(browser,scene);
+  if (rebind && !require('node:util').isDeepStrictEqual(proof.current,rebind))
+    throw Error('E_CHROME_RESUME_TARGET');
   scene.windowId=proof.current.windowId;
   if (protectedScene) proof.retained=await inspect(browser,protectedScene);
   return scene;

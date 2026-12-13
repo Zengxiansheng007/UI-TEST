@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-506 · 原批次关联中断只读对账并共享写入次数](entries/2026/2026-12/CR-20261213-506-web-consistency.md)
+
 - [CR-20261213-505 · 在原批次调用审核并接续同一对象](entries/2026/2026-12/CR-20261213-505-web-consistency.md)
 
 - [CR-20261213-503 · 交互式 Chrome 步骤沿用标准执行和来源核对](entries/2026/2026-12/CR-20261213-503-web-consistency.md)
