@@ -634,6 +634,15 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         if path == index:
             payload["images"] = images.entries
             payload["review_material"] = material
+            if (output / "stage.json").is_file() and index.is_file():
+                from ui_test_core.strict_json import load_strict_json
+                from .daily_lifecycle import with_expectations
+                prior = load_strict_json(index)
+                if prior.get("expectation_history"):
+                    if prior["review_material"]["observation_sha256"] != material.get("observation_sha256"):
+                        raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+                    payload["expectation_history"] = prior["expectation_history"]
+                    html_document = with_expectations(html_document, payload)
         if path == summary and (progress := chrome_summary(stage, cases)):
             payload["summary"] = anomaly_review["summary"] if anomaly_review else progress
             if anomaly_review and anomaly_review.get("registration"):

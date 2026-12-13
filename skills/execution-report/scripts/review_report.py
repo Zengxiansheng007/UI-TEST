@@ -97,7 +97,7 @@ def registered_review_version(original, registration):
     return review_version(report.read_bytes().decode("utf8"), load_strict_json(index), saved)
 
 
-def refresh_review(original, view, registration):
+def refresh_review(original, view, registration, *, amendment=None):
     """Caller holds .report.lock. A retry may see the newly rendered bytes before stage.json."""
     from ui_test_core.codex_dispatch_state import publish
 
@@ -125,10 +125,18 @@ def refresh_review(original, view, registration):
         if any(row.get(k) != case[k] for k in ("case_id", "branch_id", "attempt_ref")):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         row.update(progress=case["progress"], final_passed=case["final_passed"])
-    summary.update(summary=view["summary"], anomaly_review=registration, page_quality=images.page_quality)
+    summary.update(summary=view["summary"], page_quality=images.page_quality)
+    if registration:
+        summary["anomaly_review"] = registration
     index = load_strict_json(folder / "evidence-index.json")
-    if any(row.get("revisit_of") for row in images.entries):
-        index["images"] = images.entries
+    from .daily_lifecycle import with_expectations
+    if amendment:
+        index.setdefault("expectation_history", []).append(amendment)
+    document = with_expectations(document, index)
+    # A restored project can be on a different volume. Match the actual observation
+    # used to render this edition, not a stale diagnostic path from the former host.
+    index["cases"] = [case["evidence_index"] for case in cases]
+    index["images"] = images.entries
     from .review_panel import correction_constraints
     summary.pop("correctable_steps", None)
     if constraints := correction_constraints(cases, view):
@@ -138,12 +146,13 @@ def refresh_review(original, view, registration):
     digest = hashlib.sha256(document.encode("utf8")).hexdigest()
     if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() not in (owner["sha256"], digest):
         raise ValueError("E_STAGE_REPORT_DIGEST")
-    if any(row.get("revisit_of") for row in images.entries):
+    if load_strict_json(folder / "evidence-index.json") != index:
         publish(folder / "evidence-index.json", index)
     publish(folder / "execution-summary.json", summary)
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_text(target, document)
     owner["sha256"] = digest
-    record["anomaly_review"] = registration
+    if registration:
+        record["anomaly_review"] = registration
     publish(stage, record)
     return review_version(document, load_strict_json(folder / "evidence-index.json"), summary)

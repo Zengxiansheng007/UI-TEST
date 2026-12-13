@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-520 · 同一运行的日常重建、离线复核与原件查回](entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
 - [CR-20261214-519 · 日常报告同版独立校验与逐项裁决](entries/2026/2026-12/CR-20261214-519-web-consistency.md)
 
 - [CR-20261213-510 · 按原始事实引用双路线 P0 并限定 P1 补探](entries/2026/2026-12/CR-20261213-510-web-consistency.md)

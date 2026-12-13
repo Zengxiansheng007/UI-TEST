@@ -7,6 +7,8 @@ from .module_report import correct_module
 from .dual_review import review_status, review_delivery, review_unavailable, receive_review, decide_review
 from .review_report import project_review, refresh_review, registered_review_version
 from .portable_report import export_portable
+from .portable_review import inspect_portable, prepare_portable_review, receive_portable_review
+from .daily_lifecycle import rebuild_daily, refresh_status
 from .observations import deliver_observations, observation_cases
 from .stage_report import publish_stage_report
 from ui_test_core.strict_json import load_strict_json

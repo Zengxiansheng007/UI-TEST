@@ -45,12 +45,13 @@ def bound_rows(source, batch, images):
                                ("request_id", "capture_id", "point", "moment_ref", "object_ref",
                                 "full_page", "sha256", "captured_at", "missing_reason", "revisit_of", "revisit"))):
                     continue
+                path = None
                 if not isinstance(proof, Revisit):
-                    verify_capture(proof, dict(owner, stage=batch["stage"]), root)
+                    path = verify_capture(proof, dict(owner, stage=batch["stage"]), root)
                 refs[request] = (proof, row)
                 if proof.get("missing_reason") and proof.get("path") and not row["href"]:
                     # Rejected pixels remain a separate diagnostic, never a replacement or direct proof.
-                    path = (root / proof["path"]).resolve()
+                    path = (root / (path or proof["path"])).resolve()
                     if path.parent == root / "images" and read_bitmap(dict(proof, path=str(path)))[0]:
                         row["rejected_original"] = str(path)
             if step.get("evidence_required") != "original-page":

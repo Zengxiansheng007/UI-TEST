@@ -245,6 +245,29 @@ def sync_anomalies(source):
     return _sync(source, None)
 
 
+def initial_summary(saved, stage, view, batch):
+    """V1 stored only two counters. Require the exact original attempt-level verdicts."""
+    if (view["history"] or stage.get("anomaly_review") is not None or "anomaly_review" in saved
+            or view["stage"] != "midscene" or "page_quality" in saved
+            or set(saved) != {"run_id", "stage", "cases", "summary"}):
+        return False
+    compact = {key: view["summary"][key] for key in ("completed", "passed")}
+    if saved["summary"] != compact or not all(type(v) is int for v in saved["summary"].values()):
+        return False
+    rows, cases = saved["cases"], batch["cases"]
+    projected = {(c["case_id"], c["branch_id"]): c for c in view["original_cases"]}
+    if not isinstance(rows, list) or len(rows) != len(cases):
+        return False
+    for row, case in zip(rows, cases):
+        identity = ("case_id", "branch_id", "attempt_ref", "run_id", "status", "attempt_progress")
+        state = projected[(case["case_id"], case.get("branch_id", case["case_id"]))]
+        if (not isinstance(row, dict) or any(row.get(k) != case.get(k) for k in identity)
+                or row.get("progress") != state["progress"] or row.get("final_passed") is not state["final_passed"]
+                or row.get("final_passed") is not case.get("final_passed")):
+            return False
+    return True
+
+
 def catalog_review(stage):
     """Read effective counts through the same reply validation used by review."""
     original = stage.with_name("observations.json")
@@ -271,7 +294,10 @@ def catalog_review(stage):
     try:
         saved = load_strict_json(summary)
         if (saved.get("run_id") != view["run_id"] or saved.get("stage") != view["stage"]
-                or saved.get("summary") != view["summary"]
+                or (saved.get("summary") != view["summary"] and not initial_summary(
+                    saved, load_strict_json(stage), view, batch))
+                or (not view["history"] and (saved.get("anomaly_review") is not None
+                                             or load_strict_json(stage).get("anomaly_review") is not None))
                 or (view["history"] and saved.get("anomaly_review") != _registration(view))):
             unsynced.append(summary.name)
     except (OSError, ValueError, AttributeError):
