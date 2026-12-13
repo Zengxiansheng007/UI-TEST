@@ -109,6 +109,11 @@ def project_case(case):
             if beyond_stop:
                 raise ValueError("E_EXPLORATION_PLAN_CONFLICT")
             continue
+        if step.get("reference_only") is True:
+            steps.append(dict(step_id=step["step_id"], action=step["action"], reference_only=True,
+                              expected_result=step.get("expected_result"), recorded=False,
+                              status="referenced", reason="只引用已有事实，无本步新动作"))
+            continue
         steps.append(dict(step_id=step["step_id"], action=step["action"],
                           expected_result=step.get("expected_result"), recorded=False,
                           status="not_executed" if beyond_stop else "unknown",

@@ -9,7 +9,7 @@ const origin = 'http://127.0.0.1:8442';
 const accepted = {id:'T-02',accepted:true};
 const refused = {id:'T-02',accepted:false};
 
-async function submit({body=accepted, feedback, before='', ready=true, calls=1,
+async function submit({responseTimeout=180, body=accepted, feedback, before='', ready=true, calls=1,
                        level='accepted', allow=true, tool, http=200, repeats=1, expected, later, prior=false, signal, checks, transport, duplicate, delay}={}) {
   const page = new EventEmitter();
   const context = {pages:()=>[page],newCDPSession:async()=>({
@@ -29,7 +29,7 @@ async function submit({body=accepted, feedback, before='', ready=true, calls=1,
     target:{selector:'#submit',name:'提交申请',role:'button',strategy:'snapshot'},
     verify:{write:{level,allow_receipt_only:allow},
       response:{origin,method:'POST',pathname:'/api/accept',object:{source:'json',key:'id',value:'T-02'},
-        business:{key:'accepted',value:level!=='rejected'},timeoutMs:180}}};
+        business:{key:'accepted',value:level!=='rejected'},timeoutMs:responseTimeout}}};
   if (checks) step.verify.write.required=checks;
   if (feedback !== undefined) {
     step.verify.visible = {selector:'#feedback',text:expected ?? (level==='feedback'?'操作成功':'T-02 已受理'),require_change:true,timeoutMs:180};

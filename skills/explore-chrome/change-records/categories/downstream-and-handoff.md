@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-501 | downstream-and-handoff | fixed | 按原用例核实双通道监测与缺口 | validated |
 | 2026-12-13 | CR-20261213-420 | downstream-and-handoff | fixed | 核实预留后受阻的写入是否已派发 | validated |
 
 
@@ -343,3 +344,13 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 保留原尝试和正式阶段权限边界。
 - Validation: T15 定向受控回归，双入口隔离核对。
 - Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)
+
+### CR-20261213-501 - 按原用例核实双通道监测与缺口
+
+- Section changed: downstream-and-handoff
+- Before: 计划缺省与无回执都可能被判为无异常。
+- After: 按获准原件校验必验范围，分列两通道来源、已知事件和缺口。
+- Why: 区分零事件、未观察及整理材料。
+- Impact: Chrome 探索及统一报告，保留封存原件。
+- Validation: T01 合成样本、首份报告、历史只读与定向回归。
+- Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)

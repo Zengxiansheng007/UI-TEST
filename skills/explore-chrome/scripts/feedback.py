@@ -155,8 +155,7 @@ def collect_feedback(planned, rows, steps, binding, identity):
     for plan, row, step in zip(planned, rows, steps):
         require("findings" not in row)
         if "feedback" not in row:
-            require("feedback" not in plan or not row.get("action_tool")
-                    and not any(c.get("claim") for c in row.get("subactions", [])))
+            # Absence is a visible coverage gap, never evidence of a quiet page.
             continue
         status_target = verify_scope(plan, row, binding, row["feedback"])
         spec = plan.get("feedback", {})

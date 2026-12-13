@@ -86,7 +86,11 @@ def test_publish_checks_trigger_scope_and_order_and_never_trusts_verdict(tmp_pat
         mutate(altered["steps"][0])
         with pytest.raises(ValueError, match="E_CHROME_FEEDBACK"):
             chrome["build_batch"](tmp_path, plan, "approved", altered)
-    change(lambda row: row.pop("feedback"))
+    absent = copy.deepcopy(receipt)
+    absent["steps"][0].pop("feedback")
+    case, = chrome["build_batch"](tmp_path, plan, "approved", absent)["cases"]
+    assert not case["final_passed"]
+    assert case["steps"][0]["monitoring"]["feedback"]["status"] == "missing"
     change(lambda row: row.update(findings=[]))
     change(lambda row: row["feedback"]["binding"].update(pageId=1))
     change(lambda row: row["feedback"]["document"].update(timeOrigin=111))

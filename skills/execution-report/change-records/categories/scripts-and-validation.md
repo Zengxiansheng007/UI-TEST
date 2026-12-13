@@ -9,6 +9,7 @@ Track report reader behavior and its executable verification.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-511 | scripts-and-validation | fixed | 首次交付绑定原尝试版本 | applied |
+| 2026-12-13 | CR-20261213-501 | scripts-and-validation | fixed | 按原用例核实双通道监测与缺口 | validated |
 | 2026-12-13 | CR-20261213-417 | scripts-and-validation | fixed | 复核后区分当前裁决与原始建议 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -224,3 +225,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 正常交付、重建和离线查阅。原观察与 V5 不变。
 - Validation: 隔离原件、目录和报告回归，见本次变更详情。
 - Detail record: [CR-20261213-511](../entries/2026/2026-12/CR-20261213-511-first-delivery.md)
+
+### CR-20261213-501 - 按原用例核实双通道监测与缺口
+
+- Section changed: scripts-and-validation
+- Before: 计划缺省与无回执都可能被判为无异常。
+- After: 按获准原件校验必验范围，分列两通道来源、已知事件和缺口。
+- Why: 区分零事件、未观察及整理材料。
+- Impact: Chrome 探索及统一报告，保留封存原件。
+- Validation: T01 合成样本、首份报告、历史只读与定向回归。
+- Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)
