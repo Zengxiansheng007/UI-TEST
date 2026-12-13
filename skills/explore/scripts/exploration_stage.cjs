@@ -327,4 +327,4 @@ async function revisitStable(options) {
   return require(path.join(JSON.parse(selected.stdout),'revisit.cjs')).revisitStable('midscene',options);
 }
 
-module.exports = { revisitStable, runExplorationStage, ...require('./p1_exploration.cjs') };
+module.exports = { revisitStable, runExplorationStage, ...require('./interactive.cjs'), ...require('./p1_exploration.cjs') };

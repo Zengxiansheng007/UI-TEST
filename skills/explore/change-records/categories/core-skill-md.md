@@ -8,6 +8,11 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-523 | core-skill-md | changed | 真实页面绑定的单动作执行与定位摘要 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-521 | core-skill-md | changed | 从三个入口核对动态目标、交互选择与关联用例的适用能力 | applied |
 
 
@@ -24,6 +29,17 @@ Record changes to core-skill-md.
 - CR-20261207-102 · Midscene-led exploration
 
 ## Detailed Records
+
+### CR-20261214-523 - 真实页面绑定的单动作执行与定位摘要
+
+- Section changed: core-skill-md
+- Before: 批次入口无法向主流程返回每次语义操作的 SDK 定位证据或核实最终命中点。
+- After: 沿用标准计划与阶段入口，提供页面代理构造、语义动作、防重复与只读命中核验。限制日志、上传和报告副本，按本次增量保留动作摘要。
+- Why: Web 探索执行一致性与阶段报告 T23
+- Impact: 既有运行原件保留。本地契约与构造验证。真实模型、业务、报告与独立复核由主流程另行核实。
+- Validation: node --test skills/explore/tests/interactive.test.cjs 及原有阶段回归。宿主另据本机已装 SDK 验证构造、日志隔离和未授权拦截。
+- Detail record: [CR-20261214-523](../entries/2026/2026-12/CR-20261214-523-web-consistency.md)
+
 
 ### CR-20261213-521 - 从三个入口核对动态目标、交互选择与关联用例的适用能力
 
