@@ -2,6 +2,16 @@
 
 For live runs follow the [shared browser traffic rules](../../ui-test/references/browser-traffic.md).
 
+### Shared monitoring in the stage entry
+
+The main workflow runner loads the current UI_TEST_EXPLORE_ENTRY. A standalone call uses the selected explore package's same runExplorationStage. Both resolve the observers and classification rules in explore-chrome from the selected suite before running. No Chrome MCP action is dispatched by this adapter.
+
+- Pass cases[].original_case with case_id, optional expected_result, and the original ordered steps containing step_id and expected_result. A case-wide no-error requirement applies even if the individual page step has no feedback setting. Use feedback.channels for approved selectors, kind and severity and feedback.source for a stable action ID. Unspecified channels use the suite defaults.
+- For interactive aiTap supply interactive with selector, role and name_prefix. The stage sends chooseTarget a copy of the current step, binding, frame and visible candidates. Return one current uid and a nonempty basis. A changed document, ambiguous name or missing selection stops the step. The selected name goes to the bound agent. The chooser never supplies the action, readback or verdict.
+- Pass observe.visible, observe.control, observe.frame, observe.response and observe.write as applicable. A write needs one approved aiTap, the natural response for the same object and the planned level. For a negative branch use level rejected and required ["unchanged"] with a fresh rejection message and accepted=false. An unknown outcome stops dependent actions. A later response can be attributed to the original step only while the same request and document are identifiable. Preserve the original timeout.
+- action_actor identifies the executor. midscene means the constructor matched the loaded @midscene/web/playwright export resolved from the caller or midsceneRoot. It proves neither remote inference nor model authorization. Other injected adapters are midscene-substitute. aiQuery has observation_actor and no action actor. A legacy callback supplies external facts only. Inspect original model evidence separately before accepting the route.
+- Inspect monitoring.feedback and monitoring.technical, readback.document, observed page or control values, findings and attempt_progress in observations. A safe successful read may continue despite a process finding. Never repeat an uncertain write. The stage summary describes this sample only. A digest checks consistency of the local projection, without attesting a trusted host. Screenshot proof and the model viewport are separate.
+
 ### Run a confirmed page action
 
 Use the caller's installed `PlaywrightAgent` from `@midscene/web/playwright`. Supply the current authorized page and an ordered `steps` list. The runner binds the agent to that attempt's page. Model input is the SDK's original business viewport. Obtain authorization for everything visible there before starting. Keep credentials and private values out of the step plan, which is archived. Restore an authorized login outside the model if credentials would be visible. Local screenshot masks apply only to the report.
@@ -70,7 +80,7 @@ Call the third callback argument at the actual observation on the authorized Pla
 {"takeover":{"permitted":true,"step_id":"open","risk":"low","kind":"expand_control","selector":"#options","no_effect":{"selector":"#panel","visible":false}}}
 ```
 
-`expand_control` 适用于关联面板已存在、控件有 `aria-controls` 和 `aria-expanded` 的按钮或组合框。原生 details 的 summary 使用 `expand_details`。两类都要求唯一控件和唯一面板，且在原动作前和受阻后均观察到关闭状态。超时、控件变更、风险或写入结果不明时停止依赖步骤。提交、值未知的选项和需要接口响应核验的操作均不接手。首次现场和接手后回读在同一步中分别保留。
+`expand_control` 适用于关联面板已存在、控件有 `aria-controls` 和 `aria-expanded` 的按钮或组合框。原生 details 的 summary 使用 `expand_details`。两类都要求唯一控件和唯一面板，且在原动作前和受阻后均观察到关闭状态。超时、控件变更、风险或写入结果不明时停止依赖步骤。提交、值未知的选项和需要接口响应核验的操作均不接手。首次现场和接手后回读在同一步中分别保留。首次回读、截图、接手前核验、低风险展开及最终回读沿用原观察区间。核对 first_attempt 与 takeover 的执行方、两次调用回执、独立回读和反馈动作时间。若监听中断，保留缺口，不能仅凭面板最终可见判定全程无异常。
 
 ## 同一步的字段、页面和接口核对
 

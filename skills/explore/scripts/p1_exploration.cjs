@@ -165,7 +165,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
     const {page,python,PlaywrightAgent,agentOptions,nativeReplay,maskSelectors,captureUnknown}=stage;
     try {
       delivery=await require('./exploration_stage.cjs').runExplorationStage({outputRoot,runId,page,python,
-        PlaywrightAgent,agentOptions,nativeReplay,cases:[{id:draft.id,usesStagePage:true,maskSelectors,captureUnknown,
+        PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,maskSelectors,captureUnknown,
           steps:draft.steps.filter(s=>selected.has(s.step_id))}]});
     } catch (error) {
       if (!error.delivery) throw error; // No finalized normal archive can support a current evidence link.
@@ -178,7 +178,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
     for (const entry of entries) {
       const actual=current.steps.find(s=>s.step_id===entry.step_id);
       if (!actual) continue; // Preserve genuinely unexecuted dependencies after a stop.
-      if (actual.action_actor && actual.action_actor!=='none' || actual.observation_actor==='midscene')
+      if (actual.action_actor && actual.action_actor!=='none' || ['midscene','midscene-substitute'].includes(actual.observation_actor))
         entry.execution=entry.classification==='reference'?'arrival':'gap';
       entry.current_ref={...evidenceRef(delivery.observations,current,entry.step_id),
         observations_sha256:currentDigest};

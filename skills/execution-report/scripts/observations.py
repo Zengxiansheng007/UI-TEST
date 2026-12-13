@@ -39,10 +39,10 @@ def verify_capture(image, owner, output):
 
 
 def verified_coverage(batch, output):
-    """Return an independent display copy for unverified imported Chrome projections."""
-    if batch["stage"] != "explore-chrome":
+    """Downgrade unverified imported projections for both exploration methods."""
+    if batch["stage"] not in ("explore-chrome", "midscene"):
         return batch
-    stamp = output / ".chrome-projection.sha256"
+    stamp = output / (".midscene-projection.sha256" if batch["stage"] == "midscene" else ".chrome-projection.sha256")
     try:
         digest = hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest()
         if not stamp.is_symlink() and stamp.read_bytes() == digest.encode():
@@ -66,6 +66,11 @@ def verified_coverage(batch, output):
                                   verdict="insufficient")
                 step = {k: v for k, v in step.items() if k not in ("technical", "feedback")}
                 step["monitoring"] = monitoring
+                if batch["stage"] == "midscene":
+                    for key in ("action_actor", "observation_actor", "verification_actor"):
+                        if key in step:
+                            step[key] = "external"
+                    step.pop("action_receipt_ref", None)
                 if "findings" in step:
                     step["findings"] = [dict(item, impact="未核实来源 · " + item.get("impact", ""))
                                         for item in step["findings"]]

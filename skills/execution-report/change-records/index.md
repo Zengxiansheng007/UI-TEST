@@ -2,6 +2,10 @@
 
 ## Latest Changes
 
+- [CR-20261213-607 · 在原步骤内连续观察获准接手及其回读](entries/2026/2026-12/CR-20261213-607-monitored-disclosure.md)
+
+- [CR-20261213-507 · 两条探索路线共用反馈与技术异常判定](entries/2026/2026-12/CR-20261213-507-web-consistency.md)
+
 - [CR-20261213-516 · 按原时间线筛选业务步骤和查回阶段证据](entries/2026/2026-12/CR-20261213-516-web-consistency.md)
 
 - [CR-20261213-504 · 核对行内操作、拒绝提示、可读性与迟到响应](entries/2026/2026-12/CR-20261213-504-web-consistency.md)

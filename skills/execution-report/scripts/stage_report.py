@@ -132,7 +132,7 @@ def chrome_facts(step, review=None):
         coverage = feedback["coverage"]
         document = feedback["frame"] or feedback["document"]
         frame = feedback["frame"]["title"] if feedback["frame"] else "主文档"
-        yield "网页提示观察", (f'页面 {feedback["binding"]["pageId"]} · {frame} · 文档 {document["timeOrigin"]} · '
+        yield "网页提示观察", (f'页面 {feedback["binding"].get("pageId", feedback["binding"].get("page_ref"))} · {frame} · 文档 {document["timeOrigin"]} · '
                              f'{coverage["started_ms"]} 至 {coverage["ended_ms"]} ms · '
                              + ("要求无报错" if feedback["expectation"] == "no-error" else "观察额外提示"))
         if "image_end_ms" in feedback:
@@ -308,6 +308,15 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
                   ("定位方", step.get("target_actor")), ("定位来源", step.get("observation_method")),
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
                   ("核验方", step.get("verification_actor"))]
+        if step.get("operation") in {"aiTap", "aiInput", "aiQuery", "goto", "click"} and not chrome:
+            if step.get("action_target"):
+                fields.append(("操作对象", step["action_target"]))
+            if step.get("action_receipt_ref"):
+                fields.append(("调用回执", f'{step.get("action_tool", step["operation"])} · {step["action_receipt_ref"]} · {step.get("dispatch_outcome", "")}'))
+            if step.get("choice"):
+                fields.append(("交互选择", step["choice"]["name"]))
+            if "midscene-substitute" in (step.get("action_actor"), step.get("observation_actor")):
+                fields.append(("操作来源", "隔离替身，不能证明真实 Midscene 执行"))
         if step.get("decision_reason"):
             fields.append(("执行依据", step["decision_reason"]))
         if "candidates" in step:
@@ -332,7 +341,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
                 if result and result.get("status") not in {None, "not-required"}:
                     fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
-    if chrome:
+    if chrome or step.get("monitoring"):
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
                                 for label, value in chrome_facts(step, review))
     if chrome and not important and step.get("status") == "passed" and not step.get("findings"):
@@ -344,6 +353,10 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
         facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
                  ("接手动作", " · ".join(str(takeover[k]) for k in ("action_actor", "operation", "selector", "status") if k in takeover)),
                  ("接手依据", takeover.get("basis"))]
+        if first.get("action_receipt_ref") and (step.get("monitoring") or {}).get("source") == "standard":
+            facts.extend((("首次操作回执", first["action_receipt_ref"]),
+                          ("首次独立回读", json.dumps(first["readback"], ensure_ascii=False)),
+                          ("接手操作回执", takeover.get("action_receipt_ref", "未派发"))))
         if takeover.get("status") in {"passed", "failed", "blocked"}:
             facts.append(("接手后回读", f'{step.get("verification_actor")} · {step.get("actual_result")}'))
         explanations += "<dl>" + "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in facts if value) + "</dl>"
@@ -370,7 +383,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
 
 
 def chrome_summary(stage, cases):
-    if stage != "explore-chrome" or not cases or any("progress" not in row for row in cases):
+    if stage not in ("explore-chrome", "midscene") or not cases or any("progress" not in row for row in cases):
         return None
     completed, passed = set(), set()
     for row in cases:
@@ -493,7 +506,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             count_label = "原件判定 · " + count_label
         count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
     from .coverage_view import coverage_overview
-    limits = coverage_overview(cases) if stage == "explore-chrome" else ""
+    limits = coverage_overview(cases) if stage == "explore-chrome" or stage == "midscene" and summary else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     from .review_report import review_section
     return install_image_viewer(

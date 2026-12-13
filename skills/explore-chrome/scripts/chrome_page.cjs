@@ -235,4 +235,4 @@ async function bindChromePage(browser, selected, observeStep) {
   }
 }
 
-module.exports = {bindChromePage};
+module.exports = {bindChromePage,documentIdentity,childDocument};
