@@ -34,7 +34,7 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, midsceneRoot, nativeReplay, python = 'python' }) {
+async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const bridge = path.join(__dirname, 'publish_observations.py');
@@ -150,6 +150,10 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       }
       if (scene && scene === latestCapture && ['failure','blocked','timeout'].includes(scene.point) &&
           row.steps.at(-1)?.images?.at(-1) === scene) stopScene = scene; // Accept only the current step's own receipt.
+      if (row.steps.at(-1)?.capture_pause) {
+        pause=new ExplorationStop(reason);
+        throw pause;
+      }
       throw new ExplorationStop(reason);
     }
     try {
@@ -179,7 +183,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       attemptStarted = true;
       const activePage = freshPage || page;
       let evidencePage = item.usesStagePage ? activePage : undefined; // Legacy callers identify their authorized page on the first explicit capture.
-      const captureEvidence = caseCapture(row, output, item.maskSelectors, shared);
+      const captureEvidence = caseCapture(row, output, item.maskSelectors, shared, {reviewPage,repairPage});
       async function scopedCapture(target, step, moment) {
         const excluded = item.captureUnknown === false && (moment.point === 'unknown' || unknownWrites.has(step.write_state));
         const missingReason = step.native_dialog ? 'Native dialog interrupts page capture' : excluded ? 'Unknown-scene screenshot excluded by the case capture scope'

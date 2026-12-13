@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-514 · 保留采集故障并在离开唯一现场前复查整页](entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
 - [CR-20261213-513 · 两条探索路线按原步骤留存整页](entries/2026/2026-12/CR-20261213-513-web-consistency.md)
 
 - [CR-20261213-507 · 两条探索路线共用反馈与技术异常判定](entries/2026/2026-12/CR-20261213-507-web-consistency.md)

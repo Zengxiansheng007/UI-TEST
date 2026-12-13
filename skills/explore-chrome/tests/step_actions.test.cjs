@@ -26,7 +26,7 @@ async function fixture(t) {
   const calls = [];
   const state = {value:'',condition:'全部',dialog:null,source};
   const bound = {
-    binding,async assertCurrent(){},
+    binding,capturePage:require('./page_sample.cjs').capturePage,async assertCurrent(){},
     async actionCandidates(){
       return {source:state.source.slice(),rows:[source],scope:'待发布',
         candidates:[{name:'发布',owner:0,ownerName:'M-7 月报 可用',hit:true,association:'same-row'}]};
@@ -53,7 +53,7 @@ async function fixture(t) {
     const plan_sha256 = createHash('sha256').update(raw).digest('hex');
     await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
     await fs.writeFile(path.join(output,'.chrome-plan-approval.json'),JSON.stringify({run_id,plan_sha256,approval_ref:plan.approval_ref}));
-    return {output,plan_sha256,bound,call,tools:['take_snapshot','fill','click']};
+    return {output,plan_sha256,bound,call,reviewPage:require('./page_sample.cjs').reviewPage,tools:['take_snapshot','fill','click']};
   }
   return {source,calls,state,reserve};
 }

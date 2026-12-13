@@ -26,7 +26,7 @@ def verify_capture(image, owner, output):
     expected = {**owner, "sha256": image["sha256"]}
     if image.get("full_page") or receipt.get("full_page"):
         for key in ("full_page", "point", "object_ref", "moment_ref", "captured_at", "completed_at", "capture_id",
-                    "missing_reason", "width", "height", "support", "revealed"):
+                    "missing_reason", "width", "height", "support", "revealed", "request_id", "repair_of", "visual_review", "original_origin"):
             if receipt.get(key) != image.get(key) and ("full_page" in receipt or image.get("captured_at")):
                 raise ValueError("E_EXPLORATION_IMAGE_IDENTITY")
     if receipt.get("branch_id") != image.get("branch_id") or any(

@@ -6,9 +6,9 @@ const {isDeepStrictEqual:equal}=require('node:util');
 
 // Derive ownership from the same frozen plan for case, batch, linked
 // segments and direct step entry. A tool callback cannot choose its owner.
-function pageCollector({output,plan_sha256,caseIndex,bound,step}) {
+function pageCollector({output,plan_sha256,caseIndex,bound,step,reviewPage,repairPage}) {
   if (!output || !plan_sha256) return;
-  let owner;
+  let owner,protect;
   try {
     const raw=readFileSync(join(output,'chrome-plan.json'));
     const approval=JSON.parse(readFileSync(join(output,'.chrome-plan-approval.json')));
@@ -19,6 +19,9 @@ function pageCollector({output,plan_sha256,caseIndex,bound,step}) {
         (item.target_url??plan.target_url)!==bound.binding.url ||
         !item.steps.some(s=>equal(s,step))) return;
     const {case_id,branch_id,attempt_ref}=item;
+    const index=item.steps.findIndex(s=>equal(s,step));
+    protect=!!item.linked_call || plan.cases?.some(c=>c.linked_call?.packet_id===item.packet_id) ||
+      item.steps.slice(index+1).some(s=>s.action!=='read');
     owner={stage:'explore-chrome',run_id:plan.run_id,case_id,branch_id,attempt_ref,step_id:step.step_id};
   } catch { return; }
   const pages=[];
@@ -29,13 +32,18 @@ function pageCollector({output,plan_sha256,caseIndex,bound,step}) {
     const image={...owner,point,observation,object_ref,full_page:point!=='locator',support:point==='locator'?'context':'direct',
       moment_ref:reveal?'after-scroll':point,role:['ordinary','locator'].includes(point)?'ordinary':'key',
       caption:[object_ref,point,observation].join(' · '),requested_at:new Date().toISOString()};
-    pages.push(image);
-    if (missingReason || !bound.capturePage) {
-      image.missing_reason=missingReason || '未提供同页整页采集能力';
-      return;
+    const unique=point==='pre_submit' || (protect && !!row && !['failure','timeout','unknown','blocked'].includes(point));
+    const original=await require('./onsite.cjs').collect({
+      image,images:pages,reviewPage,repairPage,readback:row?.readback,protect:unique,
+      rule:row?.status==='passed'?step.revisit:undefined,
+      readFields:fields=>bound.writeSnapshot(fields),
+      take:(entry,review)=>!bound.capturePage ?
+        Object.assign(entry,{missing_reason:'未提供同页整页采集能力'}) : bound.capturePage(output,entry,{reveal,masks:step.maskSelectors??[],missingReason,
+        review,requireReview:unique || !!entry.repair_of})});
+    if (original.onsite?.decision==='pause') {
+      if (row) row.capture_pause='整页待补，保留本例唯一现场，停止后续动作';
+      return false;
     }
-    try { await bound.capturePage(output,image,{reveal,masks:step.maskSelectors??[]}); }
-    catch { image.missing_reason='无法保存本步同页原图'; }
   }
   return {
     viewport:()=>collect('locator','动作前本地脱敏视口，与 MCP 定位原件分开'),
@@ -51,7 +59,7 @@ function pageCollector({output,plan_sha256,caseIndex,bound,step}) {
         row.status!=='passed'?'blocked':step.verify.write?'final':step.action==='read'?'query':'ordinary';
       const actual=row.readback?.actual_result || row.reason || step.intent;
       await collect(point,actual,{row,missingReason:interrupted?'原生弹框中断页面取证':undefined});
-      if (row.status==='passed' && step.reveal)
+      if (!row.capture_pause && row.status==='passed' && step.reveal)
         await collect(point,actual,{row,reveal:step.reveal});
       row.pages=pages;
     }
