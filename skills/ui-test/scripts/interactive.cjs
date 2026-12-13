@@ -109,7 +109,9 @@ function reservation({handoff:h,runner,approvedSha256}) {
 
 // A technical response alone does not establish the business effect. Absence of
 // traffic can only be overcome by an approved, independently re-read transition.
-function settleWrite(requests,checks,proof,step={}) {
+function settleWrite(requests,checks,proof,step={},action) {
+  // The passive matcher is armed at claim time, before the executor starts.
+  if (action && requests.some(r=>!(r.started_at>=action.started_at))) return 'unknown';
   if (!text(proof?.actual) || !checks.length || requests.length>1) return 'unknown';
   if (proof.outcome==='rejected') return requests[0]?.accepted===true?'unknown':'rejected';
   const proves=id=>checks.some(c=>c.id===id && c.passed);
@@ -315,6 +317,7 @@ async function runInteractive(host) {
       await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
     }
 
+    const writeAction=()=>row.actions.find(item=>item.id===claimed.id);
     function result(outcome,actual,transition) {
       const {write:id,id:action_id}=claimed;
       const object=row.object_ref;
@@ -338,7 +341,7 @@ async function runInteractive(host) {
           const traffic=window.traffic.writes(claimed.write);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
-          const outcome=settleWrite(traffic,observations,proof,step);
+          const outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence);
           result(outcome,proof?.actual||'缺少写入结果的独立证明',proof?.transition);
           if (outcome==='accepted') requireFact(!step.expected_rejection,'UNEXPECTED_WRITE');
           else requireFact(expectedRejection(step,observations,row.write),
@@ -354,7 +357,7 @@ async function runInteractive(host) {
       ended=true;
       stop=row.stop=code(error);
       if (claimed && !row.write) {
-        const recorded=row.actions.find(item=>item.id===claimed.id);
+        const recorded=writeAction();
         result(recorded?.disposition==='not-dispatched'?'not-dispatched':'unknown','操作结果未获确认，保留现场');
       }
       row.actual_result||=row.checks.length?reportText(row.checks):'未取得完整独立读值';
@@ -377,7 +380,7 @@ async function runInteractive(host) {
       const after=row.checks.filter(c=>c.phase==='after');
       const write=row.write;
       if (['accepted','rejected'].includes(write.outcome) &&
-          settleWrite(write.traffic,after,write,step)!==write.outcome) {
+          settleWrite(write.traffic,after,write,step,writeAction().evidence)!==write.outcome) {
         write.outcome='unknown';
         stop=row.stop='E_INTERACTIVE_WRITE_UNKNOWN';
       } else if (write.outcome==='rejected' && !expectedRejection(step,after,write) && !stop) {

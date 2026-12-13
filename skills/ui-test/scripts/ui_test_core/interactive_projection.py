@@ -435,12 +435,18 @@ def verify_write(row, step, state, scope, read):
     final = read(f"interactive-result-{number:02}.json")
     identity = dict(run_id=row["run_id"], id=write["id"], action_id=entry["id"], subject=subject)
     require(claim == dict(identity, at=claim["at"]) and final == dict(identity, at=final["at"], outcome=outcome), "LEDGER")
-    at = within(row["started_at"], claim["at"], row["ended_at"])
-    within(at, final["at"], row["ended_at"])
+    # finishWrite follows window.finish. The window already bounds every
+    # action, readback and natural response, even on a cancelled step.
+    signals = row["signals"]
+    at = within(signals["started_at"], claim["at"], signals["ended_at"])
+    within(signals["ended_at"], final["at"], row["ended_at"])
     if entry["evidence"]:
         require(at <= entry["evidence"]["started_at"] <= entry["evidence"]["ended_at"] <= final["at"], "WRITE_TIME")
     require(all(c["at"] <= at for c in row["checks"] if c["phase"] == "before"), "PRECONDITION")
     require(same(write["traffic"], traffic) and all(t["write"] == write["id"] for t in traffic), "TRAFFIC")
+    if outcome in ("accepted", "rejected"):
+        # The matcher starts before the executor. Earlier requests prove neither outcome.
+        require(all(t["started_at"] >= entry["evidence"]["started_at"] for t in traffic), "WRITE_TIME")
     if outcome == "rejected":
         require(len(traffic) <= 1 and all(t.get("accepted") is not True for t in traffic), "REJECTION")
     if rejection_check(row, step):

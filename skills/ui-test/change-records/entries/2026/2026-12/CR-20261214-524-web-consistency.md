@@ -27,6 +27,7 @@
 | scripts/interactive.cjs、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_flow.py、scripts/ui_test_core/interactive_projection.py、scripts/ui_test_core/interactive_publish.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive.py、tests/test_interactive_publish.py | #117 集成复审 | 绑定授权版本和回读清单，按帧复核提示，分开核验业务效果、显示断言和迟到响应。 |
 | scripts/interactive.cjs、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_projection.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive_publish.py | #117 二次集成复审 | 逐帧复核时段和实际动作，保留确认框待审与具名成功组件的独立核验，区分跨步响应和传输终态。 |
 | scripts/interactive.cjs、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_projection.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive_publish.py | #117 三次集成复审 T03、T07 | 按实际动作核对同页回读时点，写前基线对应当次写入，结果须在末次动作结束后读取，纯读仅按观察窗核对。 |
+| scripts/interactive.cjs、scripts/ui_test_core/interactive_projection.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive_publish.py | #117 四次集成复审 T03、T07 | 按两路线的动作开始时刻核对写请求，观察收尾后才可登记写入结论。 |
 
 ## Decision And Alternatives
 
@@ -42,6 +43,8 @@
 
 三次集成复审基线 `4c47f2086f9ebdefc013f9a237b8634da20679e9`。按实际动作核对同页回读时点，写前基线对应当次写入，结果须在末次动作结束后读取，纯读仅按观察窗核对。 保留写前停步记录，继续独立复核成功组件。
 
+四次集成复审基线 `12e4922b6c16133f5495aaee4e2463328fff8195`。按两路线的动作开始时刻核对写请求，观察收尾后才可登记写入结论。匹配请求早于动作时保留原始流量并停止，结果未知。同毫秒允许相等。封存复核沿用原观察窗，拒绝结论后的证明。
+
 ## Impact Analysis
 
 旧批次依赖固定对象和多个页面同时可见的字段，不能核验在创建步骤生成并跨模块流转的业务对象。 现通过上述入口统一处理，历史交付保留。
@@ -55,6 +58,7 @@
 | 集成复审 | test_interactive.py、test_interactive_publish.py、interactive.test.cjs | 隔离样本 | 见本地 #117 集成复审 588d83bd 实施日志，真实操作及独立复判另验。 |
 | 二次集成复审 | test_interactive.py、test_interactive_publish.py、interactive.test.cjs | 隔离样本 | 见本地 #117 集成复审 aacad4f0 实施日志，真实操作及独立复判另验。 |
 | 三次集成复审 | test_interactive_publish.py、interactive.test.cjs | 两路线合成样本 | 见本地 #117 集成复审 4c47f208 实施日志，实际业务运行另验。 |
+| 四次集成复审 | test_interactive_publish.py、interactive.test.cjs | 两路线合成样本 | 见本地 #117 集成复审 12e4922b 实施日志，含红测、时序及停止对照、结构与敏感扫描，实际业务运行另验。 |
 
 ## Safety And Privacy
 
