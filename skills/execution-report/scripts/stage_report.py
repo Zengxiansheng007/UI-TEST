@@ -292,9 +292,18 @@ def chrome_facts(step, review=None):
             and type(receipt.get("actual")) is bool):
         disposition = "已受理" if receipt["actual"] else "明确拒绝"
         yield "同对象回执", f'{write["object_id"]} · {disposition} · 自然响应 1 条'
-    page = step.get("page_result") or {}
-    if page.get("actual"):
-        yield "同页核验", page["actual"]
+    if (actual := page_readback(step)) is not None:
+        yield "同页核验", actual
+
+
+def page_readback(step):
+    """Project only the same scalar page observation allowed in the evidence index."""
+    page = step.get("page_result")
+    if not recorded_action(step) or step.get("reference_only") or not isinstance(page, dict):
+        return None
+    actual = page.get("actual")
+    if isinstance(actual, (str, bool, int, float)):
+        return actual if isinstance(actual, str) and actual else json.dumps(actual, allow_nan=False)
 
 
 def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
@@ -375,6 +384,11 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     if chrome or step.get("monitoring") or review and step.get("findings"):
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
                                 for label, value in chrome_facts(step, review))
+    elif (actual := page_readback(step)) is not None:
+        # A plain exploration step can have a readback even without a monitoring projection.
+        if actual != step.get("actual_result") and not (step.get("phase") and step.get("read_verified")
+                                                       and step["page_result"]["actual"]):
+            explanations += f"<dt>页面回读</dt><dd>{escaped(actual)}</dd>"
     if chrome and not important and step.get("status") == "passed" and not step.get("findings"):
         explanations = f'<details><summary>执行、回读与监测详情</summary><dl>{explanations}</dl></details>'
     else:

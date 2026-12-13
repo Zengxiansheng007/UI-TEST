@@ -259,3 +259,41 @@ def test_coverage_separates_rejected_history_from_the_actually_viewed_replacemen
     assert final["qualified"] and not final["pending"] and final["version"] == version
     assert final == engine.review_status(delivery["stage_record"])
     assert "双检合格" in Path(delivery["report_html"]).read_text("utf8")
+
+
+def test_step_keeps_assertion_and_displays_only_the_recorded_page_readback(tmp_path):
+    from test_decisions import deliver, sample
+    from ui_test_core.suite import selected_suite
+    from html import unescape
+    facts = ["单据甲，已受理，收件人状态：未送达。", "单据乙，过期拒用，当前余额 80 元。",
+             "单据丙，发票金额 42.00 元。", None, False, 0, "", "<em>文本 & 内容</em>", {"debug": "原始内部对象"}]
+    cases = []
+    for n, actual in enumerate(facts):
+        case = sample(n + 1, verdict=None)
+        outcome = "failed" if n == 1 else "passed"
+        step = case["steps"][0]
+        step.update(status=outcome, operation="read" if n > 1 else "click",
+                    actual_result="执行器断言：" + outcome, expected_result="原预期")
+        step["page_result"] = {"status": outcome, "diagnostic": "内部上下文"}
+        if actual is not None:
+            step["page_result"]["actual"] = actual
+        if n == 1:
+            case.update(status="failed", final_passed=False)
+        cases.append(case)
+    suite = selected_suite()
+    delivery = deliver(suite, tmp_path / "source", cases, "midscene")
+    rebuilt = suite.load_package("execution-report").rebuild(delivery["observations"], None, tmp_path / "copy")
+    for report in (delivery, rebuilt):
+        document = Path(report["report_html"]).read_text("utf8")
+        for n, actual in enumerate(facts):
+            row = document.split(f'<li id="case-{n + 1}-step-1">', 1)[1].split("</li>", 1)[0]
+            assert ("执行器断言：failed" if n == 1 else "执行器断言：passed") in row
+            assert "内部上下文" not in row and "原始内部对象" not in row and "<em>" not in row
+            if actual is None or isinstance(actual, dict):
+                assert "页面回读" not in row
+            else:
+                expected = actual if isinstance(actual, str) and actual else json.dumps(actual)
+                assert f"<dt>页面回读</dt><dd>{expected}</dd>" in unescape(row)
+    cases[0]["steps"][0]["page_result"]["actual"] = {"password": "redacted-test-value"}
+    with pytest.raises(ValueError, match="SENSITIVE"):
+        deliver(suite, tmp_path / "blocked", cases, "midscene")

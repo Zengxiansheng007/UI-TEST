@@ -115,6 +115,7 @@ The selected report owner reads recorded observations or V5 sessions independent
 - 独立读取补验：仅在登记更新时载入原子写入依赖，报告独立搬移后可离线查阅。
 - 实查补验：复判保留待审依据，必验通过与最终暂缓分列，核对执行原件与报告索引。
 - 交汇补验：补拍历史、被拒原图和实际可用图片分别计数，缺必要整页时双检不合格。
+- 独立格式复查：普通步骤保留原判并显示已有的标量页面回读，覆盖缺值、零值、布尔值和空字符串。
 - Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
 - Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
 
