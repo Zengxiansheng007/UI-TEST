@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const {join,resolve,relative,isAbsolute,sep}=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const {isDeepStrictEqual:equal}=require('node:util');
-const {beginWindow,observeTraffic,reviewSuccess}=require('./interactive_monitor.cjs');
+const {beginWindow,observeTraffic,orderedReadbacks,reviewSuccess}=require('./interactive_monitor.cjs');
 
 const now=()=>new Date().toISOString();
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -221,6 +221,10 @@ async function runInteractive(host) {
       await validate();
       const items=await host.read(key,phase);
       const results=await readChecks(page,items,phase);
+      // Check the baseline before dispatch and the final reads before using
+      // them for a write outcome or allowing another step.
+      const before=phase==='before';
+      requireFact(orderedReadbacks(row.actions,before?results:[...row.checks,...results],before),'CHECK_TIME');
       const expected=phase==='after'?step.checks:step.before_checks;
       requireFact(equal(results.map(c=>c.id),expected),'CHECK_SCOPE');
       await validate();

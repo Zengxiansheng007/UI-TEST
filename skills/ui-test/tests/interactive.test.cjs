@@ -273,6 +273,7 @@ test('a typed success is only a note after same-object verification and never pr
   const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async(_,rules)=>{
     const channel=rules.findIndex(rule=>rule.kind==='success');
     assert.ok(channel>=0);
+    assert.equal(rules[channel].selector,'.next-message-success,.el-message--success,.ant-message-success');
     const monitor={started_ms:0,baseline:[],read:async()=>({closed:true,
       events:[{node:1,text:'Notice',visible:true,at_ms:5,channel}]}),
       mark:()=>tick++,stop:()=>({ended_ms:20,limits:[]})};
@@ -287,9 +288,27 @@ test('a typed success is only a note after same-object verification and never pr
   const raw=await window.finish(false);
   traffic.stop();
   assert.equal(raw.findings[0]?.status,'pending');
-  for (const fault of ['unknown','object','read','stop','before','mixed',null]) {
-    const row={...structuredClone(raw),object_ref:'Item',actions:[{dispatched:true,write:'approve'}],
-      checks:[{actor:'playwright',phase:'after',passed:true}],write:{outcome:'accepted',subject:'Item'}};
+  const at=n=>new Date(n).toISOString();
+  const evidence={started_at:at(4),ended_at:at(6)};
+  const check={actor:'playwright',phase:'after',passed:true,at:at(8)};
+  for (const actor of ['chrome-devtools-mcp','midscene']) {
+    for (const time of [2,5,6,8]) {
+      const row={...structuredClone(raw),actions:[{dispatched:true,evidence:{...evidence,actor}}],
+        checks:[check,{...check,at:at(time)}]};
+      reviewSuccess(row);
+      assert.equal(row.monitoring.feedback.status,time<6?'detected':'clear',actor);
+      assert.equal(row.findings[0].status,time<6?'pending':'note',actor);
+    }
+  }
+  for (const fault of ['unknown','object','read','stop','before','mixed','late-baseline','no-write',null]) {
+    const row={...structuredClone(raw),object_ref:'Item',actions:[{dispatched:true,evidence,write:'approve'}],
+      checks:[{...check},{...check,phase:'before',at:at(fault==='late-baseline'?5:3)}],
+      write:{outcome:'accepted',subject:'Item'}};
+    if (fault==='no-write') {
+      delete row.actions[0].write;
+      row.write=null;
+      row.checks[1].at=at(7);
+    }
     if (fault==='unknown') row.write.outcome='unknown';
     if (fault==='object') row.write.subject='other';
     if (fault==='read') row.checks[0].passed=false;

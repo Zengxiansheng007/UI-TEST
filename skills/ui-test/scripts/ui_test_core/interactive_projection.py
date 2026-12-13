@@ -147,16 +147,39 @@ def actions(row, step, state, read):
     return result
 
 
-def checks(row, step):
-    actual, before, after = [], [], []
+def check_timing(row, step=None):
+    """The baseline precedes its write. Final checks follow every actual action."""
     lower, upper = row["signals"]["started_at"], row["signals"]["ended_at"]
+    before_start, before_end = None, upper
+    for action in row["actions"]:
+        proof = action["evidence"]
+        if action.get("write"):
+            before_start, before_end = lower, proof["started_at"] if proof else upper
+        if action["dispatched"]:
+            require(proof, "RECEIPT")
+            lower = proof["ended_at"]
+    # A failed precondition can stop the step before the write action is recorded.
+    if before_start is None and row["stop"] and step:
+        following = step["actions"][len(row["actions"]):]
+        if following and following[0].get("write"):
+            before_start = lower
+    for item in row["checks"]:
+        at = within(row["signals"]["started_at"], item["at"], upper)
+        if item["phase"] == "before":
+            require(before_start is not None and before_start <= at <= before_end, "CHECK_TIME")
+        else:
+            require(at >= lower, "CHECK_TIME")
+
+
+def checks(row, step):
+    check_timing(row, step)
+    actual, before, after = [], [], []
     failed = False
     for item in row["checks"]:
         phase, kind = item["phase"], item["kind"]
         require(item["actor"] == "playwright" and phase in ("before", "after") and text(item["label"])
                 and kind in ("text", "value", "contains", "visible", "editable", "checked", "enabled", "selected")
                 and type(item["private"]) is bool and text(item["id"]), "CHECK")
-        within(lower, item["at"], upper)
         values = before if phase == "before" else after
         require(item["id"] not in values, "CHECK")
         values.append(item["id"])
@@ -253,6 +276,7 @@ def verify_feedback(row, required, refusal):
             and (not any(a.get("write") for a in row["actions"])
                  or write.get("outcome") == "accepted" and write["subject"] == row["object_ref"]))
     if only_success:
+        check_timing(row)
         for occurrence in successes:
             occurrence[2] = "note"
     actual = [[f.get("frame_index"), f.get("event_index"), f["status"]]
