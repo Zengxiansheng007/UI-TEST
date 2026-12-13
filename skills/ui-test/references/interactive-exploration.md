@@ -1,0 +1,30 @@
+# Interactive exploration with linked steps
+
+Use this path for a single test-environment case or one caller with one linked case. It supports a business key generated once during an authorized step, followed by independently verified page transitions. The scope must authorize the key rule and the later operations. If a required identifier, destination, object or effect is uncertain, stop the dependent actions. Keep the original attempt for reconciliation.
+
+## Before any page action
+
+1. Resolve the selected suite and the round's exploration child. Check the real actor, page ownership, guards, observations, full-page review, controlled inputs, raw model visibility where applicable and the report entry. Consult [the traffic boundary](browser-traffic.md). Keep the ordinary read-only reference path for zero-action reviews.
+2. Use the [workflow request](selected-workflow.md). Keep the original packets in the approved `plan.file` array with `kind: packets`. Set `explore.mode` to `interactive`, specify `executor` for this round, and bind the step plan, actual Node runner, packets and all project adapters by SHA-256 in `explore.files`. Keep credential values out of every file. Use a unique approval reference per authorized attempt.
+3. Bind `scope.environment` to `test`, `target_ref` to the approved project entry, `case_version`, `disclosure`, the ordered `writes` identifiers and the approved number of `model_calls` (zero for Chrome). Only an explicitly authorized first-step `credential_entry` can use the controlled Chrome login in either route. Use two local credential references and a login click. Report that step's actual actor. Do not expose login images or credentials to a model.
+
+## Steps and ownership
+
+The step plan contains `run_id`, `executor`, `approval_ref`, `cases` and the complete `order` of unique original step IDs. Each case carries its packet, case, branch, version and attempt references. Each step preserves its original `step_id`, `intent` and `expected_result`. Give each subaction a unique `id`, its own intent and `kind` (click, hover, fill, press_key or type_text). Fills use `value_ref`. For an actual line break, fill the first line, send `press_key` with `key: Enter` and `focused: true`, then append the second line via `type_text` with its own non-credential value reference. Require an independent focus, caret and partial-value check before either continuation. The focused Midscene key press must refer to the preceding input's locator evidence. Mark a business click with its `write` identifier. Pair dialog opening, confirmation and result with the original step. Only explicitly optional non-writing actions may be skipped, with an observed reason. Use an empty action list for a read. Bind the ordered check IDs in `checks` and, for writes, `before_checks`. Identify only necessary continuation facts in `required_for_next`. The selected monitor also derives mandatory no-error windows from original expectations.
+
+For a linked case include `linked_call` with `caller`, `callee`, `source_step` and `resume_step`. The caller steps on either side of the call are adjacent in its packet. Insert all callee steps between them in the shared order. Carry the same independently verified business identity into the call and return. A new status alone cannot establish object identity.
+
+## Run and return
+
+Use the approved `workflow` command to reserve the stage. Only `E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED` supplies an actionable `exploration_handoff`. Pass that unchanged to the frozen runner.
+
+~~~js
+const {runInteractive}=require(handoff.entry);
+await runInteractive({...selectedHost,handoff,approvedSha256,runner:__filename});
+~~~
+
+The host binds one live Playwright Page. Chrome uses its matching numeric pageId, official MCP tools and call receipts, and a Codex choice from the latest snapshot. Persist sanitized references for each selected snapshot and actual tool call, including run, page, tool, outcome and start/end timestamps. Midscene uses the actual selected SDK in an isolated process with a verified `midsceneRoot`, approved model scope and `verifyHit` before writing. The two children own all business actions.
+
+The project adapter supplies `validatePage`, `guard`, `read` (same-page Playwright locators with labels, expected values and private flags), `reviewPage` for direct visual inspection, approved masks and local `resolveInput`. Provide the verified `subject`, passive `matchTraffic` and `writeProof` for writes. The proof must cite the observed outcome. Do not infer success from the tool, a list refresh or a status code. Preparation and verification callbacks must never submit or replay an action. Check the original again immediately before any write. The journal reserves each intent once. An ambiguous effect stops the dependent steps.
+
+Invoke the same approved workflow after the runner returns. It rechecks the journal, observations, pictures, actor evidence and linked order before the shared publisher registers one report. Reopening checks the same evidence. A reservation without a confirmed terminal receipt has no replay allowance. Preserve that stop and its evidence. A pending anomaly may leave the business path fully executed while still requiring review. Use the delivered link for the [two independent checks](selected-workflow.md) and preserve the distinction between investigated issues, coverage gaps and unexecuted steps.
