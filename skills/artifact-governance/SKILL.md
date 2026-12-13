@@ -22,6 +22,12 @@ Select the UI-Test installation and resolve artifact-governance. Run the selecte
 
 通过 verify-archive 核对 manifest.json 的 verification.review 与恢复后的 index.html。通过恢复目录里的模块入口或 index.html 阅读。objects 中的原始 HTML 供下载核对，原样保留的相对引用仅适用于原目录。按归档时点查看原判组数、发生次数、历次答复和有效结论，按步骤核实原图或缺因。报告不授予业务操作、补探或追加答复权限。材料缺失、冲突或旧版本未记录时，列出可证范围及受影响的依据，不能断言没有异常。对外转述前脱敏。
 
+## 同一阶段的补拍与复核历史
+
+两条探索路线的已登记报告按同一阶段盘点。核对步骤证据、原观察、历史答复、旧报告与旧索引快照。补拍需要原请求、同批投影、指针、采集回执和原图。若补拍尚未同步到日常报告，保留全部工作文件，交所选 execution-report 按当前原件重建后重新预演。原时点缺图仍须保留。仅查看历史不补做业务或追认校验结论。
+
+验证归档包时，核对 verification.evidence_history 和已有的 verification.review。新包从介质内的对象独立复核，不读取原盘路径。历史包未记录时只说明已有可证范围。原授权、批准范围和恢复目录约束不变。
+
 ## Validation
 
 Run the entry regressions in tests/test_governance_entry.py, tests/test_report_retention.py, tests/test_offline_archive.py and tests/test_archive_review.py. For stage ownership, integrity checks and resumable jobs also exercise the suite's inventory, preview, archive, release and history regressions.

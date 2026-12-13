@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-520 · 核验归档中的步骤证据、旧版和只读补拍](entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
 - [CR-20261213-416 · 核对归档时的复核原件及结论](entries/2026/2026-12/CR-20261213-416-archive-review.md)
 
 - [CR-20261212-314 · Stage evidence review](entries/2026/2026-12/CR-20261212-314-evidence-review.md)

@@ -6,6 +6,11 @@ Record scripts-and-validation changes.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-520 | scripts-and-validation | changed | 核验归档中的步骤证据、旧版和只读补拍 | applied |
+
+
 - [CR-20261212-314 · Stage evidence review](../entries/2026/2026-12/CR-20261212-314-evidence-review.md)
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -16,6 +21,17 @@ Record scripts-and-validation changes.
 | 2026-12-12 | CR-20261212-110 | scripts-and-validation | changed | 报告图片与阶段保留预演 | validated |
 
 ## Detailed Records
+
+### CR-20261214-520 - 核验归档中的步骤证据、旧版和只读补拍
+
+- Section changed: scripts-and-validation
+- Before: 原有盘点可能遗漏补拍回执、历史快照或 Midscene 复核答复，离线恢复后无法查全原有依据。
+- After: 按本批阶段识别旧版、答复和只读补图。用执行方原有证据读取器独立核实对象、时点和图片归属，核查原件与补拍索引的一致性，归档读取时只使用包内对象。异常转待核，保留旧包的核验范围。
+- Why: Web 探索执行一致性与阶段报告 T20
+- Impact: 既有运行原件保留。仅隔离合成验证。不得将试验批准用于其他运行或真实工作副本。
+- Validation: 本地历史及证据联验 62 项，另以一次性合成阶段核对预期修订后归档、恢复及原版保留。
+- Detail record: [CR-20261214-520](../entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
 
 ### CR-20261212-112 - 恢复模块入口与更正前链接
 

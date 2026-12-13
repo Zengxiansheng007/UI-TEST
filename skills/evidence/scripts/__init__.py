@@ -295,6 +295,13 @@ def archived_chrome_index(raw, archived_image):
     return _project_index(raw, "observations.json", None, False, archived_image)
 
 
+def archived_midscene_index(raw, archived_image):
+    """Match the original Midscene projection, including attempts stopped before a step."""
+    if not callable(archived_image) or loads_strict(raw.decode("utf8")).get("stage") != "midscene":
+        raise ValueError("E_ARCHIVED_MIDSCENE_REQUIRED")
+    return _project_index(raw, "observations.json", None, True, archived_image)
+
+
 def _project_index(raw, source_name, root, allow_empty_attempts, archived_image=None):
     doc = loads_strict(raw.decode("utf-8"))
     rows, seen, cases = [], set(), []
