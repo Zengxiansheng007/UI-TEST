@@ -26,6 +26,7 @@
 | SKILL.md、references/business-review.md、scripts/__init__.py、scripts/business_review.py、scripts/stage_report.py、tests/test_business_review.py | T17 | 独立业务初判封存后再对照执行原判 |
 | scripts/business_review.py、scripts/observations.py、scripts/review_repairs.py、references/business-review.md、tests/test_business_review.py、tests/test_repair_review.py | #117 集成复审 | 盲审按白名单补齐两路线的交互事实，展示和修图复核共用批次标记校验。 |
 | scripts/business_review.py、references/business-review.md、tests/test_business_review.py | #117 二次集成复审 | 首轮按原序号补齐迟到事件关联的只读请求，去重并保留响应与终态时点。 |
+| scripts/business_review.py、references/business-review.md、tests/test_business_review.py | #117 六次集成复审 T03、T07、T17 | 盲审单列明确未派发写动作的匹配请求，保留时点和原序号。 |
 
 ## Decision And Alternatives
 
@@ -41,6 +42,8 @@
 
 二次集成复审基线 `aacad4f09d8607c05bf4e884f9ce72921d7a307a`。首轮按原序号补齐迟到事件关联的只读请求，去重并保留响应与终态时点。
 
+六次集成复审基线 `3d6dc06b2a27f71556ac0b1ad6ce1ce1dd78ae6a`。与 CR-20261214-524 的停点交付同版核对。区分写动作和后续导航，保留未归属请求用于追溯，不能按直接业务回执判通过。不提供执行原判。已有交付、历史输入和已封存意见不重写。
+
 ## Impact Analysis
 
 统一报告可读，但交付正文、摘要和执行原件都含原判，缺少只读独立判断和同版交回的接口。 现通过上述入口统一处理，历史交付保留。
@@ -53,6 +56,7 @@
 | 结构与记录 | validate_create_skill.py skills/execution-report --require-change-records | 见分票验收 | T17 结构验证日志 |
 | 集成复审 | test_business_review.py、test_repair_review.py | 隔离样本 | 见本地 #117 集成复审 588d83bd 实施日志，真实操作及独立复判另验。 |
 | 二次集成复审 | test_business_review.py | 隔离样本 | 见本地 #117 集成复审 aacad4f0 实施日志，真实操作及独立复判另验。 |
+| 六次集成复审 | test_interactive_publish.py、test_business_review.py、interactive.test.cjs | 离线合成样本 | 见本地 #117 集成复审 3d6dc06b 实施日志、结构与记录检查及敏感扫描。实际业务与独立复判另验。 |
 
 ## Safety And Privacy
 

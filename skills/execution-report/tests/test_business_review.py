@@ -334,3 +334,14 @@ def test_blind_material_can_trace_late_reads_and_writes_without_payloads(tmp_pat
     assert second["late_responses"][0]["response_at"] == "received"
     assert last["late_responses"] == [final]
     assert "private-" not in raw
+
+
+def test_non_dispatch_of_followup_navigation_keeps_original_write_event(tmp_path):
+    traffic = [dict(index=1, method="POST", http_status=202, accepted=True)]
+    later = dict(dispatch_outcome="not-dispatched", actor="chrome-devtools-mcp",
+                 action_receipt_ref="navigation.json", dispatched=False)
+    engine, delivery = publish(tmp_path, interface_result=None, subactions=[later], write_state="unknown",
+                               write=dict(traffic=traffic, outcome="unknown"))
+    fact, = json.loads(Path(engine.prepare_business_review(delivery, tmp_path / "blind")["blind"]).read_bytes())["steps"]
+    assert fact["response"]["events"] == traffic
+    assert "tool_dispatch" not in fact and "unattributed_requests" not in fact

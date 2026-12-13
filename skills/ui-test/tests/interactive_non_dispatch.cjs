@@ -1,0 +1,52 @@
+'use strict';
+// Synthetic page, MCP calls and passive events. No browser or network.
+const {EventEmitter}=require('node:events');
+const fs=require('node:fs');
+const {join}=require('node:path');
+const {runInteractive}=require('../scripts/interactive.cjs');
+const {png}=require('../../explore-chrome/tests/page_sample.cjs');
+
+const output=process.argv[2];
+const handoff=JSON.parse(fs.readFileSync(join(output,'interactive-reservation.json'),'utf8'));
+const page=new EventEmitter(), url='https://example.invalid/', identity={url,timeOrigin:1};
+const frame={page:()=>page,evaluate:()=>({width:120,height:120,origin:1})};
+const session={send:()=>({targetInfo:{type:'page',targetId:'A',url}}),detach(){}};
+Object.assign(page,{frames:()=>[],mainFrame:()=>frame,isClosed:()=>false,url:()=>url,
+  context:()=>({newCDPSession:()=>session}),evaluate:()=>identity,screenshot:()=>png});
+const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'Ready'};
+let snapshots=0, calls=0, clicks=0;
+const pending=[];
+function request() {
+  const req={frame:()=>frame,method:()=>'POST',postData:()=>'sample',url:()=>url};
+  page.emit('request',req);
+  pending.push(req);
+}
+function call(tool,{pageId}) {
+  if (tool==='evaluate_script') return {ref:'identity',text:JSON.stringify(identity)};
+  // The first action opens details. The second refresh is inside the write guard.
+  if (tool==='take_snapshot' && ++snapshots===4) {
+    request();
+    request();
+  }
+  const outcome=tool==='click' && ++clicks===2?'not-dispatched':'dispatched';
+  const ref='mcp-'+(++calls)+'.json', at=new Date().toISOString();
+  const receipt={tool,pageId,ref,run_id:handoff.run_id,outcome,started_at:at,ended_at:at};
+  fs.writeFileSync(join(output,ref),JSON.stringify(receipt));
+  return {ref,outcome,text:'uid=1_2 button "Active request"'};
+}
+function reviewPage({image}) {
+  // Success arrives after the refusal, while the stop image is being checked.
+  if (image.point==='blocked') {
+    const req=pending[0];
+    page.emit('response',{request:()=>req,status:()=>200,json:async()=>({accepted:true})});
+    page.emit('requestfinished',req);
+  }
+  return {...image,readable:true,context:'Synthetic page'};
+}
+runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,
+  page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
+  chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
+  subject:()=>'Object 025',matchTraffic:()=>'insert',guard:()=>true,validatePage:()=>true,reviewPage,
+  read:(_,phase)=>[{id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator}],
+  writeProof:()=>{throw Error('No business proof expected');}
+}).then(end=>console.log(JSON.stringify({stop:end.stop,clicks,snapshots})));

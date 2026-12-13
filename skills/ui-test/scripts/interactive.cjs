@@ -402,7 +402,9 @@ async function runInteractive(host) {
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
     if (row.write) {
       row.write.traffic=row.signals.traffic.filter(r=>r.write===row.write.id);
-      if (row.write.traffic.length>1) {
+      // Multiple matches cannot override a confirmed MCP non-dispatch.
+      // Retain every event, the original stop and the single claimed intent.
+      if (row.write.outcome!=='not-dispatched' && row.write.traffic.length>1) {
         row.write.outcome='unknown';
         stop=row.stop='E_INTERACTIVE_EXTRA_WRITE_REQUEST';
       }

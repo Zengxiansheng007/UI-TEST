@@ -429,7 +429,8 @@ def verify_write(row, step, state, scope, read, write_start):
     write = row["write"]
     traffic = [t for t in row["signals"]["traffic"] if t.get("write")]
     if write is None:
-        require((entry is None or entry["disposition"] == "not-dispatched") and not traffic, "WRITE_MISSING")
+        require((entry is None or entry["disposition"] == "not-dispatched" and not entry["evidence"])
+                and not traffic, "WRITE_MISSING")
         return
     number = state["writes"] + 1
     state["writes"] = number
@@ -482,8 +483,11 @@ def verify_write(row, step, state, scope, read, write_start):
                     and at <= traffic[0]["started_at"] <= traffic[0]["ended_at"] <= final["at"], "TRAFFIC")
         else:
             require(any(c["id"] == write.get("transition") for c in after), "TRANSITION")
-    if outcome == "not-dispatched":
-        require(not traffic, "TRAFFIC")
+    if outcome == "not-dispatched" and traffic:
+        # The passive matcher was armed after the claim, before MCP refreshed
+        # the snapshot. Only the verified MCP receipt proves non-dispatch.
+        require(write_start is not None and entry["evidence"]["actor"] == "chrome-devtools-mcp"
+                and all(at <= t["started_at"] for t in traffic), "TRAFFIC")
 
 
 def pages(folder, row, state):
@@ -557,6 +561,8 @@ def project(folder, row, spec, step, scope, basis, state, read):
         if not write["traffic"]:
             reasons.append("未记录可归属的自然请求" + ("，独立状态核验 " + write["transition"]
                            if write.get("transition") else ""))
+        if write["outcome"] == "not-dispatched" and write["traffic"]:
+            reasons.append("请求归属冲突，工具明确未派发。以下匹配流量不能证明本次写入或拒绝，禁止重提")
         for t in write["traffic"]:
             reasons.append(f'自然请求 {t["index"]} · {t["method"]} · {t["transport"]} · HTTP {t["http_status"]}')
             if t.get("matches"):
