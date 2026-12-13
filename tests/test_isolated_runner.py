@@ -1,4 +1,5 @@
 """Exercise the public command on disposable synthetic tests, including a real failure."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,8 @@ def test_isolated_status_and_recovery(tmp_path):
 
     green = check(0)
     assert green["passed"] == 2
+    assert green["manifest_sha256"] == hashlib.sha256((folder / "isolated.json").read_bytes()).hexdigest()
+    assert green["results"][0]["successes"] == ["node fixture"]
     assert green["not_run"] and green["scope"] == "isolated"
     node.write_text("require('node:test')('node failure', () => {throw Error('do not print')});",
                     encoding="utf8")
@@ -40,3 +43,32 @@ def test_isolated_status_and_recovery(tmp_path):
     node.write_text("require('node:test')('node fixture', () => {});", encoding="utf8")
     py.write_text("def test_positive(): assert True", encoding="utf8")
     assert check(0) == green
+
+
+def test_checked_selection():
+    # A reduced manifest must not silently pass after a route or topic disappears.
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / "tests/isolated.json").read_bytes())
+    anchors = {
+        "execution": ("test_exploration_navigation.py", "test_entry_parity.py", "stage_monitor.test.cjs"),
+        "observation": ("test_monitoring.py", "technical.test.cjs"),
+        "report": ("test_timeline.py", "test_dual_review.py"),
+        "screenshots": ("test_page_evidence.py", "chrome_capture.test.cjs"),
+        "linked": ("linked_stage.test.cjs", "linked.test.cjs"),
+        "cross-route": ("p1_facts.test.cjs", "p1_consistency.test.cjs"),
+        "preservation": ("test_first_delivery.py", "test_v5_cli.py", "test_evidence_history.py"),
+    }
+    files = [file for group in manifest.values() for file in group]
+    assert len(files) == len(set(files))
+    for group, names in anchors.items():
+        assert set(names) <= {Path(file).name for file in manifest[group]}, group
+
+
+def test_pull_request_runs_the_unfiltered_command():
+    import yaml
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/web-isolated.yml"
+    data = yaml.load(workflow.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
+    assert data["on"] == "pull_request"
+    job = data["jobs"]["isolated"]
+    assert "if" not in job and "continue-on-error" not in job
+    assert job["steps"][-1] == {"run": "python tests/run_isolated.py"}
