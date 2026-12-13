@@ -210,7 +210,7 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
             add_order_evidence(index, cases)
         publish(steps, index)
     view = None
-    if stage == "explore-chrome" and not imported and all("attempt_progress" in c for c in batch["cases"]):
+    if not imported and all("attempt_progress" in c for c in batch["cases"]):
         from .review_report import project_review
         view = suite.load_package("review").review_anomalies(source)
         if view.get("sync_required"):
@@ -225,6 +225,11 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 
+        if view:
+            delivery["review_summary"] = view["summary"]
+            if view["groups"]:
+                delivery["review_handoff"] = dict(skill="review", report=delivery["report_html"],
+                                                  revision=view["revision"])
         if view and view.get("registration"):
             delivery["anomaly_review"] = view["registration"]
         stopped = {"blocked", "not_executed", "not-executed"} if stage == "explore-chrome" else {"blocked"}

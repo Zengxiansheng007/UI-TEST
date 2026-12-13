@@ -39,7 +39,7 @@ For missing, ambiguous or conflicting inputs, return the diagnostic and request 
 
 ## 核对人工复核
 
-Chrome 探索在原阶段通过 $review 记录答复。复核后从同一日常链接核对原始回读、步骤的原判与当前判断、历次答复、整例结果和有效统计。按 stage.json 的 anomaly_review.revision、summary 与 execution-summary.json 对照。状态未同步时回到原运行复核入口，不把旧快照当成当前结论。已有便携副本保持原时点，不通过改写 observations.json 更新结论。单独离线重建仅使用提交给它的原件。
+Midscene 和 Chrome 探索在原阶段通过 $review 记录答复。复核后从同一日常链接核对原始回读、步骤的原判与当前判断、历次答复、整例结果和有效统计。按 stage.json 的 anomaly_review.revision、summary 与 execution-summary.json 对照。状态未同步时回到原运行复核入口，不把旧快照当成当前结论。已有便携副本保持原时点，不通过改写 observations.json 更新结论。离线重建已登记探索时同时核实同批答复和有效统计。改判后按新版 review_version 重新校验，不能沿用旧意见。
 
 ## 跨模块批次
 
