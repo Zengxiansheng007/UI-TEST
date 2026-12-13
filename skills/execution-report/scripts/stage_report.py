@@ -524,7 +524,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
 
 
 def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None,
-                         anomaly_review=None):
+                         anomaly_review=None, observation_source=None):
     """Call only after the stage adapter has checked source identity and finalized evidence."""
     from .generate_report import scan_sensitive
 
@@ -551,6 +551,11 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     report.parent.mkdir(parents=True, exist_ok=True)
     if owner and report.is_file() and not (output / "stage.json").exists() and report.read_text("utf8") != html_document:
         raise ValueError("E_STAGE_REPORT_COLLISION")
+    from .business_review import digest, review_material, review_version
+    material = review_material(cases)
+    source = observation_source or output / "observations.json"
+    if stage in {"midscene", "explore-chrome"} and source.is_file():
+        material["observation_sha256"] = digest(source.read_bytes())
     summary = output / "execution-summary.json"
     index = output / "evidence-index.json"
     identities = [{key: case[key] for key in ("case_id", "branch_id", "node_id", "session_id", "run_id", "attempt_ref",
@@ -560,12 +565,22 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         payload = dict(stage=stage, run_id=run_id, cases=rows)
         if path == index:
             payload["images"] = images.entries
+            payload["review_material"] = material
         if path == summary and (progress := chrome_summary(stage, cases)):
             payload["summary"] = anomaly_review["summary"] if anomaly_review else progress
             if anomaly_review and anomaly_review.get("registration"):
                 payload["anomaly_review"] = anomaly_review["registration"]
+        if path == summary:
+            summary_payload = payload
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     if owner:
         publish_entries(entries)
-    return dict(**({"report_owner": owner} if owner else {}), report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))
+    version = review_version(html_document, payload, summary_payload)
+    delivery = dict(review_version=version, report_html=str(report), report_url=report.as_uri(),
+                    execution_summary=str(summary), evidence_index=str(index))
+    if owner:
+        delivery["report_owner"] = owner
+    if "observation_sha256" in material:
+        delivery["observations"] = str(source)
+    return delivery

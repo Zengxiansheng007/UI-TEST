@@ -1,0 +1,55 @@
+# CR-20261213-517 - 独立业务初判封存后再对照执行原判
+
+| Field | Value |
+|---|---|
+| Status | applied |
+| Target Skill | execution-report |
+| Change Type | changed |
+| Scope | core-skill-md / scripts-and-validation / references-and-assets / downstream-and-handoff / safety-and-governance |
+| Source | UIT-WEB-CONSISTENCY-20261213-V10 T17 |
+| Baseline | 408dbd8668ad19da6d6a6c18b7f482cf8a40cdb7 |
+| Author | Codex |
+| Related Records | 同批各包 CR-20261213-517 |
+
+## Summary
+
+独立业务初判封存后再对照执行原判
+
+## Context And Problem
+
+统一报告可读，但交付正文、摘要和执行原件都含原判，缺少只读独立判断和同版交回的接口。
+
+## Sections Changed
+
+| File | Section | Change Summary |
+|---|---|---|
+| SKILL.md、references/business-review.md、scripts/__init__.py、scripts/business_review.py、scripts/stage_report.py、tests/test_business_review.py | T17 | 独立业务初判封存后再对照执行原判 |
+
+## Decision And Alternatives
+
+沿用套件的阶段与运行身份。缺证时保留当时记录，单独说明受影响的范围。
+
+## Detailed Change
+
+统一生成器返回版本，证据索引保存最小事实和原判。首轮只投影原预期、身份时点、回读、自然响应及改名原图。按步骤和整例核对依据后封存原始意见，仅向同一代理释放对照，复查版本、原图、尝试、覆盖与同一意见。旧意见不能覆盖现版。
+
+## Impact Analysis
+
+统一报告可读，但交付正文、摘要和执行原件都含原判，缺少只读独立判断和同版交回的接口。 现通过上述入口统一处理，历史交付保留。
+
+## Validation Evidence
+
+| Check | Command or Method | Result | Evidence |
+|---|---|---|---|
+| 行为 | 本地隔离回归 | 见分票验收 | test_business_review.py、test_timeline.py 及统一交付回归。独立上下文用五例隔离样本实查十个锚点，两项相反差异、两项一致和一项缺证。见 T17 本地分票记录。 |
+| 结构与记录 | validate_create_skill.py skills/execution-report --require-change-records | 见分票验收 | T17 结构验证日志 |
+
+## Safety And Privacy
+
+合成输入不使用客户数据。差异与敏感数据扫描结果详见本地 T17 验证记录。
+
+## Risks And Follow-up
+
+程序校验绑定和覆盖。宿主负责独立调度、权限、范围和真实回传，不据本地摘要认证身份。未调用客户系统或外部模型，双检汇总与安装资格另验。
+
+Refs: UIT-WEB-CONSISTENCY-20261213-V10 T17

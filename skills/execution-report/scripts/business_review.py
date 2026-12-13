@@ -1,0 +1,264 @@
+"""Versioned hand-off for two reads by the same independent business reviewer."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+from urllib.parse import unquote
+
+from ui_test_core.strict_json import load_strict_json
+from .generate_report import scan_sensitive
+from .image_viewer import local_io_path
+
+
+def encoded(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, indent=2).encode()
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def fields(source, *names):
+    if not isinstance(source, dict):
+        return {}
+    return {key: source[key] for key in names if isinstance(source.get(key), (str, bool, float, int))}
+
+
+def review_material(cases):
+    """Whitelist raw facts only. Keep the verdicts on the coordinator's side."""
+    owners, steps, original = [], [], []
+    for i, case in enumerate(cases, 1):
+        anchor = f"case-{i}"
+        owner = fields(case, "case_id", "branch_id", "attempt_ref")
+        owner.setdefault("case_id", case.get("node_id") or anchor)
+        owner.setdefault("attempt_ref", case.get("run_id") or anchor)
+        owners.append(dict(owner, anchor=anchor))
+        original.append(dict(anchor=anchor, **fields(case, "status", "final_passed", "progress")))
+        planned = {s["step_id"]: s for s in case.get("planned_steps", [])}
+        for j, step in enumerate(case["steps"], 1):
+            ref = f"{anchor}-step-{j}"
+            spec = planned.get(step.get("step_id"), step)
+            fact = fields(spec, "step_id", "action", "expected_result")
+            fact.update(anchor=ref, owner=anchor, images=[])
+            fact.update(fields(step, "operation", "recorded", "reference_only"))
+            fact.update(fields(step.get("timing") or {}, "started_at"))
+            fact.update(fields(case.get("chronology", {}).get(j, {}), "sequence", "started_at", "ended_at"))
+            fact.update(fields(step.get("write_result") or step.get("prior_write"), "object_id"))
+            before = fields(step.get("before_readback"), "actual")
+            if before:
+                fact["before_readback"] = before["actual"]
+            presentation = fields(step.get("presentation"), "text", "at_ms")
+            if presentation:
+                fact["presentation"] = presentation
+            feedback = step.get("feedback")
+            if isinstance(feedback, dict):
+                visible = [fields(e, "text", "at_ms", "change") for e in feedback.get("events", [])
+                           if e.get("visible") and e.get("text")]
+                if visible:
+                    fact["visible_feedback"] = visible
+            page = step.get("page_result") or {}
+            if "actual" in fields(page, "actual"):
+                fact["readback"] = page["actual"]
+            response = step.get("interface_result") or {}
+            observed = fields(response, "http_status", "field", "actual", "accepted", "object_id", "response_object")
+            if isinstance(response, dict) and response.get("events"):
+                observed["events"] = [fields(event, "start_ms", "response_ms", "end_ms", "http_status", "accepted")
+                                      for event in response["events"]]
+            if observed:
+                fact["response"] = observed
+            late = (step.get("technical") or {}).get("late_responses") or []
+            if late:
+                fact["late_responses"] = [fields(r, "source_step_id", "http_status", "accepted",
+                                                 "object_id", "response_object") for r in late]
+            steps.append(fact)
+            original.append(dict(anchor=ref, **fields(step, "status")))
+    steps.sort(key=lambda r: r.get("sequence", float("inf")))
+    return dict(cases=owners, steps=steps, original=original)
+
+
+def review_version(document, index, summary):
+    # Refreshing the validation badge is not a new execution or a correction.
+    body = re.sub(r'<strong id="validation-status">[^<]*</strong>', "", document, count=1)
+    return digest(encoded([digest(body.encode()), index, summary]))
+
+
+def snapshot(delivery):
+    path = Path(delivery["evidence_index"]).resolve(strict=True)
+    root = path.parent
+    report = Path(delivery["report_html"]).resolve(strict=True)
+    summary = Path(delivery["execution_summary"]).resolve(strict=True)
+    if path.name != "evidence-index.json" or summary != root / "execution-summary.json":
+        raise ValueError("E_BUSINESS_REVIEW_SOURCE")
+    index = load_strict_json(path)
+    material = index["review_material"]
+    current = review_version(report.read_bytes().decode(), index, load_strict_json(summary))
+    if current != delivery["review_version"]:
+        raise ValueError("E_BUSINESS_REVIEW_VERSION")
+    if material.get("observation_sha256"):
+        source = Path(delivery["observations"]).resolve(strict=True)
+        if source.name != "observations.json" or digest(source.read_bytes()) != material["observation_sha256"]:
+            raise ValueError("E_BUSINESS_REVIEW_SOURCE")
+    rows = {row["anchor"]: row for row in material["steps"]}
+    originals = {}
+    for n, image in enumerate(index["images"], 1):
+        row = rows[image["anchor"].rsplit("-image-", 1)[0]]
+        picture = fields(image, "captured_at", "full_page")
+        if image.get("point") in ("before", "after", "pre_submit", "receipt", "final", "query"):
+            picture["point"] = image["point"]
+        row["images"].append(picture)
+        if not image.get("href"):
+            picture["available"] = False
+            continue
+        path = (report.parent / unquote(image["href"])).resolve(strict=True)
+        if not path.is_relative_to(root):
+            raise ValueError("E_BUSINESS_REVIEW_IMAGE")
+        data = local_io_path(path).read_bytes()
+        if digest(data) != image["sha256"].removeprefix("sha256:").lower():
+            raise ValueError("E_BUSINESS_REVIEW_IMAGE")
+        suffix = path.suffix.lower()
+        name = f"{n:04d}" + (suffix if suffix in {".png", ".jpg", ".jpeg", ".gif", ".webp"} else ".png")
+        picture.update(file=name, sha256=digest(data))
+        originals[name] = data
+    blind = dict(version=current, cases=material["cases"], steps=material["steps"])
+    return blind, originals, material["original"]
+
+
+def write_new(path, data):
+    with local_io_path(path).open("xb") as target:
+        target.write(data)
+
+
+def prepare_business_review(delivery, directory):
+    """Only the returned blind directory may be passed to the first reader."""
+    blind, images, _ = snapshot(delivery)
+    folder = Path(directory).resolve()
+    stage = Path(delivery["evidence_index"]).resolve().parent
+    if folder.is_relative_to(stage.parents[1] if stage.parent.name == "运行" else stage):
+        raise ValueError("E_BUSINESS_REVIEW_OUTPUT")
+    folder.mkdir(parents=True, exist_ok=False)
+    target = folder / "input"
+    target.mkdir()
+    for name, data in images.items():
+        write_new(target / name, data)
+    write_new(target / "facts.json", encoded(blind))
+    return dict(blind=str(target / "facts.json"), version=blind["version"])
+
+
+VERDICTS = {"passed", "failed", "insufficient", "not_executed", "referenced"}
+DIFFERENCES = {"agree", "false_pass", "false_fail", "missing_evidence", "other"}
+
+
+def nonempty(text):
+    return isinstance(text, str) and bool(text.strip())
+
+
+def validate_opinion(input_data, opinion, *, seal=None):
+    first = seal is None
+    expected = {"version", "cases", "steps"} if first else {"version", "cases", "steps", "seal"}
+    if (not isinstance(opinion, dict) or set(opinion) != expected or opinion.get("seal") != seal
+            or opinion["version"] != input_data["version"] or scan_sensitive(opinion)):
+        raise ValueError("E_BUSINESS_REVIEW_OPINION")
+    refs = {case["anchor"]: set() for case in input_data["cases"]}
+    direct = set()
+    for step in input_data["steps"]:
+        anchor = step["anchor"]
+        available = set(step) - {"anchor", "owner"}
+        available.update(image["file"] for image in step["images"] if image.get("file"))
+        refs[anchor] = {anchor + "/" + field for field in available}
+        refs[step["owner"]].update(refs[anchor])
+        direct.update(anchor + "/" + key for key in ("readback", "response", "late_responses",
+                                                      "visible_feedback", "presentation", "before_readback")
+                      if key in step)
+        for image in step["images"]:
+            if image.get("file"):
+                direct.update((anchor + "/" + image["file"], anchor + "/images"))
+    for key in ("cases", "steps"):
+        required = {item["anchor"] for item in input_data[key]}
+        rows = opinion[key]
+        if not isinstance(rows, list) or len(rows) != len(required):
+            raise ValueError("E_BUSINESS_REVIEW_COVERAGE")
+        for item in rows:
+            anchor = item.get("anchor") if isinstance(item, dict) else None
+            names = {"anchor", "basis", "verdict", "evidence"} if first else {"anchor", "basis", "difference"}
+            if (not nonempty(anchor) or anchor not in required or set(item) != names
+                    or not nonempty(item["basis"])):
+                raise ValueError("E_BUSINESS_REVIEW_COVERAGE")
+            required.remove(anchor)
+            if first:
+                evidence = item["evidence"]
+                if (not nonempty(item["verdict"]) or item["verdict"] not in VERDICTS
+                        or not isinstance(evidence, list) or not evidence and refs[anchor]
+                        or any(not nonempty(r) or r not in refs[anchor] for r in evidence)
+                        or item["verdict"] in {"passed", "failed"} and direct.isdisjoint(evidence)):
+                    raise ValueError("E_BUSINESS_REVIEW_EVIDENCE")
+            elif not nonempty(item["difference"]) or item["difference"] not in DIFFERENCES:
+                raise ValueError("E_BUSINESS_REVIEW_DIFFERENCE")
+
+
+def verify_input(delivery, folder):
+    blind, images, original = snapshot(delivery)
+    target = folder / "input"
+    expected = dict(images, **{"facts.json": encoded(blind)})
+    if (not target.is_dir() or target.is_symlink() or set(p.name for p in target.iterdir()) != set(expected)
+            or any((target / name).is_symlink() or local_io_path(target / name).read_bytes() != data
+                   for name, data in expected.items())):
+        raise ValueError("E_BUSINESS_REVIEW_INPUT")
+    return blind, original
+
+
+def preserve(path, data):
+    """A retry may only return byte-identical material."""
+    content = encoded(data)
+    try:
+        write_new(path, content)
+    except FileExistsError:
+        if path.is_symlink() or local_io_path(path).read_bytes() != content:
+            raise ValueError("E_BUSINESS_REVIEW_CONFLICT") from None
+
+
+def sealed_input(blind, opinion, reviewer):
+    if not nonempty(reviewer) or scan_sensitive(reviewer):
+        raise ValueError("E_BUSINESS_REVIEW_REVIEWER")
+    validate_opinion(blind, opinion)
+    return dict(reviewer=reviewer, input_sha256=digest(encoded(blind)), initial=opinion)
+
+
+def seal_business_review(delivery, directory, opinion, *, reviewer):
+    """The coordinator records a real context ID and its actual reply. No self-certification."""
+    folder = Path(directory).resolve()
+    blind, original = verify_input(delivery, folder)
+    first = sealed_input(blind, opinion, reviewer)
+    path = folder / "sealed.json"
+    preserve(path, first)
+    seal = digest(encoded(first))
+    if digest(path.read_bytes()) != seal:
+        raise ValueError("E_BUSINESS_REVIEW_SEAL")
+    comparison = folder / "compare.json"
+    preserve(comparison, dict(version=blind["version"], seal=seal, initial=opinion, original=original))
+    return dict(compare=str(comparison), seal=seal, version=blind["version"])
+
+
+def complete_business_review(delivery, directory, opinion, *, reviewer):
+    """Validate the two independent reads, without altering reports or source evidence."""
+    folder = Path(directory).resolve()
+    blind, original = verify_input(delivery, folder)
+    path, comparison = folder / "sealed.json", folder / "compare.json"
+    if any(p.is_symlink() or not p.is_file() for p in (path, comparison)):
+        raise ValueError("E_BUSINESS_REVIEW_SEAL")
+    first = load_strict_json(path)
+    if not isinstance(first, dict) or first != sealed_input(blind, first.get("initial"), reviewer):
+        raise ValueError("E_BUSINESS_REVIEW_REVIEWER")
+    seal = digest(encoded(first))
+    release = dict(version=blind["version"], seal=seal, initial=first["initial"], original=original)
+    if digest(path.read_bytes()) != seal or comparison.read_bytes() != encoded(release):
+        raise ValueError("E_BUSINESS_REVIEW_SEAL")
+    validate_opinion(blind, opinion, seal=seal)
+    issues = [row["anchor"] for key in ("cases", "steps") for row in opinion[key]
+              if row["difference"] != "agree"]
+    gaps = [row["anchor"] for key in ("cases", "steps") for row in first["initial"][key]
+            if row["verdict"] == "insufficient"]
+    result = dict(**release, reviewer=reviewer, comparison=opinion, issues=issues, gaps=gaps,
+                  state="issues" if issues or gaps else "checked",
+                  coverage={key: len(opinion[key]) for key in ("cases", "steps")})
+    preserve(folder / "business.json", result)
+    return result
