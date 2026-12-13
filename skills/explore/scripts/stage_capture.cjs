@@ -30,7 +30,10 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
     entry.images ||= [];
     const doc=step.readback?.document;
     const expected=moment.document || doc?.after;
-    if (doc && step.operation!=='goto' && (!doc.after || doc.before.timeOrigin!==doc.after.timeOrigin ||
+    const rebound=step.new_document;
+    const approved=!!doc?.after && step.operation==='aiTap' && rebound?.verification_actor==='playwright' &&
+      rebound.document?.url===doc?.after?.url && rebound.document?.timeOrigin===doc?.after?.timeOrigin;
+    if (doc && step.operation!=='goto' && !approved && (!doc.after || doc.before.timeOrigin!==doc.after.timeOrigin ||
         doc.before.url!==doc.after.url)) missingReason ??= '无法确认原业务文档，未借用其他页面';
     const check=async()=>{
       if (!expected) return;
