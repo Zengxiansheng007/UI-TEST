@@ -69,6 +69,7 @@ async function recoverBatch(handoff,plan) {
 async function runChromeBatch(options) {
   const {handoff,browser,call,tools,official_guides=[]}=options;
   const {run_id,output,plan_sha256}=handoff;
+  if (options.signal?.aborted) throw Error('E_CHROME_INTERRUPTED');
   const plan=await check(handoff);
   const {runChromeCase}=require(join(handoff.child_skill,'scripts/chrome_step.cjs'));
   const resume=options.resume===true ? await recoverBatch(handoff,plan) : null;

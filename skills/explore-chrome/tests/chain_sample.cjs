@@ -53,6 +53,7 @@ async function sample(mode='valid',reserved,exercise){
       plan.cases=[prior,later];
       delete plan.steps;
     }
+    if (mode==='link-pending') steps[0].verify.visible={selector:'#state',text:id+' 已送审',require_change:true};
     if(mode.startsWith('link')){
       const meta={attempt_ref:'1',branch_id:'main',approval_ref:'current',target_url:binding.url,case_version:'1',
         session_guard:field('signed','创建人'),depends_on:[]};
@@ -89,6 +90,12 @@ async function sample(mode='valid',reserved,exercise){
       },
       beginSignals(step){return ()=>({signals:[],coverage:{script:'page',network:step.verify.response?'object':'status-only'},elapsed_ms:12});},
       async begin({response,visible}){
+        if(mode==='link-pending' && visible) return {async cancel(){},async finish(){
+          const doc={url:binding.url,timeOrigin:binding.timeOrigin};
+          return {binding,document:{before:doc,after:doc},verification_actor:'playwright',actual_result:visible.text,
+            page_result:{status:'passed',selector:visible.selector,actual:visible.text,baseline:{state:'visible',actual:id+' 草稿'}},
+            interface_result:{...response,status:'insufficient',events:[{transport:'pending',start_ms:2}]}};
+        }};
         if(visible) return {async cancel(){},async finish(){
           const status=visible.text==='AB'?'passed':'failed';
           return {binding,verification_actor:'playwright',actual_result:'AB',status,

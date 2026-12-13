@@ -65,3 +65,42 @@ for (const [mode,after,field,value,count] of [
     assert.equal(clicks.length,count);
   });
 });
+
+test('a prior button reservation alone does not prove a safe remaining suffix',async()=>{
+  await sample('link',null,async({options,root,clicks})=>{
+    const controller=new AbortController();
+    const first=await runChromeCase({...options,signal:controller.signal,call:async(...args)=>{
+      const receipt=await options.call(...args);
+      if (args[0]==='click')controller.abort();
+      return receipt;
+    }});
+    const claim=first.steps[0].claim;
+    await writeFile(join(root,'.chrome-'+claim+'.json'),JSON.stringify({run_id:'other'}));
+    const resumed=await runChromeCase({...options,resume:true});
+    assert.deepEqual(clicks,['送审']);
+    assert.equal(resumed.linked.trace.reconciliations[0].can_continue,false);
+  });
+});
+
+test('a disconnected signal cannot dispatch even the first write',async()=>{
+  await sample('link',null,async({options,clicks})=>{
+    await assert.rejects(runChromeCase({...options,signal:AbortSignal.abort()}),/E_CHROME_INTERRUPTED/);
+    assert.deepEqual(clicks,[]);
+  });
+});
+
+test('an optimistic UI with an unresolved natural request cannot authorize a dependent write',async()=>{
+  const active=await sample('link-pending');
+  assert.deepEqual(active.clicks,['送审']);
+  await sample('link-pending',null,async({options,clicks})=>{
+    const controller=new AbortController();
+    await runChromeCase({...options,signal:controller.signal,call:async(...args)=>{
+      const receipt=await options.call(...args);
+      if (args[0]==='click')controller.abort();
+      return receipt;
+    }});
+    const resumed=await runChromeCase({...options,resume:true});
+    assert.deepEqual(clicks,['送审']);
+    assert.match(resumed.reason,/回执/);
+  });
+});

@@ -69,7 +69,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
       try {
         const file=await readFile(join(output,'chrome-plan.json'));
         const now=JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
-        return sha(file)===plan_sha256 && equal(approval,now);
+        return !options.signal?.aborted && sha(file)===plan_sha256 && equal(approval,now);
       } catch {return false;}
     },
     async reserve(step,operation,identity) {

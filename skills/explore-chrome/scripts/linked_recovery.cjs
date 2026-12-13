@@ -1,7 +1,7 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const {join,dirname}=require('node:path');
-const {readFile,writeFile}=require('node:fs/promises');
+const {readFile,writeFile,readdir}=require('node:fs/promises');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exclusive=(file,data)=>writeFile(file,JSON.stringify(data),{flag:'wx',flush:true});
 
@@ -18,7 +18,6 @@ async function reserveEffect(output,approval,step,claim,key) {
   await exclusive(effectFile(output,approval,step),{...claim,key});
 }
 
-const {readdir}=require('node:fs/promises');
 const {isDeepStrictEqual:equal}=require('node:util');
 const load=async file=>JSON.parse(await readFile(file));
 const unavailable=()=>{throw Error('E_CHROME_RESUME');};
@@ -53,6 +52,24 @@ async function closeAttempt({output,caseIndex}) {
 async function budget(output,plan,step) {
   try {return await load(effectFile(output,plan.approval_ref,step));}
   catch(error){if(error.code==='ENOENT')return null;throw error;}
+}
+
+// A pending network write can only be cleared by its own positive response.
+// Request handles cannot be reconstructed after a disconnect.
+function unresolved(result) {
+  const {trace,result:other}=result.linked;
+  const rows=[...result.steps,...other.steps];
+  const late=rows.flatMap(row=>row.technical?.late_responses??[]);
+  return rows.some(row=>row.claim && row.readback?.interface_result?.events?.some((event,index)=>
+    event.transport==='pending' && event.accepted!==true && !late.some(reply=>
+      reply.accepted===true && reply.request_index===index && reply.source_step_id===row.step_id &&
+      reply.source_ref?.action_receipt_ref===row.action_receipt_ref && reply.source_ref?.packet_id===
+        trace.timeline.find(t=>t.claim===row.claim)?.packet_id)));
+}
+
+async function originalClaim(output,key) {
+  try {return await load(join(dirname(output),'.chrome-'+key+'.json'));}
+  catch (error) {if (error.code==='ENOENT') return null;throw error;}
 }
 
 // Re-read state and all receipts together. A changed principal, missing
@@ -90,12 +107,16 @@ async function restore(options,plan,ordered,context,bound) {
     const held=await budget(output,plan,step);
     const event=trace.timeline[i];
     const expected=event?.claim;
-    const valid=i<count ? !!expected && held?.key===expected && held.run_id===plan.run_id &&
-      held.plan_sha256===plan_sha256 && held.step_id===step.step_id : held===null;
+    const key=hash(JSON.stringify([plan.approval_ref,[step.write_guard.object.text],'click',step.target.name]));
+    const original=await originalClaim(output,key);
+    const claim={run_id:plan.run_id,step_id:step.step_id,operation:'click',plan_sha256};
+    const valid=i<count ? expected===key && equal(held,{...claim,key}) && equal(original,claim)
+      : held===null && original===null;
     if (!valid) changed.push('budget_'+i);
-    effects.push({step_id:step.step_id,claim:held?.key??null,remaining:held?0:1});
+    effects.push({step_id:step.step_id,claim:held?.key??expected??null,remaining:held||original||expected?0:1});
   }
   const failed=result.reason || result.linked.result.reason ||
+    (unresolved(result) && '前序自然请求回执未确认') ||
     trace.timeline.some(event=>event.status!=='passed' &&
       !(event.status==='failed' && ordered[event.sequence-1].display_only)) ||
     [...result.steps,...result.linked.result.steps].some(row=>
@@ -115,4 +136,4 @@ async function restore(options,plan,ordered,context,bound) {
   return {result,can_continue,count};
 }
 
-module.exports={reserveEffect,checkpoint,latest,restore,closeAttempt,budget};
+module.exports={unresolved,reserveEffect,checkpoint,latest,restore,closeAttempt,budget};

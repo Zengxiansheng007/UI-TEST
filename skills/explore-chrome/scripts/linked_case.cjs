@@ -9,9 +9,10 @@ function identify(item) {
 
 // Use the reserved steps themselves for monitoring and execution. No synthetic
 // step at a boundary, no re-binding by title, and no extra attempt on return.
-const {checkpoint,restore,closeAttempt}=require('./linked_recovery.cjs');
+const {unresolved,checkpoint,restore,closeAttempt}=require('./linked_recovery.cjs');
 
 async function runLinked({plan,caseIndex,context,bound,result,options,run}) {
+  if (options.signal?.aborted) throw Error('E_CHROME_INTERRUPTED');
   const caller=plan.cases[caseIndex-1], child=plan.cases[caseIndex];
   const link=caller.linked_call;
   const cut=caller.steps.findIndex(s=>s.step_id===link.resume_step);
@@ -48,6 +49,14 @@ async function runLinked({plan,caseIndex,context,bound,result,options,run}) {
     context.previous=undefined;
     context.linkedOwner={run_id:plan.run_id,...identify(item)};
     for(const step of steps){
+      if (options.signal?.aborted) {
+        result.paused=true;
+        return false;
+      }
+      if (step.write_guard && unresolved(result)) {
+        record.reason='前序自然请求回执未确认，停止依赖写入，禁止重提';
+        break;
+      }
       const started_at=new Date().toISOString();
       if(step.step_id===item.stopped_before){
         record.reason='到达原计划停点 '+step.step_id;
