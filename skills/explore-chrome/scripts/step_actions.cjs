@@ -64,7 +64,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     throw Error('E_CHROME_LINK_ORDER');
   if (!current.linked_call) checkPlan(current.steps);
   const context = {
-    history:[],
+    history:[],pendingWrites:new WeakMap(),
     async authorized() {
       try {
         const file=await readFile(join(output,'chrome-plan.json'));

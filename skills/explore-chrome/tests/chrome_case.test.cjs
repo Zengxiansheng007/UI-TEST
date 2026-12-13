@@ -33,3 +33,32 @@ test('a stop before the first check leaves no attempted step or page binding',as
   assert.deepEqual(receipt.steps,[]);
   assert.equal(receipt.binding,undefined);
 });
+
+test('only zero alpha makes text transparent, never a zero blue channel',t=>{
+  const {inspectPresentation}=require('../scripts/presentation.cjs');
+  const node={innerText:'X',checkVisibility:()=>true};
+  const rect={x:1,y:1,left:1,top:1,right:5,bottom:5,width:4,height:4};
+  let color, hit=node;
+  const doc={querySelectorAll:()=>[node],elementFromPoint:()=>hit,
+    createRange:()=>({setStart(){},setEnd(){},getClientRects:()=>[rect]}),
+    createTreeWalker:()=>{
+      const parts=[{data:'X',parentElement:node}];
+      return {nextNode:()=>parts.shift()};
+    }};
+  const globals={document:doc,NodeFilter:{SHOW_TEXT:4},innerWidth:30,innerHeight:30,
+    getComputedStyle:()=>({color,opacity:'1',backgroundColor:'rgb(0, 0, 0)',overflowX:'visible',overflowY:'visible'})};
+  for (const [key,value] of Object.entries(globals)){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+    globalThis[key]=value;
+    t.after(()=>{if(previous)Object.defineProperty(globalThis,key,previous);else delete globalThis[key];});
+  }
+  const inspect=()=>inspectPresentation({visible:{selector:'#value'},request:{readable:true}});
+  for(const [css,transparent] of [['rgb(0, 0, 0)',0],['rgb(255, 120, 0)',0],
+    ['rgba(0, 0, 0, 0.5)',0],['rgba(100, 120, 140, 0)',1],['color(srgb 1 0 0 / 0)',1]]){
+    color=css;
+    assert.equal(inspect().transparent,transparent,css);
+  }
+  color='rgb(0, 0, 0)';
+  hit={contains:()=>false};
+  assert.equal(inspect().obscured,1);
+});

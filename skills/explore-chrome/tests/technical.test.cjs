@@ -47,3 +47,12 @@ test('console duplication retains channels and repeated occurrences but no raw t
   assert.equal(row.technical.signals.length,3);
   assert.deepEqual(row.technical.signals.map(e=>e.channels),[['warning'],['error','pageerror'],['error','pageerror']]);
 });
+
+test('page-wide console text cannot identify the source frame on a multi-frame page',async()=>{
+  const {row}=await submit({signal:page=>{
+    page.frames=()=>[page,{}];
+    page.emit('console',{type:()=>'error',text:()=>'T-02'});
+  }});
+  assert.equal(row.technical.signals[0].linked,false);
+  assert.equal(row.status,'passed');
+});

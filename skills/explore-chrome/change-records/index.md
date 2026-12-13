@@ -3,6 +3,7 @@
 ## Latest Changes
 
 - [CR-20261213-505 · 在原批次调用审核并接续同一对象](entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+- [CR-20261213-504 · 核对行内操作、拒绝提示、可读性与迟到响应](entries/2026/2026-12/CR-20261213-504-web-consistency.md)
 
 - [CR-20261213-503 · 交互式 Chrome 步骤沿用标准执行和来源核对](entries/2026/2026-12/CR-20261213-503-web-consistency.md)
 

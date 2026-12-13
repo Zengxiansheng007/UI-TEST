@@ -147,7 +147,7 @@ async function execute(options,context) {
     await monitor?.mark(tool);
     // A query's second browser operation follows its independent field check.
     dialogs?.mark(tool,step.target.strategy==='query' && tool==='click' ? 3 : ++sequence);
-    endSignals ??= bound.beginSignals?.(step);
+    endSignals ??= bound.beginSignals?.(step,context?.pendingWrites);
     armed?.markDispatched?.();
     let answer;
     try { answer=await call(tool,args); }
@@ -412,6 +412,10 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     if (!row.target_evidence && !visual) await bound.assertCurrent();
     armed ??= step.write_guard || context?.navigation ? await bound.begin(step.verify,{allowNavigation:false}) : await bound.begin(step.verify);
   } catch (error) {
+    if (error.message === 'E_CHROME_PRECONDITION' && step.verify.visible?.before_text!==undefined) {
+      row.candidates=[step.verify.visible.selector+' · '+(error.actual ?? '无法唯一读取')];
+      return stop('blocked','当前必要前提已变化或无法确认，未派发依赖动作');
+    }
     if (error.message === 'E_CHROME_SELECTION') return stop('blocked','交互选择缺失、超出批准范围或目标不唯一');
     if (error.message === 'E_CHROME_FRAME_IDENTITY') return stop('blocked','未能确认本步唯一的目标框架及文档');
     return stop('blocked','执行前无法确认当前目标、视口或核验订阅');
@@ -493,7 +497,7 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     }
   }
   try {
-    const result = await check(armed.finish());
+    const result = await check(armed.finish(context?.pendingWrites,step.step_id));
     row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : write ? assessWrite(step.verify,result) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :
