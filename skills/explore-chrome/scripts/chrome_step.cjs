@@ -606,4 +606,5 @@ async function runGuardedReads({plan,bound,...adapter}) {
 }
 
 module.exports = {runChromeStep,runChromeCase,
+  createInteractiveActor:require('./interactive.cjs').createInteractiveActor,
   revisitStable:options=>require('./revisit.cjs').revisitStable('explore-chrome',options)};

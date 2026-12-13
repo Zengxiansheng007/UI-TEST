@@ -8,6 +8,11 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-524 | references-and-assets | changed | 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-521 | references-and-assets | changed | 补充所选包的真实导入与关联身份绑定边界 | applied |
 
 
@@ -104,6 +109,17 @@ Track references and assets changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Runtime reference | changed | Document the local bridge API and eligible screenshot evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261214-524 - 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作
+
+- Section changed: references-and-assets
+- Before: 原关联流程仅适用于固定可见字段与已声明的动作组合，无法表达通用的多动作选择与业务行切换。
+- After: 保留原批次与单步入口，新增所选套件的交互执行器。逐动作验证同页身份、当前快照和业务行，等待授权并重新核验后才可调用官方工具。回传脱敏引用，结果未知时停止。
+- Why: Web 探索执行一致性与阶段报告 T24
+- Impact: 既有运行原件保留。此执行器依赖主工作流核准范围、监测、写入预留、独立回读和登记。受控替身不计入真实业务验收。
+- Validation: 本地合成测试 interactive_actor.test.cjs 及原入口定向回归，详见 T24 实现目录。
+- Detail record: [CR-20261214-524](../entries/2026/2026-12/CR-20261214-524-web-consistency.md)
+
 
 ### CR-20261214-521 - 补充所选包的真实导入与关联身份绑定边界
 

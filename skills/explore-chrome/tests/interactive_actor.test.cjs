@@ -1,0 +1,209 @@
+'use strict';
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {createInteractiveActor} = require('../scripts/interactive.cjs');
+
+const task = {id:'choose',kind:'click',intent:'Open the unique review row',write:true};
+function host(changes={}) {
+  const events=[];
+  const identity={url:'https://example.invalid/list',timeOrigin:1234};
+  const snapshot='uid=1_0 RootWebArea "Review"\n  uid=1_1 row "Group B"\n    uid=1_2 button "Open"';
+  const settings={
+    page:{evaluate:async()=>({...identity}),isClosed:()=>false},pageId:10,
+    tools:['evaluate_script','take_snapshot','click','hover','press_key','fill'],
+    runId:'round-C',output:'unused',
+    async chooseTarget(context) {
+      events.push('choose');
+      assert.equal(context.pageId,10);
+      assert.equal(context.snapshot.text,snapshot);
+      context.action.kind='fill';
+      return {uid:'1_2',basis:'unique review row'};
+    },
+    async beforeDispatch(action) {events.push('guard');assert.deepEqual(action,task);},
+    ...changes
+  };
+  settings.call=async(name,args)=>{
+    assert.equal(args.pageId,10);
+    events.push(name);
+    if(changes.call) {
+      const result=await changes.call(name,args,events);
+      if(result!==undefined) return result;
+    }
+    if(name==='evaluate_script')return {ref:'check-'+events.length,text:'~~~json\n'+JSON.stringify(identity)+'\n~~~'};
+    if(name==='take_snapshot')return {ref:'snap-'+events.length,text:snapshot};
+    assert.deepEqual(args,{pageId:10,uid:'1_2'});
+    return {ref:'action-1',text:'DO NOT RECORD THIS TEXT'};
+  };
+  return {actor:createInteractiveActor(settings),events,identity};
+}
+
+test('reserved Chrome interaction selects on this page and returns only official action evidence',async()=>{
+  const {actor,events}=host();
+  assert.equal(actor.executor,'explore-chrome');
+  await actor.ready();
+  const result=await actor.act(task);
+  assert.deepEqual(events.filter(e=>!['evaluate_script','take_snapshot'].includes(e)),['choose','guard','click']);
+  assert.equal(result.actor,'chrome-devtools-mcp');
+  assert.equal(result.tool,'click');
+  assert.equal(result.pageId,10);
+  assert.equal(result.uid,'1_2');
+  assert.equal(result.basis,'unique review row');
+  assert.equal(result.receipt.ref,'action-1');
+  assert.ok(Date.parse(result.started_at)<=Date.parse(result.ended_at));
+  assert.doesNotMatch(JSON.stringify(result),/DO NOT|example\.invalid|Group B/);
+  await actor.close();
+});
+
+
+test('P0 entry exposes the same guarded actor without replacing the reserved runner',()=>{
+  const p0=require('../scripts/chrome_step.cjs');
+  assert.equal(p0.createInteractiveActor,createInteractiveActor);
+  assert.equal(typeof p0.runChromeCase,'function');
+});
+
+test('an explicit unknown receipt cannot pass, and keeps only the actual reference',async()=>{
+  const {actor}=host({call(name){
+    if(name==='click')return {ref:'ack-5',outcome:'unknown',text:'host-only outcome details'};
+  }});
+  await actor.ready();
+  await assert.rejects(actor.act(task),error=>{
+    assert.equal(error.message,'E_CHROME_INTERACTIVE_UNKNOWN');
+    assert.deepEqual(error.receipt,{ref:'ack-5'});
+    assert.equal(error.action.uid,'1_2');
+    assert.doesNotMatch(JSON.stringify(error),/host-only/);
+    return true;
+  });
+});
+
+test('two indistinguishable rows stop before authorization even if a single UID was nominated',async()=>{
+  const {actor,events}=host({
+    chooseTarget(){return {uid:'1_2',basis:'button'};},
+    call(name){
+      if(name==='take_snapshot')return {ref:'snap',text:
+        'uid=1_0 table "Review"\n  uid=1_1 row "Same"\n    uid=1_2 button "Open"'+
+        '\n  uid=1_3 row "Same"\n    uid=1_4 button "Open"'};
+    }
+  });
+  await actor.ready();
+  await assert.rejects(actor.act(task),/E_CHROME_INTERACTIVE_TARGET/);
+  assert.ok(!events.includes('guard') && !events.includes('click'));
+});
+
+test('a second operation cannot enter while an earlier target is being chosen',async()=>{
+  let release,entered;
+  const waiting=new Promise(resolve=>{release=resolve;});
+  const announced=new Promise(resolve=>{entered=resolve;});
+  const {actor}=host({async chooseTarget(){entered();await waiting;return {uid:'1_2',basis:'review'};}});
+  await actor.ready();
+  const first=actor.act(task);
+  await announced;
+  await assert.rejects(actor.act({...task,id:'other'}),/E_CHROME_INTERACTIVE_INACTIVE/);
+  release();
+  assert.equal((await first).tool,'click');
+});
+
+
+for(const mode of ['updated','changed-row','other-tab','late-revoke','bad-receipt','secret-error','not-dispatched'])
+  test('dispatch rechecks the live page and scoped identity after waiting: '+mode,async()=>{
+    let revision=0;
+    const {actor,events,identity}=host({
+      chooseTarget({snapshot}) {
+        const uid=snapshot.text.match(/uid=(\S+) button/)[1];
+        return {uid,basis:'current row'};
+      },
+      beforeDispatch(){
+        if(mode==='other-tab')identity.timeOrigin++;
+        if(mode==='late-revoke')actor.close();
+      },
+      call(name,args) {
+        if(name==='take_snapshot'){
+          revision++;
+          const other=mode==='changed-row' && revision>1;
+          return {ref:'snapshot-'+revision,text:'uid='+revision+'_1 row "'+(other?'Different':'Original')+
+            '"\n  uid='+revision+'_2 button "Open"'};
+        }
+        if(name==='click'){
+          if(mode==='bad-receipt')return {error:true,ref:'official-action'};
+          if(mode==='not-dispatched')return {ref:'official-action',outcome:'not-dispatched'};
+          if(mode==='secret-error')throw Error('sensitive content');
+          return {ref:'official-action'};
+        }
+      }
+    });
+    await actor.ready();
+    if(mode==='updated'){
+      const row=await actor.act(task);
+      assert.equal(row.uid,'2_2');
+      assert.equal(row.snapshot_ref,'snapshot-2');
+      await assert.rejects(actor.act(task),/E_CHROME_INTERACTIVE_/);
+    } else if (mode==='not-dispatched') await assert.rejects(actor.act(task),/E_CHROME_INTERACTIVE_NOT_DISPATCHED/);
+    else if (['bad-receipt','secret-error'].includes(mode)) await assert.rejects(actor.act(task),/E_CHROME_INTERACTIVE_UNKNOWN/);
+    else await assert.rejects(actor.act(task),/E_CHROME_INTERACTIVE_/);
+    assert.equal(events.filter(e=>e==='click').length,['changed-row','other-tab','late-revoke'].includes(mode)?0:1);
+  });
+
+
+test('one action at a time, transient fill values, fresh target, keyboard on focused control only',async()=>{
+  const literal='first line\nsecond line';
+  const actions=[
+    {id:'open',kind:'hover',intent:'Show options'},
+    {id:'fill',kind:'fill',intent:'Write two lines',value:literal},
+    {id:'private',kind:'fill',intent:'Use approved input',value_ref:'local',secret:true},
+    {id:'enter',kind:'press_key',intent:'Confirm input',key:'Enter'}
+  ];
+  const claimed=[],dispatched=[];
+  const {actor}=host({
+    chooseTarget({action,snapshot}) {
+      assert.equal(action.value,undefined);
+      assert.equal(action.value_ref,undefined);
+      return {uid:snapshot.text.split('=')[1].split(' ')[0],basis:action.secret?'private source':'current field'};
+    },
+    beforeDispatch(action){claimed.push(action);},
+    resolveInput(ref){assert.equal(ref,'local');return 'transient example';},
+    call(name,args,events) {
+      if(name==='take_snapshot')return {ref:'snap-'+events.length,text:'uid='+events.length+'_1 textbox "Task" focused'};
+      if(name==='evaluate_script')return;
+      dispatched.push(args);
+      return {ref:'act-'+events.length,text:'transient example'};
+    }
+  });
+  await actor.ready();
+  const rows=[];
+  for (const action of actions) rows.push(await actor.act(action));
+  assert.equal(new Set(rows.map(r=>r.uid)).size,4);
+  assert.deepEqual(claimed,actions);
+  assert.deepEqual(dispatched,[{pageId:10,uid:rows[0].uid},{pageId:10,uid:rows[1].uid,value:literal},
+    {pageId:10,uid:rows[2].uid,value:'transient example'},{pageId:10,key:'Enter'}]);
+  assert.doesNotMatch(JSON.stringify(rows),/private source|transient example|first line/);
+});
+
+for(const mode of ['denied','stale','ambiguous','inactive','unsupported','unfocused','changed','no-guard','disabled','no-basis','bad-secret'])
+  test('no dispatch for '+mode,async()=>{
+    const {actor,events,identity}=host({
+      beforeDispatch:mode==='no-guard'?undefined:()=>mode!=='denied',
+      chooseTarget(){
+        if(mode==='changed')identity.timeOrigin++;
+        return {uid:mode==='stale'?'9_1':'1_2',basis:mode==='no-basis'?' ':'approved field'};
+      },
+      call(name) {
+        if(name==='take_snapshot' && mode==='ambiguous')return {ref:'snap',text:'uid=1_2 button "X"\nuid=1_2 button "Y"'};
+        if(name==='take_snapshot' && mode==='disabled')return {ref:'snap',text:'uid=1_2 button "X" disabled'};
+      }
+    });
+    const action=mode==='unfocused'?{...task,kind:'press_key',key:'Enter'}:
+      mode==='unsupported'?{...task,kind:'navigate_page'}:
+      mode==='bad-secret'?{...task,kind:'fill',secret:true,value:'do not accept inline'}:task;
+    await assert.rejects(async()=>{
+      if(mode!=='inactive')await actor.ready();
+      await actor.act(action);
+    },/E_CHROME_INTERACTIVE_/);
+    assert.ok(events.every(e=>['take_snapshot','evaluate_script'].includes(e)),events.join());
+  });
+
+test('a lost action reply consumes the attempt, exposes no host text and prevents repeat',async()=>{
+  const {actor,events}=host({call(name){if(name==='click')throw Error('private host text');}});
+  await actor.ready();
+  await assert.rejects(actor.act(task),/^Error: E_CHROME_INTERACTIVE_UNKNOWN$/);
+  await assert.rejects(actor.act(task),/E_CHROME_INTERACTIVE_/);
+  assert.equal(events.filter(e=>e==='click').length,1);
+});

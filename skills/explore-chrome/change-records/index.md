@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-524 · 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作](entries/2026/2026-12/CR-20261214-524-web-consistency.md)
+
 - [CR-20261214-514 · 使用本批批准计划和目录核对合成联调回执](entries/2026/2026-12/CR-20261214-514-web-consistency.md)
 
 - [CR-20261214-521 · 补充所选包的真实导入与关联身份绑定边界](entries/2026/2026-12/CR-20261214-521-web-consistency.md)
