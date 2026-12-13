@@ -11,7 +11,7 @@ test('one SDK tap changes the bound page, and the independent read reports the a
   validateSteps(steps);
   await runPageSteps({page,PlaywrightAgent:Agent,steps,record:s=>recorded.push(s),capture:async()=>{}, stop:assert.fail});
   assert.equal(bound,page); assert.equal(taps,1);
-  assert.equal(recorded[0].action_actor,'midscene');
+  assert.equal(recorded[0].action_actor,'midscene-substitute');
   assert.equal(recorded[0].verification_actor,'playwright');
   assert.equal(recorded[0].status,'passed');
 });
@@ -33,8 +33,8 @@ test('the normal stage separates script preparation, model observation and teste
   const d = await runExplorationStage({page, PlaywrightAgent:Agent, outputRoot:root,runId:'roles',cases:[{id:'menu',usesStagePage:true,steps}]});
   const [c] = JSON.parse(fs.readFileSync(d.observations)).cases;
   assert.equal(c.stopped_before,'later'); assert.equal(clicked,1); assert.equal(agentCalls,2);
-  assert.deepEqual(c.steps.map(x=>[x.phase,x.action_actor,x.status]),[['preparation','playwright','passed'],['control','none','passed'],['test','midscene','passed'],['test','midscene','failed']]);
-  assert.equal(c.steps[1].observation_actor,'midscene'); assert.equal(c.steps[3].images[0].point,'failure');
+  assert.deepEqual(c.steps.map(x=>[x.phase,x.action_actor,x.status]),[['preparation','playwright','passed'],['control','none','passed'],['test','midscene-substitute','passed'],['test','midscene-substitute','failed']]);
+  assert.equal(c.steps[1].observation_actor,'midscene-substitute'); assert.equal(c.steps[3].images[0].point,'failure');
   const html=fs.readFileSync(d.report_html,'utf8');
   for (const s of ['动作执行方','前置准备','模型观察','未执行']) assert.ok(html.includes(s),s);
 });

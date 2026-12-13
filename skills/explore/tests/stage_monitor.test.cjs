@@ -1,0 +1,180 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {EventEmitter}=require('node:events');
+const {runExplorationStage}=require('../scripts/exploration_stage.cjs');
+
+// An offline adapter for the Playwright page boundary. No SDK or browser actions.
+function fixture(t) {
+  const outputRoot=fs.mkdtempSync(path.join(os.tmpdir(),'monitor-stage-'));
+  t.after(()=>fs.rmSync(outputRoot,{recursive:true,force:true}));
+  const page=new EventEmitter();
+  const identity={url:'https://sample.invalid/',timeOrigin:7};
+  const calls=[];
+  const btn={count:async()=>1,isVisible:async()=>true,innerText:async()=> 'done',
+    click:async()=>calls.push('script'),ariaSnapshot:async()=>'- button "Show details"',
+    getByRole:()=>btn,nth:()=>btn,and:()=>btn,or:()=>btn};
+  Object.assign(page,{context:()=>({}),mainFrame:()=>page,frames:()=>[page],locator:()=>btn,
+    getByRole:()=>btn,url:()=>identity.url,evaluate:async()=>({...identity}),
+    evaluateHandle:async()=>{
+      let release;
+      const end=new Promise(resolve=>{release=resolve;});
+      const api={started_ms:1,baseline:[],mark:()=>2,read:()=>end,
+        stop:()=>{release({closed:true,events:page.events||[]});page.events=[];return {ended_ms:350,limits:[]};}};
+      return {evaluate:async(fn,arg)=>fn(api,arg),dispose:async()=>{}};
+    }});
+  class Agent {
+    constructor(active,options){assert.equal(active,page);assert.equal(options.screenshotShrinkFactor,1);}
+    async aiTap(name){calls.push(name);await page.effect?.(name);}
+    async aiQuery(){return 'read only';}
+  }
+  const step={step_id:'query',phase:'test',operation:'aiTap',target:'Query',action:'Query',
+    observe:{visible:{selector:'#result',text:'done',timeoutMs:120}},expected_result:'done'};
+  async function stage(cases,options={}) {
+    const delivery=await runExplorationStage({page,PlaywrightAgent:Agent,outputRoot,runId:'check',cases,...options});
+    return {...delivery,...JSON.parse(fs.readFileSync(delivery.observations))};
+  }
+  return {page,calls,step,stage,identity};
+}
+
+test('original prohibition, 300 ms alert and interactive safe next action survive one stage',async t=>{
+  const {page,calls,step,stage}=fixture(t);
+  page.effect=name=>{
+    if(name!=='Query')return;
+    const e={node:1,source:null,channel:0};
+    page.events=[{...e,text:'error',visible:true,at_ms:5,change:'added'},
+      {...e,text:'',visible:false,at_ms:305,change:'removed'}];
+  };
+  step.feedback={channels:[{kind:'toast',selector:'.toast',severity:'error'}]};
+  const next={...step,step_id:'detail',target:'Use chosen button',interactive:{selector:'#panel',role:'button',name_prefix:'Show'}};
+  const original_case={case_id:'a',steps:[{step_id:'query',expected_result:'全程无报错'},{step_id:'detail',expected_result:'done'}]};
+  const result=await stage([{id:'a',usesStagePage:true,original_case,steps:[step,next]}],{
+    chooseTarget:({candidates})=>({uid:candidates[0].uid,basis:'The current details button'})});
+  const [c]=result.cases,[first,second]=c.steps;
+  assert.deepEqual(calls,['Query','Show details']);
+  assert.equal(first.action_actor,'midscene-substitute');
+  assert.equal(first.verification_actor,'playwright');
+  assert.equal(first.monitoring.feedback.status,'detected');
+  assert.equal(first.findings[0].status,'failed');
+  assert.equal(first.findings[0].duration_ms,300);
+  assert.equal(second.monitoring.required,true);
+  assert.equal(second.monitoring.technical.status,'clear');
+  assert.equal(second.readback.document.before.timeOrigin,7);
+  assert.equal(c.attempt_progress,'complete');
+  assert.equal(c.final_passed,false);
+  assert.match(fs.readFileSync(result.report_html,'utf8'),/midscene-substitute/);
+  assert.equal(page.eventNames().length,0);
+});
+
+
+test('a declared actor and success text never turn a callback into page coverage',async t=>{
+  const {stage}=fixture(t);
+  const result=await stage([{id:'import',run(record){record({action:'Query',action_actor:'midscene',
+    verification_actor:'playwright',status:'passed',monitoring:{source:'standard'},actual_result:'ok'});}}]);
+  const c=result.cases[0], s=c.steps[0];
+  assert.equal(c.status,'blocked');
+  assert.equal(s.action_actor,'external');
+  assert.equal(s.monitoring.source,'conflict');
+  assert.equal(s.monitoring.feedback.status,'missing');
+  assert.equal(s.monitoring.technical.status,'missing');
+  assert.doesNotMatch(fs.readFileSync(result.report_html,'utf8'),/标准步骤回执/);
+});
+
+test('a read-only model cannot claim an action and a gap cannot prove a required absence',async t=>{
+  const {page,step,stage}=fixture(t);
+  page.evaluateHandle=undefined;
+  page.on=undefined;
+  const plain={...step,operation:'aiQuery',phase:'control',observe:undefined,expect:{selector:'#form',visible:true}};
+  const result=await stage([{id:'probe',usesStagePage:true,steps:[plain]},
+    {id:'required',usesStagePage:true,steps:[{...plain,expected_result:'无报错'}]}]);
+  const [a,b]=result.cases;
+  assert.equal(a.steps[0].observation_actor,'midscene-substitute');
+  assert.equal(a.steps[0].action_actor,'none');
+  assert.equal(a.steps[0].monitoring.kind,'read');
+  assert.equal(a.steps[0].monitoring.feedback.status,'missing');
+  assert.equal(a.steps[0].monitoring.technical.status,'missing');
+  assert.equal(a.final_passed,true);
+  assert.equal(b.final_passed,false);
+  assert.equal(b.steps[0].monitoring.verdict,'insufficient');
+  assert.deepEqual(result.summary,{completed:2,passed:1,total:2});
+});
+
+test('same URL document replacement invalidates readback and dependent steps',async t=>{
+  const {page,calls,step,stage,identity}=fixture(t);
+  page.effect=()=>{identity.timeOrigin++;};
+  const result=await stage([{id:'replace',usesStagePage:true,steps:[step,{...step,step_id:'next'}]}]);
+  const c=result.cases[0],s=c.steps[0];
+  assert.deepEqual(calls,['Query']);
+  assert.equal(s.readback.document.after.timeOrigin,8);
+  assert.match(s.reason,/page changed/);
+  assert.equal(s.monitoring.feedback.status,'partial');
+  assert.equal(s.monitoring.technical.status,'partial');
+  assert.equal(c.stopped_before,'next');
+  assert.equal(c.final_passed,false);
+});
+
+function write(id,level) {
+  return {visible:{selector:'#result',text:id+(level==='rejected'?' rejected':' accepted'),require_change:true,
+    before_text:'idle',timeoutMs:250},response:{origin:'https://sample.invalid',pathname:'/save',method:'POST',
+      object:{key:'id',source:'json',value:id},business:{key:'accepted',value:level==='accepted'},timeoutMs:120},
+    write:{level,allow_receipt_only:true,...(level==='rejected'?{required:['unchanged']}:{})}};
+}
+function natural(page,id) {
+  const req={frame:()=>page,method:()=>'POST',url:()=>'https://sample.invalid/save',
+    redirectedFrom:()=>null,postData:()=>JSON.stringify({id})};
+  page.emit('request',req);
+  return ()=>{
+    page.emit('response',{request:()=>req,status:()=>200,ok:()=>true,json:async()=>({id,accepted:false,unchanged:true})});
+    page.emit('requestfinished',req);
+  };
+}
+
+test('correct refusal and late response preserve the original receipt and stop revoked dependencies',async t=>{
+  const {page,calls,step,stage}=fixture(t);
+  let state='idle',late;
+  page.locator=()=>({count:async()=>1,isVisible:async()=>true,innerText:async()=>state});
+  page.effect=name=>{
+    if(name==='Invalid'){state='A rejected';natural(page,'A')();}
+    if(name==='Reset')state='idle';
+    if(name==='Save'){state='B accepted';late=natural(page,'B');}
+    if(name==='Details'){state='details';late();}
+  };
+  const steps=[
+    {...step,step_id:'invalid',target:'Invalid',observe:write('A','rejected')},
+    {...step,step_id:'reset',target:'Reset',observe:{visible:{selector:'#result',text:'idle'}}},
+    {...step,step_id:'save',target:'Save',observe:write('B','accepted')},
+    {...step,step_id:'read',target:'Details',observe:{visible:{selector:'#result',text:'details'}}},
+    {...step,step_id:'next',target:'Never'}];
+  const result=await stage([{id:'save',usesStagePage:true,steps}]);
+  const [invalid,,save,read,next]=result.cases[0].steps;
+  assert.equal(invalid.write_result.acceptance,'rejected');
+  assert.equal(invalid.write_result.required.unchanged,'passed');
+  assert.equal(invalid.status,'passed');
+  assert.ok(invalid.findings.every(f=>f.status==='note'));
+  assert.equal(save.interface_result.events[0].transport,'pending');
+  assert.equal(save.write_result.acceptance,'accepted');
+  assert.equal(save.findings.find(f=>f.source==='迟到自然响应').observed_step_id,'read');
+  assert.equal(read.technical.late_responses[0].source_step_id,'save');
+  assert.equal(next.status,'blocked');
+  assert.deepEqual(calls,['Invalid','Reset','Save','Details']);
+  assert.equal(page.eventNames().length,0);
+});
+
+test('unconfirmed SDK timeout during a write preserves coverage and never retries',async t=>{
+  const {page,calls,step,stage}=fixture(t);
+  page.locator=()=>({count:async()=>1,isVisible:async()=>true,innerText:async()=>'idle'});
+  page.effect=()=>{throw Error('timeout DO_NOT_REPORT');};
+  const result=await stage([{id:'save',usesStagePage:true,steps:[
+    {...step,observe:write('A','accepted')},{...step,step_id:'again'}]}]);
+  const c=result.cases[0],s=c.steps[0];
+  assert.equal(s.write_state,'write_outcome_unknown');
+  assert.equal(s.status,'unknown');
+  assert.equal(s.interval.termination,'timeout');
+  assert.equal(s.feedback.coverage.termination,'timeout');
+  assert.equal(s.dispatch_outcome,'unconfirmed');
+  assert.equal(c.stopped_before,'again');
+  assert.equal(calls.length,1);
+  assert.equal(page.eventNames().length,0);
+  assert.doesNotMatch(JSON.stringify(s),/DO_NOT_REPORT/);
+});

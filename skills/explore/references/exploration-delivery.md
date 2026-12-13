@@ -2,6 +2,16 @@
 
 For live runs follow the [shared browser traffic rules](../../ui-test/references/browser-traffic.md).
 
+### Shared monitoring in the stage entry
+
+The main workflow runner loads the current UI_TEST_EXPLORE_ENTRY. A standalone call uses the selected explore package's same runExplorationStage. Both resolve the observers and classification rules in explore-chrome from the selected suite before running. No Chrome MCP action is dispatched by this adapter.
+
+- Pass cases[].original_case with case_id, optional expected_result, and the original ordered steps containing step_id and expected_result. A case-wide no-error requirement applies even if the individual page step has no feedback setting. Use feedback.channels for approved selectors, kind and severity and feedback.source for a stable action ID. Unspecified channels use the suite defaults.
+- For interactive aiTap supply interactive with selector, role and name_prefix. The stage sends chooseTarget a copy of the current step, binding, frame and visible candidates. Return one current uid and a nonempty basis. A changed document, ambiguous name or missing selection stops the step. The selected name goes to the bound agent. The chooser never supplies the action, readback or verdict.
+- Pass observe.visible, observe.control, observe.frame, observe.response and observe.write as applicable. A write needs one approved aiTap, the natural response for the same object and the planned level. For a negative branch use level rejected and required ["unchanged"] with a fresh rejection message and accepted=false. An unknown outcome stops dependent actions. A later response can be attributed to the original step only while the same request and document are identifiable. Preserve the original timeout.
+- action_actor identifies the executor. midscene means the constructor matched the loaded @midscene/web/playwright export resolved from the caller or midsceneRoot. It proves neither remote inference nor model authorization. Other injected adapters are midscene-substitute. aiQuery has observation_actor and no action actor. A legacy callback supplies external facts only. Inspect original model evidence separately before accepting the route.
+- Inspect monitoring.feedback and monitoring.technical, readback.document, observed page or control values, findings and attempt_progress in observations. A safe successful read may continue despite a process finding. Never repeat an uncertain write. The stage summary describes this sample only. A digest checks consistency of the local projection, without attesting a trusted host. Screenshot proof and the model viewport are separate.
+
 ### Run a confirmed page action
 
 Use the caller's installed `PlaywrightAgent` from `@midscene/web/playwright`. Supply the current authorized page and an ordered `steps` list. The runner binds the agent to that attempt's page. Model input is the SDK's original business viewport. Obtain authorization for everything visible there before starting. Keep credentials and private values out of the step plan, which is archived. Restore an authorized login outside the model if credentials would be visible. Local screenshot masks apply only to the report.

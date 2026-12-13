@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-507 · 两条探索路线共用反馈与技术异常判定](entries/2026/2026-12/CR-20261213-507-web-consistency.md)
+
 - [CR-20261213-504 · 核对行内操作、拒绝提示、可读性与迟到响应](entries/2026/2026-12/CR-20261213-504-web-consistency.md)
 
 - [CR-20261213-418 · 跨路线核对原用例版本](entries/2026/2026-12/CR-20261213-418-review-fixes.md)

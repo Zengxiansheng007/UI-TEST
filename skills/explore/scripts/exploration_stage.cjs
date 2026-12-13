@@ -34,11 +34,18 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, nativeReplay, python = 'python' }) {
+async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, midsceneRoot, nativeReplay, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
+  const bridge = path.join(__dirname, 'publish_observations.py');
+  // Resolve the shared observers from the same suite as this stage.
+  const validated=spawnSync(python,['-X','utf8',bridge,'--prepare-monitor'],{
+    input:JSON.stringify(cases.map(({id,steps,original_case,expected_result})=>({case_id:id,steps,original_case,expected_result}))),
+    encoding:'utf8',windowsHide:true});
+  if (validated.status!==0) throw Error(validated.stderr || 'Monitoring configuration unavailable');
+  const shared=JSON.parse(validated.stdout);
   cases = cases.map(item => {
-    if (item.steps === undefined) return item; // Preserve existing callback contracts.
+    if (item.steps === undefined) return {...item,steps:undefined}; // Preserve existing callback contracts.
     if (item.run !== undefined || item.plannedSteps !== undefined || item.usesStagePage !== true)
       throw Error('Page steps require one plan and the authorized stage page');
     const steps = structuredClone(item.steps); // Freeze the selected intent before the first action.
@@ -47,8 +54,8 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       throw Error('Supply the installed Midscene PlaywrightAgent constructor');
     if (agentOptions?.screenshotShrinkFactor !== undefined && agentOptions.screenshotShrinkFactor !== 1)
       throw Error('Scaled model screenshots are not supported');
-    return {...item, steps, plannedSteps:steps.map(({step_id,action,expected_result}) => ({step_id,action,expected_result})),
-      run:(record,stop,capture,page) => runPageSteps({steps,record,stop,capture,page,PlaywrightAgent,agentOptions})};
+    return {...item, steps, original_case:structuredClone(item.original_case), plannedSteps:steps.map(({step_id,action,expected_result}) => ({step_id,action,expected_result})),
+      run:(record,stop,capture,page) => runPageSteps({steps,record,stop,capture,page,PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
   });
   const ids = cases.map(item => JSON.stringify([item.id, item.branch_id ?? item.id, item.attempt ?? '1']));
   if (!cases.length || new Set(ids).size !== ids.length || cases.some(item =>
@@ -68,7 +75,6 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       !step.step_id.trim() || typeof step.action !== 'string' || !step.action.trim()) ||
       new Set(plan.map(step => step.step_id)).size !== plan.length) throw new Error('Invalid step plan');
   }
-  const bridge = path.join(__dirname, 'publish_observations.py');
   fs.mkdirSync(outputRoot, { recursive: true });
   if (fs.existsSync(path.join(outputRoot, 'midscene', runId)))
     throw Object.assign(new Error('Existing exploration run'), {code: 'EEXIST'});
@@ -147,7 +153,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       throw new ExplorationStop(reason);
     }
     try {
-      const selected = { planned_steps: row.planned_steps, callback: Function.prototype.toString.call(item.run), ...(item.steps && {page_steps:item.steps}),
+      const selected = { planned_steps: row.planned_steps, callback: Function.prototype.toString.call(item.run), ...(item.steps && {page_steps:item.steps,original_case:item.original_case,expected_result:item.expected_result}),
         ...(item.dependsOn !== undefined && {dependsOn:item.dependsOn}), ...(item.usesStagePage && {usesStagePage:true}),
         ...(item.captureUnknown === false && {captureUnknown:false}) };
       const binding = spawnSync(python, ['-X', 'utf8', bridge, '--bind-plan', outputRoot], {
@@ -176,7 +182,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       const captureEvidence = caseCapture(row, output, item.maskSelectors);
       async function scopedCapture(target, step, moment) {
         const excluded = item.captureUnknown === false && (moment.point === 'unknown' || unknownWrites.has(step.write_state));
-        const missingReason = excluded ? 'Unknown-scene screenshot excluded by the case capture scope'
+        const missingReason = step.native_dialog ? 'Native dialog interrupts page capture' : excluded ? 'Unknown-scene screenshot excluded by the case capture scope'
           : !target ? 'No authorized active page supplied for the unknown write' : undefined;
         return captureEvidence(target, step, moment, missingReason);
       }
@@ -186,7 +192,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
         evidencePage ??= target;
         const image = await scopedCapture(target, step, moment);
         latestCapture = image;
-        if (unknownWrites.has(step.write_state)) {
+        if (!item.steps && unknownWrites.has(step.write_state)) {
           const entry = row.steps.find(saved => saved.step_id === step.step_id);
           entry.write_state = step.write_state;
           checkWrite(entry);
@@ -247,12 +253,20 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
     rows[0].native_replay_url = pathToFileURL(path.resolve(nativeReplay)).href;
   }
   const batch = { stage: 'midscene', run_id: runId, started_at, ended_at: new Date().toISOString(), cases: rows };
+  // Only the stage-owned step loop can produce a standard observation. A legacy
+  // callback may record facts, but cannot supply its own monitoring verdict.
+  const plans=cases.map(({steps,id,original_case,expected_result})=>
+    steps?{steps,case_id:id,original_case,expected_result}:null);
+  const payload=JSON.stringify({batch,plans});
+  fs.writeFileSync(path.join(output,'.midscene-observation.sha256'),
+    require('node:crypto').createHash('sha256').update(payload).digest('hex'),{flag:'wx'});
   const child = spawnSync(python, ['-X', 'utf8', bridge, output], {
-    input: JSON.stringify(batch), encoding: 'utf8', windowsHide: true
+    input: payload, maxBuffer:32*1024*1024, encoding: 'utf8', windowsHide: true
   });
   if (child.error) throw child.error;
   if (child.status !== 0) throw new Error(child.stderr.trim() || 'Exploration publication failed');
-  const delivery = { ...JSON.parse(child.stdout), next_action: blocked ? 'review' : 'verify' };
+  const delivery = JSON.parse(child.stdout);
+  delivery.next_action=blocked || delivery.review_required || delivery.summary && delivery.summary.passed<delivery.summary.total?'review':'verify';
   console.log('Midscene exploration report ' + delivery.report_url);
   if (failure) throw Object.assign(new Error('Exploration executor interrupted', failure), { delivery });
   return delivery;
