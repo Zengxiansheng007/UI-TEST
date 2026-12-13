@@ -207,3 +207,81 @@ test('a lost action reply consumes the attempt, exposes no host text and prevent
   await assert.rejects(actor.act(task),/E_CHROME_INTERACTIVE_/);
   assert.equal(events.filter(e=>e==='click').length,1);
 });
+
+const append={id:'second',kind:'type_text',intent:'Append the second line',value_ref:'body:second'};
+
+function editor(mode='normal') {
+  const calls=[];
+  let view=0;
+  const {actor}=host({
+    tools:['take_snapshot','evaluate_script','fill','press_key','type_text'],
+    chooseTarget({snapshot,action}){
+      assert.ok(!Object.hasOwn(action,'value_ref'));
+      return {uid:snapshot.text.match(/uid=(\S+) textbox/)[1],basis:'current body field'};
+    },
+    beforeDispatch(action){calls.push(['guard',action.id]);},
+    resolveInput(ref){
+      calls.push(['resolve',ref]);
+      return ref==='body:first'?'One':'Two';
+    },
+    call(tool,args) {
+      if(tool==='evaluate_script')return;
+      if(tool==='take_snapshot'){
+        view++;
+        const focus=mode!=='none' && !(mode==='lost' && view>1);
+        const name=mode==='changed' && view>1?'Other field':'Body';
+        return {ref:'view-'+view,text:'uid='+view+'_1 textbox "'+name+'" multiline'+
+          (focus?' focused':' value="not focused here"')+
+          (mode==='two'?'\nuid=9_3 textbox "Other" focused':'')};
+      }
+      calls.push([tool,args]);
+      if(mode==='unknown')throw Error('unlogged input');
+      return {ref:'receipt-'+view,text:'Echo of '+args.text};
+    }
+  });
+  return {actor,calls};
+}
+
+test('fill, Enter and append are distinct actions on the focused body',async()=>{
+  const {actor,calls}=editor();
+  await actor.ready();
+  await actor.act({id:'first',kind:'fill',intent:'Enter first line',value_ref:'body:first'});
+  await actor.act({id:'newline',kind:'press_key',intent:'Enter once',key:'Enter'});
+  const result=await actor.act(append);
+  assert.deepEqual(calls.filter(([name])=>!['guard','resolve'].includes(name)),[
+    ['fill',{pageId:10,uid:'2_1',value:'One'}],
+    ['press_key',{pageId:10,key:'Enter'}],
+    ['type_text',{pageId:10,text:'Two'}]
+  ]);
+  assert.equal(result.uid,'6_1');
+  assert.equal(result.receipt.ref,'receipt-6');
+  assert.equal(result.snapshot_ref,'view-6');
+  assert.doesNotMatch(JSON.stringify(result),/Two|Echo|body:second/);
+  await assert.rejects(actor.act(append),/E_CHROME_INTERACTIVE_ACTION/);
+});
+
+for(const mode of ['none','two','lost','changed'])
+  test('no typing when the original focused field cannot be proven: '+mode,async()=>{
+    const {actor,calls}=editor(mode);
+    await actor.ready();
+    await assert.rejects(actor.act(append),/E_CHROME_INTERACTIVE_TARGET/);
+    assert.ok(!calls.some(([name])=>name==='type_text'));
+  });
+
+test('only non-credential input references may reach type_text',async()=>{
+  const {actor,calls}=editor();
+  await actor.ready();
+  for(const override of [{value:'inline'},{text:'inline'},{key:'Enter'},{submitKey:'Enter'},
+      {secret:true},{secret:false},{write:'test'},{value_ref:'credential:field'},
+      {value_ref:'Credential:field'},{value_ref:''},{value_ref:undefined}])
+    await assert.rejects(actor.act({...append,...override}),/E_CHROME_INTERACTIVE_ACTION/);
+  assert.deepEqual(calls,[]);
+});
+
+test('unknown append result stops the actor without replay or raw input',async()=>{
+  const {actor,calls}=editor('unknown');
+  await actor.ready();
+  await assert.rejects(actor.act(append),/E_CHROME_INTERACTIVE_UNKNOWN/);
+  await assert.rejects(actor.act(append),/E_CHROME_INTERACTIVE_INACTIVE/);
+  assert.equal(calls.filter(([name])=>name==='type_text').length,1);
+});

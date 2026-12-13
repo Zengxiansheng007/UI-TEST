@@ -21,12 +21,17 @@ function requireFact(condition,code) {
 
 // A regenerated UID does not prove continuity. Compare role and label in
 // the original scope, including every cell when a row is not named.
-function targetIdentity(snapshot,uid,press) {
+function targetIdentity(snapshot,uid,press,typing) {
   const nodes=snapshot.text.split('\n').map(snapshotNode).filter(Boolean);
   const matches=nodes.filter(n=>n.uid===uid);
   requireFact(reference(uid) && matches.length===1,'TARGET');
   const [target]=matches;
   const flags=n=>n.line.replace(/"(?:[^"\\]|\\.)*"/g,'').split(/\s+/);
+  // Keyboard text is routed by focus, not by the chosen UID.
+  if (typing) {
+    const focused=nodes.filter(node=>flags(node).includes('focused'));
+    requireFact(focused.length===1 && focused[0]===target,'TARGET');
+  }
   const stack=[],candidates=[];
   for (const [index,node] of nodes.entries()) {
     while (stack.length && stack.at(-1).depth>=node.depth) stack.pop();
@@ -79,11 +84,13 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
   }
   async function perform(action) {
     const {kind:tool,id,value,value_ref,secret,key}=action;
-    const fill=tool==='fill',press=tool==='press_key';
+    const fill=tool==='fill',press=tool==='press_key',typing=tool==='type_text';
     requireFact(text(id) && !spent.has(id) && text(action.intent) &&
-      ['click','hover','fill','press_key'].includes(tool) && capabilities.has(tool) &&
+      ['click','hover','fill','press_key','type_text'].includes(tool) && capabilities.has(tool) &&
       (secret===undefined || typeof secret==='boolean') &&
-      (fill ? (typeof value==='string' && value_ref===undefined && !secret ||
+      (!typing || (text(value_ref) && /^[a-z0-9][a-z0-9:._-]{0,127}$/i.test(value_ref) &&
+        !/^credential:/i.test(value_ref) && !['text','value','key','secret','write','submitKey'].some(k=>Object.hasOwn(action,k)))) &&
+      (fill || typing ? (typeof value==='string' && value_ref===undefined && !secret ||
         text(value_ref) && value===undefined && typeof resolveInput==='function'):
         value===undefined && value_ref===undefined) &&
       (press ? text(key) : key===undefined),'ACTION');
@@ -97,11 +104,14 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       const choice=await chooseTarget(structuredClone({action:selection,pageId,snapshot:view}));
       requireFact(text(choice?.basis),'TARGET');
       return {uid:choice.uid,basis:secret?'受控输入，已核实当前字段':choice.basis,
-        identity:targetIdentity(view,choice.uid,press)};
+        identity:targetIdentity(view,choice.uid,press,typing)};
     }
     const first=await choose(snapshot);
     const args=press?{pageId,key}:{pageId};
-    if (fill) {
+    if (typing) {
+      args.text=await resolveInput(value_ref);
+      requireFact(text(args.text) && !/[\r\n]/.test(args.text),'INPUT');
+    } else if (fill) {
       args.value=value_ref===undefined?value:await resolveInput(value_ref);
       requireFact(typeof args.value==='string' && (!secret || args.value.length>0),'INPUT');
     }
@@ -114,7 +124,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
     const fresh=await inspect('take_snapshot',{verbose:true});
     const {uid,basis,identity}=fresh.text===snapshot.text ? first : await choose(fresh);
     requireFact(equal(first.identity,identity),'TARGET');
-    if (!press) args.uid=uid;
+    if (!press && !typing) args.uid=uid;
     await current(original);
     requireFact(!closed,'INACTIVE');
     const started_at=now();

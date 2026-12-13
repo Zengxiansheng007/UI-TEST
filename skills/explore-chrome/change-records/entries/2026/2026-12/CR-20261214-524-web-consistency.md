@@ -53,3 +53,11 @@
 此执行器依赖主工作流核准范围、监测、写入预留、独立回读和登记。受控替身不计入真实业务验收。
 
 Refs: UIT-WEB-CONSISTENCY-20261213-V10 T24
+
+## T24 补充 · 在已聚焦正文中追加第二行
+
+补充基线为 89509a9fd5eb6e2761402cd4fbce0016b1e9428b。原执行器只能填值或按键，无法在一次 Enter 后单独追加文本。已核本地 chrome-devtools-mcp 1.15.0 的 tools/input.js 与 config/cli-options.js。type_text 以 pageId、text 向聚焦元素输入，不传 uid 或 submitKey。
+
+- scripts/interactive.cjs 复用原选择和授权流程，两次快照中只允许唯一聚焦的同一业务目标。追加动作仅接受非凭据的受控输入引用，拒绝原始值、额外按键、写入、秘密输入和内嵌换行。宿主须保留脱敏引用，不能记录回显的正文。
+- tests/interactive_actor.test.cjs 用隔离替身核对 fill → press_key(Enter) → type_text 的三次实际工具调用参数、焦点丢失、歧义、业务目标切换和回执未知。32 项执行器断言通过。另跑交互选择、原步骤与关联恢复定向回归。证据见本地 T24 实现目录的追加文本记录。
+- 尚未在客户页面执行。本次没有修改主工作流的数据契约、全局安装或真实写入次数。
