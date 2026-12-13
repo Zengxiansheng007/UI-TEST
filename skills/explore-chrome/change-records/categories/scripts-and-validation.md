@@ -8,6 +8,11 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-513 | scripts-and-validation | changed | 两条探索路线按原步骤留存整页 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-507 | scripts-and-validation | changed | 两条探索路线共用反馈与技术异常判定 | applied |
 
 
@@ -101,6 +106,17 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261213-513 - 两条探索路线按原步骤留存整页
+
+- Section changed: scripts-and-validation
+- Before: 探索交付仅有视口或缺图，纯读与停点不能逐步核对整页。
+- After: 按原步骤保留本地脱敏整页及独立定位视口。提交前、操作返回、最终读值、失败和获准滚动分别绑定同一对象与时点。报告按尝试核对回执和缺图，保留原判。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。本机合成材料，内容仍需看图核实。不表示模型验收或安装许可。
+- Validation: capture_page、chrome_capture、page_faults、test_page_evidence 及时间线和接手回归，详见 T13 本机验收。
+- Detail record: [CR-20261213-513](../entries/2026/2026-12/CR-20261213-513-web-consistency.md)
+
 
 ### CR-20261213-507 - 两条探索路线共用反馈与技术异常判定
 

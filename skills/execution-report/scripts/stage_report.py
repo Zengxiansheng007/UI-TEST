@@ -69,6 +69,8 @@ def case_pictures(stage, case, anchor, images):
         check_image_identity(stage, case, step)
         entries = rows[position] = []
         for number, image in enumerate(step_images(step), 1):
+            if image.get("locator_only"):
+                continue  # Raw locator originals stay local to the verified run, outside the report.
             if image.get("point") in {"pre_submit", "receipt", "final", "query", "author",
                                       "failure", "blocked", "unknown", "timeout"}:
                 image = {**image, "role": "key"}  # Bound to this capture, independent of the verdict recorded later.
@@ -84,6 +86,8 @@ def case_pictures(stage, case, anchor, images):
                 group = ref
             if image.get("captured_at"):
                 kind = "整页" if image.get("full_page") else "辅助视口"
+                if image.get("revealed"):
+                    kind += "（滚动后）"
                 caption = f'{caption} · {kind} · {image["captured_at"]}'
             resolved = images.resolve(case, step, image, ref)
             # Bind the enclosing identity even if the raw image carried no metadata.
@@ -452,8 +456,10 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
                                                 chrome=stage == "explore-chrome", review=anomaly_review)
-            if stage == "playwright":
-                row = row.replace("</dl>", "</dl>" + page_proof(step, entries[position]), 1)
+            proof = page_proof(step, entries[position])
+            # Keep proof visible even when successful Chrome diagnostics are collapsed.
+            marker = "</dl></details>" if '<summary>执行、回读与监测详情</summary>' in row else "</dl>"
+            row = row.replace(marker, marker + proof, 1)
             links.append(link)
             rows.append(row)
             image_index.append(step_index)

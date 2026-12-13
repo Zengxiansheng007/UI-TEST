@@ -58,7 +58,9 @@ class DailyImages:
             image = {**image, "path": str(target)}
         pixels, kind = read_bitmap(image)
         href, reason = None, None
-        if pixels is not None:
+        if image.get("missing_reason") and image.get("full_page"):
+            reason = image["missing_reason"]  # Raw rejected pixels remain in the original run.
+        elif pixels is not None:
             path = canonical_display_path(image["path"]).resolve() if source else None
             if (path is None or path.drive != self.folder.drive
                     or not durable_source(path, self.owner, image)):

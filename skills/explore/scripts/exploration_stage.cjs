@@ -179,7 +179,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       attemptStarted = true;
       const activePage = freshPage || page;
       let evidencePage = item.usesStagePage ? activePage : undefined; // Legacy callers identify their authorized page on the first explicit capture.
-      const captureEvidence = caseCapture(row, output, item.maskSelectors);
+      const captureEvidence = caseCapture(row, output, item.maskSelectors, shared);
       async function scopedCapture(target, step, moment) {
         const excluded = item.captureUnknown === false && (moment.point === 'unknown' || unknownWrites.has(step.write_state));
         const missingReason = step.native_dialog ? 'Native dialog interrupts page capture' : excluded ? 'Unknown-scene screenshot excluded by the case capture scope'

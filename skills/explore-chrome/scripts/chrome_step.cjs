@@ -131,6 +131,7 @@ async function runChromeStep(options) {
 
 async function execute(options,context) {
   const {step,call}=options;
+  const pages=require('./chrome_pages.cjs').pageCollector(options);
   let monitor,row,dialogs,endSignals,stopped=false,sequence=0;
   const state={get stopped(){return stopped;}};
   const check=async promise=>{
@@ -160,6 +161,7 @@ async function execute(options,context) {
       stopped=true;
       return {...answer,error:true};
     }
+    if (step.verify.write && answer?.outcome!=='not-dispatched') pages?.returned();
     return answer;
   }
   const observedCall=async(tool,args)=>{
@@ -170,6 +172,8 @@ async function execute(options,context) {
     return result;
   };
   try {
+    if (step.capture_viewport===true) await pages?.viewport();
+    if (step.verify?.write) await pages?.before();
     row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
     if (dialogs?.record) row.native_dialog=dialogs.record;
     if (stopped) {
@@ -200,6 +204,7 @@ async function execute(options,context) {
         row.feedback=feedback;
       }
     }
+    if (row) await pages?.finish(row,stopped);
     await keepObservation(options,row);
   }
 }
