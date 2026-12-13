@@ -232,9 +232,19 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       started ??= Date.now();
       timing.dispatch_ms ??= elapsed();
     },
-    async finish() {
+    async finish(onPending) {
       // A second matching request can arrive after the first successful response.
       await deadline;
+      // Pass only the live identity of an unresolved approved write to
+      // this case's passive listener. Never reopen the assertion window.
+      if (write && onPending) {
+        let index=0;
+        for (const [req,event] of pending) {
+          if (event.transport==='pending' && event.response_ms===undefined)
+            onPending(req,index,started);
+          index++;
+        }
+      }
       const verdict = pending.size > 1 || responses > 1 ? insufficient('有多个同对象事件，归属不唯一') :
         !pending.size ? insufficient('本步未观察到该对象的请求') : result ?? insufficient('未收到可读响应');
       return {...verdict,matches:pending.size,...(write && {events:[...pending.values()]})};
@@ -243,7 +253,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
   };
 }
 
-async function observeStep(page, spec, action, {scope=page,onArmed}={}) {
+async function observeStep(page, spec, action, {scope=page,onArmed,onPending}={}) {
   if (typeof action !== 'function' || !spec || ![spec.control,spec.visible,spec.response].some(Boolean))
     throw new TypeError('Expected a business action and scoped observations');
   if ([spec.control,spec.visible].some(part => part && (!textValue(part.selector) ||
@@ -270,7 +280,7 @@ async function observeStep(page, spec, action, {scope=page,onArmed}={}) {
       result => result.control_result?.status !== 'failed') ?? {control_result:timedOut(spec.control)});
     const {control,control_result} = checked ?? {};
     timing.ui_checked_ms = elapsed();
-    const interface_result = watch ? await watch.finish() : noAssertion();
+    const interface_result = watch ? await watch.finish(onPending) : noAssertion();
     if (watch) Object.assign(interface_result,{origin:spec.response.origin,method:spec.response.method,
       pathname:spec.response.pathname,object:spec.response.object});
     const status = [page_result.status,interface_result.status,control_result?.status].includes('failed') ? 'failed' :

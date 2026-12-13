@@ -1,5 +1,23 @@
 // Observe only the selected Page. No script text, URLs, stack traces or arbitrary IDs leave the listener.
-function beginSignals(page,scope,spec) {
+function beginSignals(page,scope,spec,pendingWrites,document) {
+  const late=[];
+  let closed=false;
+  async function previousResponse(res) {
+    const req=res.request(), source=pendingWrites.get(req);
+    if (!source || !sameFrame(req)) return;
+    pendingWrites.delete(req);
+    const at=req.timing?.().startTime;
+    if (source.document.url!==document.url || source.document.timeOrigin!==document.timeOrigin ||
+        at>0 && at<source.started) return;
+    const {source_step_id,request_index,object}=source;
+    const event={source_step_id,request_index,http_status:res.status(),offset_ms:performance.now()-started};
+    late.push(event);
+    try {
+      const body=await res.json();
+      if (!closed && body?.[object.key]===object.value && typeof body.accepted==='boolean' &&
+          (!body.accepted || res.ok())) event.accepted=body.accepted;
+    } catch { /* Only HTTP status was observed in this window. */ }
+  }
   const signals=[], pairs=new Map();
   const id=spec.response?.object?.value;
   const started=performance.now();
@@ -23,7 +41,9 @@ function beginSignals(page,scope,spec) {
     // An explicit event identity is required to pair channels. Never collapse
     // recurring exceptions by message, component or time proximity alone.
     const eventId=/\[event:([a-zA-Z0-9_-]{1,64})\]/.exec(text)?.[1];
-    const linked=typeof id==='string' && text.split(id).some((left,i,parts)=>
+    // Page-level errors cannot identify one of several frame documents.
+    const unambiguous=scope===page && (!page.frames || page.frames().length===1);
+    const linked=unambiguous && typeof id==='string' && text.split(id).some((left,i,parts)=>
       i+1<parts.length && !/[a-zA-Z0-9_-]/.test(left.slice(-1)+parts[i+1].slice(0,1)));
     const key=eventId && JSON.stringify([eventId,linked,text]);
     const group=key && pairs.get(key);
@@ -45,9 +65,14 @@ function beginSignals(page,scope,spec) {
   const error=exception=>add('pageerror',String(exception.message??''));
   const listeners={console:log,pageerror:error};
   if (!spec.response) Object.assign(listeners,{request,response,requestfailed:transport});
+  if (pendingWrites) {
+    const own=listeners.response;
+    listeners.response=res=>{own?.(res);void previousResponse(res);};
+  }
   const stop=()=>{
+    closed=true;
     for (const [type,handler] of Object.entries(listeners)) page.off?.(type,handler);
-    return {signals,coverage,elapsed_ms:performance.now()-started};
+    return {signals,coverage,...(late.length && {late_responses:late}),elapsed_ms:performance.now()-started};
   };
   try {
     if (typeof page.off!=='function' || typeof page.on!=='function') throw Error('listener support missing');

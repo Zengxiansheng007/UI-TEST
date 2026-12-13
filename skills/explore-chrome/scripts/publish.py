@@ -533,6 +533,31 @@ def valid_selection_readback(step, locator, readback):
             and readback.get("selection_result") == selection and readback.get("label_result") == attribute)
 
 
+def cell_owner(target, locator, candidate, values):
+    """Replay the bounded verbose snapshot excerpt, without trusting a row ordinal."""
+    lines = locator["snapshot_excerpt"].splitlines()
+    if len(lines) != len(values) + 4 or candidate.get("association") != "same-row":
+        return False
+    expected = [("region", target["scope"]), ("row", None),
+                *(("cell", value) for value in values), ("cell", target["name"]), ("button", target["name"])]
+    ids, depths = set(), []
+    for line, (role, name) in zip(lines, expected):
+        match = re.fullmatch(r'( *)uid=(\S+) ([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?(?: [^"].*)?', line)
+        if not match or match[2] in ids or match[3] != role:
+            return False
+        try:
+            label = json.loads(match[4]) if match[4] else None
+        except ValueError:
+            return False
+        if label != name or role == "cell" and not text(label):
+            return False
+        ids.add(match[2])
+        depths.append(len(match[1]))
+    return (match[2] == locator["uid"] and depths[0] < depths[1] < depths[2] < depths[-1]
+            and len(set(depths[2:-1])) == 1
+            and candidate.get("ownerName") == " ".join([*values, target["name"]]))
+
+
 def valid_button_locator(target, locator, evidence):
     attempts = evidence.get("attempts")
     if (evidence.get("target") != target or not isinstance(attempts, list) or not attempts or
@@ -565,6 +590,9 @@ def valid_button_locator(target, locator, evidence):
             return False
         columns.append(i)
     matching = [index for index, row in enumerate(rows) if all(row[i] == identity[i] for i in columns)]
+    if re.match(r"\s*uid=\S+ region\b", locator.get("snapshot_excerpt", "")):
+        if not cell_owner(target, locator, candidate, rows[candidate["owner"]]):
+            return False
     return (matching == [candidate["owner"]] and rows[candidate["owner"]] == locator.get("actual")
             and sum(c.get("owner") == candidate["owner"] for c in candidates) == 1)
 

@@ -73,8 +73,10 @@ function monitor(channels) {
           const targets=document.querySelectorAll(selector);
           const node=targets[0];
           // Object identity, never matching copy, color or apparent position.
-          if (targets.length===1 && node.getAttribute('role')==='status' && previous.get(node)?.visible)
-            result.status_target={node:ids.get(node),selector};
+          if (targets.length===1 && previous.get(node)?.visible) {
+            if (node.getAttribute('role')==='status') result.status_target={node:ids.get(node),selector};
+            else if (node.getAttribute('role')==='alert') result.alert_target={node:ids.get(node),selector};
+          }
         } catch { /* A non-CSS locator cannot establish this extra identity. */ }
       }
       return result;
@@ -149,6 +151,7 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
           coverage.ended_ms=end.ended_ms;
           for (const limit of end.limits) limits.add(limit);
           if (end.status_target) data.status_target=end.status_target;
+          if (end.alert_target) data.alert_target=end.alert_target;
           await drain;
         }
         catch { gap(); }

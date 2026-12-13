@@ -62,6 +62,8 @@ def validate_events(spec, receipt, timing):
 
 def collect_technical(planned, rows, recorded, binding, identity, finding):
     """Preserve each channel and occurrence, without changing the business verdict."""
+    prior = {}
+    seen = set()
     for approved, row, step in zip(planned, rows, recorded):
         data = row.get("technical")
         receipt = step.get("interface_result") or {}
@@ -71,7 +73,7 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
             require("write_result" in step)
             # Independent write receipts remain meaningful if the listener record is missing.
             data = {"signals": [], "coverage": {"script": "unavailable", "network": "unavailable"}, "elapsed_ms": 0}
-        require(isinstance(data, dict) and set(data) == {"signals", "coverage", "elapsed_ms"}
+        require(isinstance(data, dict) and set(data) - {"late_responses"} == {"signals", "coverage", "elapsed_ms"}
                 and isinstance(data["signals"], list) and elapsed(data["elapsed_ms"]) and binding)
         coverage = data["coverage"]
         require(isinstance(coverage, dict) and set(coverage) == {"script", "network"}
@@ -79,6 +81,34 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
                 coverage["network"] in ("object", "status-only", "unavailable"))
         if "technical" in row:
             step["technical"] = data
+        late = data.get("late_responses", [])
+        require(isinstance(late, list))
+        for index, event in enumerate(late):
+            require(isinstance(event, dict) and set(event) - {"accepted"} ==
+                    {"source_step_id", "request_index", "http_status", "offset_ms"})
+            key, position = event["source_step_id"], event["request_index"]
+            require(isinstance(key, str) and key in prior and type(position) is int and
+                    (key, position) not in seen and elapsed(event["offset_ms"]) and
+                    event["offset_ms"] <= data["elapsed_ms"] and type(event["http_status"]) is int and
+                    100 <= event["http_status"] <= 599 and
+                    ("accepted" not in event or type(event["accepted"]) is bool and
+                     (not event["accepted"] or 200 <= event["http_status"] < 300)))
+            owner, original = prior[key]
+            events = owner["interface_result"]["events"]
+            current = row.get("readback") or {}
+            require(0 <= position < len(events) and events[position]["transport"] == "pending"
+                    and "response_ms" not in events[position] and original.get("frame") == current.get("frame")
+                    and original.get("document", {}).get("before") == current.get("document", {}).get("before")
+                    and original.get("document", {}).get("before"))
+            seen.add((key, position))
+            outcome = {True: "受理", False: "拒绝"}.get(event.get("accepted"), "业务字段未核实")
+            owner.setdefault("findings", []).append(finding(
+                identity, step, f"late/{index}", "pending", "迟到自然响应",
+                f"来源步骤 {key}，在 {step['step_id']} 观察到 HTTP {event['http_status']} · {outcome}",
+                "保留原时限内结论，复核当前前提，禁止重提", source_step_id=key,
+                request_index=position, offset_ms=event["offset_ms"]))
+        if "write_result" in step and row.get("action_receipt_ref") and "technical" in row:
+            prior[step["step_id"]] = (step, row["readback"])
         occurrences = []
 
         def add(status, source, impact, recommendation, **fields):

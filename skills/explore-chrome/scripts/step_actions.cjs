@@ -62,7 +62,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
   const result = {binding:bound.binding,steps:[]};
   checkPlan(current.steps);
   const context = {
-    history:[],
+    history:[],pendingWrites:new WeakMap(),
     async authorized() {
       try {
         const file=await readFile(join(output,'chrome-plan.json'));
