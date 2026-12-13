@@ -1,0 +1,158 @@
+"""Controlled contract doubles. Only the host can attest a real independent review."""
+from pathlib import Path
+import json
+
+import pytest
+
+from test_business_review import publish, opinion
+from test_appearance_review import fixture_opinion
+from test_decisions import reply
+
+
+def packets(tmp_path):
+    engine, delivery = publish(tmp_path)
+    stage = Path(delivery["stage_record"])
+    a, b = tmp_path / "appearance", tmp_path / "business"
+    task = engine.prepare_appearance_review(delivery, a)
+    first = engine.prepare_business_review(delivery, b)
+    seal = engine.seal_business_review(delivery, b, opinion(first["version"]), reviewer="blind")
+    return engine, delivery, stage, fixture_opinion(json.loads(Path(task["input"]).read_bytes())), opinion(
+        first["version"], seal=seal["seal"])
+
+
+def test_unavailable_recovery_exact_version_and_issues(tmp_path):
+    engine, delivery, stage, look, verdict = packets(tmp_path)
+    page = Path(delivery["report_html"])
+    original = page.read_bytes()
+    state = engine.review_status(stage)
+    assert state["pending"] == ["business", "appearance"] and not state["qualified"]
+    assert "0/1" in original.decode()
+    engine.review_unavailable(stage, "business", reason="缺可用独立上下文")
+    assert "业务判定不可用" in page.read_text("utf8")
+    state = engine.receive_review(stage, "appearance", tmp_path / "appearance", look,
+                                  context="format", dispatch="host-A")
+    assert not state["qualified"] and state["pending"] == ["business"]
+    assert "报告格式已校验" in page.read_text("utf8")
+    with pytest.raises(ValueError, match="INDEPENDENT"):
+        engine.receive_review(stage, "business", tmp_path / "business", verdict,
+                              context="blind", dispatch="host-A")
+    state = engine.receive_review(stage, "business", tmp_path / "business", verdict,
+                                  context="blind", dispatch="host-B")
+    assert state["version"] == delivery["review_version"] and not state["qualified"]
+    assert not state["pending"] and state["verified_passed"] == 0
+    document = page.read_text("utf8")
+    assert "业务判定有问题" in document and "疑似误通过" in document
+    assert "完整意见" in document and 'href="#case-1-step-1"' in document
+    assert original in [p.read_bytes() for p in stage.parent.glob("review-*.snapshot")]
+    assert state == engine.review_status(stage)
+    assert engine.receive_review(stage, "business", tmp_path / "business", verdict,
+                                 context="blind", dispatch="host-B") == state
+    assert document == page.read_text("utf8")
+
+
+def test_correction_is_new_material_and_keeps_prior_opinions(tmp_path):
+    engine, delivery, stage, look, verdict = packets(tmp_path)
+    engine.receive_review(stage, "appearance", tmp_path / "appearance", look,
+                          context="format", dispatch="host-A")
+    prior = engine.receive_review(stage, "business", tmp_path / "business", verdict,
+                                  context="blind", dispatch="host-B")
+    answer = reply(prior, "defect")
+    state = engine.decide_review(stage, answer)
+    assert state["pending"] == ["business", "appearance"] and not state["qualified"]
+    assert state["version"] != prior["version"] and state["history"] == [answer]
+    assert state == engine.decide_review(stage, answer)
+    assert state["occurrence_count"] < prior["occurrence_count"]
+    with pytest.raises(ValueError, match="VERSION"):
+        engine.receive_review(stage, "appearance", tmp_path / "appearance", look,
+                              context="new", dispatch="host-C")
+    document = Path(delivery["report_html"]).read_text("utf8")
+    assert prior["version"] in document and "用户答复" in document
+
+
+def test_false_failure_requires_explicit_user_correction_and_is_not_a_new_execution(tmp_path):
+    from test_decisions import deliver, sample
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite()
+    engine = suite.load_package("execution-report")
+    case = sample(1, verdict=None)
+    case.update(status="failed", final_passed=False)
+    step = case["steps"][0]
+    step.update(status="failed", expected_result="拒绝", page_result={"status": "failed", "actual": "已拒绝"})
+    delivery = deliver(suite, tmp_path / "source", [case], "midscene")
+    stage = Path(delivery["stage_record"])
+    prior = Path(delivery["observations"]).read_bytes()
+    folder = tmp_path / "business"
+    version = engine.prepare_business_review(delivery, folder)["version"]
+    first = opinion(version)
+    for row in first["cases"] + first["steps"]:
+        row.update(verdict="passed", basis="预期拒绝，实际已拒绝")
+    seal = engine.seal_business_review(delivery, folder, first, reviewer="blind")
+    response = opinion(version, seal=seal["seal"])
+    for row in response["cases"] + response["steps"]:
+        row.update(difference="false_fail")
+    current = engine.receive_review(stage, "business", folder, response, context="blind", dispatch="host-B")
+    assert current["effective_passed"] == 0
+    deferred = engine.decide_review(stage, reply(current, "defer"))
+    assert deferred["occurrence_count"] == 1
+    yes = reply(deferred, "confirm_pass", ref="2")
+    passed = engine.decide_review(stage, yes)
+    assert passed["effective_passed"] == 1 and passed["verified_passed"] == 0
+    assert passed["occurrence_count"] == 0 and len(passed["history"]) == 2
+    failed = engine.decide_review(stage, reply(passed, "confirm_fail", ref="3", revise=True))
+    assert failed["effective_passed"] == 0 and failed == engine.decide_review(stage, yes)
+    assert Path(delivery["observations"]).read_bytes() == prior
+
+
+def test_double_success_requires_both_complete_receipts_and_reuses_same_delivery(tmp_path):
+    engine, delivery, stage, look, _ = packets(tmp_path)
+    directory = tmp_path / "partial"
+    engine.prepare_appearance_review(delivery, directory)
+    partial = json.loads(json.dumps(look))
+    partial["checks"][0]["result"] = "unseen"
+    state = engine.receive_review(stage, "appearance", directory, partial, context="a", dispatch="a")
+    assert state["states"]["appearance"] == "incomplete"
+    assert not state["qualified"] and "appearance" in state["pending"]
+    state = engine.receive_review(stage, "appearance", tmp_path / "appearance", look, context="b", dispatch="b")
+    assert not state["qualified"]
+    directory = tmp_path / "fresh"
+    version = engine.prepare_business_review(delivery, directory)["version"]
+    first = opinion(version)
+    for row in first["cases"] + first["steps"]:
+        row.update(verdict="passed")
+    seal = engine.seal_business_review(delivery, directory, first, reviewer="c")
+    response = opinion(version, seal=seal["seal"])
+    for row in response["cases"] + response["steps"]:
+        row.update(difference="agree")
+    state = engine.receive_review(stage, "business", directory, response, context="c", dispatch="c")
+    assert state["qualified"] and not state["pending"]
+    assert state == engine.review_status(stage)
+    assert engine.review_delivery(stage)["review_version"] == version
+    assert "双检合格" in Path(delivery["report_html"]).read_text("utf8")
+
+
+def test_t09_answer_preserves_the_old_review_and_same_stage_reissue(tmp_path):
+    from test_decisions import deliver, sample
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite()
+    engine = suite.load_package("execution-report")
+    review = suite.load_package("review")
+    cases = [sample(1), sample(2), sample(3, verdict="failed"), sample(4, verdict=None, unknown=True)]
+    delivery = deliver(suite, tmp_path / "source", cases, "midscene")
+    stage = Path(delivery["stage_record"])
+    page = Path(delivery["report_html"])
+    original = Path(delivery["observations"])
+    version = delivery["review_version"]
+    engine.review_unavailable(stage, "business", reason="宿主暂时不可用")
+    before = page.read_bytes()
+    batch = json.loads(original.read_bytes())
+    engine.deliver_observations(suite, batch, stage.parent, archived=True)
+    assert before == page.read_bytes()
+    scope = review.review_anomalies(page)
+    answer = reply(scope, "unrelated", members=["E1"])
+    revised = review.decide_anomalies(page, answer)
+    state = engine.review_status(stage)
+    assert state["version"] == revised["review_version"] != version
+    assert state["pending"] == ["business", "appearance"] and state["effective_passed"] == 1
+    assert "宿主暂时不可用" in page.read_text("utf8")
+    assert revised["summary"]["unknown_writes"] == 1 and revised["occurrence_count"] == 1
+    assert review.decide_anomalies(page, answer) == revised

@@ -121,7 +121,8 @@ def review_material(cases):
 def review_version(document, index, summary):
     # Refreshing the validation badge is not a new execution or a correction.
     body = re.sub(r'<strong id="validation-status">[^<]*</strong>', "", document, count=1)
-    return digest(encoded([digest(body.encode()), index, summary]))
+    from .review_panel import strip_progress
+    return digest(encoded([digest(strip_progress(body).encode()), index, summary]))
 
 
 def snapshot(delivery):

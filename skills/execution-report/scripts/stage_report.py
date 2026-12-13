@@ -603,8 +603,15 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             if anomaly_review and anomaly_review.get("registration"):
                 payload["anomaly_review"] = anomaly_review["registration"]
         if path == summary:
+            from .review_panel import correction_constraints
+            if stage != "playwright" and (constraints := correction_constraints(cases, anomaly_review)):
+                payload["correctable_steps"] = constraints
             summary_payload = payload
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
+    from .dual_review import render_registered
+    html_document = render_registered(html_document, output, report, payload, summary_payload)
+    if owner:
+        owner["sha256"] = digest(html_document.encode())
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     if owner:
         publish_entries(entries)

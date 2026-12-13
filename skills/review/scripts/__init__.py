@@ -4,6 +4,8 @@ from pathlib import Path
 from ui_test_core.strict_json import loads_strict
 from ui_test_core.suite import selected_suite
 
+from .decisions import _check_reply
+from .anomaly_review import _groups
 from .decisions import archived_review, catalog_review, decide_anomalies, review_anomalies, sync_anomalies, write_outcome_unknown
 
 
@@ -57,3 +59,15 @@ def review_file(source, *, run_root=None, original=None):
     return {"schema_version": "ui-test.step-review.v1", "source_sha256": index["source_sha256"],
             "source_name": index["source_name"], "findings": findings,
             **({"cases": index["cases"]} if "cases" in index else {})}
+
+
+def dispute_groups(run, rows):
+    """Apply the same source, impact and recommendation grouping to report discrepancies."""
+    return _groups(run, rows)
+
+
+def check_dispute(answer, view):
+    """The exact displayed scope and revision bind a reply, including an explicit correction."""
+    scope = dict(view, groups=view["original_groups"])
+    _check_reply(answer, scope, view["revision"], view["effective"], {r["reply_id"] for r in view["history"]},
+                 choices={"defect", "unrelated", "defer", "request_evidence", "confirm_pass", "confirm_fail"})

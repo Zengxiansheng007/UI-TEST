@@ -4,6 +4,7 @@ from .generate_report import scan_sensitive
 from .appearance_review import prepare_appearance_recheck, complete_appearance_review, prepare_appearance_review
 from .business_review import complete_business_review, prepare_business_review, seal_business_review
 from .module_report import correct_module
+from .dual_review import review_status, review_delivery, review_unavailable, receive_review, decide_review
 from .review_report import project_review, refresh_review, registered_review_version
 from .portable_report import export_portable
 from .observations import deliver_observations, observation_cases
