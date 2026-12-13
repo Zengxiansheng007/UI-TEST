@@ -40,8 +40,11 @@ def command(root):
     return json.loads(result.stdout)
 
 
-def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, write_plan=None):
+def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, write_plan=None, navigate=False):
     items = example(root, executor)
+    if navigate:
+        items[0]["cases"][0]["steps"][0]["actions"] = [dict(id="open", kind="click", intent="Open details")]
+        items[1][0]["steps"][0].update(action="navigate", risk_level="r2-ui-write-test")
     plan = items[0]
     if write_plan:
         plan["cases"][1]["steps"][1].update(write_plan)
@@ -109,9 +112,10 @@ def synthetic_png():
     return subprocess.check_output(["node", "-e", "process.stdout.write(require(process.argv[1]).png)", str(picture)])
 
 
-def complete(root, executor, *, unknown=False, login=False, mandatory=False, write_plan=None):
+def complete(root, executor, *, unknown=False, login=False, mandatory=False, write_plan=None, navigate=False):
     import uuid
-    items, folder = sample(root, executor, stop=2 if unknown else None, login=login, mandatory=mandatory, write_plan=write_plan)
+    items, folder = sample(root, executor, stop=2 if unknown else None, login=login, mandatory=mandatory, write_plan=write_plan,
+                           navigate=navigate)
     end = load(folder / "interactive-end.json")
     number = 0
     writes = sdk = 0
@@ -793,3 +797,61 @@ def test_login_window_does_not_join_marks_across_documents(tmp_path, mandatory):
     login = batch["cases"][0]["steps"][0]
     assert login["monitoring"]["feedback"]["status"] == "partial"
     assert login["signals"]["feedback"] == frames and batch["timeline"][-1]["step_id"] == "resume"
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("offset,success", [(20, True), (110, False), (150, True), (800, False)])
+def test_after_read_requires_finished_navigation(tmp_path, executor, offset, success):
+    items, folder = complete(tmp_path, executor, navigate=True)
+    row = load(folder / "interactive-01.json")
+    row["checks"][0]["at"] = stamp(1000 + offset)
+    if success:
+        flash(row, kind="success", status="note")
+        row["monitoring"]["feedback"]["status"] = "clear"
+        frame = row["signals"]["feedback"][0]
+        frame["channels"][0]["selector"] = ".next-message-success,.el-message--success,.ant-message-success"
+        frame["events"][0]["at_ms"], frame["events"][1]["at_ms"] = 120, 130
+    replace_row(folder, 1, row)
+    result = execute(tmp_path, items)
+    if offset < 150:
+        assert result.get("reason") == "E_INTERACTIVE_CHECK_TIME", result
+        assert not (folder / "stage.json").exists()
+    else:
+        assert result["status"] == "completed", result
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("before,after", [(20, 800), (200, 520), (200, 800)])
+def test_reads_bracket_the_write_and_follow_final_navigation(tmp_path, executor, before, after):
+    plan = example(tmp_path, executor)[0]
+    actions = plan["cases"][1]["steps"][1]["actions"]
+    actions.append(dict(id="return", kind="click", intent="View updated list"))
+    items, folder = complete(tmp_path, executor, write_plan=dict(actions=actions))
+    row = load(folder / "interactive-04.json")
+    row["checks"][0]["at"] = stamp(4000 + before)
+    row["checks"][1]["at"] = stamp(4000 + after)
+    replace_row(folder, 4, row)
+    result = execute(tmp_path, items)
+    if before < 150 or after < 650:
+        assert result.get("reason") == "E_INTERACTIVE_CHECK_TIME", result
+        assert not (folder / "stage.json").exists()
+    else:
+        assert result["status"] == "completed", result
+
+
+@pytest.mark.parametrize("next_write,offset", [(True, 200), (True, 20), (False, 200)])
+def test_stopped_baseline_only_for_the_next_planned_write(next_write, offset):
+    from ui_test_core.interactive_projection import checks
+
+    step = dict(actions=[dict(kind="click")], before_checks=["verify"], checks=["result"])
+    if next_write:
+        step["actions"].append(dict(kind="click", write="approve"))
+    row = dict(signals=dict(started_at=stamp(0), ended_at=stamp(990)), stop="E_INTERACTIVE_WRITE_PRECONDITION",
+               actions=[dict(dispatched=True, evidence=dict(started_at=stamp(50), ended_at=stamp(150)))],
+               write=None, checks=[dict(id="verify", kind="text", label="State", private=False, actor="playwright",
+                                        phase="before", expected="Ready", actual="Old", passed=False, at=stamp(offset))])
+    if next_write and offset == 200:
+        assert checks(row, step)[0] is True
+    else:
+        with pytest.raises(ValueError, match="E_INTERACTIVE_CHECK_TIME"):
+            checks(row, step)

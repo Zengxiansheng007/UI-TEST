@@ -257,12 +257,27 @@ async function beginWindow(h,page,binding,step,host,traffic) {
   }
   return {mark,guard,finish,traffic,blocked:()=>blocked};
 }
+// Playwright and the executor both record host UTC timestamps. Frame-local
+// performance marks are not comparable to these times.
+function orderedReadbacks(actions,checks,preparingWrite=false) {
+  const actual=actions.filter(a=>a.dispatched);
+  const write=actual.findIndex(a=>a.write);
+  const previous=write<0?actual.at(-1):actual[write-1];
+  return checks.every(({phase,at})=>{
+    if (typeof at!=='string') return false;
+    if (phase==='after') return !actual.length || at>=actual.at(-1).evidence?.ended_at;
+    return phase==='before' && (preparingWrite || write>=0) && (!previous || at>=previous.evidence?.ended_at) &&
+      (write<0 || at<=actual[write].evidence?.started_at);
+  });
+}
+
 // This can annotate a known success only *after* the independent checks
 // and write reconciliation. It never supplies evidence for either one.
 function reviewSuccess(row) {
   const {write,actions,checks,findings}=row;
   if (!findings.length || row.stop || row.monitoring.verdict || !actions.some(a=>a.dispatched) ||
-      !checks.some(c=>c.phase==='after') || !checks.every(c=>c.actor==='playwright' && c.passed) ||
+      !orderedReadbacks(actions,checks) || !checks.some(c=>c.phase==='after') ||
+      !checks.every(c=>c.actor==='playwright' && c.passed) ||
       (actions.some(a=>a.write) && (write?.outcome!=='accepted' || write.subject!==row.object_ref)) ||
       !findings.every(item=>{
         if (item.source!=='网页提示') return false;
@@ -275,4 +290,4 @@ function reviewSuccess(row) {
     item.recommendation='成功组件与本步独立回读一致，仅作附注';
   }
 }
-module.exports={observeTraffic,feedbackFindings,beginWindow,reviewSuccess};
+module.exports={observeTraffic,feedbackFindings,beginWindow,orderedReadbacks,reviewSuccess};
