@@ -26,9 +26,11 @@ def catalog_delivery(root, stage_id, stage_type, cases, delivery, *, started_at,
                                           evidence_ref=relative(row.get("evidence_source"))))
     record = dict(stage_id=stage_id, stage_type=stage_type, started_at=started_at, ended_at=ended_at,
                   status=status, report_ref=relative(delivery["report_html"]), cases=list(grouped.values()))
+    if delivery.get("report_owner"):
+        record["report_owner"] = delivery["report_owner"]
     if stage_type == "playwright":
         from ui_test_core.stage_origin import recorded_origin
-        record["origin"] = recorded_origin(Path(delivery["report_html"]).parent, stage_type, stage_id)
+        record["origin"] = recorded_origin(Path(delivery["execution_summary"]).parent, stage_type, stage_id)
     try:
         register_stage(root, record)
     except (sqlite3.Error, OSError) as exc:

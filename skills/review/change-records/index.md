@@ -2,6 +2,14 @@
 
 ## Latest Changes
 
+- [CR-20261212-113 · Row evidence review](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- [CR-20261212-103 · P1 approved actions](entries/2026/2026-12/CR-20261212-103-approved-actions.md)
+
+- [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- [CR-20261212-202 · Scoped P1 evidence](entries/2026/2026-12/CR-20261212-202-p1-facts.md)
+
 - [CR-20261209-927 · Validate Chrome proposals before the attempt claim](entries/2026/2026-12/CR-20261209-927-validate-chrome-review-plan.md)
 
 - [CR-20261209-591 · P1 review dispatches the approved point on its own route](entries/2026/2026-12/CR-20261209-591-p1-review-route.md)

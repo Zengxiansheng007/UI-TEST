@@ -27,7 +27,8 @@ async function verify() {
   assert.deepEqual(evidence.steps.map(x=>[x.case_id,x.pointer]),[['primary','/cases/0/steps/0'],['second','/cases/1/steps/0']]);
   const html = fs.readFileSync(delivery.report_html,'utf8');
   assert.ok(html.includes('Observed fixture primary') && html.includes('Observed fixture second'));
-  assert.deepEqual(fs.readdirSync(path.dirname(delivery.stage_record)).filter(x=>x.endsWith('.html')),['report.html']);
+  assert.equal(path.resolve(root,stage.report_ref),delivery.report_html);
+  assert.deepEqual(fs.readdirSync(path.dirname(delivery.report_html)).filter(x=>x.endsWith('.html')),[path.basename(delivery.report_html)]);
   process.stdout.write('Exploration cases=2, attempts=2, formal attempts=0, reports=1\n');
 }
 verify().catch(e=>{console.error(e);process.exitCode=1;});

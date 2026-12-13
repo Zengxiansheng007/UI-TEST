@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .image_viewer import install_image_viewer, local_io_path, render_image_evidence, resolve_image_source
+from .daily_images import DailyImages
+from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
 def atomic_text(path, value):
@@ -14,7 +15,7 @@ def atomic_text(path, value):
     with NamedTemporaryFile(dir=path.parent, prefix=".stage-", delete=False) as stream:
         temporary = Path(stream.name)
     try:
-        temporary.write_text(value, encoding="utf8")
+        temporary.write_bytes(value.encode("utf8"))
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -51,14 +52,24 @@ def step_images(step):
     return step.get("images", []) or ([step["ui_evidence"]] if step.get("ui_evidence") else [])
 
 
-def case_pictures(stage, case, anchor):
+def without_inline_pixels(value):
+    """Keep the archived originals intact even when a legacy metadata copy includes pixels."""
+    if isinstance(value, dict):
+        return {k: without_inline_pixels(v) for k, v in value.items() if k != "data_uri"}
+    if isinstance(value, list):
+        return [without_inline_pixels(v) for v in value]
+    return value
+
+
+def case_pictures(stage, case, anchor, images):
     """Select only inside this case attempt. Missing semantic fields keep legacy references independent."""
     rows, winners = {}, {}
     for position, step in enumerate(case["steps"], 1):
         check_image_identity(stage, case, step)
         entries = rows[position] = []
         for number, image in enumerate(step_images(step), 1):
-            if image.get("point") in {"failure", "blocked", "unknown", "timeout"}:
+            if image.get("point") in {"pre_submit", "receipt", "final", "query", "author",
+                                      "failure", "blocked", "unknown", "timeout"}:
                 image = {**image, "role": "key"}  # Bound to this capture, independent of the verdict recorded later.
             if (image.get("path") or image.get("data_uri")) and not re.fullmatch(
                     r"(?:sha256:)?[0-9a-fA-F]{64}", str(image.get("sha256", ""))):
@@ -70,8 +81,13 @@ def case_pictures(stage, case, anchor):
             if ("moment_ref" in image and not isinstance(group[2], str)
                     or not all(isinstance(field, str) and field.strip() for field in (group[0], group[1], group[3]))):
                 group = ref
-            resolved = resolve_image_source(image)
-            picture = render_image_evidence(image, caption, inline_metadata=False, resolved_source=resolved)
+            resolved = images.resolve(case, step, image, ref)
+            # Bind the enclosing identity even if the raw image carried no metadata.
+            owner = {key: case[key] for key in ("case_id", "branch_id", "attempt_ref", "run_id",
+                                                "node_id", "session_id") if key in case}
+            view = {**without_inline_pixels(image), **owner, "step_id": step.get("step_id"),
+                    "path": resolved[0] or ""}
+            picture = render_image_evidence(view, caption, inline_metadata=False, resolved_source=resolved)
             available = resolved[0] is not None
             entries.append((ref, group, image, caption, picture, available))
             if available and image.get("role") == "key" and image.get("support", "direct") == "direct":
@@ -81,13 +97,84 @@ def case_pictures(stage, case, anchor):
     return rows, {group: ref for group, (_, ref) in winners.items()}
 
 
-def render_step(step, anchor, entries, winners):
+def chrome_facts(step):
+    """Use sealed case observations only. Raw network records stay in the index."""
+    if step.get("operation") == "read":
+        yield "操作类型", "只读观察" if recorded_action(step) else "只读，未执行"
+    if "review_order" in step:
+        order = step["review_order"]
+        if order:
+            first, second, last = order["refs"]
+            yield "查询前行序", f'{order["before"]}（{first}、{second}）'
+            yield "查询后行序", f'{order["after"]}（{last}）'
+            if order.get("indexed"):
+                yield "行序原件", f'末尾「本轮步骤证据」中查看本次尝试的 {step["step_id"]} → row_order.snapshots（原行按 LF 拼接，UTF-8 摘要）'
+        else:
+            yield "行序证据", "缺少可核对的查询前后快照，无法证明换序"
+    source = step.get("source") or {}
+    if isinstance(source, dict) and source.get("values"):
+        yield "对象来源", source["region"] + " · " + "，".join(
+            f'{field["column"]}={value}' for field, value in zip(source["fields"], source["values"]))
+    if step.get("from_step"):
+        yield "前序步骤", step["from_step"]
+    locator = step.get("locator") or {}
+    target = (step.get("target_evidence") or {}).get("target") or {}
+    if target.get("strategy") == "row":
+        yield "行内操作", target["name"]
+    if locator.get("basis"):
+        yield "定位依据", locator["basis"]
+    if locator.get("uid"):
+        yield "实际目标", f'页面 {locator["pageId"]} · UID {locator["uid"]} · {locator.get("snapshot_receipt_ref", "")}'
+    for i, attempt in enumerate((step.get("target_evidence") or {}).get("attempts", []), 1):
+        for values, comparison in zip(attempt.get("rows", []), attempt.get("comparison", [])):
+            if comparison["different"]:
+                yield f"第 {i} 次定位排除", " / ".join(values) + " · 不同字段 " + "、".join(comparison["different"])
+        if attempt.get("reason"):
+            yield f"第 {i} 次定位", attempt["reason"]
+    for item in step.get("subactions", []):
+        readback = item.get("readback") or {}
+        actual = readback.get("actual") or {}
+        detail = [item["operation"], item["target"], item.get("value"),
+                  item["actor"] + "." + item["tool"],
+                  "派发 1 次" if item["dispatched"] else "只读观察" if item["actor"] == "playwright" else "未派发",
+                  item.get("action_receipt_ref"), readback.get("actual_result")]
+        if isinstance(actual, dict):
+            detail.extend([actual.get("value"), actual.get("condition")])
+        yield f'{item["parent_step_id"]} · 子动作 {item["sequence"]}', " · ".join(str(x) for x in detail if x)
+    if "dispatch_count" in step or "action_count" in step:
+        count = step.get("dispatch_count", step.get("action_count"))
+        operation = step.get("operation")
+        label = {"read": "业务写入", "click": "业务点击"}.get(operation, "操作")
+        yield label, f"派发 {count} 次"
+    if step.get("prior_receipt_ref"):
+        yield "前序动作回执", step["prior_receipt_ref"]
+    write = step.get("write_result") or step.get("prior_write")
+    if write:
+        labels = {"accepted": "已受理", "rejected": "明确拒绝", "conflict": "证据矛盾"}
+        yield "前序写入" if step.get("prior_write") else "写入结果", " · ".join([
+            write["object_id"], labels.get(write["acceptance"], "受理未知"),
+            "发送已核实" if write["sent"] == "verified" else "发送未知",
+            "送达已核实" if write["delivered"] == "verified" else "送达未知"])
+    receipt = step.get("interface_result") or {}
+    if (write and receipt.get("matches") == 1 and receipt.get("status") in {"passed", "failed"}
+            and receipt.get("response_object") == write["object_id"] and receipt.get("field") == "accepted"
+            and type(receipt.get("actual")) is bool):
+        disposition = "已受理" if receipt["actual"] else "明确拒绝"
+        yield "同对象回执", f'{write["object_id"]} · {disposition} · 自然响应 1 条'
+    page = step.get("page_result") or {}
+    if page.get("actual"):
+        yield "同页核验", page["actual"]
+
+
+def render_step(step, anchor, entries, winners, *, chrome=False):
     action = step.get("action") or step.get("step_id") or "步骤"
     title = escaped(action)
+    if chrome and step.get("step_id"):
+        title = escaped(step["step_id"]) + " · " + title
     key_images, ordinary, index, related = [], [], [], set()
     for ref, group, image, caption, picture, available in entries:
         label = escaped(caption)
-        source = escaped(image.get("source_ref") or image.get("path") or ref)
+        source = escaped(image.get("source_ref") or ref)
         index_label = f'{title} · {label} · {source}'
         if image.get("role") != "key":
             ordinary.append(f'<div id="{ref}">{picture}</div>')
@@ -121,7 +208,8 @@ def render_step(step, anchor, entries, winners):
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
                   ("核验方", step.get("verification_actor"))]
         if step.get("action_actor") == "chrome-devtools-mcp":
-            fields.extend((("MCP 操作", step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
+            tool_label = "MCP 只读观察" if chrome and step.get("operation") == "read" else "MCP 操作"
+            fields.extend(((tool_label, step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
             locator = step.get("locator") or {}
             if locator.get("strategy") == "viewport" and all(key in locator for key in ("x", "y", "image_x", "image_y")):
                 fields.append(("视口坐标", f"CSS ({locator['x']}, {locator['y']}) · 原图像素 ({locator['image_x']}, {locator['image_y']})"))
@@ -130,6 +218,9 @@ def render_step(step, anchor, entries, winners):
                 if result and result.get("status") not in {None, "not-required"}:
                     fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
+    if chrome:
+        explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
+                                for label, value in chrome_facts(step))
     first, takeover = step.get("first_attempt"), step.get("takeover")
     if first and takeover:
         facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
@@ -151,9 +242,14 @@ def render_step(step, anchor, entries, winners):
                         f'<dl>{explanations}</dl>{pictures}</li>'), "".join(index)
 
 
-def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None):
+def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None,
+                      images=None, stage_folder=None):
+    if images is None and folder is None and any(step_images(step) for case in cases for step in case["steps"]):
+        raise ValueError("E_STAGE_IMAGE_FOLDER_REQUIRED")
+    if images is None and folder is not None:
+        images = DailyImages(folder, original_folder or source_root or folder, folder)
     from .stage_footer import agent_footer
-    footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder)
+    footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder, stage_folder)
     title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
              "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage]
     contents, sections, diagnostics = [], [], []
@@ -163,13 +259,14 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             label += " / " + escaped(case["branch_id"])
         anchor = f"case-{index}"
         links, rows, image_index = [], [], []
-        entries, winners = case_pictures(stage, case, anchor)
+        entries, winners = case_pictures(stage, case, anchor, images)
         for position, step in enumerate(case["steps"], 1):
-            link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners)
+            link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
+                                                chrome=stage == "explore-chrome")
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
-        attempt = escaped(case.get("attempt_ref", ""))
+        attempt = "" if case["status"] in {"not-executed", "not_executed"} else escaped(case.get("attempt_ref", ""))
         attempt_label = f" · 尝试 {attempt}" if attempt else ""
         node_label = " · " + escaped(case["node_id"]) if case.get("node_id") else ""
         contents.append(f'<li><a href="#{anchor}">{label}{node_label}{attempt_label}</a>'
@@ -182,13 +279,15 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
                         f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
         replay = case.get("native_replay_url", "")
         replay_link = (f'<a href="{escaped(replay)}">查看本地原始回放</a>' if replay.startswith("file:///") else "")
-        evidence = escaped(json.dumps(case.get("evidence_index", {}), indent=2, ensure_ascii=False))
+        evidence = escaped(json.dumps(without_inline_pixels(case.get("evidence_index", {})), indent=2, ensure_ascii=False))
         diagnostics.append(f'<h3>{label}{attempt_label}</h3>{replay_link}<ul>{"".join(image_index)}</ul><pre>{evidence}</pre>')
     count = len({(case.get("case_id") or case["node_id"], case.get("branch_id")) for case in cases})
-    count_label = f"{count} 条用例" + (f" · {len(cases)} 次尝试" if count != len(cases) else "")
+    attempts = sum(c["status"] not in {"not-executed", "not_executed"} or bool(c.get("run_result")) for c in cases)
+    count_label = f"{count} 条用例" + (f" · {attempts} 次尝试" if attempts != count else "")
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     return install_image_viewer(
-        f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" '
+        f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        f'<meta name="ui-test-delivery" content="daily"><meta name="viewport" '
         f'content="width=device-width, initial-scale=1"><title>{title}</title><style>{css}</style></head>'
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
         f'</header><nav aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol></nav>'
@@ -196,22 +295,42 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         f'</details>{footer}</main></body></html>')
 
 
-def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None):
+def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None):
     """Call only after the stage adapter has checked source identity and finalized evidence."""
     from .generate_report import scan_sensitive
 
     if scan_sensitive([run_id, cases]):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     output = Path(output_dir).resolve()
-    html_document = render_stage_html(stage, run_id, cases, folder=output, origin=origin, source_root=source_root,
-                                      original_folder=original_folder)
-    local_io_path(output).mkdir(parents=True, exist_ok=True)
+    owner = None
     report = output / "report.html"
+    if output.parent.name == "运行" and not source_root:
+        from .module_report import publication
+        report, owner = publication(output, stage, run_id, cases, started_at)
+        source_root, original_folder = output.parent.parent, output
+    images = DailyImages(report.parent, original_folder or source_root or output, output)
+    html_document = render_stage_html(stage, run_id, cases, folder=report.parent, origin=origin, stage_folder=output,
+                                      source_root=source_root, images=images, original_folder=original_folder)
+    local_io_path(output).mkdir(parents=True, exist_ok=True)
+    if owner:
+        import hashlib
+        from .module_report import module_entries, owner_label, publish_entries
+        entries = module_entries(source_root, stage, run_id, owner, report)
+        html_document = html_document.replace("</header><nav", owner_label(owner) + "</header><nav", 1)
+        owner["sha256"] = hashlib.sha256(html_document.encode("utf8")).hexdigest()
+    report.parent.mkdir(parents=True, exist_ok=True)
+    if owner and report.is_file() and not (output / "stage.json").exists() and report.read_text("utf8") != html_document:
+        raise ValueError("E_STAGE_REPORT_COLLISION")
     summary = output / "execution-summary.json"
     index = output / "evidence-index.json"
     identities = [{key: case[key] for key in ("case_id", "branch_id", "node_id", "session_id", "run_id", "attempt_ref",
                                                "status", "reason", "run_result_hash") if key in case} for case in cases]
-    for path, rows in ((summary, identities), (index, [case.get("evidence_index", {}) for case in cases])):
-        atomic_text(path, json.dumps(dict(stage=stage, run_id=run_id, cases=rows), ensure_ascii=False, indent=2))
+    for path, rows in ((summary, identities), (index, [without_inline_pixels(case.get("evidence_index", {})) for case in cases])):
+        payload = dict(stage=stage, run_id=run_id, cases=rows)
+        if path == index:
+            payload["images"] = images.entries
+        atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
-    return dict(report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))
+    if owner:
+        publish_entries(entries)
+    return dict(**({"report_owner": owner} if owner else {}), report_html=str(report), report_url=report.as_uri(), execution_summary=str(summary), evidence_index=str(index))

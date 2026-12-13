@@ -11,6 +11,8 @@ from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import url2pathname
 
 from ui_test_core.asset_revision import digest
+from ui_test_core.artifact_layout import EXPLORATION_STAGES
+from .artifact_inventory import capture_key, durable_review_image
 from ui_test_core.case_contracts import canonical_hash
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json
@@ -51,16 +53,64 @@ class ArchiveFiles:
 
 
 class ReportReader(HTMLParser):
-    def __init__(self, archive, origin, document=None):
+    def __init__(self, archive, origin, document=None, images=None):
         super().__init__(convert_charrefs=False)
         self.archive, self.origin = archive, origin
         self.document = document or archive.manifest["report_ref"]
         self.base = (archive.roots[0] / self.document).as_uri()
+        self.anchor, self.pending, self.thumbnail = None, None, None
+        if images is not None:
+            self.pending = {item["anchor"]: item for item in images}
+            if len(self.pending) != len(images):
+                raise ValueError("E_ARCHIVE_DUPLICATE_IMAGE_ANCHOR")
         self.parts, self.photo, self.images = [], None, []
         self.cases, self.case, self.in_header, self.field = [], None, False, None
 
+    def link_target(self, raw):
+        parsed = urlsplit(urljoin(self.base, raw))
+        if parsed.scheme != "file" or parsed.netloc not in {"", "localhost"}:
+            raise ValueError("E_ARCHIVE_NONLOCAL_REPORT_REFERENCE")
+        return Path(url2pathname(parsed.path)), parsed.fragment
+
+    def image_error(self, code, row, meta):
+        sid = self.archive.manifest["stage"]["stage_id"]
+        raise ValueError(f"{code} {sid} {row['original_ref']} {meta.get('step_id')}")
+
+    def check_daily_image(self, row, meta, attrs):
+        item = self.pending.pop(self.anchor, None)
+        href = meta["path"]
+        fields = ("case_id", "branch_id", "attempt_ref", "step_id", "run_id", "point", "capture_id")
+        if (not item or item.get("href") != href or attrs.get("data-image-path") != href
+                or not href.startswith("./") or not item.get("sha256")
+                or item["sha256"] != meta.get("sha256")
+                or any(meta.get(k) is not None and item.get(k) != meta[k] for k in fields)):
+            self.image_error("E_ARCHIVE_IMAGE_INDEX", row, meta)
+        users = row["consumers"]
+        if not any(user.get("stage_id") == self.archive.manifest["stage"]["stage_id"]
+                   and all(user.get(k) == item[k] for k in ("case_id", "branch_id", "attempt_ref", "step_id")
+                           if item.get(k)) for user in users):
+            self.image_error("E_ARCHIVE_IMAGE_OWNER", row, item)
+        self.thumbnail = (row, meta.copy())
+        self.anchor = None
+
+    def close(self):
+        super().close()
+        if self.pending or self.thumbnail:
+            raise ValueError("E_ARCHIVE_UNRESOLVED_IMAGES " + str(list(self.pending or {})))
+
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
+        if self.pending is not None and attrs.get("id") in self.pending:
+            self.anchor = attrs["id"]
+            entry = self.pending[self.anchor]
+            if not entry.get("href") and entry.get("missing_reason"):
+                self.pending.pop(self.anchor)
+                self.anchor = None
+        if tag == "img" and self.thumbnail:
+            row, meta = self.thumbnail
+            if attrs.get("src") != meta["path"]:
+                self.image_error("E_ARCHIVE_IMAGE_THUMBNAIL", row, meta)
+            self.thumbnail = None
         if tag == "section" and re.fullmatch(r"case-[0-9]+", attrs.get("id","")):
             self.case = {"label":"", "status":""}
             self.cases.append(self.case)
@@ -73,9 +123,13 @@ class ReportReader(HTMLParser):
             return
         meta = json.loads(attrs["data-image-metadata"]) if attrs.get("data-image-metadata") else {}
         if meta.get("path"):
-            row = self.archive.row(Path(self.document).parent,meta["path"])
+            ref = meta["path"]
+            target = Path(ref) if Path(ref).is_absolute() else self.link_target(ref)[0]
+            row = self.archive.row("", str(target))
             if meta.get("sha256") and meta["sha256"].removeprefix("sha256:") != row["sha256"]:
-                raise ValueError("E_ARCHIVE_IMAGE_DIGEST " + str(meta.get("step_id")))
+                self.image_error("E_ARCHIVE_IMAGE_DIGEST", row, meta)
+            if self.pending is not None:
+                self.check_daily_image(row, meta, attrs)
             self.photo = row["archived_ref"]
             self.images.append(dict(original_ref=row["original_ref"],case_id=meta.get("case_id"),step_id=meta.get("step_id")))
             meta["path"] = self.photo
@@ -89,18 +143,15 @@ class ReportReader(HTMLParser):
                 continue
             if raw.startswith("data:"):
                 continue
-            parsed = urlsplit(urljoin(self.base,raw))
-            if parsed.scheme != "file" or parsed.netloc not in {"","localhost"}:
-                raise ValueError("E_ARCHIVE_NONLOCAL_REPORT_REFERENCE")
-            target = Path(url2pathname(parsed.path))
-            if parsed.fragment.startswith("stage-") and any(target == root/"index.html" for root in self.archive.roots):
+            target, fragment = self.link_target(raw)
+            if fragment.startswith("stage-") and any(target == root/"index.html" for root in self.archive.roots):
                 attrs[key] = "#archive-info" if self.document == self.archive.manifest["report_ref"] else "index.html#archive-info"
                 continue
             row = self.archive.row("",str(target))
             if self.origin.get("kind")=="exploration" and row["original_ref"]==self.origin.get("report"):
-                attrs[key] = "related.html"
+                attrs[key] = "related.html" + ("#" + fragment if fragment else "")
             else:
-                attrs[key] = row["archived_ref"] + ("#" + parsed.fragment if parsed.fragment else "")
+                attrs[key] = row["archived_ref"] + ("#" + fragment if fragment else "")
         rendered = "".join(" " + key + ('="' + escape(value,quote=True) + '"' if value is not None else "")
                            for key,value in attrs.items())
         self.parts.append("<"+tag+rendered+">")
@@ -113,6 +164,8 @@ class ReportReader(HTMLParser):
         elif tag=="section":
             self.case = None
         if tag == "button":
+            if self.thumbnail:
+                self.image_error("E_ARCHIVE_IMAGE_THUMBNAIL", *self.thumbnail)
             self.photo = None
         self.parts.append("</"+tag+">")
 
@@ -138,7 +191,7 @@ class ReportReader(HTMLParser):
         self.parts.append("<!--"+value+"-->")
 
 
-def verify_attempt(files, source, case, attempt, stage_index):
+def verify_attempt(files, source, case, attempt, stage_index, durable):
     sid = source["stage_id"]
     key = files.key("",attempt.get("execution_ref"))
     result = files.json(key)
@@ -149,8 +202,8 @@ def verify_attempt(files, source, case, attempt, stage_index):
     for item in [binding,*binding.get("dependencies",[])]:
         if files.row("",item["entry"])["sha256"] != item["sha256"]:
             raise ValueError("E_ARCHIVE_VERSION_DIGEST " + item["entry"])
-    if source["stage_type"] == "midscene":
-        if (result.get("stage"),result.get("run_id")) != ("midscene",sid):
+    if source["stage_type"] in EXPLORATION_STAGES:
+        if (result.get("stage"),result.get("run_id")) != (source["stage_type"], sid):
             raise ValueError("E_ARCHIVE_OBSERVATION_IDENTITY")
         owners = [row for row in result["cases"] if (row["case_id"],row.get("branch_id",row["case_id"]),row["attempt_ref"])
                   == (case["case_id"],case["branch_id"],attempt["attempt_ref"])]
@@ -159,13 +212,19 @@ def verify_attempt(files, source, case, attempt, stage_index):
         if owners[0].get("binding") and owners[0]["binding"] != binding:
             raise ValueError("E_ARCHIVE_OBSERVATION_VERSION " + case["case_id"])
         if (stage_index.get("case_id") != case["case_id"] or stage_index.get("branch_id",case["branch_id"]) != case["branch_id"]
-                or files.key(Path(source["report_ref"]).parent,stage_index["source"]) != key):
+                or files.key(Path(files.manifest["source_ref"]).parent,stage_index["source"]) != key):
             raise ValueError("E_ARCHIVE_OBSERVATION_INDEX " + case["case_id"])
         for step in owners[0].get("steps",[]):
             images = step.get("images") or ([step["ui_evidence"]] if step.get("ui_evidence") else [])
             for image in images:
                 if image.get("path"):
-                    check_image(files,Path(key).parent,image,step["step_id"],case,attempt)
+                    if source.get("report_owner"):
+                        owner = dict(stage_id=sid, case_id=case["case_id"], branch_id=case["branch_id"],
+                                     step_id=step["step_id"], attempt_ref=attempt["attempt_ref"])
+                        target = durable.get(capture_key(owner, image))
+                        if target:
+                            image = dict(image, path=str(target))
+                    check_image(files, Path(key).parent, image, step["step_id"], case, attempt)
     elif result.get("schema_version") == "ui-test.run-result.v5":
         if (result.get("case_id"),result.get("branch_id"),result.get("attempt_ref"),result["overall_status"]) != (
                 case["case_id"],case["branch_id"],attempt["attempt_ref"],attempt["status"]):
@@ -220,6 +279,41 @@ def check_image(files, base, image, step, case, attempt):
             raise ValueError("E_ARCHIVE_IMAGE_HEADER " + step)
 
 
+def related_document(files, origin):
+    """Resolve a single registered correction, never a general HTML redirect."""
+    entry = origin["report"]
+    first = files.row("", entry)
+    raw = files.path(first["archived_ref"]).read_bytes()
+    record = Path(origin["observations"]).with_name("stage.json")
+    if record not in files.keys:
+        if b"<script>location.replace(" in raw:
+            raise ValueError("E_ARCHIVE_LINEAGE_UNBOUND_REDIRECT")
+        return entry, raw
+    saved = files.json(record.as_posix())
+    if (saved.get("stage_id") != origin["stage_id"] or saved.get("stage_type") not in EXPLORATION_STAGES
+            or saved["stage_type"] != origin.get("stage_type", saved["stage_type"])):
+        raise ValueError("E_ARCHIVE_LINEAGE_IDENTITY")
+    owner = saved.get("report_owner") or {}
+    target = saved["report_ref"]
+    if target != entry:
+        from ui_test_core.suite import selected_suite
+
+        reports = selected_suite().load_package("execution-report")
+        root = files.roots[0]
+        if (not owner.get("previous_sha256") or owner.get("entry_refs", []).count(entry) != 1
+                or Path(entry).parent != Path("report/待归类") or Path(target).parent.parent != Path("report")
+                or Path(target).parent == Path(entry).parent
+                or raw != reports.module_report.redirect(root, root / target, corrected=True).encode()):
+            raise ValueError("E_ARCHIVE_LINEAGE_REDIRECT")
+        raw = files.path(files.row("", target)["archived_ref"]).read_bytes()
+        if not owner.get("sha256"):
+            raise ValueError("E_ARCHIVE_LINEAGE_DIGEST")
+    if (b"<script>location.replace(" in raw or
+            owner.get("sha256") and owner["sha256"] != hashlib.sha256(raw).hexdigest()):
+        raise ValueError("E_ARCHIVE_LINEAGE_DIGEST")
+    return target, raw
+
+
 def archive_view(folder, manifest):
     files = ArchiveFiles(folder,manifest)
     if len({row["archived_ref"] for row in manifest["files"].values()}) != len(manifest["files"]):
@@ -242,9 +336,9 @@ def archive_view(folder, manifest):
                   for c in source["cases"]]
     if projection != manifest["stage"]["cases"] or any(source.get(k)!=manifest["stage"].get(k) for k in ("started_at","ended_at")):
         raise ValueError("E_ARCHIVE_STAGE_PROJECTION")
-    report = Path(source["report_ref"])
-    summary = files.json((report.parent/"execution-summary.json").as_posix())
-    index = files.json((report.parent/"evidence-index.json").as_posix())
+    run = Path(manifest["source_ref"]).parent
+    summary = files.json((run/"execution-summary.json").as_posix())
+    index = files.json((run/"evidence-index.json").as_posix())
     if (any((record["stage"],record["run_id"]) != (source["stage_type"],sid) for record in (summary,index))
             or len(summary["cases"])!=len(index["cases"])):
         raise ValueError("E_ARCHIVE_STAGE_RESULTS")
@@ -254,10 +348,23 @@ def archive_view(folder, manifest):
         files.key("",origin["report"])
         if files.json(origin["observations"])["run_id"]!=origin["stage_id"]:
             raise ValueError("E_ARCHIVE_LINEAGE_IDENTITY")
-        upstream = ReportReader(files, {}, origin["report"])
-        upstream.feed(files.path(files.row("",origin["report"])["archived_ref"]).read_text("utf-8-sig"))
+        document, content = related_document(files, origin)
+        upstream = ReportReader(files, {}, document)
+        upstream.feed(content.decode("utf-8-sig"))
         upstream.close()
+        if document != origin["report"] and not upstream.cases:
+            raise ValueError("E_ARCHIVE_LINEAGE_REPORT_CASES")
         related = "".join(upstream.parts).encode("utf8")
+    durable = {}
+    resolver = ReportReader(files, origin)
+    for entry in index.get("images", []):
+        if entry.get("capture_id") and entry.get("href") and entry.get("sha256"):
+            key = capture_key(dict(entry, stage_id=sid), entry)
+            if key in durable:
+                raise ValueError("E_ARCHIVE_DUPLICATE_CAPTURE " + entry["capture_id"])
+            target = resolver.link_target(entry["href"])[0]
+            if durable_review_image(target, files.roots[0] / run, entry["sha256"]):
+                durable[key] = target
     results = []
     unused = list(summary["cases"])
     for case in source["cases"]:
@@ -271,12 +378,16 @@ def archive_view(folder, manifest):
                 raise ValueError("E_ARCHIVE_CASE_RESULT " + case["case_id"])
             unused.remove(matches[0])
             if attempt:
-                verify_attempt(files,source,case,attempt,index["cases"][summary["cases"].index(matches[0])])
+                verify_attempt(files,source,case,attempt,index["cases"][summary["cases"].index(matches[0])],durable)
             results.append(dict(case_id=case["case_id"],branch_id=case["branch_id"],status=status,
                                 attempt_ref=attempt["attempt_ref"] if attempt else None))
     if unused:
         raise ValueError("E_ARCHIVE_UNMATCHED_CASE")
-    reader = ReportReader(files,origin)
+    report_row = files.row("", source["report_ref"])
+    owner = source.get("report_owner") or {}
+    if owner.get("sha256") and owner["sha256"] != report_row["sha256"]:
+        raise ValueError("E_ARCHIVE_REPORT_DIGEST " + source["report_ref"])
+    reader = ReportReader(files, origin, images=index.get("images"))
     reader.feed(files.path(files.row("",source["report_ref"])["archived_ref"]).read_text("utf-8-sig"))
     reader.close()
     html = "".join(reader.parts)

@@ -2,6 +2,18 @@
 
 ## Latest Changes
 
+- [CR-20261212-313 · Stage evidence review](entries/2026/2026-12/CR-20261212-313-evidence-review.md)
+
+- [CR-20261212-113 · Linked feedback](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- [CR-20261212-107 · Shared reports](entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+- [CR-20261212-108 · Portable HTML](entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+- [CR-20261212-106 · Module reports](entries/2026/2026-12/CR-20261212-106-module-reports.md)
+
+- [CR-20261212-105 · Daily stage screenshots](entries/2026/2026-12/CR-20261212-105-daily-images.md)
+
 - [CR-20261209-288 · 双路线探索目录](entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
 - [CR-20261209-285 · Chrome stage report](entries/2026/2026-12/CR-20261209-285-chrome-stage-report.md)

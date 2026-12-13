@@ -80,6 +80,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
   if (output === null) throw Object.assign(new Error('Existing exploration run'), {code:'EEXIST'});
   const started_at = new Date().toISOString();
   const rows = cases.map(item => ({
+    start_module: item.start_module, topic: item.topic,
     branch_id: item.branch_id ?? item.id, case_id: item.id, node_id: item.id, run_id: runId, attempt_ref: item.attempt || '1',
     status: 'not-executed', planned_steps: structuredClone(item.plannedSteps ?? []), steps: []
   }));

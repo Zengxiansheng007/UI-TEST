@@ -23,7 +23,7 @@ const step = (id, condition, scope = '#pickup', value = 'Locker 17') => ({
   chrome: {action: 'fill', value, verify: {control: {selector: scope, label: 'Pickup location', value}}},
 });
 
-function fixture(t, steps, {withPage = true} = {}) {
+function fixture(t, steps, {withPage = true, approved_step_ids} = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-p1-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
   const from = path.join(root, '运行', 'original');
@@ -57,7 +57,7 @@ function fixture(t, steps, {withPage = true} = {}) {
   }]});
   const request = path.join(root, 'request.json');
   write(request, {run_id: 'ROUND', branch_id: 'P1', attempt_ref: '1', target_url,
-    approval_ref: 'controlled-sample', draft: {id: 'CASE', status: 'complete', version: '1', steps},
+    approval_ref: 'controlled-sample', approved_step_ids, draft: {id: 'CASE', status: 'complete', version: '1', steps},
     p0: {...identity, id: 'P0', observations, observations_sha256: sha(observations),
       steps: [business('source'), business('unobserved', 'Pickup paused')]}});
   const call = (...args) => spawnSync(process.execPath, [entry, '--project', root, ...args], {encoding: 'utf8'});
@@ -125,7 +125,7 @@ for (const route of ['Midscene', 'Chrome']) {
   for (const target_url of ['http://127.0.0.1:8000/elsewhere', 'http://127.0.0.1:8000/#different-route',
     'http://127.0.0.1:8000/?view=other', 'http://127.0.0.1:8765/', 'https://elsewhere.example/']) {
     test(`Chrome P1 cannot reference ${route} P0 from a different business page (${target_url})`, t => {
-      const sample = fixture(t, [step('covered')]);
+      const sample = fixture(t, [step('covered')], {approved_step_ids:['covered']});
       if (route === 'Chrome') chromeArchive(sample);
       write(sample.request, {...read(sample.request), target_url});
       const output = ok(sample.prepare());
@@ -138,14 +138,14 @@ for (const route of ['Midscene', 'Chrome']) {
 }
 
 test('Chrome P1 can plan a gap when older Midscene proof cannot identify the page', t => {
-  const {prepare} = fixture(t, [step('covered')], {withPage: false});
+  const {prepare} = fixture(t, [step('covered')], {withPage: false, approved_step_ids:['covered']});
   assert.equal(ok(prepare()).entries[0].classification, 'insufficient-evidence');
 });
 
 test('partial P1 returns only gaps and prerequisites ordered as in the draft', t => {
   const {root, prepare} = fixture(t, [step('reuse'), step('arrival'),
     {...step('new', 'Pickup disabled'), requires: ['arrival']}, step('wrong-field', undefined, '#delivery'),
-    step('changed-data', undefined, '#pickup', 'Locker 99'), step('missing', 'Pickup paused')]);
+    step('changed-data', undefined, '#pickup', 'Locker 99'), step('missing', 'Pickup paused')], {approved_step_ids:['arrival','new','wrong-field','changed-data','missing']});
   const output = ok(prepare());
   assert.deepEqual(output.entries.map(item => item.classification),
     ['reference', 'reference', 'new-branch', 'insufficient-evidence', 'insufficient-evidence', 'insufficient-evidence']);
@@ -159,7 +159,7 @@ test('partial P1 returns only gaps and prerequisites ordered as in the draft', t
 test('a native select keeps the exact MCP option name and the separate Playwright control value', t => {
   const gap = {...business('range', 'The delivery range is blank'), business_object: '#range',
     chrome: {action: 'fill', value: 'Local', verify: {control: {selector: '#range', label: 'Delivery range', value: 'local'}}}};
-  const {prepare} = fixture(t, [gap]);
+  const {prepare} = fixture(t, [gap], {approved_step_ids:['range']});
   const result = ok(prepare());
   const [selected] = read(result.chrome_plan).steps;
   assert.equal(result.entries[0].classification, 'new-branch');
@@ -169,7 +169,7 @@ test('a native select keeps the exact MCP option name and the separate Playwrigh
 });
 
 test('stale originals fail and a passing tool reply with a different actual value is a gap', t => {
-  const {observations, request, prepare} = fixture(t, [step('point')]);
+  const {observations, request, prepare} = fixture(t, [step('point')], {approved_step_ids:['point']});
   const original = read(observations);
   original.cases[0].steps[0].control_result.actual.value = 'Wrong location';
   write(observations, original);
@@ -184,7 +184,7 @@ test('stale originals fail and a passing tool reply with a different actual valu
 
 test('finish accepts only a matching archived Chrome attempt and keeps arrival and gap separate', t => {
   const {root, prepare, call} = fixture(t, [step('arrival'), {...step('gap', 'Pickup paused'), requires: ['arrival']},
-    step('waiting', 'Pickup disabled')]);
+    step('waiting', 'Pickup disabled')], {approved_step_ids:['arrival','gap','waiting']});
   const start = ok(prepare());
   const run = path.join(root, '运行', 'chrome');
   fs.mkdirSync(run);
@@ -217,7 +217,7 @@ test('finish accepts only a matching archived Chrome attempt and keeps arrival a
 });
 
 test('the selected gap can use the normal publisher and existing P1 review reader', async t => {
-  const {root, prepare, call} = fixture(t, [step('reference'), step('gap', 'Pickup paused')]);
+  const {root, prepare, call} = fixture(t, [step('reference'), step('gap', 'Pickup paused')], {approved_step_ids:['gap']});
   const start = ok(prepare());
   const chrome = path.resolve(__dirname, '..');
   const suite = path.join(chrome, '..', 'ui-test');

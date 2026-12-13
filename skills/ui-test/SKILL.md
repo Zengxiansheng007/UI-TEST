@@ -7,7 +7,7 @@ description: Plan, execute, review, repair, and stabilize Agent-driven Web UI te
 
 真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。
 
-For a new project case release, use `scripts/compile_project_case.py --project <project> --source <source-case.json> --test-data <test-data.json> --dependencies <dependency-assets.json> --module-registry <page-module-registry.json> --display-name <name>`. The project contains its governed `ui-test.project.yaml`. For cases with runtime bindings, supply their authorized local compiler material using `--runtime-material`. Use the returned release path or the case's `active.json` to open its generated Playwright script. The project keeps case releases under `用例`, stage reports under `运行`, and compilation staging under `临时`.
+For a new project case release, use `scripts/compile_project_case.py --project <project> --source <source-case.json> --test-data <test-data.json> --dependencies <dependency-assets.json> --module-registry <page-module-registry.json> --display-name <name>`. The project contains its governed `ui-test.project.yaml`. For cases with runtime bindings, supply their authorized local compiler material using `--runtime-material`. Use the returned release path or the case's `active.json` to open its generated Playwright script. The project keeps case releases under `用例`, stage evidence under `运行`, daily reports under `report/<业务起步模块>`, and compilation staging under `临时`.
 
 Open `index.html` at the project root to filter runs offline. The same rows are queryable in `runs.sqlite3`, view `run_attempts` (for example, `SELECT * FROM run_attempts WHERE version = ?`). Dates use the stage start in the project time zone. Set `project_timezone` in the optional project-root `catalog-settings.json` to an offset such as `+08:00` (the default), or a locally available IANA zone. An unavailable or unrecorded time is displayed as 未知. Run `python scripts/project_catalog.py <project>` to rebuild both readers using the original stage records.
 
@@ -222,3 +222,11 @@ Use the same launcher with `resolve <name-or-alias>` for the selected owner dire
 
 For a standalone project inventory, retention preview, approved archival, release or isolated restoration, resolve artifact-governance in the selected suite and return its operation result.
 收到 P1 探索交接后，按[主入口 P1 评审](references/selected-workflow.md#review-a-delivered-p1-round)打开本次交接，包括全部引用 P0 的交付。展示修订对照、原件引用和待验项，逐项收取用户答复。只把批准项交给本轮执行器，确认评审交付后由主入口决定接续阶段。
+
+## 日常报告入口
+
+实际阶段结束仅交付该阶段的一条报告链接。以 `运行/<短号>/stage.json` 中的 `report_ref` 从产品根目录查找正文，以原运行目录读取摘要和截图索引。按批准的首条用例填写业务起步模块，产品不明先询问。没有模块或归属冲突时先交付待归类链接，再由所选套件的 `execution-report --stage-record <stage.json> --start-module <确认模块>` 核实并更正。历史引用和无需补探的 P1 沿用已有证据。
+
+## 按需打包单文件报告
+
+仅在用户明确要求携带一份报告时，按日常链接与项目登记的 `report_ref` 核定唯一原阶段。无法确定时先请用户选定。使用所选主套件的脚本运行 `python ui_test_suite.py --suite <ui-test> execution-report --stage-record <原阶段/stage.json> --portable <项目外已有目录/审阅.html>`。目标使用新的本地 HTML 文件，同内容可重复导出，异名阶段或内容有变时另选文件名。核对返回的 `missing` 和 HTML 中每一处缺图，再交付单文件链接。额外材料仅按点名和授权另行处理。

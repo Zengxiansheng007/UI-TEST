@@ -86,11 +86,11 @@ def test_independent_tasks_with_same_batch_retain_reports_and_short_observer_fil
     long_name = "测" * (185 - len(str(project)))
     original = invoke(project, command(project, long_name))
     assert original.returncode == 0, original.stdout + original.stderr
-    first, = project.glob("运行/p*/report.html")
+    first, = project.glob("report/*/*.html")
     content = first.read_bytes()
     independent = invoke(project, command(project, "second"))
     assert independent.returncode == 0, independent.stdout + independent.stderr
-    assert len(list(project.glob("运行/p*/report.html"))) == 2
+    assert len(list(project.glob("report/*/*.html"))) == 2
     assert first.read_bytes() == content
     assert len(list(project.glob("临时/*/exit.json"))) == 4
     for item in project.glob("临时/**/*"):
@@ -105,7 +105,7 @@ def test_serial_batch_publishes_one_offline_report_on_resume(project):
         link, = [line.split(": ", 1)[1] for line in result.stdout.splitlines()
                  if line.startswith("UI-Test stage report: ")]
         urls.append(link)
-    html, = project.rglob("report.html")
+    html, = project.glob("report/*/*.html")
     assert urls == [html.resolve().as_uri()] * 2
     document = html.read_text(encoding="utf8")
     for node in NODES:
@@ -368,8 +368,8 @@ def test_interrupted_batch_reports_unknown_and_unstarted(project):
     sample.write_text(sample.read_text() + "\n    import os\n    os._exit(23)\n")
     result = invoke(project, command(project))
     assert result.returncode == 75
-    report, = project.rglob("report.html")
+    report, = project.glob("report/*/*.html")
     assert report.as_uri() in result.stdout
-    summary = json.loads(report.with_name("execution-summary.json").read_bytes())
+    summary = json.loads(next(project.glob("运行/p*/execution-summary.json")).read_bytes())
     assert [(row["node_id"], row["status"]) for row in summary["cases"]] == [
         (NODES[0], "unknown"), (NODES[1], "not_executed")]

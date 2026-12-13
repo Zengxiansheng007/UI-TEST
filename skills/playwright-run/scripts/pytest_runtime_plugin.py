@@ -1398,7 +1398,9 @@ def _write_session_result(session):
         if not hasattr(config, "_ui_test_codex_request"):  # Codex publishes once after all child sessions finish.
             from ui_test_core.stage_delivery import publish_session
             try:
-                delivery = publish_session(target)
+                project_file = config.hook.pytest_ui_test_project_config_path()
+                product = Path(project_file).resolve().parent if project_file and Path(project_file).is_file() else None
+                delivery = publish_session(target, project_root=product)
             except (OSError, ValueError, RuntimeError, ImportError) as error:
                 message = f"E_STAGE_REPORT_VALIDATION: {error}"
                 session.exitstatus = session.exitstatus or pytest.ExitCode.INTERNAL_ERROR

@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import subprocess
+import runpy
 import sys
 
 import pytest
@@ -77,7 +78,7 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
     else:
         assert steps == []
         assert "未执行" in html
-    assert len(list(tmp_path.rglob("report.html"))) == 1
+    assert len(list(tmp_path.glob("report/*/*.html"))) == 1
 
 
 @pytest.mark.parametrize("change", ["action", "risk", "intent", "postcondition", "verify"])
@@ -164,3 +165,40 @@ def test_legacy_packet_without_inline_click_expectation_uses_the_approved_chrome
     result = call(tmp_path, request)
     assert result["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED", result
     assert json.loads(Path(result["exploration_handoff"]["plan"]).read_bytes())["steps"] == steps
+
+
+
+def test_native_selection_keeps_packet_action_risk_and_reserved_run(tmp_path):
+    request, _ = prepare(tmp_path)
+    source_file = tmp_path / "source.json"
+    source = json.loads(source_file.read_bytes())
+    source, missing = runpy.run_path(str(SKILLS / "plan/scripts/build_plan.py"))["build"](source)
+    assert not missing
+    request["plan"]["kind"] = "packet"
+    step = dict(step_id="choose", action="select", risk_level="r0-read-only",
+                intent="Choose under Dropdown", target={"heading": "Dropdown"}, value="Option 2",
+                expected_result="Option 2 with value 2", verify={"control": {"value": "2"}})
+    source["steps"] = [dict(step_id="choose", action="select", required=True, risk_level="r0-read-only",
+                            intent=step["intent"], postcondition=step["expected_result"])]
+    write(source_file, source)
+    plan_file = tmp_path / "chrome.json"
+    plan = dict(run_id="probe72", case_id="CASE-STAGES", branch_id="main", attempt_ref="1",
+                target_url="http://127.0.0.1:8442/", approval_ref=request["scope"]["approval_ref"], steps=[step])
+
+    def start():
+        write(plan_file, plan)
+        request["explore"] = dict(run_id="probe72", executor="chrome", steps=plan_file.name,
+                                  files={p.name: sha(p) for p in (plan_file, source_file)})
+        return call(tmp_path, request)
+
+    for change in ({"intent": "Choose elsewhere"}, {"risk_level": "r2-ui-write-test"}):
+        plan["steps"] = [{**step, **change}]
+        assert start()["reason"] == "E_WORKFLOW_CHROME_STEP_SCOPE: choose"
+    plan["steps"] = [step]
+    result = start()
+    assert result["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED", result
+    handoff = result["exploration_handoff"]
+    assert json.loads(Path(handoff["plan"]).read_bytes()) == plan
+    assert handoff["run_id"] == "probe72"
+    assert "exploration_handoff" not in start()
+    assert len(list(tmp_path.rglob("chrome-plan.json"))) == 1

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from ui_test_core.artifact_layout import EXPLORATION_STAGES, run_leaf
 from .generate_report import scan_sensitive
-from .image_viewer import resolve_image_source
+from .image_viewer import local_image_path, read_bitmap
 from .stage_report import check_image_identity, publish_stage_report, step_images
 
 
@@ -27,11 +27,13 @@ def verify_capture(image, owner, output):
             image.get(k) != v or receipt.get(k) != v for k, v in expected.items()):
         raise ValueError("E_EXPLORATION_IMAGE_IDENTITY")
     if image.get("path"):
-        if (image.get("data_uri") or Path(image["path"]).resolve() != Path(receipt["path"]).resolve()
-                or not Path(image["path"]).resolve().is_relative_to(output.resolve())):
+        path = (output / local_image_path(image["path"])).resolve()
+        recorded = (output / local_image_path(receipt["path"])).resolve()
+        if image.get("data_uri") or path != recorded or not path.is_relative_to(output.resolve()):
             raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
-    _, reason = resolve_image_source(image)
-    if image.get("data_uri") and reason:
+        image = {**image, "path": str(path)}
+    pixels, _ = read_bitmap(image)
+    if image.get("data_uri") and pixels is None:
         raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
 
 
@@ -63,6 +65,9 @@ def observation_cases(batch, output):
                     expected["branch_id"] = identity[1]
                 verify_capture(image, expected, output)
     cases = [project_case(case) for case in cases]
+    if stage == "explore-chrome":
+        from .chrome_order import project_orders
+        project_orders(cases, output)
     for case in cases:
         case.update(execution_source=str(source), evidence_source=str(source))
         case["evidence_index"] = {"source": str(source), "case_id": case["case_id"],
@@ -88,21 +93,28 @@ def project_case(case):
     return {**case, "steps": steps}
 
 
-def deliver_observations(suite, batch, output, *, archived=False):
+def deliver_observations(suite, batch, output, *, archived=False, require_product=True):
     """Publish the same original, evidence index and report for either exploration."""
     from ui_test_core.codex_dispatch_state import publish
 
     stage, run_id = batch["stage"], batch["run_id"]
     source, steps = output / "observations.json", output / "step-evidence.json"
     cases = observation_cases(batch, output)
+    if archived and source.is_file() and json.loads(source.read_bytes()) != batch:
+        raise ValueError("E_EXPLORATION_ARCHIVE_CONFLICT")
     if not archived:
         # The original is immutable. Index and report publication can be recovered from it.
         with source.open("x", encoding="utf8") as stream:
             json.dump(batch, stream, ensure_ascii=False, indent=2)
+    if require_product and output.parent.name != "运行":
+        raise ValueError("E_STAGE_PRODUCT_REQUIRED: 请确认产品目录，保留观察原件后继续交付")
     if not archived or not steps.is_file():
         index = suite.load_package("evidence").build_index(source, allow_empty_attempts=True)
+        if stage == "explore-chrome":
+            from .chrome_order import add_order_evidence
+            add_order_evidence(index, cases)
         publish(steps, index)
-    delivery = publish_stage_report(stage, run_id, cases, output)
+    delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"))
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 

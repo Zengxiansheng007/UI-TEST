@@ -470,7 +470,10 @@ def main() -> int:
         case = {**run_result, "steps": steps, "status": run_result["overall_status"],
                 "evidence_index": dict(evidence_refs=run_result["evidence_refs"],
                                        verified_outcomes=data["verified_outcomes"])}
-        document = render_stage_html("playwright", run_result["run_id"], [case])
+        from .daily_images import DailyImages
+        images = DailyImages(human_dir, run_root, human_dir)
+        document = render_stage_html("playwright", run_result["run_id"], [case], images=images)
+        evidence_index["images"] = images.entries
         evidence_index.update(layout_contract="stage-report", steps=[
             dict(step_id=step["step_id"], status=step.get("status"), evidence_refs=step.get("evidence_refs", []),
                  human_entry=f"report.html#case-1-step-{position}") for position, step in enumerate(steps, 1)])

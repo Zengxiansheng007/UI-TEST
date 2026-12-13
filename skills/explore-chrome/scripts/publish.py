@@ -14,7 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 
 STAGE = "explore-chrome"
-TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click"}
+TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
 STATUSES = {"passed", "failed", "blocked", "unknown"}
 APPROVAL = ".chrome-plan-approval.json"
 CASE_KEYS = ("case_id", "branch_id", "attempt_ref")
@@ -67,6 +67,194 @@ def valid_response(response):
     return obj["source"] != "query" or isinstance(obj["value"], str)
 
 
+def valid_frame(frame):
+    if (set(frame) - {"selector", "title", "url", "timeOrigin"} or
+            not all(text(frame.get(key)) for key in ("selector", "title", "url"))):
+        return False
+    url = urlsplit(frame["url"])
+    born = frame.get("timeOrigin", 1)
+    return (url.scheme in {"http", "https"} and bool(url.hostname) and not url.username and not url.password
+            and type(born) in (int, float) and math.isfinite(born) and born > 0)
+
+
+def valid_button_plan(step, target):
+    count = step.get("max_actions", 1)
+    if (step["action"] != "click" or type(count) is not int or count != 1 or
+            target.get("role") != "button" or not text(target.get("name"))):
+        return False
+    base = {"strategy", "role", "name"}
+    if target.get("strategy") == "unique":
+        return set(target) == base
+    if (target.get("strategy") != "row" or set(target) != base | {"scope", "source", "fields"} or
+            not text(target["scope"]) or not text(target["source"])):
+        return False
+    fields = target["fields"]
+    if (not isinstance(fields, list) or not all(isinstance(field, dict) and text(field.get("column"))
+            and not set(field) - {"column", "expected", "optional"}
+            and type(field.get("optional", False)) is bool
+            and ("expected" not in field or text(field["expected"]) and not field.get("optional"))
+            for field in fields)):
+        return False
+    return (len({field["column"].strip() for field in fields}) == len(fields)
+            and any("expected" in field for field in fields)
+            and any("expected" not in field and not field.get("optional") for field in fields))
+
+
+def compound_step(step):
+    return ((step.get("target") or {}).get("strategy") == "query" or "from_step" in step
+            or "allowed_actions" in step or "dialog" in step["verify"])
+
+
+def linked_result(step):
+    return "from_step" in step and ("write" in step["verify"] or step["action"] == "read")
+
+
+def valid_link(step, previous):
+    """Also subject to the ordinary write, visible and target validators below."""
+    if not previous or step["from_step"] != previous["step_id"] or "value" in step:
+        return False
+    target = step.get("target") or {}
+    verify = step["verify"]
+    if step["action"] == "read":
+        return (step.get("risk_level") == "r0-read-only" and "allowed_actions" not in step
+                and "max_actions" not in step and target.get("strategy") == "snapshot"
+                and set(verify) == {"visible"} and "write" in previous["verify"]
+                and "from_step" in previous and previous["verify"].get("visible", {}).get("selector")
+                == verify["visible"].get("selector"))
+    return (step.get("risk_level") == "r2-ui-write-test" and step.get("max_actions") == 1
+            and step.get("allowed_actions") == ["click"] and set(verify) <= {"visible", "response", "write"}
+            and previous.get("target", {}).get("strategy") == "query"
+            and previous["target"]["result"] == target)
+
+
+def valid_compound(step, previous):
+    target = step.get("target")
+    query = target.get("strategy") == "query"
+    key = "query" if query else "dialog"
+    verify = step["verify"]
+    check = verify.get(key)
+    expected = ["fill", "check", "click", "wait"] if query else ["click", "inspect"]
+    if (step["action"] != "click" or step.get("risk_level") != "r2-ui-write-test"
+            or type(step.get("max_actions")) is not int or step["max_actions"] != 1
+            or step.get("allowed_actions") != expected or "value" in step
+            or type(step.get("capture_viewport", False)) is not bool
+            or set(verify) != {key} or not isinstance(check, dict)
+            or set(check) != ({"text", "timeoutMs"} if query else {"text", "timeoutMs", "column"})
+            or type(check["timeoutMs"]) is not int or not 1 <= check["timeoutMs"] <= 60000
+            or not text(check["text"]) or check["text"].count("{value}") != 1):
+        return False
+    result = target.get("result") if query else target
+    if (not isinstance(result, dict) or result.get("strategy") != "row"
+            or not valid_button_plan(step, result) or any(f.get("optional") for f in result["fields"])):
+        return False
+    columns = [f["column"] for f in result["fields"] if "expected" not in f]
+    if query:
+        return (set(target) == {"strategy", "scope", "field", "name", "result"}
+                and "from_step" not in step and text(target["scope"]) and text(target["name"])
+                and target["field"] in columns)
+    return bool(previous and previous["step_id"] == step.get("from_step")
+                and previous.get("target", {}).get("result") == target and check["column"] in columns)
+
+
+def identifies(value, identity):
+    parts = value.split(identity)
+    return len(parts) == 2 and not re.search(r"[A-Za-z0-9_-]", parts[0][-1:] + parts[1][:1])
+
+
+def valid_write_plan(step):
+    verify = step["verify"]
+    write, visible = verify["write"], verify.get("visible")
+    response, target = verify.get("response", {}), step.get("target")
+    if not isinstance(target, dict) or not valid_response(response):
+        return False
+    identity = response["object"]["value"]
+    level, alone = write.get("level"), write.get("allow_receipt_only")
+    count = step.get("max_actions", 1)
+    return (step["action"] == "click" and type(count) is int and count == 1 and "control" not in verify
+            and target.get("strategy") in ("row", "snapshot", "unique") and target.get("role") == "button"
+            and level in ("accepted", "rejected", "sent", "delivered", "feedback")
+            and not set(write) - {"level", "allow_receipt_only", "rejected_text"}
+            and type(alone) is bool and text(identity)
+            and response["business"]["key"] == "accepted" and response["business"]["value"] is (level != "rejected")
+            and (visible.get("require_change") is True if visible else alone and level in ("accepted", "rejected"))
+            and ("rejected_text" not in write or visible and text(write["rejected_text"])
+                 and identifies(write["rejected_text"], identity) and write["rejected_text"] != visible.get("text")))
+
+
+def write_evidence(spec, row):
+    """Reconcile the original facts against the approved write before sealing."""
+    status = row["status"]
+    count = row.get("dispatch_count")
+    result = row.get("readback")
+    if (type(count) is not int or count != int(status != "blocked")
+            or count and row.get("action_tool") != "click" or not count and result is not None
+            or not count and row.get("action_tool") and row.get("dispatch_outcome") != "not-dispatched"):
+        raise ValueError("E_CHROME_STEP_DISPATCH")
+    evidence = dict(action_count=count, dispatch_count=count)
+    if "dispatch_outcome" in row:
+        if row["dispatch_outcome"] != ("unconfirmed" if count else "not-dispatched"):
+            raise ValueError("E_CHROME_STEP_DISPATCH")
+        evidence["dispatch_outcome"] = row["dispatch_outcome"]
+    if not result:
+        if status not in ("blocked", "unknown"):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        return evidence
+    write, response = spec["write"], spec["response"]
+    level, identity = write["level"], response["object"]["value"]
+    receipt, page = result["interface_result"], result["page_result"]
+    if any(receipt.get(key) != response[key] for key in ("origin", "method", "pathname", "object")):
+        raise ValueError("E_CHROME_STEP_WRITE")
+    natural = "unknown"
+    if receipt["status"] in ("passed", "failed"):
+        positive = receipt.get("actual")
+        if (type(positive) is not bool or type(receipt.get("matches")) is not int or receipt["matches"] != 1
+                or receipt.get("response_object") != identity or receipt.get("field") != "accepted"
+                or positive and not 200 <= receipt.get("http_status", 0) < 300
+                or (receipt["status"] == "passed") != (positive is response["business"]["value"])):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        natural = "accepted" if positive else "rejected"
+    visible = spec.get("visible")
+    actual = page.get("actual")
+    current = scoped = False
+    if visible:
+        baseline = page.get("baseline", {})
+        if (page.get("selector") != visible["selector"] or baseline.get("state") not in ("visible", "absent", "hidden")
+                or baseline["state"] == "visible" and not isinstance(baseline.get("actual"), str)
+                or "before_text" in visible and baseline.get("actual") != visible["before_text"]):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        current = text(actual) and actual != baseline.get("actual")
+        scoped = (current and page.get("status") == "passed" and actual == visible["text"]
+                  and identifies(actual, identity) and level != "feedback")
+    elif page != {"status": "not-required"}:
+        raise ValueError("E_CHROME_STEP_WRITE")
+    observed = "unknown"
+    if current and actual == write.get("rejected_text"):
+        observed = "rejected"
+    elif scoped and level in ("accepted", "rejected"):
+        observed = level
+    if (natural != "unknown" and observed not in ("unknown", natural)
+            or natural == "rejected" and scoped and level in ("sent", "delivered")):
+        observed = "conflict"
+    elif observed == "unknown" and write["allow_receipt_only"]:
+        observed = natural
+    expected = dict(object_id=identity, level=level, acceptance=observed, sent="unknown", delivered="unknown",
+                    feedback=actual, feedback_status="recorded" if current else "unverified")
+    verdict = "unknown"
+    if scoped and level in ("sent", "delivered") and observed != "conflict":
+        expected[level], verdict = "verified", "passed"
+    elif observed in ("accepted", "rejected"):
+        if level == "feedback":
+            verdict = "passed" if current else "unknown"
+        elif level in ("accepted", "rejected") or observed == "rejected":
+            verdict = "passed" if level == observed else "failed"
+    if row.get("dispatch_outcome") == "unconfirmed":
+        verdict = "unknown"
+    if result.get("write_result") != expected or status != verdict:
+        raise ValueError("E_CHROME_STEP_WRITE")
+    evidence["write_result"] = expected
+    return evidence
+
+
 def validate_case(plan):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
@@ -89,16 +277,42 @@ def validate_case(plan):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
         verify = step.get("verify")
-        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response"} or
+        if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog", "write"} or
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
+        if linked_result(step):
+            if not isinstance(step.get("target"), dict) or not valid_link(step, steps[len(ids)-2] if len(ids)>1 else None):
+                raise ValueError("E_CHROME_PLAN_ACTIONS: " + step_id)
+        elif "query" in verify or "dialog" in verify or "from_step" in step or "allowed_actions" in step or isinstance(step.get("target"), dict) and compound_step(step):
+            if not isinstance(step.get("target"), dict) or not valid_compound(step, steps[len(ids)-2] if len(ids)>1 else None):
+                raise ValueError("E_CHROME_PLAN_ACTIONS: " + step_id)
+            continue
         control, visible = verify.get("control", {}), verify.get("visible", {})
-        if ("control" in verify and not (
+        if step["action"] == "select":
+            target = step.get("target")
+            count = step.get("max_actions", 1)
+            if (not isinstance(target, dict) or set(target) != {"heading"} or not text(target["heading"])
+                    or not text(step.get("value")) or set(verify) != {"control"}
+                    or not isinstance(control.get("value"), str) or set(control) - {"label", "value"}
+                    or "label" in control and not text(control["label"])
+                    or step.get("risk_level") not in {"r0-read-only", "r1-read-only-authenticated", "r2-ui-write-test"}
+                    or type(count) is not int or count != 1 or type(step.get("capture_viewport", False)) is not bool):
+                raise ValueError("E_CHROME_PLAN_SELECTION: " + step_id)
+            continue
+        if "write" in verify and not valid_write_plan(step):
+            raise ValueError("E_CHROME_PLAN_WRITE: " + step_id)
+        if ("frame" in verify and (not valid_frame(verify["frame"]) or
+                                   not isinstance(step.get("target"), dict) or
+                                   step["target"].get("strategy") != "snapshot") or
+                type(visible.get("require_change", False)) is not bool or
+                any(type(part.get("timeoutMs", 3000)) is not int or not 1 <= part.get("timeoutMs", 3000) <= 60000
+                    for part in (control, visible)) or
+                "control" in verify and not (
                 text(control.get("selector")) and all(isinstance(control[k], str) for k in ("label", "value") if k in control)) or
                 "visible" in verify and not (
                     text(visible.get("selector")) and text(visible.get("text")) and
                     ("before_text" not in visible or isinstance(visible["before_text"], str))) or
-                not (visible or any(key in control for key in ("label", "value"))) or
+                not ("write" in verify or visible or any(key in control for key in ("label", "value"))) or
                 "response" in verify and not valid_response(verify["response"])):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
         if step["action"] == "fill" and (not isinstance(step.get("value"), str)
@@ -110,9 +324,13 @@ def validate_case(plan):
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
             strategy = target.get("strategy")
             snapshot = strategy == "snapshot" and all(text(target.get(key)) for key in ("selector", "role", "name"))
-            viewport = (strategy == "viewport" and step["action"] == "click" and step.get("capture_viewport") is True
-                        and text(visible.get("before_text")) and visible["before_text"] != visible.get("text"))
-            if not (snapshot or viewport) or snapshot and step["action"] == "fill" and target["selector"] != control["selector"]:
+            visual = (strategy in ("viewport", "icon") and step["action"] == "click"
+                      and set(target) == {"strategy", "scope", "name"}
+                      and text(target["scope"]) and text(target["name"])
+                      and type(step.get("max_actions", 1)) is int and step.get("max_actions", 1) == 1
+                      and type(step.get("allow_click_at", False)) is bool
+                      and text(visible.get("before_text")) and visible["before_text"] != visible.get("text"))
+            if not (snapshot or visual or valid_button_plan(step, target)) or snapshot and step["action"] == "fill" and target["selector"] != control["selector"]:
                 raise ValueError("E_CHROME_PLAN_TARGET_SCOPE: " + step_id)
     if plan.get("stopped_before") is not None and plan["stopped_before"] not in ids:
         raise ValueError("E_CHROME_PLAN_STOP")
@@ -192,15 +410,32 @@ def matches_passed_expectations(spec, readback, *, require_origin):
         if (result.get("status") != "passed" or result.get("actual") != visible["text"] or
                 result.get("selector") != visible["selector"]):
             return False
+        if visible.get("require_change"):
+            baseline = result.get("baseline")
+            if not isinstance(baseline, dict) or baseline.get("state") not in {"visible", "absent", "hidden"}:
+                return False
+            if baseline["state"] == "visible" and (
+                    not isinstance(baseline.get("actual"), str) or baseline["actual"].strip() == visible["text"]):
+                return False
+            if "before_text" in visible and baseline.get("actual") != visible["before_text"]:
+                return False
     response = spec.get("response")
     if response:
         result = readback.get("interface_result", {})
-        if (result.get("status") != "passed" or result.get("field") != response["business"]["key"] or
+        if (result.get("matches", 1) != 1 or result.get("status") != "passed" or result.get("field") != response["business"]["key"] or
                 result.get("actual") != response["business"]["value"] or
                 any(result.get(key) != response[key] for key in ("method", "pathname", "object")) or
                 (require_origin or "origin" in result) and result.get("origin") != response.get("origin")):
             return False
     return True
+
+
+def png_dimensions(source):
+    with source.open("rb") as stream:
+        header = stream.read(24)
+    if len(header) != 24 or not header.startswith(b"\x89PNG\r\n\x1a\n") or header[12:16] != b"IHDR":
+        raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
 
 
 def coordinate_image(output, case, step_id, locator):
@@ -211,17 +446,233 @@ def coordinate_image(output, case, step_id, locator):
     if not text(image) or not text(receipt):
         raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
     _, source = image_source(output, image)
-    with source.open("rb") as stream:
-        header = stream.read(24)
-    if not header.startswith(b"\x89PNG\r\n\x1a\n") or header[12:16] != b"IHDR":
-        raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
-    width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+    width, height = png_dimensions(source)
     ratio = locator["device_pixel_ratio"]
     if (ratio <= 0 or locator["image_x"] >= width or locator["image_y"] >= height
             or not math.isclose(locator["x"] * ratio, locator["image_x"], abs_tol=1e-6)
             or not math.isclose(locator["y"] * ratio, locator["image_y"], abs_tol=1e-6)):
         raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
     return image_evidence(output, case, step_id, dict(image=image, image_receipt_ref=receipt), point="before", role="normal")
+
+
+def valid_selection_readback(step, locator, readback):
+    control = readback.get("control", {})
+    check = readback.get("control_result", {})
+    actual = check.get("actual", {})
+    value = actual.get("value")
+    selected = control.get("state", {}).get("selected")
+    if (not isinstance(value, str) or not isinstance(selected, list) or control.get("role") != "combobox"
+            or control.get("selector") != locator["selector"] or actual.get("selector") != locator["selector"]):
+        return False
+    spec = step["verify"]["control"]
+    expected = dict(selected=[step["value"]], value=spec["value"])
+    observed = dict(selected=selected, value=value)
+    selection = dict(status="passed" if expected == observed else "failed", expected=expected, actual=observed)
+    label = control.get("label")
+    attribute = dict(actual=label, required="label" in spec, status="observed" if label else "missing")
+    if attribute["required"]:
+        attribute.update(expected=spec["label"], status="passed" if label == spec["label"] else "failed")
+    status = "passed" if selection["status"] == "passed" and attribute["status"] != "failed" else "failed"
+    return (check.get("status") == readback["status"] == status and actual.get("label") == label
+            and readback.get("selection_result") == selection and readback.get("label_result") == attribute)
+
+
+def valid_button_locator(target, locator, evidence):
+    attempts = evidence.get("attempts")
+    if (evidence.get("target") != target or not isinstance(attempts, list) or not attempts or
+            not isinstance(attempts[-1], dict) or not text(locator.get("snapshot_receipt_ref"))):
+        return False
+    last = attempts[-1]
+    selected = last.get("selected")
+    candidates = last.get("candidates", [])
+    if (not isinstance(selected, dict) or selected.get("uid") != locator.get("uid")
+            or selected.get("name") != target["name"] or selected.get("hit") is not True
+            or last.get("snapshot_receipt_ref") != locator["snapshot_receipt_ref"]
+            or last.get("reason") or not text(last.get("basis")) or not isinstance(candidates, list)
+            or selected.get("index") not in range(len(candidates))
+            or candidates[selected["index"]].get("hit") is not True):
+        return False
+    if target["strategy"] == "unique":
+        return len(candidates) == 1
+    identity, rows = last.get("source"), last.get("rows")
+    candidate = candidates[selected["index"]]
+    if (not isinstance(identity, list) or len(identity) != len(target["fields"])
+            or identity != locator.get("identity") or identity != attempts[0].get("source")
+            or last.get("scope") != target["scope"] or not isinstance(rows, list)
+            or not text(candidate.get("association")) or candidate.get("owner") not in range(len(rows))):
+        return False
+    columns = []
+    for i, field in enumerate(target["fields"]):
+        if field.get("optional") and all(row[i] in ("", "—", "–", "-") for row in rows):
+            continue
+        if not text(identity[i]) or identity[i] != field.get("expected", identity[i]):
+            return False
+        columns.append(i)
+    matching = [index for index, row in enumerate(rows) if all(row[i] == identity[i] for i in columns)]
+    return (matching == [candidate["owner"]] and rows[candidate["owner"]] == locator.get("actual")
+            and sum(c.get("owner") == candidate["owner"] for c in candidates) == 1)
+
+
+def validate_actions(step, row, binding):
+    target = step["target"]
+    query = target["strategy"] == "query"
+    result = target["result"] if query else target
+    children = row.get("subactions")
+    passed = row["status"] == "passed"
+    source = row.get("source")
+    operations = step["allowed_actions"]
+    error = "E_CHROME_STEP_ACTIONS: " + step["step_id"]
+
+    def require(ok):
+        if not ok:
+            raise ValueError(error)
+
+    require(isinstance(children, list) and len(children) <= len(operations))
+    require(not passed or query and len(children) == len(operations))
+    values = []
+    if source is not None:
+        require(isinstance(source, dict) and source.get("region") == result["source"]
+                and source.get("fields") == result["fields"] and binding and source.get("binding") == binding
+                and source.get("verification_actor") == "playwright")
+        values = source.get("values")
+    if children:
+        require(isinstance(values, list) and len(values) == len(result["fields"]) and
+                all(text(v) and v not in ("—", "–", "-") and v == f.get("expected", v)
+                    for v, f in zip(values, result["fields"])))
+    check = step["verify"]["query" if query else "dialog"]
+    column = target["field"] if query else check["column"]
+    names = [column, column, target["name"], result["scope"]] if query else [target["name"], column]
+    value = values[[field["column"] for field in result["fields"]].index(column)] if children else None
+    expected = check["text"].replace("{value}", value) if value else None
+    clicks = 0
+    for i, child in enumerate(children):
+        op = operations[i]
+        action = op in ("fill", "click")
+        require(isinstance(child, dict) and child.get("parent_step_id") == step["step_id"]
+                and child.get("operation") == op and child.get("sequence") == i+1
+                and child.get("target") == names[i] and child.get("scope") == target["scope"]
+                and child.get("actor") == ("chrome-devtools-mcp" if action else "playwright")
+                and child.get("tool") == (op if action else "readback")
+                and type(child.get("dispatched")) is bool)
+        reading = child.get("readback")
+        if reading is not None:
+            require(isinstance(reading, dict) and reading.get("binding") == binding and
+                    reading.get("verification_actor") == "playwright" and text(reading.get("actual_result")))
+        if action:
+            locator = child.get("locator")
+            require(isinstance(locator, dict) and locator.get("pageId") == binding["pageId"]
+                    and locator.get("strategy") == target["strategy"] and text(locator.get("uid"))
+                    and text(locator.get("snapshot_receipt_ref")) and text(locator.get("snapshot_excerpt"))
+                    and text(locator.get("basis")))
+            if child["dispatched"] or child.get("action_receipt_ref"):
+                require(re.fullmatch("[0-9a-f]{64}", str(child.get("claim"))))
+            if i+1 < len(children) or passed:
+                require(child["dispatched"] and text(child.get("action_receipt_ref")) and reading)
+            if op == "fill":
+                require(child.get("value") == value)
+            elif "claim" in child:
+                clicks += 1
+                require(row.get("action_tool") == "click" and row.get("locator") == locator and
+                        child.get("action_receipt_ref") == row.get("action_receipt_ref"))
+                if not query:
+                    require(locator.get("identity") == values)
+                else:
+                    before = child.get("before", {})
+                    require(before.get("value") == value and before.get("condition") != expected)
+        else:
+            require(not child["dispatched"] and not set(child).intersection({"action_receipt_ref", "claim", "locator"})
+                    and reading == children[i-1].get("readback"))
+            if reading is not None:
+                if op == "check" and (passed or len(children) > 2):
+                    require(reading.get("status") == "passed" and isinstance(reading.get("actual"), dict)
+                            and reading["actual"].get("value") == value)
+                if op in ("inspect", "wait"):
+                    require(reading == row.get("readback") and reading.get("status") == row["status"])
+    require(clicks == int(row.get("action_tool") == "click"))
+    if passed:
+        actual = (row.get("readback") or {}).get("actual")
+        require(isinstance(actual, dict) and actual.get("condition") == expected
+                and actual.get("value") == value and isinstance(actual.get("rows"), list)
+                and actual["rows"].count(values) == 1)
+    confirmation = row.get("confirmation")
+    if not query and (confirmation is not None or row.get("readback")):
+        require(len(children) == 2 and clicks == 1 and row.get("readback") and isinstance(confirmation, dict))
+        actual = row["readback"].get("actual")
+        require(confirmation == dict(actual=actual, expected=expected, identity_verified=actual == expected,
+                                     authorized=False, confirm_count=0)
+                and row["status"] == ("blocked" if actual == expected else "unknown"))
+    else:
+        require(confirmation is None)
+    return dict(source=source, subactions=children, action_count=clicks,
+                allowed_actions=operations, risk_level=step["risk_level"], max_actions=step["max_actions"],
+                **({"confirmation": confirmation} if confirmation is not None else {}),
+                **({"from_step": step["from_step"]} if not query else {}))
+
+
+def verify_visual_dispatch(step, actor, evidence, locator, step_id):
+    target, host = step["target"], evidence.get("host", {})
+    viewport, before = evidence.get("viewport", {}), evidence.get("before", {})
+    view = evidence.get("view", {})
+    expected = dict(scope=target["scope"], name=target["name"], count=1)
+    tools = host.get("tools")
+    required = {actor, "take_screenshot"}
+    if actor == "click":
+        required.add("take_snapshot")
+    scale = viewport.get("dpr")
+    if (not text(host.get("source")) or not text(host.get("version")) or not isinstance(tools, list)
+            or any(tool not in tools for tool in required)
+            or evidence.get("confirmed") != expected or view.get("scope") != target["scope"]
+            or view.get("count") != 1 or view.get("hit") is not True
+            or viewport.get("scale") != 1 or viewport.get("offsetLeft", 0) or viewport.get("offsetTop", 0)
+            or type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    for axis in ("width", "height"):
+        dimensions = [before.get(axis), viewport.get(axis)]
+        if (any(type(n) not in (int, float) or not math.isfinite(n) or n <= 0 for n in dimensions)
+                or abs(before[axis] - viewport[axis] * scale) > 1):
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+    if actor == "click_at" and (step.get("allow_click_at") is not True or locator["device_pixel_ratio"] != scale
+                                or locator["x"] >= viewport["width"] or locator["y"] >= viewport["height"]):
+        raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+
+
+def selection_checks(plan_step, row):
+    target, step_id = plan_step["target"], plan_step["step_id"]
+    actor, locator, readback = row.get("action_tool"), row.get("locator"), row.get("readback")
+    status = row["status"]
+    verification = {}
+    verification.update(risk_level=plan_step["risk_level"], action_count=int(actor is not None))
+    if row.get("selection_evidence") is not None:
+        if actor or status != "blocked" or row["selection_evidence"].get("heading") != target["heading"]:
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        verification["selection_evidence"] = row["selection_evidence"]
+    if readback is not None:
+        if not actor or not valid_selection_readback(plan_step, locator, readback):
+            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+        verification.update(selection_result=readback["selection_result"], label_result=readback["label_result"])
+    return verification
+
+
+def readback_checks(plan_step, row, binding, *, require_origin):
+    step_id, action = plan_step["step_id"], plan_step["action"]
+    readback, locator, status = row["readback"], row.get("locator"), row["status"]
+    verification = {}
+    required_frame = plan_step["verify"].get("frame")
+    frame = readback.get("frame")
+    if required_frame is not None or frame is not None:
+        if (not required_frame or not isinstance(frame, dict) or "timeOrigin" not in frame or
+                not valid_frame(frame) or not locator or locator.get("frame") != frame or
+                any(frame.get(key) != value for key, value in required_frame.items())):
+            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+    if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
+            readback.get("status") != status or not text(readback.get("actual_result")) or
+            action != "select" and "write" not in plan_step["verify"] and status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
+                                                                  require_origin=require_origin)):
+        raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
+    verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
+                         "control_result", "page_result", "interface_result", "frame", "document",
+                         "timing") if key in readback})
+    return verification
 
 
 def recorded_step(plan_step, row, binding, output, case, *, require_origin):
@@ -247,6 +698,22 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
                 raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
         elif not text(locator.get("uid")) or not text(locator.get("snapshot_excerpt")):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif strategy == "query":
+            if not text(locator.get("snapshot_receipt_ref")):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif strategy == "icon":
+            if not text(locator.get("snapshot_receipt_ref")) or not text(locator.get("basis")):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif strategy in ("row", "unique"):
+            if not valid_button_locator(target, locator, row.get("target_evidence", {})):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif action == "select":
+            if (locator.get("heading") != target["heading"] or locator.get("heading_count") != 1
+                    or locator.get("candidates") != [locator["uid"]] or not text(locator.get("selector"))
+                    or locator.get("controls") != [dict(selector=locator["selector"], enabled=True, options=1)]
+                    or locator.get("option") != plan_step["value"] or not text(locator.get("option_uid"))
+                    or not text(locator.get("snapshot_receipt_ref"))):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
         elif target and (locator.get("selector") != target["selector"] or not text(locator.get("snapshot_receipt_ref"))):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
     if target and row.get("image") and (plan_step.get("capture_viewport") is not True or not text(row.get("image_receipt_ref"))):
@@ -258,23 +725,84 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     if target and status == "passed" and not text(row.get("action_receipt_ref")):
         raise ValueError("E_CHROME_ACTION_RECEIPT: " + step_id)
     verification = {}
-    if strategy == "viewport" and actor:
+    if strategy in ("row", "unique"):
+        evidence = row.get("target_evidence")
+        if evidence is not None:
+            if not isinstance(evidence, dict) or evidence.get("target") != target:
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+            verification["target_evidence"] = evidence
+        verification["action_count"] = int(actor is not None)
+    if "write" in plan_step["verify"]:
+        if (strategy == "row" and row.get("dispatch_count")
+                and plan_step["verify"]["response"]["object"]["value"] not in locator["identity"]):
+            raise ValueError("E_CHROME_STEP_WRITE")
+        verification.update(write_evidence(plan_step["verify"], row))
+    if strategy in ("icon", "viewport") and "scope" in target:
+        evidence = row.get("visual_evidence")
+        if not isinstance(evidence, dict) or evidence.get("target") != target:
+            raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        verification.update(visual_evidence=evidence, action_count=int(actor is not None))
+        if "before_readback" in row:
+            verification["before_readback"] = row["before_readback"]
+        original = evidence.get("before")
+        if original:
+            if (not isinstance(original, dict) or plan_step.get("capture_viewport") is not True or not text(original.get("receipt"))
+                    or not text(original.get("image"))):
+                raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+            if not images:
+                images.extend(image_evidence(output, case, step_id,
+                                             dict(image=original["image"], image_receipt_ref=original["receipt"]),
+                                             point="before", role="normal"))
+            if (png_dimensions(Path(images[0]["path"])) != (original.get("width"), original.get("height")) or
+                    images[0]["source_ref"] != original["receipt"] or
+                    Path(images[0]["path"]) != image_source(output, original["image"])[1] or
+                    row.get("image") and image_source(output, row["image"])[1] == Path(images[0]["path"])):
+                raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+        if actor:
+            verify_visual_dispatch(plan_step, actor, evidence, locator, step_id)
+    if strategy in ("viewport", "icon") and actor:
         visible = plan_step["verify"]["visible"]
         before = dict(selector=visible["selector"], actual=visible["before_text"], verification_actor="playwright")
         if row.get("before_readback") != before:
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification["before_readback"] = before
+    if action == "select":
+        verification.update(selection_checks(plan_step, row))
     if readback is not None:
-        if (not binding or readback.get("binding") != binding or readback.get("verification_actor") != "playwright" or
-                readback.get("status") != status or not text(readback.get("actual_result")) or
-                status == "passed" and not matches_passed_expectations(plan_step["verify"], readback,
-                                                                      require_origin=require_origin)):
-            raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
-        verification.update({key: readback[key] for key in ("verification_actor", "actual_result", "control",
-                             "control_result", "page_result", "interface_result") if key in readback})
+        verification.update(readback_checks(plan_step, row, binding, require_origin=require_origin))
+    if linked_result(plan_step):
+        verification.update(from_step=plan_step["from_step"], source=row.get("source"))
+        if action == "read":
+            verification.update(prior_write=row.get("prior_write"), prior_receipt_ref=row.get("prior_receipt_ref"),
+                                dispatch_count=0)
+        else:
+            if actor and (not re.fullmatch("[0-9a-f]{64}", str(row.get("claim")))
+                          or row["source"]["values"] != locator["identity"]
+                          or not any(value == plan_step["verify"]["response"]["object"]["value"]
+                                     and "expected" not in field
+                                     for field, value in zip(target["fields"], locator["identity"]))):
+                raise ValueError("E_CHROME_STEP_DISPATCH")
+            verification.update(claim=row.get("claim"), allowed_actions=plan_step["allowed_actions"],
+                                max_actions=plan_step["max_actions"])
+            before = row.get("pre_submit")
+            if before:
+                if before.get("image") and (not plan_step.get("capture_viewport")
+                        or not text(before.get("image_receipt_ref")) or before["image"] == row.get("image")):
+                    raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+                images.extend(image_evidence(output, case, step_id, before, point="pre_submit", role="key"))
+                images[-1]["caption"] = "提交前 · " + plan_step["intent"]
+            elif actor:
+                raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
+    elif compound_step(plan_step):
+        verification.update(validate_actions(plan_step, row, binding))
     failure = status != "passed"
-    images.extend(image_evidence(output, case, step_id, row, point="failure" if failure else "after",
-                                 role="key" if failure else "normal"))
+    point = "failure" if failure else "after"
+    if not failure and linked_result(plan_step):
+        point = "receipt" if action == "click" else "after"
+    images.extend(image_evidence(output, case, step_id, row, point=point,
+                                 role="key" if failure or point == "receipt" else "normal"))
+    if point == "receipt":
+        images[-1]["caption"] = "写入回读 · " + plan_step["intent"]
     observation_method = "take_screenshot" if strategy == "viewport" else "take_snapshot"
     return dict(step_id=step_id, action=plan_step["intent"], expected_result=plan_step["expected_result"],
                 phase="control", status=status, reason=row.get("reason"), action_actor="chrome-devtools-mcp" if actor else None,
@@ -298,6 +826,16 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
     before = planned[len(rows)]["step_id"] if len(rows) < len(planned) else None
     if plan.get("stopped_before") in {step["step_id"] for step in rows}:
         raise ValueError("E_CHROME_PLAN_STOP")
+    for idx, (approved, row) in enumerate(zip(planned, rows)):
+        if linked_result(approved) and approved["action"] == "read":
+            prior = rows[idx-1]
+            if (not idx or row.get("prior_receipt_ref") != prior.get("action_receipt_ref")
+                    or row.get("prior_write") != (prior.get("readback") or {}).get("write_result")
+                    or row.get("dispatch_count", 0) != 0):
+                raise ValueError("E_CHROME_STEP_WRITE")
+        if (approved.get("from_step") and row.get("action_tool") and
+                (not idx or row.get("source") != rows[idx-1].get("source"))):
+            raise ValueError("E_CHROME_STEP_ACTIONS: " + approved["step_id"])
     last = rows[-1] if rows else {}
     complete = before is None and last.get("status") == "passed"
     reason = receipt.get("reason") or last.get("reason")
@@ -309,7 +847,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin):
                                 or type(binding.get("timeOrigin")) not in (int, float)
                                 or not math.isfinite(binding["timeOrigin"]) or binding["timeOrigin"] <= 0):
         raise ValueError("E_CHROME_RECEIPT_PAGE")
-    return dict(**identity, status="observed" if complete else "blocked", **({"reason": reason} if reason else {}),
+    return dict(**identity, **{key: plan[key] for key in ("start_module", "topic") if key in plan},
+                status="observed" if complete else "blocked", **({"reason": reason} if reason else {}),
                 stopped_before=before, browser_binding=binding,
                 planned_steps=[dict(step_id=step["step_id"], action=step["intent"],
                                     expected_result=step["expected_result"]) for step in planned],
@@ -374,6 +913,9 @@ def existing_delivery(output):
                  evidence_index="evidence-index.json", stage_record="stage.json",
                  observations="observations.json", step_evidence="step-evidence.json")
     paths = {key: output / name for key, name in names.items()}
+    from ui_test_core.stage_origin import report_path
+    if paths["stage_record"].is_file():
+        paths["report_html"] = report_path(output, STAGE, json.loads(paths["observations"].read_bytes())["run_id"])
     if all(path.is_file() for path in paths.values()):
         return dict(report_url=paths["report_html"].as_uri(), **{key: str(path) for key, path in paths.items()})
     return None

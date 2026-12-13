@@ -38,6 +38,30 @@ def network_summary(fact, owner, session):
             "evidence_ref": safe_identity(fact.get("evidence_ref"))}
 
 
+def chrome_write_summary(case, step, pointer):
+    """Use only a same-document, uniquely matched passive response from this write."""
+    binding, document = case.get("browser_binding") or {}, step.get("document") or {}
+    receipt, write = step.get("interface_result") or {}, step.get("write_result") or {}
+    timing = step.get("timing") or {}
+    request, response = timing.get("request_ms"), timing.get("response_ms")
+    identity = {key: binding.get(key) for key in ("url", "timeOrigin")}
+    status, obj = receipt.get("http_status"), write.get("object_id")
+    if (not binding.get("targetId") or not identity["url"] or not identity["timeOrigin"]
+            or document.get("before") != identity or document.get("after") != identity
+            or type(binding.get("pageId")) is not int or (step.get("locator") or {}).get("pageId") != binding["pageId"]
+            or step.get("action_actor") != "chrome-devtools-mcp" or step.get("verification_actor") != "playwright"
+            or step.get("action_tool") != "click" or type(step.get("dispatch_count")) is not int
+            or step["dispatch_count"] != 1 or type(request) not in (int, float)
+            or type(response) not in (int, float) or not 0 <= request <= response
+            or type(receipt.get("matches")) is not int or receipt["matches"] != 1
+            or receipt.get("status") not in {"passed", "failed"} or receipt.get("field") != "accepted"
+            or type(receipt.get("actual")) is not bool or type(status) is not int or not 100 <= status <= 599
+            or not obj or receipt.get("response_object") != obj or (receipt.get("object") or {}).get("value") != obj):
+        return None
+    return {"source": "page-response", "status": status,
+            "evidence_ref": safe_identity(pointer.lstrip("/") + "/interface_result")}
+
+
 def pictures(step, owner, root, formal_refs=None):
     if formal_refs is not None:
         # Apply the same sealed-step bindings as the formal report before opening any image.
@@ -138,6 +162,9 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
             if images and step.get("status") in {"not_executed", "not-executed"}:
                 raise ValueError("E_UNEXECUTED_IMAGE")
             network = network_summary(step.get("network_evidence"), owner, case.get("session_id", doc.get("session_id")))
+            if (doc.get("stage") == "explore-chrome" and formal_refs is None
+                    and "network_evidence" not in step and step.get("write_result")):
+                network = chrome_write_summary(case, step, f"{prefix}/{i}")
             reason = step.get("reason")
             # Existing checkpoint observations can carry a separately evidenced diagnosis.
             attribution = step.get("failure_attribution")

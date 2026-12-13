@@ -35,7 +35,16 @@ def _mime(data: bytes) -> str | None:
     return None
 
 
-def resolve_image_source(evidence: dict[str, Any]) -> tuple[str | None, str | None]:
+def local_image_path(value):
+    """Reject URLs and network shares before any filesystem lookup."""
+    path = str(value).replace("\\", "/")
+    if (not value or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", path)
+            or path.startswith("//") and not re.match(r"^//\?/[a-zA-Z]:/", path)):
+        raise ValueError("E_STAGE_IMAGE_REF")
+    return Path(value)
+
+
+def read_bitmap(evidence: dict[str, Any]) -> tuple[bytes | None, str]:
     data_uri = evidence.get("data_uri")
     try:
         if data_uri:
@@ -45,9 +54,9 @@ def resolve_image_source(evidence: dict[str, Any]) -> tuple[str | None, str | No
             data = base64.b64decode(match.group(1), validate=True)
         else:
             value = evidence.get("path")
-            if not value or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", str(value)):
+            if not value:
                 return None, "local-image-not-provided"
-            data = local_io_path(Path(value)).read_bytes()
+            data = local_io_path(local_image_path(value)).read_bytes()
     except (OSError, ValueError):
         return None, "image-unavailable"
     expected = evidence.get("sha256")
@@ -56,6 +65,14 @@ def resolve_image_source(evidence: dict[str, Any]) -> tuple[str | None, str | No
     mime = _mime(data)
     if mime is None:
         return None, "unsupported-image-format"
+    return data, mime
+
+
+def resolve_image_source(evidence: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Compatibility path for the standalone diagnostic viewer."""
+    data, mime = read_bitmap(evidence)
+    if data is None:
+        return None, mime
     return "data:" + mime + ";base64," + base64.b64encode(data).decode("ascii"), None
 
 
@@ -76,7 +93,7 @@ def render_image_evidence(evidence: dict[str, Any], title: str = "UI截图", *, 
         f'<div class="ui-image-evidence"><button type="button" class="ui-image-trigger" '
         f'aria-label="放大截图：{label}" title="放大截图" data-image-title="{label}" '
         f'data-image-path="{escape(evidence.get("path", ""))}" data-image-metadata="{metadata_attr}">'
-        f'<span>截图缩略图（点击放大）</span><img class="ui-image-thumb" src="{source}" alt="{label}" /></button>'
+        f'<span>截图缩略图（点击放大）</span><img class="ui-image-thumb" src="{escape(source)}" alt="{label}" /></button>'
         f'{meta_panel}</div>'
     )
 
