@@ -35,6 +35,8 @@ For new R2 dispatches, bind a UTF-8 JSON budget with the following exact structu
 Each reservation remains spent even if the worker stops before recording a result. Unversioned budgets remain readable for a previously completed workflow with the same approved request. A new dispatch needs a reviewed v1 file and its digest.
 ## Chrome exploration handoff
 
+For an interactive choice, bind the approved region, role, name prefix and verification in the Chrome plan. Use the selected child’s current snapshot procedure with `chooseTarget` on `runChromeCase` or `runChromeBatch`. The callback selects only the current UID and records the business basis. Verify the independent readback, both channels and the original step in the registered delivery before advancing. Preserve all original rows and stage-local observation digests. Do not convert a manual summary to a new automatic run.
+
 Use `route PACKET.json --executor chrome` when selecting a child without dispatching a workflow. The business route remains `explore` and the child is `explore-chrome`. Use the confirmed choice only for the current run.
 
 For a complete P1 draft, resolve the Chrome child with the route command and use its P1 comparison before any workflow run reservation. When it selects gaps, run only the Chrome plan it returns and finish the handoff from the published observations. An independent child returns after delivery. Continue a main workflow with the P1 review entry below.

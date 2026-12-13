@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-503 · 交互式 Chrome 步骤沿用标准执行和来源核对](entries/2026/2026-12/CR-20261213-503-web-consistency.md)
+
 - [CR-20261213-511 · 首次交付绑定原尝试版本](entries/2026/2026-12/CR-20261213-511-first-delivery.md)
 - [CR-20261213-501 · 按原用例核实双通道监测与缺口](entries/2026/2026-12/CR-20261213-501-monitoring.md)
 - [CR-20261213-512 · 正式执行按步骤保留整页和现场时点](entries/2026/2026-12/CR-20261213-512-web-consistency.md)

@@ -21,6 +21,8 @@ The [daily image resolver](scripts/daily_images.py) reuses durable originals in 
 
 ## Validation
 
+When reading Chrome coverage, keep the original execution and projection digests with the batch. The [observation reader](scripts/observations.py) separates an unverified import from a standard observation. For an interactive step inspect both the choice and the fresh dispatched target alongside the same-page result. An edited summary or copied source label cannot establish coverage.
+
 Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. On Chrome, check page feedback and technical coverage separately for each attempted step. Compare zero events, gaps and known events against the original requirement. Exclude references and unexecuted steps. Preserve the stated origin of manual and conflicting materials. A later screenshot does not prove an earlier transient message. A pending review or failed expectation prevents a final pass. Return those three artifacts and finish.
 
 ## Safety and escalation

@@ -44,13 +44,16 @@ def monitored():
     return plan, receipt
 
 
-def deliver(root, plan, receipt):
+def deliver(root, plan, receipt, *, run_sample=False):
     from ui_test_core.suite import selected_suite
     suite = selected_suite(Path(__file__).resolve().parents[2] / "ui-test")
     source = root / "plan.json"
     source.write_bytes(json.dumps(plan, ensure_ascii=False).encode())
     receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-    chrome["prepare"](suite, root, source, receipt["plan_sha256"])
+    ready = chrome["prepare"](suite, root, source, receipt["plan_sha256"])
+    if run_sample:
+        from test_coverage import observed_read_sample
+        observed_read_sample(ready["output"], receipt)
     proof = root / "receipt.json"
     proof.write_bytes(json.dumps(receipt, ensure_ascii=False).encode())
     return chrome["seal"](suite, root, proof)
@@ -71,7 +74,7 @@ def mixed():
 
 
 def test_initial_report_distinguishes_zero_events_partial_missing_and_pure_reads(tmp_path):
-    delivery = deliver(tmp_path, *mixed())
+    delivery = deliver(tmp_path, *mixed(), run_sample=True)
     case, = json.loads(Path(delivery["observations"]).read_bytes())["cases"]
     assert not case["final_passed"]
     report = Path(delivery["report_html"]).read_text(encoding="utf8")

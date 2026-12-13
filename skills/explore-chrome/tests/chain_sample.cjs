@@ -18,11 +18,11 @@ function step(name,i){
       response:{origin:binding.url.slice(0,-1),method:'POST',pathname:'/write/'+i,timeoutMs:500,
         object:{source:'json',key:'id',value:id},business:{key:'accepted',value:true}}}};
 }
-async function sample(mode='valid'){
+async function sample(mode='valid',reserved){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'chain-'));
-  const output=path.join(root,'run');
+  const output=reserved??path.join(root,'run');
   try {
-    await fs.mkdir(output);
+    if (!reserved) await fs.mkdir(output);
     const steps=names.map(step);
     if(mode.startsWith('single-')){
       steps.length=1;
@@ -53,11 +53,11 @@ async function sample(mode='valid'){
       plan.cases=[prior,later];
       delete plan.steps;
     }
-    const raw=JSON.stringify(plan);
+    const raw=reserved?await fs.readFile(path.join(output,'chrome-plan.json')):JSON.stringify(plan);
     const plan_sha256=createHash('sha256').update(raw).digest('hex');
     const approval=path.join(output,'.chrome-plan-approval.json');
-    await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
-    await fs.writeFile(approval,JSON.stringify({run_id:'run',approval_ref:'current',plan_sha256}));
+    if (!reserved) await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
+    if (!reserved) await fs.writeFile(approval,JSON.stringify({run_id:'run',approval_ref:'current',plan_sha256}));
     const clicks=[];
     let index=0;
     const values={'#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
@@ -154,4 +154,4 @@ async function sample(mode='valid'){
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 module.exports={sample};
-if(require.main===module)sample(process.argv[2]).then(x=>console.log(JSON.stringify(x)));
+if(require.main===module)sample(process.argv[2],process.argv[3]).then(x=>console.log(JSON.stringify(x)));

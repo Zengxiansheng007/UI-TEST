@@ -184,6 +184,13 @@ def chrome_facts(step, review=None):
         yield "行内操作", target["name"]
     if locator.get("basis"):
         yield "定位依据", locator["basis"]
+    choice = locator.get("choice")
+    if choice and (step.get("monitoring") or {}).get("source") == "standard":
+        yield "交互选择", (f'{choice["actor"]} · {choice["name"]} · {choice["basis"]} · '
+                         f'UID {choice["uid"]} · {choice["snapshot_receipt_ref"]}')
+    if step.get("before_readback") and choice:
+        before = step["before_readback"]
+        yield "操作前回读", f'{before["verification_actor"]} · {before["actual"]}'
     if locator.get("uid"):
         yield "实际目标", f'页面 {locator["pageId"]} · UID {locator["uid"]} · {locator.get("snapshot_receipt_ref", "")}'
     for i, attempt in enumerate((step.get("target_evidence") or {}).get("attempts", []), 1):
