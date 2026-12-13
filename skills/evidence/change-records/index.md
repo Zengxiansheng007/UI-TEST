@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-514 · 保留封存的截图故障和未进入的关联用例](entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
 - [CR-20261213-416 · 按归档对象核对原图](entries/2026/2026-12/CR-20261213-416-archive-review.md)
 
 - [CR-20261212-113 · Chrome response evidence](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)

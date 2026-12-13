@@ -8,10 +8,26 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-514 | downstream-and-handoff | changed | 保留封存的截图故障和未进入的关联用例 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-416 | downstream-and-handoff | changed | 按归档对象核对原图 | applied |
 | 2026-12-12 | CR-20261212-102 | 混批步骤证据与缺口 | fixed | 核查已绑定的步骤材料，缺少核对证据时指出原件内的具体缺口。 | applied |
 
 ## Detailed Records
+
+### CR-20261213-514 - 保留封存的截图故障和未进入的关联用例
+
+- Section changed: downstream-and-handoff
+- Before: 真实采集在点击前停住时，缺少成功截图和业务动作，证据索引拒绝登记该停点。上例受阻时未执行的关联用例带有关系标识，也不能被原有索引识别。
+- After: 采信有对应原始请求和缺图理由的提交前停点，核对原步骤和原尝试。只接收序号、角色均有效的关联标识。未启动下游不计执行，原停点不计成功或写入。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_linked.py 对照原始采集失败、篡改、无原件、重新发布和下游未执行。test_chrome_receipts.py 核对既有占位拒绝。
+- Detail record: [CR-20261213-514](../entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
 
 ### CR-20261212-102 - 混批步骤证据与缺口
 

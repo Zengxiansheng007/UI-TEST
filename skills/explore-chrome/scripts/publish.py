@@ -1067,13 +1067,17 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                 and recorded and recorded[-1].get("read_verified")):
             reached = True
             recorded[-1].update(disposition="finish", decision_reason=f"已完成批准范围内的回读，停在 {before} 之前")
-    for item in recorded:
+    for index, item in enumerate(recorded):
+        if binding and observation_key and source == "standard":
+            stop = monitoring["capture_stop"](planned[index], rows[index])
+            if stop:
+                item["capture_stop_ref"] = stop
         # A reason and a missing-image note alone do not document a real check.
         if not binding or not (item["action_tool"] or item["locator"] or "candidates" in item
                                or item.get("guard_before") or item.get("verification_actor")
                                or item.get("selection_evidence", {}).get("candidates") is not None
                                or item.get("target_evidence", {}).get("attempts") or item.get("visual_evidence", {}).get("host")
-                               or item.get("subactions") or item.get("missing_capability")
+                               or item.get("subactions") or item.get("missing_capability") or item.get("capture_stop_ref")
                                or any(pic.get("capture_id") for pic in item["images"])):
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
     evidence = []

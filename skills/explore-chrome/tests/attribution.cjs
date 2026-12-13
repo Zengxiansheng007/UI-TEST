@@ -56,7 +56,7 @@ async function sample(output,mode) {
   }
   const plan={run_id:'late',approval_ref:'controlled-'+mode,target_url:url,case_id:'C',branch_id:'main',
     attempt_ref:'one',steps:negative?[approve]:[approve,read,send]};
-  const linked=mode==='linked';
+  const linked=mode==='linked'||mode==='linked-no-capture';
   if(linked){
     // Same observer and original live request. The stale success field remains
     // visible while the other case observes the late rejection.
@@ -120,7 +120,9 @@ async function sample(output,mode) {
     }
     return {ref:'once'};
   }
-  const receipt=await runChromeCase({output,plan_sha256,bound,call,...(linked&&{caseIndex:1}),tools:['take_snapshot','click'],
+  const {capturePage,reviewPage}=require('./page_sample.cjs');
+  if (mode!=='linked-no-capture') bound.capturePage=capturePage;
+  const receipt=await runChromeCase({output,plan_sha256,bound,call,reviewPage,...(linked&&{caseIndex:1}),tools:['take_snapshot','click'],
     chooseTarget:({candidates})=>({uid:candidates[0].uid,basis:'T-02'})});
   if(page.eventNames().length)throw Error('Listener retained');
   return {plan,receipt,actions};
