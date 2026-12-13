@@ -65,10 +65,10 @@ def acceptance(stage, cases, review):
     if not review and stage != "playwright":
         pending = sum(f.get("status") == "pending" for c in cases for s in c["steps"] for f in s.get("findings", []))
         if pending:
-            parts.append(f'<p>原记录待确认 {pending} 次 · 未提供用户决定</p>')
+            parts.append(f'<p>原记录待确认 {pending} 次 · 未提供原异常答复</p>')
     if review:
         summary = review["summary"]
         parts.append(f'<p><a href="#anomaly-review">待确认 {summary["pending_occurrences"]} 次</a>'
-                     f' · 用户决定 {len(review["history"])} 次</p>')
+                     f' · 原异常答复 {len(review["history"])} 次</p>')
     parts.extend(f'<p>{label} · {"、".join(refs)}</p>' for label, refs in issues.items())
     return "".join(parts) + "</section>"
