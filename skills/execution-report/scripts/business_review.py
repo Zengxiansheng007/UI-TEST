@@ -71,7 +71,18 @@ def review_material(cases):
         owner.setdefault("case_id", case.get("node_id") or anchor)
         owner.setdefault("attempt_ref", case.get("run_id") or anchor)
         owners.append(dict(owner, anchor=anchor))
-        original.append(dict(anchor=anchor, **fields(case, "status", "final_passed", "progress")))
+        verdict = dict(anchor=anchor, **fields(case, "status", "final_passed", "progress"))
+        pending = [dict(anchor=f"{anchor}-step-{j}", **fields(row, "occurrence_id", "source", "impact",
+                                                              "recommendation", "status"))
+                   for j, step in enumerate(case["steps"], 1) for row in step.get("findings", [])
+                   if row.get("status") == "pending"]
+        if pending:
+            verdict["pending_findings"] = pending
+            if case.get("attempt_progress") == "complete" and verdict.get("final_passed") is False:
+                from ui_test_core.suite import selected_suite
+                if selected_suite().load_package("review").passed_without_extras(case):
+                    verdict.update(business_status="passed", final_reason="pending_extra_findings")
+        original.append(verdict)
         planned = {s["step_id"]: s for s in case.get("planned_steps", [])}
         for j, step in enumerate(case["steps"], 1):
             ref = f"{anchor}-step-{j}"
@@ -121,7 +132,8 @@ def review_material(cases):
 def review_version(document, index, summary):
     # Refreshing the validation badge is not a new execution or a correction.
     body = re.sub(r'<strong id="validation-status">[^<]*</strong>', "", document, count=1)
-    return digest(encoded([digest(body.encode()), index, summary]))
+    from .review_panel import strip_progress
+    return digest(encoded([digest(strip_progress(body).encode()), index, summary]))
 
 
 def snapshot(delivery, *, include_images=False):
@@ -327,9 +339,14 @@ def complete_business_review(delivery, directory, opinion, *, reviewer):
         initial = {row["anchor"]: row["verdict"] for row in first["initial"][key]}
         for item in opinion[key]:
             anchor = item["anchor"]
+            prior = recorded[anchor]
+            if prior.get("final_reason") == "pending_extra_findings":
+                if (item["difference"] == "false_fail"
+                        or item["difference"] == "agree" and initial[anchor] == "failed"):
+                    raise ValueError("E_BUSINESS_REVIEW_CONTRADICTION: " + anchor)
+                continue
             if item["difference"] != "agree" or initial[anchor] not in {"passed", "failed"}:
                 continue
-            prior = recorded[anchor]
             opposite = "failed" if initial[anchor] == "passed" else "passed"
             if (prior.get("status") == opposite
                     or prior.get("final_passed") is (opposite == "passed")):

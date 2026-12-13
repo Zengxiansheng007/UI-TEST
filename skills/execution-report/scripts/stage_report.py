@@ -292,9 +292,18 @@ def chrome_facts(step, review=None):
             and type(receipt.get("actual")) is bool):
         disposition = "已受理" if receipt["actual"] else "明确拒绝"
         yield "同对象回执", f'{write["object_id"]} · {disposition} · 自然响应 1 条'
-    page = step.get("page_result") or {}
-    if page.get("actual"):
-        yield "同页核验", page["actual"]
+    if (actual := page_readback(step)) is not None:
+        yield "同页核验", actual
+
+
+def page_readback(step):
+    """Project only the same scalar page observation allowed in the evidence index."""
+    page = step.get("page_result")
+    if not recorded_action(step) or step.get("reference_only") or not isinstance(page, dict):
+        return None
+    actual = page.get("actual")
+    if isinstance(actual, (str, bool, int, float)):
+        return actual if isinstance(actual, str) and actual else json.dumps(actual, allow_nan=False)
 
 
 def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
@@ -375,6 +384,11 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     if chrome or step.get("monitoring") or review and step.get("findings"):
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
                                 for label, value in chrome_facts(step, review))
+    elif (actual := page_readback(step)) is not None:
+        # A plain exploration step can have a readback even without a monitoring projection.
+        if actual != step.get("actual_result") and not (step.get("phase") and step.get("read_verified")
+                                                       and step["page_result"]["actual"]):
+            explanations += f"<dt>页面回读</dt><dd>{escaped(actual)}</dd>"
     if chrome and not important and step.get("status") == "passed" and not step.get("findings"):
         explanations = f'<details><summary>执行、回读与监测详情</summary><dl>{explanations}</dl></details>'
     else:
@@ -552,7 +566,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     if images is not None:
         images.page_quality = quality
     quality_label = (f'<p class="evidence-limit" id="page-quality">{business}截图待补 {missing_cases} 例 · '
-                     f'{"报告质量未通过" if missing_cases else "报告质量待校验"}</p>')
+                     f'{"报告质量未通过" if missing_cases else "整页齐备，报告质量见独立校验"}</p>')
     limits = coverage_overview(cases) if stage == "explore-chrome" or stage == "midscene" and summary else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     from .review_report import review_section
@@ -625,9 +639,16 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             if anomaly_review and anomaly_review.get("registration"):
                 payload["anomaly_review"] = anomaly_review["registration"]
         if path == summary:
+            from .review_panel import correction_constraints
+            if stage != "playwright" and (constraints := correction_constraints(cases, anomaly_review)):
+                payload["correctable_steps"] = constraints
             payload["page_quality"] = images.page_quality
             summary_payload = payload
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
+    from .dual_review import render_registered
+    html_document = render_registered(html_document, output, report, payload, summary_payload)
+    if owner:
+        owner["sha256"] = digest(html_document.encode())
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     if owner:
         publish_entries(entries)

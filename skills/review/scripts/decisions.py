@@ -41,6 +41,14 @@ def _passed(step, effective):
                     for f in step.get("findings", [])))
 
 
+def passed_without_extras(case):
+    """Separate successful required checks from unresolved extra findings, without deciding them."""
+    return (case.get("attempt_progress") == "complete" and case.get("status") != "failed"
+            and bool(case["steps"]) and all(_passed(dict(step, findings=[
+                row for row in step.get("findings", []) if row["status"] != "pending"
+            ]), {}) for step in case["steps"]))
+
+
 def _progress(cases, effective):
     owners = {}
     for case in cases:
@@ -56,10 +64,10 @@ def _progress(cases, effective):
     return rows
 
 
-def _check_reply(answer, view, index, effective, seen):
+def _check_reply(answer, view, index, effective, seen, *, choices=DECISIONS):
     if (not isinstance(answer, dict) or set(answer) != FIELDS
             or not _label(answer["reply_id"]) or not _label(answer["basis"])
-            or not isinstance(answer["decision"], str) or answer["decision"] not in DECISIONS
+            or not isinstance(answer["decision"], str) or answer["decision"] not in choices
             or type(answer["revise"]) is not bool or type(answer["revision"]) is not int):
         raise ValueError("E_REVIEW_REPLY_REQUIRED")
     group = next((g for g in view["groups"] if g["group_id"] == answer["group_id"]), None)
@@ -74,7 +82,7 @@ def _check_reply(answer, view, index, effective, seen):
     members = {m["occurrence_id"] for m in group["members"]}
     if not set(selected) <= set(displayed) <= members:
         raise ValueError("E_REVIEW_REPLY_SCOPE")
-    if not answer["revise"] and any(effective.get(key, {}).get("decision") in {"defect", "unrelated"}
+    if not answer["revise"] and any(effective.get(key, {}).get("decision") in choices - {"defer", "request_evidence"}
                                     for key in selected):
         raise ValueError("E_REVIEW_EXPLICIT_REVISION_REQUIRED")
 

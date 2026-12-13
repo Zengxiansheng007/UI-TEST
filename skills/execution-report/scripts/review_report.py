@@ -118,9 +118,6 @@ def refresh_review(original, view, registration):
     document = render_stage_html(view["stage"], view["run_id"], cases, folder=target.parent, stage_folder=folder,
                                  source_root=root, images=images, original_folder=folder, anomaly_review=view)
     document = document.replace("</header><nav", owner_label(owner) + "</header><nav", 1)
-    digest = hashlib.sha256(document.encode("utf8")).hexdigest()
-    if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() not in (owner["sha256"], digest):
-        raise ValueError("E_STAGE_REPORT_DIGEST")
     summary = load_strict_json(folder / "execution-summary.json")
     if (summary["stage"], summary["run_id"]) != (view["stage"], view["run_id"]) or len(summary["cases"]) != len(cases):
         raise ValueError("E_STAGE_REPORT_IDENTITY")
@@ -132,6 +129,16 @@ def refresh_review(original, view, registration):
     index = load_strict_json(folder / "evidence-index.json")
     if any(row.get("revisit_of") for row in images.entries):
         index["images"] = images.entries
+    from .review_panel import correction_constraints
+    summary.pop("correctable_steps", None)
+    if constraints := correction_constraints(cases, view):
+        summary["correctable_steps"] = constraints
+    from .dual_review import render_registered
+    document = render_registered(document, folder, target, index, summary)
+    digest = hashlib.sha256(document.encode("utf8")).hexdigest()
+    if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() not in (owner["sha256"], digest):
+        raise ValueError("E_STAGE_REPORT_DIGEST")
+    if any(row.get("revisit_of") for row in images.entries):
         publish(folder / "evidence-index.json", index)
     publish(folder / "execution-summary.json", summary)
     target.parent.mkdir(parents=True, exist_ok=True)
