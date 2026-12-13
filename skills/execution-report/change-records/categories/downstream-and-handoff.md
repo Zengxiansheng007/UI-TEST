@@ -95,7 +95,7 @@ Record changes to downstream-and-handoff.
 
 - Section changed: downstream-and-handoff
 - Before: 提交前无效原图不会阻止操作，独立回读与补拍记录缺少现场处置依据。
-- After: 本机核对原图、对象和时点，故障及独立读值分开保存。只允许同页补拍，原许可下核实稳定详情后允许带缺口继续。报告呈现首次故障、修复与补拍，留存原结论。
+- After: 本机核对原图、对象和时点，故障及独立读值分开保存。只允许同页补拍，原许可下核实稳定详情后允许带缺口继续。报告呈现首次故障、修复与补拍，留存原结论。网页反馈缺时段时显示缺失的时间，实际零值保留，缺口与业务原判不变。
 - Why: Web 探索执行一致性与阶段报告 T14
 - Impact: 既有运行原件保留。本机候选。执行方负责现场看图。原始证据不发布，实际模型与安装另验。
 - Validation: onsite.test.cjs、onsite_mid.test.cjs、test_page_evidence.py、恢复回归和隔离现场见 T14 验收。
