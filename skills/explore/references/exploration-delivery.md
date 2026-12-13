@@ -1,5 +1,17 @@
 # Midscene batch delivery
 
+### Special exploration paths
+
+在 [批次入口](../scripts/exploration_stage.cjs) 将获准的有序 `steps` 交给 `runExplorationStage`。先按 [监测与同页回读](#shared-monitoring-in-the-stage-entry) 核实原用例、当前页、模型可见范围及实际执行者。P1 仅对获准补探执行这些步骤。
+
+- **动态目标**（如结果中刚生成的条目）用本轮回读的唯一业务标识与状态核实对象，保留原预期和实际定位依据。不能仅凭同名、排序或模型判断派发。
+- **交互式**选择在获准 `aiTap` 上设置 `interactive`。由 `chooseTarget` 只返回当前候选的 uid 与依据。歧义、失效或不能重验时停止。由绑定该页的 Midscene 操作，Playwright 独立回读同页、文档与框架。
+- **关联用例**按 [关联审核、接续与纯读](#关联审核接续与纯读) 绑定 `linked_call`、`authorize`、原证据及接续点。清单中的同次审核只办一次。返回后核实当前对象、结果、权限与余量。
+
+派发前核实网页反馈与技术异常两通道、写入授权和防重记录、同页核验、登记及阶段报告能力。对象、授权或写入余量与防重无法核实，先停相关动作。结果未知保留原尝试，停止依赖项且不重发。仅缺辅助监测，记录原步骤、通道、时段、原因和影响，必验充分可附注继续。必验缺证不得判通过，保留独立安全后续。缺同页核验或登记能力则说明停点，不能用回调或事后成功文字补标准覆盖。
+
+交付本次 observations、步骤证据、阶段登记与报告，列明实际覆盖、缺口和停点。独立调用交付即返回，下一阶段由主入口决定。
+
 For live runs follow the [shared browser traffic rules](../../ui-test/references/browser-traffic.md).
 
 ### Shared monitoring in the stage entry
@@ -55,7 +67,7 @@ Start a menu test with the menu closed. Pick a postcondition that becomes true b
 
 ### Callback compatibility
 
-Wrap the approved batch inside its normal Midscene Playwright fixture. Supply the existing Python runtime, the governed output root, a fresh run ID and the complete ordered checklist. One callback corresponds to one case. Choose the page and context per the approved packet. Specialized explorations supply their own case callbacks to the same entry.
+Use callback compatibility only for clearly labelled external observations. A callback cannot establish standard monitoring, operator identity or a passed standard exploration. For a new approved exploration, use ordered page steps above. Wrap a legacy batch inside its normal Midscene Playwright fixture. Supply the existing Python runtime, the governed output root, a fresh run ID and the complete ordered checklist. One callback corresponds to one case. Choose the page and context per the approved packet. Specialized explorations supply their own case callbacks to the same entry.
 
 For a batch containing writes, provide `page` from the fixture's authorized Playwright BrowserContext. Give every case `dependsOn` (earlier case IDs, or an empty array for independent cases) and `usesStagePage: true`. Implement `run(record, stop, capture, page)`; bind locators and Midscene operations to that invocation's page. Never capture a prior page or agent in this callback. Existing closed-over read-only callbacks remain supported for uninterrupted batches.
 

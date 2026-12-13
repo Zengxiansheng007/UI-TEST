@@ -1,9 +1,11 @@
 ---
 name: explore-chrome
-description: Explore confirmed Web UI P0 steps and P1 evidence gaps with official Chrome DevTools MCP and same-tab Playwright verification. Use for an explicit Chrome round from ui-test or an independently authorized Chrome P0 or P1 call.
+description: Explore confirmed Web UI P0 steps and P1 evidence gaps with official Chrome DevTools MCP and same-tab Playwright verification. Use for an explicit Chrome round from ui-test or an independently authorized Chrome P0 or P1 call. 明确选用 Chrome 时探索动态目标、交互式选择和关联用例，独立交付后返回。
 ---
 
 # Chrome Web exploration
+
+本轮遇到[动态目标、交互式选择或关联用例](references/p0-runtime.md#special-exploration-paths)，先按该说明核对适用能力和停点。
 
 For P1, first follow the [P1 comparison and delivery](references/p1-runtime.md) using the complete draft and an original Midscene or Chrome attempt. Deliver a fully covered draft immediately. For remaining gaps, use the subset selected by the local P1 script with the Chrome execution steps below, then return the review handoff. An independent call returns after this delivery.
 

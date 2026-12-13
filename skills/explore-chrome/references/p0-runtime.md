@@ -1,5 +1,17 @@
 # Chrome P0 runtime and receipts
 
+## Special exploration paths
+
+派发前按 [本轮准备](#prepare-the-current-round) 核对已保留的计划、原步骤、本页官方 MCP 工具、网页反馈与技术异常监测、写入授权与防重记录、Playwright 同页同文档及框架核验、原件登记与阶段报告能力。P1 仅对获准补探执行这些步骤。
+
+- **动态目标**（如刚创建的行）按 [行与按钮归属](#row-actions-and-unique-buttons) 比对本次来源、完整身份与当前状态。需先查询时沿用 [原步骤与子动作](#parent-steps-query-and-confirmation)。不可仅凭同名或行号操作。
+- **交互式**选择按 [当前快照](#current-snapshot-choices) 在原 `runChromeCase` 或 `runChromeBatch` 使用 `chooseTarget`。只返回当前 uid 和依据，实际动作仍由官方 MCP 在重验后执行。歧义或候选失效停在派发前。
+- **关联用例**按 [调用和返回](#linked-cases) 在同一批次绑定 `linked_call`、原证据与接续点。清单中的同次审核只办一次。[中断恢复](#interrupted-linked-work) 先重验对象、结果、权限与余量。
+
+对象、授权或写入防重无法核实则不派发相关动作。[写入结果未知](#confirm-one-business-write) 停止依赖项且不重发。仅缺辅助监测时按 [覆盖与恢复](#coverage-and-recovery) 记录原步骤、通道、时段、原因与影响，必验充分可附注继续。必验缺证不得判通过，保留独立安全后续。缺同页核验或登记能力则说明停点，不能用事后成功文字替换执行回执。
+
+按 [原件交付](#return-the-observed-result) 核对步骤、双通道实际覆盖、缺口、停点、登记及报告。独立调用交付即返回，下一阶段由主入口决定。
+
 ## Prepare the current round
 
 Use the plan already reserved by the main workflow handoff. To start a standalone round, use the same selected suite and the project's local data root.

@@ -1,9 +1,11 @@
 ---
 name: explore
-description: Run an independently authorized Midscene exploration from an existing plan and page and return the observations, step evidence, stage record and offline report. Use for semantic browser exploration, prompt packet shaping, weak locator discovery, visible-state observation, and preserving successful or failed exploration strategies before deterministic Playwright verification.
+description: Run an independently authorized Midscene exploration from an existing plan and page and return the observations, step evidence, stage record and offline report. Use for semantic browser exploration, prompt packet shaping, weak locator discovery, visible-state observation, and preserving successful or failed exploration strategies before deterministic Playwright verification. 独立 Midscene 探索动态目标、交互式选择和关联用例，交付后返回。
 ---
 
 # UI Test Explore
+
+本轮遇到[动态目标、交互式选择或关联用例](references/exploration-delivery.md#special-exploration-paths)，先按该说明核对适用能力和停点。
 
 ## Purpose
 
@@ -31,7 +33,7 @@ For a completed P1 draft, call runP1Exploration using [the P1 comparison and han
 2. Convert test intent into concise Midscene prompts with operation, target, constraints, expected visible state, and forbidden actions.
 3. Prefer stage-based exploration: login state, project switch, module entry, page or modal open, form recognition, form fill, submit/result.
 4. Record successful strategy, failed strategy, reason, retry, and fallback candidate.
-5. Wrap the complete exploration checklist in [the batch fixture runner](scripts/exploration_stage.cjs) using [the delivery contract](references/exploration-delivery.md). Return report_url, observations, step_evidence and stage_record. The legacy next_action is a suggestion for the main Skill. End the standalone call here.
+5. Supply the complete ordered page steps in [the batch fixture runner](scripts/exploration_stage.cjs) using [the delivery contract](references/exploration-delivery.md). Return report_url, observations, step_evidence and stage_record with coverage and any stop. The legacy next_action is a suggestion for the main Skill. End the standalone call here.
 
 When preparing observations for the caller, compare the existing visible observations with the cases’ intended assertions. Document the affected cases, shared business object, read and write, assertion at risk, and evidence references. Use only HTTP traffic naturally produced by authorized UI actions. Never issue or replay a request for this check. Return any concrete risks to the caller, which owns cross-stage decisions. Read the shared-state procedure in the selected main Skill.
 

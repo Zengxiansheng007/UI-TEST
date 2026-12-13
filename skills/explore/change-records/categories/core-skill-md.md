@@ -8,6 +8,11 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-521 | core-skill-md | changed | 从三个入口核对动态目标、交互选择与关联用例的适用能力 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-508 | core-skill-md | changed | Midscene 关联审核、原对象重核和中断接续 | applied |
 
 
@@ -19,6 +24,17 @@ Record changes to core-skill-md.
 - CR-20261207-102 · Midscene-led exploration
 
 ## Detailed Records
+
+### CR-20261213-521 - 从三个入口核对动态目标、交互选择与关联用例的适用能力
+
+- Section changed: core-skill-md
+- Before: 套件目录没有列出三类触发条件。原执行器已支持对应处理，使用者缺少按当前动作判断覆盖与停点的共同入口。
+- After: 通过所选套件目录及各包入口导航到原执行器，动作前逐项核对监测、写入保护、同页核验和登记。区分辅助缺口、安全后续、必验不足与不派发条件。保留独立交付边界。
+- Why: Web 探索执行一致性与阶段报告 T21
+- Impact: 既有运行原件保留。合成页适配器，不接触真实业务或模型。新对话发现与集成复核另验。
+- Validation: 隔离阶段 scope21 两例只读，普通附注继续，必验无报错缺证。pytest test_exploration_navigation.py 及双路线回归见 T21 实现与回归。
+- Detail record: [CR-20261213-521](../entries/2026/2026-12/CR-20261213-521-web-consistency.md)
+
 
 ### CR-20261213-508 - Midscene 关联审核、原对象重核和中断接续
 
