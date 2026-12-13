@@ -1086,11 +1086,13 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             item.setdefault("findings", []).append(feedback["finding"](
                 identity, item, "native/dialog", "note", "浏览器原生弹框", detail,
                 "回查原步骤的触发、授权和开闭记录", image_missing_reason=dialog["image_missing_reason"]))
-    technical["collect_technical"](planned, evidence, recorded, binding, identity, feedback["finding"])
+    technical["collect_technical"](planned, evidence, recorded, binding, identity, feedback["finding"],
+                                   linked_pair=preceding is not None)
     if not historical:
         monitoring["collect"](planned, rows, recorded, identity, source, feedback["finding"])
     if guarded_chain:
-        reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"], guarded_reads, preceding)
+        reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"],
+                                 guarded_reads, preceding, cell_owner=cell_owner)
     passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
     if not reason:
@@ -1146,6 +1148,7 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
     if "cases" in plan:
         if paired:
             linked["project"](batch, cases, receipt)
+            technical["linked_responses"](batch, receipt, feedback["finding"])
         audit_transfers(output, batch, cases, receipt, feedback["finding"])
     refs = set()
     groups = {}

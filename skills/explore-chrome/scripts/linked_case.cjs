@@ -31,6 +31,7 @@ async function runLinked({plan,caseIndex,context,bound,result,run}) {
   async function segment(item,steps,index,record){
     const offset=record.steps.length;
     context.previous=undefined;
+    context.linkedOwner={run_id:plan.run_id,...identify(item)};
     for(const step of steps){
       const started_at=new Date().toISOString();
       if(step.step_id===item.stopped_before){
@@ -42,6 +43,10 @@ async function runLinked({plan,caseIndex,context,bound,result,run}) {
       trace.timeline.push({...identify(item),step_id:step.step_id,sequence:trace.timeline.length+1,
         started_at,ended_at:new Date().toISOString(),action_receipt_ref:row.action_receipt_ref??null,
         claim:row.claim??null,status:row.status});
+      // A late denial can invalidate an earlier optimistic UI result even
+      // when the current page still shows it. Preserve both observations.
+      if (row.technical?.late_responses?.some(e=>e.accepted!==true))
+        record.reason ||= '迟到回执拒绝或无法确认前序业务成果，停止依赖操作，仅只读复核';
       if(record.reason || row.status!=='passed' && !(step.display_only && row.guard_after))break;
     }
     return !record.reason && record.steps.length-offset===steps.length;

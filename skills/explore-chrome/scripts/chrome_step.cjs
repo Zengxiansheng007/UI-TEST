@@ -497,7 +497,8 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     }
   }
   try {
-    const result = await check(armed.finish(context?.pendingWrites,step.step_id));
+    const result = await check(armed.finish(context?.pendingWrites,step.step_id,
+      context?.linkedOwner && {...context.linkedOwner,action_receipt_ref:row.action_receipt_ref}));
     row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : write ? assessWrite(step.verify,result) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :

@@ -99,7 +99,7 @@ Track scripts and validation changes in `explore-chrome`.
 - After: 主入口核对双方批准的关联声明。原调用者、审核方共用已验证对象、会话与前序写入记录，交接和返回均独立回读。原始顺序与两例索引指向同一尝试。
 - Why: Web 探索执行一致性与阶段报告 T05
 - Impact: 既有运行原件保留。覆盖相邻且同页的关联计划。中断恢复、报告筛选与真实项目分别验收。
-- Validation: test_linked_batch.py、test_linked.py 和 linked.test.cjs 核实原计划、同一对象、撤权和真实顺序。定向回归及现场证据见 T05 验收。
+- Validation: test_linked_batch.py、test_linked.py 和 linked.test.cjs 核实原计划、同一对象、撤权和真实顺序。定向回归及现场证据见 T05 验收。 联合检查同编号跨例迟到回执和无名行证据。
 - Detail record: [CR-20261213-505](../entries/2026/2026-12/CR-20261213-505-web-consistency.md)
 
 ### CR-20261213-504 - 核对行内操作、拒绝提示、可读性与迟到响应

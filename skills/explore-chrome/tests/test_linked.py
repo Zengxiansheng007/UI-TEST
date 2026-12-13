@@ -26,8 +26,8 @@ def test_publish_accepts_the_original_cross_case_order_only():
             approved(changed)
 
 
-def sample_receipt(mode):
-    sample = case(mode)
+def sample_receipt(mode, sample=None):
+    sample = sample or case(mode)
     plan, result = sample["plan"], sample["result"]
     linked = result.pop("linked")
     trace = linked["trace"]
@@ -70,3 +70,47 @@ def test_timeline_and_attempts_come_from_the_actual_prefix(tmp_path, mode, count
                 trace["returned"]["claims"].pop()
             with pytest.raises(ValueError, match="E_CHROME_LINK"):
                 publisher["build_batch"](tmp_path, plan, "sample", damaged)
+
+
+def test_late_rejection_crosses_call_with_the_same_step_id_and_stops_the_next_write(tmp_path):
+    import subprocess
+    from pathlib import Path
+    data = json.loads(subprocess.check_output(
+        ["node", str(Path(__file__).with_name("attribution.cjs")), str(tmp_path), "linked"], timeout=45))
+    plan, receipt = sample_receipt("linked", dict(plan=data["plan"], result=data["receipt"]))
+    obs = publisher["build_batch"](tmp_path, approved(plan), "sample", receipt)
+    assert data["actions"] == ["approve", "read"]
+    owner, observer = [c["steps"][0] for c in obs["cases"]]
+    assert owner["step_id"] == observer["step_id"] == "approve"
+    assert owner["interface_result"]["status"] == "insufficient"
+    assert observer["status"] == owner["status"] == "passed"
+    assert owner["monitoring"]["technical"]["status"] == "detected"
+    assert observer["monitoring"]["technical"]["events"] == 1
+    late, = [f for f in owner["findings"] if f.get("source") == "迟到自然响应"]
+    assert late["observed_packet_id"] == "pb" and late["source_packet_id"] == "pa"
+    assert late["request_index"] == 0 and late["status"] == "pending"
+    assert not any(f.get("source") == "迟到自然响应" for f in observer.get("findings", []))
+    assert obs["cases"][0]["stopped_before"] == "resume"
+    assert obs["cases"][1]["stopped_before"] == "send"
+    assert "confidential" not in json.dumps(obs)
+    for field in ("attempt_ref", "packet_id", "action_receipt_ref", "case_id", "branch_id", "run_id"):
+        damaged = copy.deepcopy(receipt)
+        event, = damaged["cases"][1]["steps"][0]["technical"]["late_responses"]
+        event["source_ref"][field] = "other"
+        degraded = publisher["build_batch"](tmp_path, plan, "sample", damaged)
+        source, current = [c["steps"][0] for c in degraded["cases"]]
+        assert not any(f.get("source") == "迟到自然响应" for f in source.get("findings", []))
+        assert any(f.get("source") == "跨例来源待查" for f in current.get("findings", []))
+
+
+def test_guarded_write_accepts_only_verified_verbose_row_cells(tmp_path):
+    sample = case("row")
+    send = sample["result"]["steps"][-1]
+    send["locator"]["snapshot_excerpt"] = '\n'.join([
+        'uid=6 region "已审核"', '  uid=7 row', '    uid=8 cell "T-02"', '    uid=9 cell "会议"',
+        '    uid=10 cell "已审核"', '    uid=11 cell "发送"', '      uid=14 button "发送"'])
+    result = publisher["build_case"](tmp_path, sample["plan"], sample["result"], "run", require_origin=True)
+    assert result["attempt_progress"] == "complete"
+    send["locator"]["snapshot_excerpt"] = send["locator"]["snapshot_excerpt"].replace('T-02', 'T-01')
+    with pytest.raises(ValueError, match="E_CHROME_STEP_TARGET"):
+        publisher["build_case"](tmp_path, sample["plan"], sample["result"], "run", require_origin=True)

@@ -78,7 +78,7 @@ def describe(values):
                      for key, val in (values or {}).items()) or "无法读取"
 
 
-def check(plan, rows, recorded, binding, identity, finding, guarded_reads, preceding=None):
+def check(plan, rows, recorded, binding, identity, finding, guarded_reads, preceding=None, *, cell_owner=None):
     """Keep the original receipt intact. A subsequent rollback blocks only subsequent effects."""
     if preceding is None:
         validate(plan["steps"])
@@ -140,9 +140,11 @@ def check(plan, rows, recorded, binding, identity, finding, guarded_reads, prece
                 owner = candidate.get("ownerName")
                 require(owner == title or (candidate["association"] == "same-row" and
                                            owner == title + " " + step["target"]["name"]))
-                require(len(lines) == 2 and lines[0].startswith("uid=") and
-                        lines[0].partition(" ")[2] == "row " + json.dumps(owner, ensure_ascii=False) and
-                        lines[1] == button and row.get("row_rechecked") is True)
+                named = (len(lines) == 2 and lines[0].startswith("uid=")
+                         and lines[0].partition(" ")[2] == "row " + json.dumps(owner, ensure_ascii=False)
+                         and lines[1] == button)
+                require(row.get("row_rechecked") is True and
+                        (named or cell_owner and cell_owner(step["target"], loc, candidate, loc["actual"])))
             else:
                 require(loc["snapshot_excerpt"] == button)
         remaining = before["remaining"] if before.get("remaining") is not None else "未核实"
