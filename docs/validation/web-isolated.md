@@ -22,6 +22,8 @@ python tests/run_isolated.py
 | cross-route | 两种来源乘两种消费路线。可复用已证实的终态，不能据此证明全程无错。全覆盖时业务动作、新运行和新报告均为零。 |
 | preservation | 检查首版计划及尝试身份、正式 V5 和归档恢复。旧版、内容损坏及身份不符不能误配。 |
 
+[主入口预约](../../skills/ui-test/tests/test_interactive.py)与[同页核验和写入保护](../../skills/ui-test/tests/interactive.test.cjs)覆盖[受控交互流程](../../skills/ui-test/references/interactive-exploration.md)。分别在 [Midscene](../../skills/explore/tests/interactive.test.cjs) 和 [Chrome](../../skills/explore-chrome/tests/interactive_actor.test.cjs) 检查实际适配器对合成执行回执的处理，再由[发布回归](../../skills/ui-test/tests/test_interactive_publish.py)核对两条路线的动作归属、原步骤和登记。清单按包内完整路径区分同名文件。
+
 [选择方式配对](../../tests/test_entry_parity.py)对 Chrome 的同一业务回读和闪现提示分别走标准、交互式入口。Midscene 对相同目标分别注入无提示、300 毫秒提示和反馈观察不可用。检查独立动作记录、监听状态、原步骤回执与报告统计。300 毫秒为合成事件时刻差，不表示检测上限。无触发、无覆盖、已覆盖却漏检、无事却误报和错归属需要分别检查。没有事件记录不能直接推出未发生异常。
 
 ## 结果和复查
