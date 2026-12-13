@@ -123,6 +123,8 @@ def _observation_cases(batch, output):
                     expected["branch_id"] = identity[1]
                 verify_capture(image, expected, output)
     cases = [project_case(case) for case in cases]
+    from .timeline import bind_timeline
+    bind_timeline(batch, cases)
     if stage == "explore-chrome":
         from .chrome_order import project_orders
         project_orders(cases, output)

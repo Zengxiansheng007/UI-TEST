@@ -50,7 +50,7 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
         else:
             status = "独立执行" if origin.get("kind") == "independent" else "来源未知"
             parts.append('<p>' + status + (' · ' + link(start, "阶段来源记录") if start and start.is_file() else '') + '</p>')
-    for case in cases:
+    for i, case in enumerate(cases, 1):
         fields = ("case_id", "branch_id", "node_id")
         reserved = stage == "explore-chrome" and case.get("attempt_progress") == "not_started"
         if not reserved:
@@ -59,7 +59,17 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
         if reserved:
             identity += " · 未启动 · 计划引用 " + str(case["attempt_ref"])
         binding = case.get("binding") or {}
-        parts.append('<h3>' + escape(identity) + '</h3>')
+        parts.append(f'<h3><a href="#case-{i}">{escape(identity)}</a></h3>')
+        if case.get("stopped_before"):
+            parts.append("<p>停止于 " + escape(case["stopped_before"]) + " 之前</p>")
+        links = []
+        for j, step in enumerate(case["steps"], 1):
+            number = case.get("chronology", {}).get(j, {}).get("sequence")
+            prefix = f"第 {number} 步 · " if number else ""
+            name = escape(str(step.get("step_id") or step.get("action") or j))
+            links.append(f'<a href="#case-{i}-step-{j}">{prefix}{name}</a>')
+        if links:
+            parts.append('<p>原步骤 · ' + '、'.join(links) + '</p>')
         if stage == "explore-chrome":
             run_folder = original_folder or stage_folder
             if run_folder:

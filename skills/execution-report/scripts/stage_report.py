@@ -156,12 +156,17 @@ def chrome_facts(step, review=None):
         if "duration_ms" in item:
             parts.append(f'可证实持续 {item["duration_ms"]} ms')
         parts.append(item["occurrence_id"])
+        from .acceptance import source_label
+        origin = source_label(step)
+        if origin == "标准自动监测":
+            origin = "自动检出"
         verdict = label[item["status"]]
         if review and (answer := review["effective"].get(item["occurrence_id"])):
             from .review_report import LABELS
             verdict = "原判待确认 · 复核" + LABELS[answer["decision"]]
             parts[1] = "原始建议 · " + item["recommendation"]
-        yield verdict, " · ".join(str(x) for x in parts if x)
+            origin += " · 用户决定"
+        yield origin + " · " + verdict, " · ".join(str(x) for x in parts if x)
     if "review_order" in step:
         order = step["review_order"]
         if order:
@@ -265,7 +270,7 @@ def chrome_facts(step, review=None):
 def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     action = step.get("action") or step.get("step_id") or "步骤"
     title = escaped(action)
-    if chrome and step.get("step_id"):
+    if step.get("step_id") and (chrome or action != step["step_id"]):
         title = escaped(step["step_id"]) + " · " + title
     key_images, ordinary, index, related = [], [], [], set()
     for ref, group, image, caption, picture, available in entries:
@@ -292,8 +297,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     for representative in sorted(related):
         if not representative.startswith(anchor + "-image-"):
             key_images.append(f'<p><a href="#{representative}">查看同一状态代表图</a></p>')
-    key = key_images or step.get("key_reason") or step.get("status") in {"failed", "blocked", "error", "unknown"}
-    navigation = f'<li><a href="#{anchor}">{title}</a></li>' if key else ""
+    important = key_images or step.get("key_reason") or step.get("status") in {"failed", "blocked", "error", "unknown"}
+    navigation = f'<li><a href="#{anchor}">{title}</a></li>' if important else ""
     explanations = "".join(f'<dt>{label}</dt><dd>{escaped(step[field])}</dd>'
                            for field, label in (("expected_result", "预期"), ("actual_result", "实际"),
                                                 ("reason", "原因"), ("key_reason", "关键依据")) if step.get(field))
@@ -330,6 +335,10 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     if chrome:
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
                                 for label, value in chrome_facts(step, review))
+    if chrome and not important and step.get("status") == "passed" and not step.get("findings"):
+        explanations = f'<details><summary>执行、回读与监测详情</summary><dl>{explanations}</dl></details>'
+    else:
+        explanations = f'<dl>{explanations}</dl>'
     first, takeover = step.get("first_attempt"), step.get("takeover")
     if first and takeover:
         facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
@@ -337,7 +346,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
                  ("接手依据", takeover.get("basis"))]
         if takeover.get("status") in {"passed", "failed", "blocked"}:
             facts.append(("接手后回读", f'{step.get("verification_actor")} · {step.get("actual_result")}'))
-        explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in facts if value)
+        explanations += "<dl>" + "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in facts if value) + "</dl>"
     pictures = "".join(key_images)
     if ordinary:
         pictures += (f'<details class="ordinary-images"><summary>查看步骤截图（{len(ordinary)} 张）</summary>'
@@ -347,8 +356,17 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     status = escaped(status_label(step.get("status", "")))
     if step.get("status") == "skipped" and step.get("reason") == "predecessor_failed":
         status += " · 前序失败，未执行"
+    if chrome:
+        from .coverage_view import late_findings
+        late = late_findings(step)
+        if late:
+            status = "步骤原判 · " + status
+            reports = "；".join(escaped(item["impact"]) for item in late)
+            stopped = " · 已停止后续依赖写入" if step.get("disposition") == "stop" else ""
+            explanations = (f'<p class="late-response"><strong>后续观察</strong> · {reports}{stopped}'
+                            '。以下实际结果与写入状态保留当时原判。</p>' + explanations)
     return navigation, (f'<li id="{anchor}"><div class="step-head"><h3>{title}</h3><span>{status}</span></div>'
-                        f'<dl>{explanations}</dl>{pictures}</li>'), "".join(index)
+                        f'{explanations}{pictures}</li>'), "".join(index)
 
 
 def chrome_summary(stage, cases):
@@ -407,7 +425,10 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder, stage_folder)
     title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
              "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage]
-    contents, sections, diagnostics = [], [], []
+    from .timeline import render_timeline, filters
+    from .acceptance import acceptance
+    contents, sections, diagnostics, labels, bodies = [], [], [], [], []
+    ordered = bool(cases) and all("chronology" in c for c in cases)
     for index, case in enumerate(cases, 1):
         label = escaped(case.get("case_id") or case["node_id"])
         if case.get("branch_id") and case["branch_id"] != case.get("case_id"):
@@ -442,13 +463,24 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         else:
             last, no_action = next(actions, None), "本次无已记录动作"
         last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else no_action
+        labels.append(label + node_label + attempt_label)
+        steps = f'<ol class="steps">{"".join(rows)}</ol>'
+        if ordered:
+            bodies.append(rows)
+            steps = f'<a href="#{anchor}-step-1">查看首步</a>' if rows else ""
         sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case, anomaly_review))}</strong>'
                         f'</header><p class="identity">{identity}</p><p>{escaped(case_reason(case, anomaly_review))}</p>'
-                        f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
+                        f'<p>最后记录的动作 · {escaped(last_action)}</p>{steps}</section>')
         replay = case.get("native_replay_url", "")
         replay_link = (f'<a href="{escaped(replay)}">查看本地原始回放</a>' if replay.startswith("file:///") else "")
         evidence = escaped(json.dumps(without_inline_pixels(case.get("evidence_index", {})), indent=2, ensure_ascii=False))
         diagnostics.append(f'<h3>{label}{attempt_label}</h3>{replay_link}<ul>{"".join(image_index)}</ul><pre>{evidence}</pre>')
+    if ordered:
+        sections.append(render_timeline(cases, labels, bodies))
+    elif len(labels) > 1:
+        sections = [f'<div data-owner="case-{i}">{section}</div>' for i, section in enumerate(sections, 1)]
+    switch = filters(cases, labels) if not ordered and len(labels) > 1 else ""
+    script = (Path(__file__).resolve().parents[1] / "assets" / "timeline.js").read_text(encoding="utf8")
     count = len({(case.get("case_id") or case["node_id"], case.get("branch_id")) for case in cases})
     attempts = sum(c["status"] not in {"not-executed", "not_executed"} or bool(c.get("run_result")) for c in cases)
     count_label = f"{count} 条用例" + (f" · {attempts} 次尝试" if attempts != count else "")
@@ -457,6 +489,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         attempted = sum(case.get("attempt_progress") != "not_started" and case["status"] not in {"not-executed", "not_executed"} for case in cases)
         count_label = f"{count} 条用例 · {attempted} 次尝试"
     if summary:
+        if any(not step.get("monitoring") and recorded_action(step) for c in cases for step in c["steps"]):
+            count_label = "原件判定 · " + count_label
         count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
     from .coverage_view import coverage_overview
     limits = coverage_overview(cases) if stage == "explore-chrome" else ""
@@ -467,9 +501,13 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         f'<meta name="ui-test-delivery" content="daily"><meta name="viewport" '
         f'content="width=device-width, initial-scale=1"><title>{title}</title><style>{css}</style></head>'
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
-        f'</header><nav aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol></nav>'
-        f'{limits}{review_section(anomaly_review, cases)}{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
-        f'</details>{footer}</main></body></html>')
+        f'</header><nav class="quick" aria-label="报告导航"><a href="#acceptance">验收概览</a>'
+        f'<a href="#contents">用例目录</a><a href="#{"timeline" if ordered else "case-1"}">步骤记录</a>'
+        f'<a href="#agent">原件与版本</a></nav>{acceptance(stage, cases, anomaly_review)}'
+        f'{limits}{review_section(anomaly_review, cases)}'
+        f'<nav id="contents" aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol>{switch}</nav>'
+        f'{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
+        f'</details>{footer}</main><script>{script}</script></body></html>')
 
 
 def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None,

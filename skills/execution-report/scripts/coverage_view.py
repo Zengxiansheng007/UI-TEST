@@ -30,6 +30,14 @@ def projection(step):
     return dict(source="historical", feedback=missing, technical=missing)
 
 
+def late_findings(step):
+    """Only use attributed findings, never infer a source from a status or a shared step name."""
+    if projection(step)["source"] != "standard":
+        return []
+    return [item for item in step.get("findings", []) if item.get("source") == "迟到自然响应"
+            and item.get("source_step_id") == step.get("step_id") and item.get("observed_step_id")]
+
+
 def coverage_facts(step):
     category = kind(step)
     if category not in ("read", "action"):
@@ -42,6 +50,17 @@ def coverage_facts(step):
     for name, label in CHANNELS.items():
         item = data[name]
         events = "事件数未知" if item["events"] is None else f'事件 {item["events"]}'
+        if name == "technical" and data["source"] == "standard":
+            late = (step.get("technical") or {}).get("late_responses", [])
+            attributed = late_findings(step)
+            if (attributed or late) and item["events"] is not None:
+                events = f'本步观察窗口 {item["events"]} 条'
+                if late:
+                    events += f' · 其中迟到响应 {len(late)} 条，按来源归属'
+                if attributed:
+                    positions = [" / ".join(filter(None, (f.get("observed_packet_id"), f["observed_step_id"])))
+                                 for f in attributed]
+                    events += " · 迟到响应记录在 " + "、".join(positions)
         yield label, " · ".join(filter(None, (STATES[item["status"]], events, item["reason"])))
     if data.get("verdict"):
         yield "覆盖判定", "必验证据不足" if data["verdict"] == "insufficient" else "辅助观察受限，保留附注"
