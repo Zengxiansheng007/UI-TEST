@@ -285,3 +285,56 @@ test('unknown append result stops the actor without replay or raw input',async()
   await assert.rejects(actor.act(append),/E_CHROME_INTERACTIVE_INACTIVE/);
   assert.equal(calls.filter(([name])=>name==='type_text').length,1);
 });
+
+const {snapshotNode}=require('../scripts/snapshot_node.cjs');
+test('quoted snapshot leaves keep the original UID and text without acquiring a control role',()=>{
+  const line='    uid=3_2 "Application center"';
+  assert.deepEqual(snapshotNode(line),{uid:'3_2',depth:4,role:'text',name:'Application center',line:line.trim()});
+  assert.equal(snapshotNode('uid=3_2 "A \\"label\\" \\\\ end"').name,'A "label" \\ end');
+  assert.equal(snapshotNode('uid=3_2 button "Application center"').role,'button');
+  for(const malformed of ['uid=3_2 "unterminated','uid=3_2 ""','uid=3_2 "Name" extra',
+      'uid=3_2 "Name" "alias"','uid= "Name"','uid=3_2 "A\nB"','uid=3_2 "bad\\"'])
+    assert.equal(snapshotNode(malformed),null,malformed);
+});
+
+async function chooseLeaf(mode='quoted',kind='click') {
+  let revision=0;
+  const commands=[];
+  const {actor}=host({
+    chooseTarget(){return {uid:revision+(mode==='parent'?'_1':'_2'),basis:'Application center in the navigation area'};},
+    beforeDispatch(){},
+    call(tool,args) {
+      if (tool==='evaluate_script') return;
+      if (tool!=='take_snapshot') {
+        commands.push([tool,args]);
+        return {ref:'chosen'};
+      }
+      const i=++revision;
+      const parent=mode==='parent'?'button "Application center"':
+        mode==='disabled'?'button "Application center" disabled':'paragraph';
+      const scope=mode==='moved' && i>1?'Other':'Navigation';
+      const name=mode==='changed' && i>1?'Changed':'Application center';
+      const duplicate=mode==='ambiguous'?'\n    uid='+i+'_3 paragraph\n      uid='+i+'_4 "Application center"':'';
+      return {ref:'view-'+i,text:'uid='+i+'_0 region "'+scope+'"\n    uid='+i+'_1 '+parent+
+        '\n      uid='+i+'_2 "'+name+'"'+duplicate};
+    }
+  });
+  await actor.ready();
+  const action={id:'choose',kind,intent:'Application center',...(kind==='fill' && {value:'blocked'})};
+  const result=await actor.act(action).catch(error=>error);
+  return {commands,result};
+}
+
+for(const [mode,kind,uid] of [['quoted','click','2_2'],['quoted','hover','2_2'],['parent','click','2_1']])
+  test('keeps the selected '+mode+' UID on '+kind+' without promoting text to a button',async()=>{
+    const {commands,result}=await chooseLeaf(mode,kind);
+    assert.deepEqual(commands,[[kind,{pageId:10,uid}]]);
+    assert.equal(result.snapshot_ref,'view-2');
+  });
+
+for(const mode of ['changed','moved','disabled','ambiguous','fill'])
+  test('no quoted-text action on '+mode,async()=>{
+    const {commands,result}=await chooseLeaf(mode,mode==='fill'?'fill':'click');
+    assert.deepEqual(commands,[]);
+    assert.match(result.message,/E_CHROME_INTERACTIVE_TARGET/);
+  });
