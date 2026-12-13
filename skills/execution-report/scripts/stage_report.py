@@ -307,7 +307,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
             if step.get("action_target"):
                 fields.append(("操作对象", step["action_target"]))
             if step.get("action_receipt_ref"):
-                fields.append(("调用回执", f'{step["operation"]} · {step["action_receipt_ref"]} · {step.get("dispatch_outcome", "")}'))
+                fields.append(("调用回执", f'{step.get("action_tool", step["operation"])} · {step["action_receipt_ref"]} · {step.get("dispatch_outcome", "")}'))
             if step.get("choice"):
                 fields.append(("交互选择", step["choice"]["name"]))
             if "midscene-substitute" in (step.get("action_actor"), step.get("observation_actor")):
@@ -344,6 +344,10 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
         facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
                  ("接手动作", " · ".join(str(takeover[k]) for k in ("action_actor", "operation", "selector", "status") if k in takeover)),
                  ("接手依据", takeover.get("basis"))]
+        if first.get("action_receipt_ref") and (step.get("monitoring") or {}).get("source") == "standard":
+            facts.extend((("首次操作回执", first["action_receipt_ref"]),
+                          ("首次独立回读", json.dumps(first["readback"], ensure_ascii=False)),
+                          ("接手操作回执", takeover.get("action_receipt_ref", "未派发"))))
         if takeover.get("status") in {"passed", "failed", "blocked"}:
             facts.append(("接手后回读", f'{step.get("verification_actor")} · {step.get("actual_result")}'))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in facts if value)

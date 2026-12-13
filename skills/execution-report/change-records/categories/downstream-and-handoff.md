@@ -8,6 +8,11 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-607 | downstream-and-handoff | fixed | 在原步骤内连续观察获准接手及其回读 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-507 | downstream-and-handoff | changed | 两条探索路线共用反馈与技术异常判定 | applied |
 
 
@@ -59,6 +64,17 @@ Record changes to downstream-and-handoff.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261213-607 - 在原步骤内连续观察获准接手及其回读
+
+- Section changed: downstream-and-handoff
+- Before: 首次尝试后观察已关闭，接手动作缺少异常观察，末次回读覆盖页面身份。
+- After: 同一步保留两次回执及独立读值，在同一观察区间内分级。
+- Why: Web 探索执行一致性与阶段报告 T07
+- Impact: 保留既有低风险接手条件。未知写入不可重试。
+- Validation: 离线阶段回归与接手结果矩阵。
+- Detail record: [CR-20261213-607](../entries/2026/2026-12/CR-20261213-607-monitored-disclosure.md)
+
 
 ### CR-20261213-507 - 两条探索路线共用反馈与技术异常判定
 

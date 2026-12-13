@@ -64,7 +64,19 @@ def project(suite, output, raw):
         if [s["step_id"] for s in steps] != [s["step_id"] for s in planned[:len(steps)]]:
             raise ValueError("E_MIDSCENE_STEP_ORDER")
         rows = [dict(step) for step in steps]
-        for original, step in zip(planned, steps):
+        for original, step, row in zip(planned, steps, rows):
+            if step.get("dispatch_count") == 2:
+                first, takeover = step["first_attempt"], step["takeover"]
+                if (not original.get("takeover", {}).get("permitted")
+                        or original["operation"] != "aiTap" or original["verify"]
+                        or first["action_tool"] != "aiTap" or takeover["action_actor"] != "playwright"
+                        or takeover["action_tool"] != original["takeover"]["kind"]
+                        or first["action_receipt_ref"] == takeover["action_receipt_ref"]):
+                    raise ValueError("E_MIDSCENE_TAKEOVER")
+                # The shared feedback verifier matches the two actual marks
+                # without inventing a second planned business step.
+                row["subactions"] = [dict(tool=a["action_tool"], claim=a["action_receipt_ref"])
+                                     for a in (first, takeover)]
             if "write_result" in step:
                 technical["validate_events"](original["verify"], step["interface_result"], step["timing"])
         binding = next((s["readback"]["binding"] for s in steps if (s.get("readback") or {}).get("binding")), None)

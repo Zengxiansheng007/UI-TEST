@@ -68,16 +68,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       } else if (s.operation === 'click') await scope.locator(s.target).click();
       else await page.goto(s.target);
     }
-    try {
-      await observe(s,step,chooseTarget,act,async scope=>{
-        step.verification_actor = 'playwright';
-        step.readback = await readExpected(scope,s.expect);
-        if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
-        step.actual_result = [step.actual_result, JSON.stringify(step.readback)].filter(Boolean).join(' · ');
-      });
-      if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
-      point = step.status === 'passed' ? 'ordinary' : step.status === 'failed' ? 'failure' : 'blocked';
-    } catch (error) {
+    function describeFailure(error) {
       // Keep errors local and bounded; SDK exceptions can include full prompts and request data.
       const message = typeof error?.message === 'string' ? error.message.slice(0,2048) : '';
       const category = error?.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message) ? 'timeout' :
@@ -93,36 +84,66 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       step.actual_result = step.reason;
       step.status = 'blocked';
     }
-    if (step.interval?.termination==='timeout') point='timeout';
-    if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
-    let scene = await capture(page,step,{point,object_ref:s.step_id,observation:step.actual_result});
-    if (step.status !== 'passed' && step.action_actor === actor && !step.native_dialog && s.takeover) {
-      step.first_attempt = {action_actor:step.action_actor,status:step.status,actual_result:step.actual_result,
-        reason:step.reason || step.actual_result,point}; // The preceding capture remains on this step.
-      step.takeover = {action_actor:'none',status:'denied'};
-      if (point !== 'timeout' && baseline && await probe(page,s,baseline)) {
-        step.takeover = {action_actor:'playwright',operation:s.takeover.kind,selector:s.takeover.selector,
-          basis:'Step permission, low risk, same identified control and panel still closed',status:'attempted'};
-        if (await probe(page,s,baseline,true)) {
-          step.verification_actor = 'playwright';
-          try { step.readback = await readExpected(page,s.expect); }
-          catch { step.readback = {status:'blocked',actual:'Final read unavailable'}; }
-          step.status = step.readback.status;
-          step.takeover.status = step.status;
-          step.action_actor='playwright';
-          step.actual_result = JSON.stringify(step.readback);
-          if (step.status === 'passed') delete step.reason;
-          else step.reason = 'Takeover final read did not confirm the expected state';
-          scene = await capture(page,step,{point:step.status === 'passed'?'final':'failure',object_ref:s.step_id,
-            observation:step.actual_result});
-        } else {
-          step.reason = 'Activation unconfirmed; no retry';
-          step.takeover.status = 'unknown'; step.status = 'blocked';
-          step.actual_result = step.reason;
-          scene = await capture(page,step,{point:'blocked',object_ref:s.step_id,observation:step.reason}); // Preserve the post-activation viewport or its missing reason.
+    async function recover(error,dispatch) {
+      if (step.action_actor!==actor || step.write_state || s.observe) return false;
+      if (error) describeFailure(error);
+      else point='failure';
+      if (point==='timeout' || !(await probe(page,s,baseline))) return false;
+      const initial=step.readback || await readExpected(page,s.expect).catch(()=>null);
+      if (initial?.actual!==false) return false;
+      const first=step.first_attempt={
+        action_actor:actor,action_tool:s.operation,action_receipt_ref:step.action_receipt_ref,
+        dispatch_outcome:step.dispatch_outcome,status:step.status,actual_result:step.actual_result,
+        reason:step.reason||step.actual_result,point,readback:{...initial,verification_actor:'playwright'},
+        no_effect:{selector:s.expect.selector,visible:false}};
+      // The capture cache merges the first snapshot with the final outcome.
+      // Keep its diagnostic and failed read in the first attempt only.
+      await capture(page,{...step,reason:undefined,readback:undefined},
+        {point,object_ref:s.step_id,observation:first.actual_result});
+      delete step.readback;
+      const takeover=step.takeover={action_actor:'none',operation:s.takeover.kind,selector:s.takeover.selector,
+        basis:'Step permission, low risk, same identified control and panel still closed',status:'denied'};
+      try {
+        const active=await dispatch(()=>probe(page,s,baseline,true));
+        if (!active) {
+          step.reason='Activation unconfirmed; no retry';
+          step.status='blocked';
+          step.actual_result=step.reason;
+          takeover.status='unknown';
+          return true;
+        }
+        step.verification_actor='playwright';
+        try { step.readback=await readExpected(page,s.expect); }
+        catch { step.readback={status:'blocked',actual:'Final read unavailable'}; }
+        takeover.readback=step.readback;
+        step.status=takeover.status=step.readback.status;
+        step.actual_result=JSON.stringify(step.readback);
+        if (step.status==='passed') delete step.reason;
+        else step.reason='Takeover final read did not confirm the expected state';
+        return true;
+      } finally {
+        if (step.dispatch_count===2) {
+          Object.assign(takeover,{action_actor:step.action_actor,action_tool:step.action_tool,
+            action_receipt_ref:step.action_receipt_ref,dispatch_outcome:step.dispatch_outcome});
+          if (takeover.status==='denied') takeover.status='unknown';
         }
       }
     }
+    try {
+      await observe(s,step,chooseTarget,act,async scope=>{
+        step.verification_actor = 'playwright';
+        step.readback = await readExpected(scope,s.expect);
+        if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
+        step.actual_result = [step.actual_result, JSON.stringify(step.readback)].filter(Boolean).join(' · ');
+      },baseline?recover:undefined);
+      if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
+      point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
+    } catch (error) {
+      describeFailure(error);
+    }
+    if (step.interval?.termination==='timeout') point='timeout';
+    if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
+    const scene = await capture(page,step,{point,object_ref:s.step_id,observation:step.actual_result});
     if (baseline) await baseline.dispose().catch(()=>{});
 
     record(step);

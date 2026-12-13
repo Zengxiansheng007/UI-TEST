@@ -54,7 +54,7 @@ function monitorCase(page,shared) {
   const {watchDialogs}=require(join(shared,'native_dialog.cjs'));
   const pendingWrites=new Map();
   let binding,prior,revoked;
-  return async function observe(s,step,chooseTarget,act,read) {
+  return async function observe(s,step,chooseTarget,act,read,recover) {
     const verify=s.observe??{};
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
         target:{role:s.interactive?.role??'button',strategy:'snapshot'}}))) throw Error('Invalid write plan');
@@ -77,24 +77,32 @@ function monitorCase(page,shared) {
     step.action_target=step.choice?.name??s.target;
     let monitor,finish,dialogs,markDispatched,termination='cancelled';
     const started_at=new Date().toISOString();
-    async function dispatch() {
+    async function dispatch(activate) {
       await check();
+      const tool=activate?s.takeover.kind:s.operation;
       if (document) {
-        if (page.context?.().newCDPSession) dialogs=await watchDialogs(page,binding,plan);
-        monitor=await watchFeedback(scope,binding,document,frame,plan,page);
-        await monitor.mark(s.operation);
-        dialogs?.mark(s.operation,1);
-        finish=beginSignals(page,scope,verify,pendingWrites,document);
+        // Keep a single observer pair alive through the first read, evidence
+        // capture and authorized disclosure. Never stitch disjoint intervals.
+        if (!activate) {
+          if (page.context?.().newCDPSession) dialogs=await watchDialogs(page,binding,plan);
+          monitor=await watchFeedback(scope,binding,document,frame,plan,page);
+        }
+        if (dialogs?.record) throw Error('native dialog');
+        await monitor.mark(tool);
+        dialogs?.mark(tool,activate?2:1);
+        finish??=beginSignals(page,scope,verify,pendingWrites,document);
       }
       markDispatched?.();
-      step.action_tool=s.operation;
+      step.action_tool=tool;
       step.action_receipt_ref=randomUUID();
-      step.dispatch_count=1;
-      const work=act(step.choice?.name??s.target,scope);
-      if (dialogs) await Promise.race([work,dialogs.interrupted.then(()=>{throw Error('native dialog');})]);
-      else await work;
-      step.dispatch_outcome='returned';
+      step.dispatch_count=activate?2:1;
+      step.dispatch_outcome='unconfirmed';
+      if (activate) step.action_actor='playwright';
+      const work=activate?activate():act(step.choice?.name??s.target,scope);
+      const result=dialogs?await Promise.race([work,dialogs.interrupted.then(()=>{throw Error('native dialog');})]):await work;
+      if (!activate || result) step.dispatch_outcome='returned';
       if (s.operation!=='goto') await check();
+      return result;
     }
     try {
       if (s.observe) {
@@ -105,8 +113,23 @@ function monitorCase(page,shared) {
           }});
         Object.assign(step,verify.write?assessWrite(verify,observed):observed);
         if (step.status==='unknown') step.write_state='write_outcome_unknown';
-      } else { await dispatch();step.status='passed'; }
-      if (s.expect) await read(scope);
+        if (s.expect) await read(scope);
+      } else {
+        let failure;
+        try {
+          await dispatch();
+          step.status='passed';
+          if (s.expect) await read(scope);
+        } catch (error) {
+          if (!recover || dialogs?.record) throw error;
+          failure=error;
+        }
+        if (recover && (failure || step.status!=='passed')) {
+          await check();
+          const handled=await recover(failure,dispatch);
+          if (!handled && failure) throw failure;
+        }
+      }
       if (s.operation!=='goto') await check();
       prior=document?await documentIdentity(page):null;
       const timedOut=['visible','control'].some(key=>{
@@ -116,7 +139,6 @@ function monitorCase(page,shared) {
       });
       termination=timedOut?'timeout':'complete';
     } catch (err) {
-      if (step.dispatch_count && !step.dispatch_outcome) step.dispatch_outcome='unconfirmed';
       if (/timeout|timed out/i.test(err.message)) termination='timeout';
       if (verify.write && step.dispatch_count) step.write_state='write_outcome_unknown';
       throw err;
@@ -137,6 +159,10 @@ function monitorCase(page,shared) {
         const after=dialogs?.record?null:await documentIdentity(page).catch(()=>null);
         step.readback={...step.readback,binding,document:{before:document,after},...(frame&&{frame}),
           ...(step.verification_actor==='playwright' && {verification_actor:'playwright',status:step.status})};
+        if (step.first_attempt) {
+          Object.assign(step.first_attempt.readback,{binding,document:{before:document}});
+        }
+        if (step.dispatch_count===2) step.takeover.readback=step.readback;
         if (!equal(document,after) && step.feedback) {
           if (step.technical) step.technical_termination='document';
           const cov=step.feedback.coverage;
