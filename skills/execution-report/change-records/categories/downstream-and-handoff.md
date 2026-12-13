@@ -9,6 +9,7 @@ Record changes to downstream-and-handoff.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-519 | downstream-and-handoff | changed | 日常报告同版独立校验与逐项裁决 | applied |
+| 2026-12-13 | CR-20261213-515 | downstream-and-handoff | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -108,6 +109,17 @@ Record changes to downstream-and-handoff.
 - 实查补验：复判保留待审依据，必验通过与最终暂缓分列，核对执行原件与报告索引。
 - Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
 - Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
+### CR-20261213-515 - 在执行方只读重访稳定结果并独立统计整页缺口
+
+- Section changed: downstream-and-handoff
+- Before: 离页前可保留稳定状态，但无法关联新图，唯一必验整页缺失时可能误计通过。
+- After: 在原许可下分路线验证标准来源、原页面、对象、版本与稳定结果，采集时重新核对，回执只追加。报告读取补拍原件，保留原缺口并分开列出业务和页面质量。
+- Why: Web 探索执行一致性与阶段报告 T15
+- Impact: 既有运行原件保留。本机候选。宿主负责核准当前身份、只读重访许可和实际画面。未执行外部模型或全局安装。
+- Validation: revisit.test.cjs、test_original_page.py、test_revisit.py 和本机隔离演练见 T15 验收。
+- 同版复核用原请求和采集回执核对补拍。历史无图关系须单列，保留被拒原件和未补缺口。
+- Detail record: [CR-20261213-515](../entries/2026/2026-12/CR-20261213-515-web-consistency.md)
 
 
 ### CR-20261213-518 - 独立格式复核与原件修正复查\n\n- Follow-up: 实际审阅任务随清单提供，原文件与放大查看器各自记录头尾内容。未核实的图片不计作通过，保留旧意见。

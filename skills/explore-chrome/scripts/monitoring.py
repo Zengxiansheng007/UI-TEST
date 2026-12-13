@@ -69,6 +69,8 @@ def required_steps(plan):
         if requirement or feedback.get("expectation") == "no-error":
             step = {**step, "feedback": {**feedback, "expectation": "no-error"},
                     "no_error_basis": requirement or "feedback.expectation = no-error"}
+        if any(s.get("evidence_required") == "original-page" for s in (step, origin)):
+            step = {**step, "evidence_required": "original-page"}
         result.append(step)
     return result
 
@@ -141,6 +143,18 @@ def channel(step, name, source):
 def collect(planned, rows, steps, identity, source, finding):
     for plan, row, step in zip(planned, rows, steps):
         origin = evidence_source(dict(evidence_source=source), row) if source != "standard" else evidence_source(row)
+        if plan.get("evidence_required") == "original-page":
+            step["evidence_required"] = "original-page"
+            # A readback can establish text, but not the required original visual fact.
+            pages = [p for p in step.get("images", []) if p.get("full_page") is True]
+            repaired = {p.get("repair_of") for p in pages if p.get("repair_of") and p.get("visual_review")
+                        and not p.get("missing_reason") and p.get("capture_id")}
+            if origin != "standard" or not pages or any(
+                    p.get("request_id") not in repaired and (p.get("missing_reason") or not p.get("capture_id")
+                    or not p.get("visual_review") or p.get("support") == "context") for p in pages):
+                step.setdefault("findings", []).append(finding(
+                    identity, step, "page/original", "insufficient", "原时点整页",
+                    "缺少唯一必验整页", "保留当时读值和证据缺口，不得以后图替代"))
         required = "no_error_basis" in plan
         details = step["monitoring"] = dict(
             kind="read" if plan["action"] == "read" else "action", source=origin,

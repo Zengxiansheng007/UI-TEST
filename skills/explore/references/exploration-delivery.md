@@ -160,3 +160,11 @@ For failure, blockage or timeout, record the observed state and capture the same
 若本步出错，repairPage 可在原页暂停期间修复本地采集配置并返回简短脱敏的 repair 依据。执行器在同一文档内重新采集一次，保留原件、原故障、修复时间和新图，复查仍不满足即停。弹窗确认前也要保留原现场，瞬时回执不得以后图替代。写入次数、授权与原读值单独保留，不得通过重复派发补图。已完成独立核验的读值不会因截图故障而撤销。
 
 只有原计划允许只读重访的稳定详情才能给步骤声明 revisit。提供既有许可的 permission_ref，并用 object、version、result 各自唯一的 selector 与确切 text 核对对象、版本及结果。对象值须等于 business_object。仍须同页独立核实这三个可见值。可安全重访时保持截图待补和报告质量缺口，允许继续。否则在破坏唯一现场前暂停本例，依赖项等待，明确独立项在新窗口串行执行。未经证实的未知写入优先按原流程停止，不得重提。
+
+### 离页后只读补拍
+
+只对已获准安全重访的稳定详情声明上述 revisit。对象、版本、结果各用唯一可见的 CSS 选择器。原时点专属或瞬时画面不得声明重访。原用例或步骤的 evidence_required 为 original-page 时，该时点画面是唯一必验证据，应在原页完成画面核对。缺失即证据不足，回读值另存。对短暂提示、回执、原时点画面、未执行步骤、不可核实的版本和未知写入不作替代。
+
+现场已离开且采集问题已修复时，仅执行方从 [exploration_stage.cjs](../scripts/exploration_stage.cjs) 调用 revisitStable。输入 output 为原运行目录，repair 为修复依据，python 为当前套件解释器，reviewPage 沿用原图核查，另传 grant 与 openReadOnly。宿主必须先查验当前身份和原只读授权仍有效，核准同一详情 URL 不产生业务写入。grant 传 role 为 executor、原始 permission_ref、url、stage、run_id、case_id、branch_id、attempt_ref、step_id 和缺图 request_id。字段不是授权本身。openReadOnly 只可按核对后的地址，以对应执行路线打开一次同许可详情并返回其 Playwright Page。不提供提交、操作重放或主动业务请求。禁止以报告或独立校验方身份操作。重访器只支持原地址的主文档，页面需保持可核对。同页读值、原图和画面核查任一不符即保留缺口。
+
+新图、回执和 revisit-请求号.json 追加到原阶段，保留 observations.json 和首次交付。交回 execution-report 以保存的原件重建，核查新版本、首次缺图、修复、实际补拍时间和适用范围。重建后需重新双检，不把补拍时刻作为原时点。

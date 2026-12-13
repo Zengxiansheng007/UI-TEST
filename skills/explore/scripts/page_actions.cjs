@@ -61,7 +61,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
     let point = 'blocked';
     const protect=!!linked || steps.slice(index+1).some(next=>!['aiQuery','read'].includes(next.operation));
     const snapshot=(point,observation,extra={})=>capture(page,step,{
-      protect:protect && point!=='receipt',revisit:s.revisit,
+      protect:protect && point!=='receipt',revisit:s.revisit,originalOnly:s.evidence_required==='original-page',
       point,object_ref:[s.business_object,s.observe?.response?.object?.value,step.action_target,s.target].find(nonempty),
       observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra});
     const atAction=async (when,document)=>{

@@ -19,3 +19,9 @@
 仅当 action 为 regenerate 且协调者已确认唯一原件时，用 `retry = engine.prepare_appearance_recheck(delivery, directory, destination)` 在独立新目录调用原生成器。正式单次另传原 session，派发批次另传原 task 和 batch_id。只允许原阶段、同一判定、同一尝试、时点和原图，结果不一致或重建无变化时停止并记录原因。不得直接修订旧正文、索引或运行数据。离线修正副本不切换原登记。
 
 新版按上面的审阅任务实际再查。以 retry["delivery"] 和 retry["input"] 所在目录再次调用 complete_appearance_review，并保留首轮、复查及版本关联。新版业务复判也要重新进行。仅查看同版和状态更新不重新发起复核。任何争议交用户裁决。
+
+## 补拍与无图历史
+
+保持同版图片索引原序。history 只表示经原始投影、采集回执、请求及同版证据核实的历史采集故障。核对原步骤、分支、尝试、时点和 repair_anchor 的补拍图。same-document 只用于原地修复，stable-result 只补足可复核的稳定状态。原时点要求、消失的提示及未补图仍保留缺口。不能凭相邻图片或同状态解除。
+
+只有确认关系后，历史行才能回传 ok 和清单中匹配的 repair_anchor，basis 说明查回过程，original 与 viewer 为 null，comparison 为 unseen。对应补图仍必须独立完成原图与弹窗核对。未核实关系用 unseen，实有错配用 source。coverage.images 只计实际图片检查，reviewed_repairs 另列核对过的原请求锚点。rejected_original 是原阶段已拒绝的文件，必须另行查看，在 original 说明所见，无法确认时填 null，保留 source 或 unseen。仅当采集器已认定整页过窄、实际像素尺寸也证实该故障，且同请求有合规补拍时，可以在人工核实后按 history 处理。此时需在 original.head 与 tail 分别记录上部与下部实见内容，viewer 为 null，comparison 为 unseen。被拒原图计入 reviewed_rejected，补图仍须另行核对并计入 coverage.images。真实错图、错对象和未查看的补图不得通过。

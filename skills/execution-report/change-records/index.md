@@ -3,6 +3,7 @@
 ## Latest Changes
 
 - [CR-20261214-519 · 日常报告同版独立校验与逐项裁决](entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+- [CR-20261213-515 · 在执行方只读重访稳定结果并独立统计整页缺口](entries/2026/2026-12/CR-20261213-515-web-consistency.md)
 
 - [CR-20261213-518 · 独立格式复核、渲染内容核对与原件修正复查](entries/2026/2026-12/CR-20261213-518-web-consistency.md)
 

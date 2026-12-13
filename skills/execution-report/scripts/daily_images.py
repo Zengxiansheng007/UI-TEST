@@ -72,7 +72,8 @@ class DailyImages:
                                                "session_id", "node_id") if key in case}
         capture = {key: image[key] for key in ("sha256", "capture_id", "point", "moment_ref",
                                                 "object_ref", "state_ref", "full_page", "captured_at",
-                                                "completed_at", "revealed", "width", "height") if key in image}
+                                                "completed_at", "revealed", "width", "height",
+                                                "request_id", "revisit_of", "revisit") if key in image}
         self.entries.append(dict(identity, **capture, step_id=step.get("step_id"), anchor=ref,
                                  source_ref=image.get("source_ref") or source or ("embedded" if pixels else None),
                                  href=href, missing_reason=reason))

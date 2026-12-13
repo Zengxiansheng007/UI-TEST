@@ -125,16 +125,21 @@ def refresh_review(original, view, registration):
         if any(row.get(k) != case[k] for k in ("case_id", "branch_id", "attempt_ref")):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         row.update(progress=case["progress"], final_passed=case["final_passed"])
-    summary.update(summary=view["summary"], anomaly_review=registration)
+    summary.update(summary=view["summary"], anomaly_review=registration, page_quality=images.page_quality)
+    index = load_strict_json(folder / "evidence-index.json")
+    if any(row.get("revisit_of") for row in images.entries):
+        index["images"] = images.entries
     from .review_panel import correction_constraints
     summary.pop("correctable_steps", None)
     if constraints := correction_constraints(cases, view):
         summary["correctable_steps"] = constraints
     from .dual_review import render_registered
-    document = render_registered(document, folder, target, load_strict_json(folder / "evidence-index.json"), summary)
+    document = render_registered(document, folder, target, index, summary)
     digest = hashlib.sha256(document.encode("utf8")).hexdigest()
     if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() not in (owner["sha256"], digest):
         raise ValueError("E_STAGE_REPORT_DIGEST")
+    if any(row.get("revisit_of") for row in images.entries):
+        publish(folder / "evidence-index.json", index)
     publish(folder / "execution-summary.json", summary)
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_text(target, document)
