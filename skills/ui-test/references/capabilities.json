@@ -4,7 +4,7 @@
     {
       "name": "ui-test",
       "kind": "workflow",
-      "description": "按授权和当前阶段前置承接完整 Web UI 测试流程。",
+      "description": "按授权和当前阶段前置承接完整 Web UI 测试流程。 主流程按本轮路线核对动态目标、交互式选择和关联用例。",
       "inputs": [
         "项目入口及业务目标"
       ],
@@ -214,7 +214,7 @@
     {
       "name": "explore",
       "kind": "capability",
-      "description": "Run an authorized Midscene exploration and return this stage.",
+      "description": "Run an authorized Midscene exploration and return this stage. 独立 Midscene 探索动态目标、交互式选择和关联用例，交付后返回。",
       "inputs": [
         "existing exploration plan and authorized page"
       ],
@@ -242,7 +242,7 @@
     {
       "name": "explore-chrome",
       "kind": "capability",
-      "description": "Execute the current authorized exploration on the same page through official Chrome DevTools MCP with independent Playwright observations.",
+      "description": "Execute the current authorized exploration on the same page through official Chrome DevTools MCP with independent Playwright observations. 明确选用 Chrome 时探索动态目标、交互式选择和关联用例，独立交付后返回。",
       "inputs": ["confirmed exploration steps", "bound Chrome business tab"],
       "requires": ["current round authorization", "host-provided Chrome DevTools MCP and Playwright"],
       "outputs": ["observations", "step evidence", "stage record", "offline report"]
