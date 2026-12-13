@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-508 · Midscene 关联审核、原对象重核和中断接续](entries/2026/2026-12/CR-20261213-508-web-consistency.md)
+
 - [CR-20261213-517 · 独立业务初判封存后再对照执行原判](entries/2026/2026-12/CR-20261213-517-web-consistency.md)
 
 - [CR-20261213-607 · 在原步骤内连续观察获准接手及其回读](entries/2026/2026-12/CR-20261213-607-monitored-disclosure.md)

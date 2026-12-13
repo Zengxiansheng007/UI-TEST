@@ -8,6 +8,11 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-508 | references-and-assets | changed | Midscene 关联审核、原对象重核和中断接续 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-607 | references-and-assets | fixed | 在原步骤内连续观察获准接手及其回读 | applied |
 
 
@@ -33,6 +38,17 @@ Track references-and-assets decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261213-508 - Midscene 关联审核、原对象重核和中断接续
+
+- Section changed: references-and-assets
+- Before: 标准入口依次执行各用例，没有建立关联调用与一次性写入约束，也不能在原步骤保留纯读与二次确认。
+- After: 标准主入口和独立探索入口复用同一已选套件的关联时间线、接续对账和写入账。每步重读当前页面事实和权限。纯读不产生点击，双确认保留两次 SDK 调用但只登记一项业务写入。失败或未知时停止依赖步骤，独立例另开窗口。 新旧子动作回执均可在报告中查看。旧版只展示能核实的字段，来源冲突时不采信自动操作。
+- Why: Web 探索执行一致性与阶段报告 T08
+- Impact: 既有运行原件保留。隔离样本使用明确标识的替代执行器，未调用真实模型、访问客户系统或更新安装。目标由真实 SDK 自行定位，运行后还需独立核实业务效果。
+- Validation: node --test skills/explore/tests/linked_stage.test.cjs 及本机合成页对照。工作区工单 T08 验收记录另列各组实测。 test_timeline.py、test_business_review.py 回归及已采集原件只读恢复。
+- Detail record: [CR-20261213-508](../entries/2026/2026-12/CR-20261213-508-web-consistency.md)
+
 
 ### CR-20261213-607 - 在原步骤内连续观察获准接手及其回读
 

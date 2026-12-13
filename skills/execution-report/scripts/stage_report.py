@@ -204,13 +204,23 @@ def chrome_facts(step, review=None):
                 yield f"第 {i} 次定位排除", " / ".join(values) + " · 不同字段 " + "、".join(comparison["different"])
         if attempt.get("reason"):
             yield f"第 {i} 次定位", attempt["reason"]
-    for item in step.get("subactions", []):
+    for number, item in enumerate(step.get("subactions", []), 1):
+        if "action_tool" in item and "action_actor" in item and (step.get("monitoring") or {}).get("source") != "standard":
+            yield f'{step["step_id"]} · 子动作 {number}', "来源未核实，不采信自动操作"
+            continue
+        if "action_tool" in item and "action_actor" in item and "operation" not in item:
+            # Early Midscene pairs stored only the actual SDK tool and receipt.
+            # Do not infer a parent action or rewrite the original attempt.
+            detail = [item.get("target"), item["action_actor"], item["action_tool"],
+                      item.get("dispatch_outcome"), item.get("action_receipt_ref")]
+            yield f'{step["step_id"]} · 子动作 {number}', " · ".join(str(x) for x in detail if x)
+            continue
         readback = item.get("readback") or {}
         actual = readback.get("actual") or {}
         detail = [item["operation"], item["target"], item.get("value"),
                   item["actor"] + "." + item["tool"],
                   "派发 1 次" if item["dispatched"] else "只读观察" if item["actor"] == "playwright" else "未派发",
-                  item.get("action_receipt_ref"), readback.get("actual_result")]
+                  item.get("action_receipt_ref"), item.get("dispatch_outcome"), readback.get("actual_result")]
         if isinstance(actual, dict):
             detail.extend([actual.get("value"), actual.get("condition")])
         yield f'{item["parent_step_id"]} · 子动作 {item["sequence"]}', " · ".join(str(x) for x in detail if x)
