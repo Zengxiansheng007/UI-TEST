@@ -62,6 +62,38 @@ def typed_reads(fact, step):
             fact["control_readback"] = values
 
 
+def interactive_facts(fact, step):
+    """Only observed scalars, never the write proof, conclusions or raw body."""
+    signals = step.get("signals") or {}
+    if (step.get("monitoring") or {}).get("source") == "conflict":
+        return
+    for index, frame in enumerate(signals.get("feedback", [])):
+        channels = frame.get("channels", [])
+        for event in frame.get("events", []):
+            if not event.get("visible"):
+                continue
+            item = fields(event, "text", "at_ms", "change", "node")
+            channel = event.get("channel")
+            if type(channel) is int and 0 <= channel < len(channels):
+                item.update(fields(channels[channel], "kind"))
+            fact.setdefault("visible_feedback", []).append(dict(item, frame_index=index))
+    if signals.get("native"):
+        fact["native"] = fields(signals["native"], "type", "at")
+    for signal in (signals.get("technical") or {}).get("signals", []):
+        item = fields(signal, "http_status")
+        item["channels"] = [v for v in signal.get("channels", []) if v in
+                            ("pageerror", "error", "log", "info", "warning", "debug", "failed", "cancelled", "http")]
+        item["offsets_ms"] = [v for v in signal.get("offsets_ms", []) if type(v) in (float, int)]
+        fact.setdefault("technical_signals", []).append(item)
+    for row in (step.get("write") or {}).get("traffic", []):
+        event = fields(row, "index", "method", "started_at", "response_at", "ended_at", "transport",
+                       "http_status", "accepted")
+        fact.setdefault("response", {}).setdefault("events", []).append(event)
+    for row in signals.get("late_responses", []):
+        event = fields(row, "source_step_id", "request_index", "response_at", "http_status", "accepted", "transport")
+        fact.setdefault("late_responses", []).append(event)
+
+
 def review_material(cases):
     """Whitelist raw facts only. Keep the verdicts on the coordinator's side."""
     owners, steps, original = [], [], []
@@ -120,9 +152,10 @@ def review_material(cases):
             if observed:
                 fact["response"] = observed
             late = (step.get("technical") or {}).get("late_responses") or []
-            if late:
+            if late and not (step.get("signals") or {}).get("late_responses"):
                 fact["late_responses"] = [fields(r, "source_step_id", "http_status", "accepted",
                                                  "object_id", "response_object") for r in late]
+            interactive_facts(fact, step)
             steps.append(fact)
             original.append(dict(anchor=ref, **fields(step, "status")))
     steps.sort(key=lambda r: r.get("sequence", float("inf")))
@@ -242,7 +275,8 @@ def validate_opinion(input_data, opinion, *, seal=None):
         refs[anchor] = {anchor + "/" + field for field in available}
         refs[step["owner"]].update(refs[anchor])
         direct.update(anchor + "/" + key for key in ("readback", "response", "late_responses",
-                                                      "visible_feedback", "presentation", "before_readback")
+                                                      "visible_feedback", "presentation", "before_readback",
+                                                        "technical_signals", "native")
                       if key in step)
         if "expect_readback" in step:
             direct.add(anchor + "/expect_readback")

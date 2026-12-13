@@ -6,7 +6,7 @@ import re
 from .interactive_flow import require
 from .strict_json import loads_strict
 from .workflow import digest
-from .interactive_projection import link_cases, owner, project, same, text, within
+from .interactive_projection import attribute_late, link_cases, owner, project, same, text, within
 from .suite import selected_suite
 
 
@@ -92,6 +92,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         batch["timeline"].append(dict(owner(spec), step_id=key, sequence=n, started_at=begin, ended_at=lower))
     require(all(file.name.lower() in hashes for file in folder.iterdir()
                 if re.fullmatch(r"interactive-(?:(?:write|result)-)?\d+\.json", file.name, re.I)), "UNTRACKED")
+    attribute_late(indexed, steps, plan["run_id"])
     if "linked_call" in plan:
         link_cases(batch, plan, indexed)
     for case in batch["cases"]:

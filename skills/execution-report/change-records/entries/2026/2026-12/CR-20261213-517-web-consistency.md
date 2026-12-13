@@ -24,6 +24,7 @@
 | File | Section | Change Summary |
 |---|---|---|
 | SKILL.md、references/business-review.md、scripts/__init__.py、scripts/business_review.py、scripts/stage_report.py、tests/test_business_review.py | T17 | 独立业务初判封存后再对照执行原判 |
+| scripts/business_review.py、scripts/observations.py、scripts/review_repairs.py、references/business-review.md、tests/test_business_review.py、tests/test_repair_review.py | #117 集成复审 | 盲审按白名单补齐两路线的交互事实，展示和修图复核共用批次标记校验。 |
 
 ## Decision And Alternatives
 
@@ -35,6 +36,8 @@
 
 同票跨入口复核发现控件及接手读值和独立观察起止未投影，且二轮一致标签可能掩盖明确相反的判定。补齐最小实值字段，拒绝自相矛盾的比较并保留初判。对照使用隔离合成记录，原独立意见只属于其初版。
 
+集成复审基线 `588d83bd001a899cd2cd7b090fe58796ce15356b`。盲审按白名单补齐两路线的交互事实，展示和修图复核共用批次标记校验。
+
 ## Impact Analysis
 
 统一报告可读，但交付正文、摘要和执行原件都含原判，缺少只读独立判断和同版交回的接口。 现通过上述入口统一处理，历史交付保留。
@@ -45,6 +48,7 @@
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | test_business_review.py、test_timeline.py 及统一交付回归。独立上下文用五例隔离样本实查十个锚点，两项相反差异、两项一致和一项缺证。见 T17 本地分票记录。 |
 | 结构与记录 | validate_create_skill.py skills/execution-report --require-change-records | 见分票验收 | T17 结构验证日志 |
+| 集成复审 | test_business_review.py、test_repair_review.py | 隔离样本 | 见本地 #117 集成复审 588d83bd 实施日志，真实操作及独立复判另验。 |
 
 ## Safety And Privacy
 

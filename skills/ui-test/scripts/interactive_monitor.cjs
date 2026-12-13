@@ -5,9 +5,43 @@ const {randomUUID}=require('node:crypto');
 const {join}=require('node:path');
 
 function observeTraffic(page,match) {
-  const requests=new Map(),rows=[],pending=[];
-  let armed=null,partial=false;
+  const requests=new Map(),pending=[],unresolved=new Set();
+  let rows=[],late=[],stepId=null,armed=null,partial=false;
+  let active=true,unavailable=false;
+  function open(key) {
+    active=true;
+    stepId=key;
+    partial=unavailable;
+    rows=[];
+    armed=null;
+  }
+  function end() {
+    active=false;
+    for (const item of requests.values()) {
+      if (item.source===stepId && item.row.write) unresolved.add(item);
+    }
+    const snapshot=structuredClone(rows);
+    late=[];
+    return snapshot;
+  }
+  // Keep the original Playwright Request identity, never match a URL or a later row.
+  function receipt(item) {
+    if (!item || active && item.source===stepId) return item?.row;
+    if (!item.late) {
+      const {index,http_status,transport,accepted}=item.row;
+      item.late={source_step_id:item.source,request_index:index,http_status,transport,
+        response_at:new Date().toISOString(),...(typeof accepted==='boolean' && {accepted})};
+      late.push(item.late);
+    }
+    return item.late;
+  }
+  const confirmed=row=>row?.transport==='finished' && row.accepted===true &&
+    row.http_status>=200 && row.http_status<300;
+  const safe=()=>[...unresolved].every(item=>confirmed(item.late));
+  const blocks=event=>[...unresolved].some(item=>item.source===event.source_step_id &&
+    item.row.index===event.request_index && !confirmed(event));
   function request(req) {
+    if (!active) return;
     let frame;
     try {frame=req.frame();} catch {partial=true;return;}
     if (frame.page()!==page) return;
@@ -15,7 +49,7 @@ function observeTraffic(page,match) {
     const row={index:rows.length+1,method,transport:'pending',http_status:null,write:null,
       started_at:new Date().toISOString()};
     rows.push(row);
-    requests.set(req,row);
+    requests.set(req,{row,source:stepId});
     if (armed) {
       try {
         const key=match({method,body:req.postData(),url:req.url(),frame});
@@ -28,10 +62,11 @@ function observeTraffic(page,match) {
     }
   }
   function response(res) {
-    const row=requests.get(res.request());
+    const item=requests.get(res.request());
+    const row=receipt(item);
     if (!row) return;
     row.http_status=res.status();
-    if (row.write && typeof res.json==='function') {
+    if (item.row.write && typeof res.json==='function') {
       // Inspect only an already returned response. Keep no free text, identifiers
       // or raw payload in the run folder.
       pending.push((async()=>{
@@ -44,7 +79,7 @@ function observeTraffic(page,match) {
     }
   }
   function finish(req,transport) {
-    const row=requests.get(req);
+    const row=receipt(requests.get(req));
     if (!row) return;
     row.transport=transport;
     row.ended_at=new Date().toISOString();
@@ -54,9 +89,9 @@ function observeTraffic(page,match) {
     requestfailed:req=>finish(req,/ABORTED|CANCELLED|CANCELED/i.test(req.failure?.()?.errorText)?'cancelled':'failed')};
   const stop=()=>{for (const pair of Object.entries(listeners)) page.off(...pair);return rows;};
   try {for (const pair of Object.entries(listeners)) page.on(...pair);}
-  catch {stop();partial=true;}
-  return {start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
-    async flush(){await Promise.all(pending);},
+  catch {stop();partial=unavailable=true;}
+  return {open,end,safe,blocks,late:()=>structuredClone(late),start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
+    async flush(){await Promise.all(pending.splice(0));},
     writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,partial:()=>partial};
 }
 
@@ -67,34 +102,32 @@ function finding(source,impact,status) {
   return {occurrence_id:randomUUID(),source,impact,recommendation,status};
 }
 const channels=[
-  ['error','.el-message--error,.el-notification .el-icon-error,.ant-message-error,.ant-notification-notice-error,.next-message-error,.next-feedback-error,[role="alertdialog"]'],
+  ['error','.el-message--error,.el-notification .el-icon-error,.ant-message-error,.ant-notification-notice-error,.next-message-error,.next-feedback-error'],
   ['toast','.toast,.el-message,.ant-message-notice,.layui-layer-msg,.van-toast'],
   ['message','.message,[role="alert"],.el-form-item__error,.next-message,.next-feedback'],
   ['notification','.notification,.el-notification,.ant-notification-notice,[role="status"]'],
-  ['modal','dialog,[role="dialog"],.el-message-box,.ant-modal,.next-dialog']
+  ['modal','dialog,[role="alertdialog"],[role="dialog"],.el-message-box,.ant-modal,.next-dialog']
 ].map(([kind,selector])=>({kind,selector,severity:kind==='error'?'error':'unknown'}));
-function feedbackFindings(view,required) {
+function feedbackFindings(view,required,frame_index=0,refusal) {
   const result=[];
   const first=view.actions?.[0]?.at_ms;
-  const seen=new Map();
-  for (const ev of view.events) {
-    if (Number.isFinite(first) && ev.at_ms<first) continue;
-    if (!ev.visible) {seen.delete(ev.node);continue;}
-    const rule=view.channels[ev.channel];
-    if (seen.get(ev.node)===ev.text || !rule) continue;
-    seen.set(ev.node,ev.text);
-    if (rule.kind==='error' || rule.severity==='error' ||
-        /失败|错误|异常|不允许|超时|无权限|未成功|不能为空|\b(error|failed|unsuccessful|denied)\b/i.test(ev.text)) {
-      result.push(finding('网页提示','本步新增异常提示，节点 '+ev.node+'（'+rule.kind+'）',required?'failed':'pending'));
-    }
+  for (const [event_index,ev] of view.events.entries()) {
+    if (!ev.visible || Number.isFinite(first) && ev.at_ms<first) continue;
+    const {kind}=view.channels[ev.channel];
+    if (kind==='modal') continue;
+    const expected=refusal && ev.source===refusal.action && refusal.check.kind==='text' &&
+      !refusal.check.private && ev.text && ev.text!=='（受控内容）' && ev.text===refusal.check.actual;
+    const status=expected?'note':kind==='error' && required?'failed':'pending';
+    result.push({...finding('网页提示','本步新增提示，节点 '+ev.node+'（'+kind+'）',status),
+      frame_index,event_index});
   }
   return result;
 }
 
-async function beginWindow(h,page,binding,step,host) {
+async function beginWindow(h,page,binding,step,host,traffic) {
   const {watchFeedback}=require(join(h.observer,'feedback.cjs'));
   const {beginSignals}=require(join(h.observer,'technical.cjs'));
-  const traffic=observeTraffic(page,host.matchTraffic);
+  traffic.open(step.step_id);
   const stopTech=beginSignals(page,page,{},null,null);
   const marks=new Map(),records=[],tasks=[];
   const started_at=new Date().toISOString();
@@ -138,17 +171,20 @@ async function beginWindow(h,page,binding,step,host) {
     safe();
     await Promise.all([...marks].filter(([f])=>!f.isDetached()).map(([,m])=>m.view.mark(tool)));
   }
-  async function finish(cancelled) {
+  async function finish(cancelled,resolveRefusal) {
     disposed=true;
     for (const pair of Object.entries(listeners)) page.off(...pair);
     if (!blocked) await Promise.allSettled(tasks);
-    const technical=stopTech(),requests=traffic.stop();
+
     const feedback=await Promise.all(records.map(async view=>blocked?
       view.interrupt(new Promise(resolve=>page.once('close',resolve))):await view.close()));
+    await traffic.flush();
+    const technical=stopTech(),late_responses=traffic.late(),requests=traffic.end();
+    const refusal=resolveRefusal?.(requests.filter(r=>r.write));
     const basis=h.required_steps[step.step_id];
     const required=!!basis;
     if (cancelled) gap=true;
-    const findings=feedback.flatMap(view=>feedbackFindings(view,required));
+    const findings=[];
     const gaps=new Set();
     if (blocked) findings.push(finding('原生弹框','发生未获准处理的浏览器原生弹框',required?'failed':'pending'));
     // Keep occurrence identities and timing. No arbitrary page text is persisted.
@@ -158,19 +194,25 @@ async function beginWindow(h,page,binding,step,host) {
         if (['dynamic-frame','detached-frame','popup','canvas'].includes(limit)) gaps.add(limit);
       }
       for (const ev of [...view.baseline,...view.events]) {
-        delete ev.source;
+        if (!refusal || ev.source!==refusal.action) delete ev.source;
         if (ev.text) {
           const clean=host.describeFeedback?.(ev.text);
           ev.text=typeof clean==='string' && clean.trim()?clean.slice(0,180):'（受控内容）';
         }
       }
     }
+    feedback.forEach((view,index)=>findings.push(...feedbackFindings(view,required,index,refusal)));
     if (gap) gaps.add(cancelled?'观察在停点收尾':'页面或框架发生变化');
     const trouble=technical.signals.filter(s=>s.channels.some(c=>['error','pageerror'].includes(c)));
     const failures=requests.filter(row=>row.transport==='failed' || row.http_status>=400);
     for (const sig of trouble) findings.push(finding('技术异常','页面 '+sig.channels.join(' / ')+' 信号，尚未确定业务影响','pending'));
-    for (const row of failures) findings.push(finding('自然流量','请求 '+row.index+' · '+(row.http_status||row.transport)+
-      (row.write?' · '+row.write:' · 未证明与本步对象有关'),row.write?'pending':'note'));
+    for (const row of failures) findings.push({...finding('自然流量','请求 '+row.index+' · '+(row.http_status||row.transport)+
+      (row.write?' · '+row.write:' · 未证明与本步对象有关'),row.write && !refusal?'pending':'note'),request_index:row.index});
+    for (const item of late_responses) {
+      const {source_step_id,request_index,http_status,transport}=item;
+      findings.push({...finding('迟到响应',source_step_id+' · 请求 '+request_index+' · '+(http_status||transport),
+        traffic.blocks(item)?'pending':'note'),source_step_id,request_index});
+    }
     const techMissing=technical.coverage.script==='unavailable';
     const partial=traffic.partial() || technical.coverage.network==='unavailable' || blocked;
     const covered=feedback.some(v=>v.coverage.started_ms!==null);
@@ -179,8 +221,8 @@ async function beginWindow(h,page,binding,step,host) {
       feedback:{status:state(!covered,gaps.size||blocked,findings.some(f=>['网页提示','原生弹框'].includes(f.source))),
         events:covered?feedback.reduce((n,v)=>n+v.events.length,0):null,
         reason:covered?[...gaps].join('、'):'未能建立网页提示观察'},
-      technical:{status:state(techMissing && partial,techMissing || partial,trouble.length+failures.length),
-        events:technical.signals.length+failures.length,
+      technical:{status:state(techMissing && partial,techMissing || partial,trouble.length+failures.length+late_responses.length),
+        events:technical.signals.length+failures.length+late_responses.length,
         reason:techMissing || partial?'技术通道部分不可用或请求来源不可确认':'限同页脚本信号与可归属的自然请求'}};
     if (required) monitoring.basis=basis;
     if ([monitoring.feedback,monitoring.technical].some(s=>['missing','partial'].includes(s.status)))
@@ -189,7 +231,7 @@ async function beginWindow(h,page,binding,step,host) {
       findings.push(finding('监测覆盖','必验的无错时段未完整覆盖','insufficient'));
     for (const item of findings) item.observed_step_id=step.step_id;
     return {monitoring,signals:{started_at,ended_at:new Date().toISOString(),native,
-      termination:cancelled?'cancelled':'complete',feedback,technical,traffic:requests},findings};
+      termination:cancelled?'cancelled':'complete',feedback,technical,traffic:requests,late_responses},findings};
   }
   return {mark,guard,finish,traffic,blocked:()=>blocked};
 }

@@ -42,10 +42,17 @@ def operations(step, original, scope, first):
                 and original["risk_level"] != "r0-read-only", "OPERATION")
         if kind in {"submit", "publish", "approve"}:
             require(any(i.get("write") for i in items), "WRITE")
-    for name in ("checks", "before_checks"):
-        if name in step:
-            ids = step[name]
+    writing = any(i.get("write") for i in items)
+    for name in ("checks", "before_checks", "required_for_next"):
+        if name == "checks" or name == "before_checks" and writing or name in step:
+            ids = step.get(name)
             require(isinstance(ids, list) and ids and all(identity(i) for i in ids) and len(set(ids)) == len(ids), "READ")
+    require(set(step.get("required_for_next", [])) <= set(step["checks"]), "DEPENDENCY")
+    if "expected_rejection" in step:
+        spec = step["expected_rejection"]
+        require(writing and isinstance(spec, dict) and set(spec) == {"rejected", "unchanged"}
+                and all(identity(v) for v in spec.values()) and len(set(spec.values())) == 2
+                and set(spec.values()) <= set(step["checks"]), "REJECTION")
     for n, item in enumerate(items):
         if item.get("focused"):
             require(item["kind"] == "press_key" and item.get("key") == "Enter" and n >= 1
@@ -88,7 +95,7 @@ def authorized(plan, packets, scope, executor, run):
                 and packet["scope"]["environment"] == "test" and case["case_id"] not in owners
                 and packet["packet_id"] not in entries and identity(case["attempt_ref"])
                 and isinstance(case["case_version"], str) and case["case_version"].strip()
-                and case["case_version"] == scope.get("case_version", case["case_version"]), "IDENTITY")
+                and case["case_version"] == scope.get("case_version"), "IDENTITY")
         require(case["steps"] and len(case["steps"]) == len(packet["steps"]))
         owners.add(case["case_id"])
         entries.add(case["packet_id"])

@@ -158,3 +158,17 @@ def test_narrow_original_requires_real_inspection_and_a_separately_checked_onsit
     assert result["state"] == {"confirmed": "checked", "unseen": "incomplete", "source": "issues"}[kind]
     assert result["reviewed_rejected"] == [old["anchor"]]
     assert result["coverage"]["images"] == int(kind != "unseen")
+
+
+def test_unreadable_projection_keeps_the_gap_in_both_reviews(tmp_path, monkeypatch):
+    read = Path.read_bytes
+
+    def unavailable(path):
+        if path.name == ".midscene-projection.sha256":
+            raise PermissionError("unavailable")
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", unavailable)
+    _, _, task, blind = in_place(tmp_path)
+    assert not task["images"][0].get("history")
+    assert not blind["steps"][0]["images"][0].get("history")

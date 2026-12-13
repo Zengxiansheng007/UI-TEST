@@ -35,7 +35,8 @@ def example(root, executor="chrome"):
         if write:
             actions = [dict(id=key + "-dialog", kind="click", intent="Open current details"),
                        dict(id=key + "-confirm", kind="click", intent="Confirm current request", write=write)]
-        return dict(step_id=key, intent="Check " + key, expected_result="Current item " + key, actions=actions)
+        return dict(step_id=key, intent="Check " + key, expected_result="Current item " + key, actions=actions,
+                    checks=["seen"], **({"before_checks": ["verify"]} if write else {}))
 
     def case(key, steps):
         return dict(case_id=key, branch_id="main", attempt_ref="one", packet_id="p-" + key,
@@ -47,7 +48,7 @@ def example(root, executor="chrome"):
                    linked_call=dict(caller="Caller", callee="Review", source_step="create", resume_step="resume"),
                    order=["read", "create", "check", "confirm", "resume"])
     packets = [pack(run, c["case_id"], c["steps"]) for c in cases]
-    scope = dict(approval_ref="isolated", environment="test", target_ref="sample", disclosure="local",
+    scope = dict(approval_ref="isolated", case_version="v1", environment="test", target_ref="sample", disclosure="local",
                  writes=["insert", "approve"], model_calls=20 if executor == "midscene" else 0)
     return profile, packets, scope
 
@@ -185,3 +186,20 @@ def test_append_is_limited_to_the_field_already_selected_in_this_step(tmp_path, 
         last["value_ref"] = "credential:private"
     answer = execute(tmp_path, (plan, packets, scope))
     assert ("exploration_handoff" in answer) == (fault is None)
+
+
+@pytest.mark.parametrize("fault", ["version", "different", "checks", "before", "dependency"])
+def test_unbound_plan_never_reserves_a_run(tmp_path, fault):
+    plan, packets, scope = example(tmp_path)
+    step = plan["cases"][0]["steps"][1]
+    if fault == "version":
+        scope.pop("case_version")
+    elif fault == "different":
+        plan["cases"][1]["case_version"] = "v2"
+    elif fault == "dependency":
+        step["required_for_next"] = ["unverified"]
+    else:
+        step.pop("before_checks" if fault == "before" else "checks")
+    result = execute(tmp_path, (plan, packets, scope))
+    assert "exploration_handoff" not in result and result["status"] == "stopped"
+    assert not list(tmp_path.glob("运行/*"))
