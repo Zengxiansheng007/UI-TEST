@@ -18,6 +18,15 @@
 
 交付本次 observations、步骤证据、阶段登记与报告，列明实际覆盖、缺口和停点。独立调用交付即返回，下一阶段由主入口决定。
 
+## Interactive actor
+
+在主流程的受控交互运行中，保留原步骤及执行顺序。由标准宿主逐个下发获准动作，在同一次观察内完成同页回读、整页取证和阶段交付。用所选包的 [交互适配器](../scripts/interactive.cjs) 或批次入口的同名导出。只读步骤由宿主独立核验。原有 `runExplorationStage` 的静态计划、关联身份和恢复约束保持不变。
+
+- 独立进程中，在加载 SDK 之前调用 `createInteractiveAgent({page,midsceneRoot})`。使用本机批准的运行目录，网页端及实际依赖 core、shared 适配版本为 1.17.7。原视口须已获准，禁止携带登录凭据、隐藏状态、调试输出和额外上传。登录在获准的无模型准备阶段处理。通过 SDK 自身的进程内文件日志目录和控制台回调隔离敏感输出，保留主流程审计及动作摘要。模型定位和实际动作均由该页面代理完成。
+- `createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit})` 绑定已有运行目录及本页。调用 `ready()` 校验，按序 `await actor.act(action)`，最终 `await actor.close()`。只传非敏的步骤号和本轮唯一动作号。动作提供 `step_id`、`id`、单目标 `intent` 和 `kind`。支持 click、hover、fill、press_key。fill 使用获准的非敏字符串 value 或由 resolveInput 按 value_ref 读取的获准内容，press_key 使用 key。
+- 由宿主核实可见范围、批准、当前对象、监测及写入额度，`beforeDispatch(action)` 不允许时必须返回 false 或抛错。写入标注 write，其他关键目标可加 require_hit。SDK 执行前由宿主 `verifyHit(action,{x,y})` 只读确认 CSS 坐标命中当前唯一可操作目标，严格返回 true 才执行。核对后页面仍可能变化，结果未知保留停点，不重提。代理只防当前实例内重复动作号，跨页和重启沿用主流程防重记录。
+- 保存 receipt.ref 对应的逐动作摘要和 sha256。保留本轮定位、调用时段、命中与实际执行痕迹，不落原始 SDK 录像、输入和回执正文。出错时保留可用的 error.receipt。工具返回与业务生效独立判定，SDK 身份和耗时不足以证明真实模型来源，需另核对本轮批准范围、模型来源与观察原件。
+
 For live runs follow the [shared browser traffic rules](../../ui-test/references/browser-traffic.md).
 
 ### Shared monitoring in the stage entry

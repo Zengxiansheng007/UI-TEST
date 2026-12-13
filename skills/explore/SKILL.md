@@ -27,6 +27,8 @@ For every live exploration, including one-off callbacks and reused fixtures, fol
 
 For a completed P1 draft, call runP1Exploration using [the P1 comparison and handoff contract](references/p1-exploration.md). Return its p1_handoff for review.
 
+主入口按原步骤组织多个语义动作时，按[交互动作与模型数据边界](references/exploration-delivery.md#interactive-actor)绑定真实页面代理。交回每次动作的摘要，继续使用标准同页核验、双通道监测和阶段报告。
+
 ## Workflow
 
 1. Read the incoming `ui-test-packet`.
