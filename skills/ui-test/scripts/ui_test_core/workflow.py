@@ -275,6 +275,9 @@ def workflow(suite, request_path, approved_sha256):
         plan = request["plan"]
         executor = exp.get("executor")
         _, method = select_exploration(executor)
+        if exp.get("mode") == "interactive":
+            from .interactive_flow import interactive_workflow
+            return interactive_workflow(suite, project, layout, request, result, request_path)
         runner_file = exp["steps"] if method == "explore-chrome" else exp["runner"]
         verify_files(project, exp["files"], [plan["file"], runner_file])
         source = json.loads(path_in(project, plan["file"]).read_bytes())

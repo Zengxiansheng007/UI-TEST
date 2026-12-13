@@ -1,0 +1,347 @@
+'use strict';
+const fs=require('node:fs');
+const {join,resolve,relative,isAbsolute,sep}=require('node:path');
+const {createHash,randomUUID}=require('node:crypto');
+const {isDeepStrictEqual:equal}=require('node:util');
+const {beginWindow}=require('./interactive_monitor.cjs');
+
+const now=()=>new Date().toISOString();
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const fileHash=file=>sha(fs.readFileSync(file));
+const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
+const emit=(file,row)=>fs.writeFileSync(file,JSON.stringify(row),{flag:'wx',flush:true});
+const number=i=>String(i).padStart(2,'0');
+const text=v=>typeof v==='string' && v.trim().length>0;
+function requireFact(condition,reason) {
+  if (!condition) throw Error('E_INTERACTIVE_'+reason);
+}
+
+// Host supplies Playwright locators, never a precomputed pass or a value-only assertion.
+async function readChecks(page,checks,phase='after') {
+  requireFact(Array.isArray(checks) && checks.length,'CHECKS_MISSING');
+  const rows=[];
+  for (const {id,label,locator,kind,expected,private:hide=false} of checks) {
+    requireFact(text(id) && text(label) && !rows.some(r=>r.id===id) &&
+      ['string','boolean'].includes(typeof expected),'CHECK');
+    requireFact(locator?.page()===page && !page.isClosed?.(),'CHECK_BINDING');
+    requireFact(await locator.count()===1 && await locator.isVisible(),'CHECK_AMBIGUOUS');
+    const timeout={timeout:3000};
+    let observed;
+    if (kind==='value') observed=await locator.inputValue(timeout);
+    else if (kind==='text' || kind==='contains') observed=(await locator.innerText(timeout)).trim();
+    else if (kind==='selected') observed=(await locator.getAttribute('aria-selected',timeout))==='true';
+    else if (kind==='enabled') observed=await locator.isEnabled(timeout);
+    else if (kind==='checked') observed=await locator.isChecked(timeout);
+    else if (kind==='editable') observed=await locator.isEditable(timeout);
+    else if (kind==='visible') observed=await locator.isVisible();
+    else requireFact(false,'CHECK_KIND');
+    requireFact(locator.page()===page && !page.isClosed?.(),'CHECK_BINDING');
+    const passed=kind==='contains'?text(expected) && observed.includes(expected):observed===expected;
+    rows.push({id,label,kind,actor:'playwright',phase,at:now(),private:hide,passed,
+      actual:hide?(passed?'受控值一致':'受控值不一致'):observed,expected:hide?'受控值一致':expected});
+  }
+  return rows;
+}
+
+function writeFile(h,index,result=false) {
+  return join(h.output,'interactive-'+(result?'result':'write')+'-'+number(index+1)+'.json');
+}
+function claimWrite(h,action,subject) {
+  const index=h.scope.writes.indexOf(action.write);
+  requireFact(index>=0 && text(subject) && text(action.id),'NOT_APPROVED');
+  for (let i=0;i<index;i++) {
+    const item=read(writeFile(h,i)),prior=read(writeFile(h,i,true));
+    requireFact(prior.run_id===h.run_id && prior.id===h.scope.writes[i] && prior.subject===subject &&
+      item.run_id===prior.run_id && item.id===prior.id && item.action_id===prior.action_id &&
+      item.subject===subject && prior.outcome==='accepted','WRITE_PRECONDITION');
+  }
+  emit(writeFile(h,index),{run_id:h.run_id,id:action.write,action_id:action.id,subject,at:now()});
+}
+function finishWrite(h,action,subject,outcome) {
+  const index=h.scope.writes.indexOf(action.write);
+  requireFact(index>=0 && ['accepted','rejected','not-dispatched','unknown'].includes(outcome),'WRITE_RESULT');
+  const item=read(writeFile(h,index));
+  requireFact(item.run_id===h.run_id && item.id===action.write && item.action_id===action.id &&
+    item.subject===subject,'WRITE_BINDING');
+  emit(writeFile(h,index,true),{...item,outcome,at:now()});
+}
+
+function reservation({handoff:h,runner,approvedSha256}) {
+  const {suite,request,files,plan,observer,project,stage,run_id,output}=h;
+  function inside(folder,file) {
+    const rel=relative(folder,file);
+    return rel && !isAbsolute(rel) && !rel.split(sep).includes('..') &&
+      fs.realpathSync(file)===resolve(file);
+  }
+  requireFact(fileHash(request)===approvedSha256 && h.request_sha256===approvedSha256,'APPROVAL');
+  const source=read(request), exp=source.explore, chrome=exp.executor==='chrome';
+  requireFact(resolve(suite,'scripts','interactive.cjs')===__filename && h.entry===__filename &&
+    resolve(source.suite)===suite && resolve(source.project)===project &&
+    ['chrome','midscene'].includes(exp.executor) && exp.mode==='interactive' && exp.run_id===run_id &&
+    stage===(chrome?'explore-chrome':'midscene') && source.plan.kind==='packets' &&
+    equal(source.scope,h.scope) && equal(files,exp.files),'REQUEST');
+  const leaf=(chrome?'x':'m')+sha(JSON.stringify([run_id])).slice(0,16);
+  requireFact(output===join(project,'运行',leaf) && inside(join(project,'运行'),output) && inside(output,plan) &&
+    equal(read(join(output,'interactive-reservation.json')),h),'RESERVATION');
+  requireFact(resolve(suite,'..','explore-chrome','scripts')===observer &&
+    resolve(suite,'..',chrome?'explore-chrome':'explore')===h.child_skill &&
+    resolve(runner)===h.runner && h.runner===resolve(project,exp.runner),'RUNNER');
+  for (const key of new Set([source.plan.file,exp.runner,exp.steps,...Object.keys(files)])) {
+    const p=resolve(project,key);
+    requireFact(inside(project,p) && fileHash(p)===files[key],'FILE');
+  }
+  const claim={request_sha256:h.request_sha256,plan_sha256:h.plan_sha256};
+  const trace=join(project,'临时','workflow');
+  requireFact(equal(read(join(trace,run_id,'explore-claim.json')),claim) &&
+    equal(read(join(trace,'interactive-'+sha(h.scope.approval_ref)+'.json')),claim),'CLAIM');
+  const approved=read(plan);
+  requireFact(fileHash(plan)===files[exp.steps] && files[exp.steps]===h.plan_sha256 &&
+    approved.executor===exp.executor && approved.run_id===run_id,'PLAN');
+  return approved;
+}
+
+// A technical response alone does not establish the business effect. Absence of
+// traffic can only be overcome by an approved, independently re-read transition.
+function settleWrite(requests,checks,proof) {
+  if (!text(proof?.actual) || !checks.length || requests.length>1) return 'unknown';
+  if (proof.outcome==='rejected') return 'rejected';
+  if (proof.outcome!=='accepted' || checks.some(c=>!c.passed)) return 'unknown';
+  const [row]=requests;
+  if (!row) return text(proof.transition) && checks.some(c=>c.id===proof.transition && c.passed)?'accepted':'unknown';
+  return row.accepted!==false && row.transport==='finished' && row.http_status>=200 && row.http_status<300?'accepted':'unknown';
+}
+
+async function pageBinding(page,pageId) {
+  if (pageId===undefined) return {page_ref:randomUUID()};
+  requireFact(Number.isSafeInteger(pageId) && pageId>=0,'PAGE_ID');
+  const session=await page.context().newCDPSession(page);
+  try {
+    const {targetInfo}=await session.send('Target.getTargetInfo');
+    requireFact(targetInfo.type==='page' && text(targetInfo.targetId) && targetInfo.url===page.url(),'TARGET');
+    return {pageId,targetId:targetInfo.targetId};
+  } finally {await session.detach();}
+}
+
+function code(error) {
+  return /^E_(?:INTERACTIVE|MIDSCENE|CHROME_INTERACTIVE)_[A-Z_]{1,65}$/.test(error?.message)?
+    error.message:'E_INTERACTIVE_UNCONFIRMED';
+}
+
+function reportText(checks) {
+  return checks.map(c=>c.label+'「'+c.actual+'」'+(c.passed?'':'，应为「'+c.expected+'」')).join('，');
+}
+
+async function runInteractive(host) {
+  const plan=reservation(host),h=structuredClone(host.handoff);
+  const {page,pageId}=host;
+  const {run_id,request_sha256,plan_sha256,stage,observer,output}=h;
+  const chrome=stage==='explore-chrome';
+  requireFact([host.validatePage,host.reviewPage,host.read,host.guard].every(f=>typeof f==='function') &&
+    (!h.scope.writes.length || [host.subject,host.matchTraffic,host.writeProof].every(f=>typeof f==='function')) &&
+    (!chrome && !h.scope.credential_entry || Number.isSafeInteger(pageId)),'HOST');
+  const binding=await pageBinding(page,pageId);
+  if (!chrome) binding.page_ref??=randomUUID();
+  const origin=new URL(page.url()).origin;
+  const validate=async()=>{
+    requireFact(!page.isClosed() && new URL(page.url()).origin===origin &&
+      await host.validatePage(page,structuredClone(h.scope))===true,'SCOPE');
+    if (pageId!==undefined)
+      requireFact((await pageBinding(page,pageId)).targetId===binding.targetId,'TARGET');
+  };
+  await validate();
+  const start={run_id,request_sha256,plan_sha256,stage,binding,started_at:now()};
+  const startFile=join(output,'interactive-start.json');
+  emit(startFile,start);
+  const records=[],actors=new Map();
+  let stop=null,modelCalls=0,context;
+  async function actorFor(step) {
+    const useChrome=chrome || step.credential_entry;
+    const entry=join(useChrome?observer:join(h.child_skill,'scripts'),'interactive.cjs');
+    if (!actors.has(entry)) {
+      const api=require(entry);
+      const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot});
+      const actor=api.createInteractiveActor({...host,agent,runId:run_id,output,
+        beforeDispatch:action=>context.permit(action),
+        verifyHit:async(action,point)=>{
+          await context.guard(action);
+          return await host.verifyHit(action,point);
+        }});
+      actors.set(entry,actor);
+      await actor.ready();
+    }
+    return actors.get(entry);
+  }
+
+  for (const [index,key] of plan.order.entries()) {
+    const owner=plan.cases.find(c=>c.steps.some(s=>s.step_id===key));
+    const {case_id,branch_id,attempt_ref}=owner;
+    const step=owner.steps.find(s=>s.step_id===key);
+    const ids={stage,run_id,case_id,branch_id,attempt_ref,step_id:key};
+    const row={...ids,plan_sha256,request_sha256,sequence:index+1,started_at:now(),binding,
+      actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
+    const window=await beginWindow(h,page,binding,step,host);
+    const {savePage}=require(join(observer,'page_evidence.cjs'));
+    const {collect}=require(join(observer,'onsite.cjs'));
+    let active=null,claimed=null,armed=false,ended=false;
+    function subject() {
+      const object=host.subject?.();
+      return text(object)?object:null;
+    }
+    async function checks(phase) {
+      await validate();
+      const items=await host.read(key,phase);
+      const results=await readChecks(page,items,phase);
+      const expected=phase==='after'?step.checks:step.before_checks;
+      requireFact(!expected || equal(results.map(c=>c.id),expected),'CHECK_SCOPE');
+      await validate();
+      return results;
+    }
+    async function picture(point,observation) {
+      const object_ref=subject()||row.object_ref;
+      const masks=window.blocked()?[]:await host.masks?.(key,point)??[];
+      const image={...ids,point,object_ref,full_page:point!=='locator',moment_ref:point,observation,
+        support:point==='locator'?'context':'direct',role:['locator','ordinary'].includes(point)?'ordinary':'key',
+        caption:[object_ref,point,observation].join(' · ')};
+      const missing=window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
+      if (!missing) await window.mark('take_screenshot');
+      const result=await collect({image,images:row.images,reviewPage:host.reviewPage,repairPage:host.repairPage,
+        readback:row.checks,protect:true,masks,take:(item,review)=>savePage(page,output,item,{
+          masks,check:validate,review,requireReview:item.full_page,missingReason:missing})});
+      if (!missing) await window.mark('image_received');
+      requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
+    }
+    async function guard(action) {
+      await validate();
+      requireFact(!ended && active && equal(active,action) && await host.guard(structuredClone(action))===true,'TARGET_CHANGED');
+      if (action.write) {
+        const observed=await checks('before');
+        const comparable=items=>items.map(({at,...rest})=>rest);
+        requireFact(text(subject()) && row.object_ref===subject() && observed.every(c=>c.passed) &&
+          equal(comparable(row.checks),comparable(observed)),'WRITE_PRECONDITION');
+      }
+    }
+    context={guard,async permit(action){
+      requireFact(!armed,'REPEATED_ACTION');
+      await guard(action);
+      if (!chrome && !step.credential_entry && !action.focused) requireFact(++modelCalls<=h.scope.model_calls,'MODEL_BUDGET');
+      if (action.write) {
+        claimWrite(h,action,row.object_ref);
+        claimed=action;
+        window.traffic.start(action.write);
+      }
+      await window.mark(action.kind);
+      requireFact(!ended,'STOPPED');
+      armed=true;
+      // A dialog or page loss during the tool call must never appear as a proven non-dispatch.
+      row.actions.at(-1).disposition='unknown';
+      return true;
+    }};
+
+    async function dispatch(planned) {
+      const action={...planned,step_id:key};
+      const skip=await host.prepareAction?.(structuredClone(action));
+      if (skip) {
+        requireFact(planned.optional===true && !planned.write && text(skip),'SKIP');
+        row.actions.push({...action,evidence:null,dispatched:false,disposition:'skipped',reason:skip});
+        return;
+      }
+      row.object_ref=subject()||row.object_ref;
+      if (action.write) {
+        row.checks=await checks('before');
+        requireFact(row.checks.every(c=>c.passed) && text(subject()),'WRITE_PRECONDITION');
+        await picture('pre_submit',reportText(row.checks));
+      }
+      const actor=await actorFor(step);
+      if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
+      active={...action,case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
+      armed=false;
+      const record={...action,dispatched:false,disposition:'not-dispatched',evidence:null};
+      row.actions.push(record);
+      try {
+        record.evidence=await actor.act(active);
+        requireFact(armed && record.evidence?.receipt?.ref,'RECEIPT');
+        record.dispatched=true;
+        record.disposition='dispatched';
+      } catch (error) {
+        if (error.action) record.evidence=error.action;
+        else if (error.receipt) {
+          const {receipt}=error;
+          record.evidence={actor:'midscene',receipt,tool:receipt.tool,basis:'SDK 未确认',
+            started_at:receipt.started_at,ended_at:receipt.ended_at};
+        }
+        if (error.message==='E_CHROME_INTERACTIVE_NOT_DISPATCHED') record.disposition='not-dispatched';
+        throw error;
+      } finally {
+        active=null;
+      }
+      if (action.write) await picture('receipt','本次操作返回时的页面，业务结果另行核对');
+      await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
+    }
+
+    function result(outcome,actual,transition) {
+      const {write:id,id:action_id}=claimed;
+      const object=row.object_ref;
+      row.write={id,action_id,subject:object,outcome,actual,traffic:window.traffic.writes(id),
+        ...(transition && {transition})};
+    }
+    try {
+      await window.guard(async()=>{
+        await validate();
+        await window.mark('observe');
+        await host.prepareStep?.(key);
+        row.object_ref=subject()||step.intent;
+        if (step.actions.length && !step.credential_entry)
+          await picture('locator','本步操作前的脱敏视口，仅用于辅助定位');
+        for (const action of step.actions) await dispatch(action);
+        const observations=await checks('after');
+        row.checks.push(...observations);
+        row.actual_result=reportText(observations);
+        if (claimed) {
+          await window.traffic.flush();
+          const traffic=window.traffic.writes(claimed.write);
+          const proof=await host.writeProof(claimed.write,structuredClone(observations),traffic);
+          const outcome=settleWrite(traffic,observations,proof);
+          result(outcome,proof?.actual||'缺少写入结果的独立证明',proof?.transition);
+          requireFact(outcome==='accepted',outcome==='rejected'?'WRITE_REJECTED':'WRITE_UNKNOWN');
+        }
+        const point=observations.some(c=>!c.passed)?'failure':
+          claimed?'final':step.actions.length?'ordinary':'query';
+        await picture(point,row.actual_result);
+        if (step.required_for_next) requireFact(step.required_for_next.every(id=>
+          observations.some(c=>c.id===id && c.passed)),'DEPENDENCY');
+      });
+    } catch (error) {
+      ended=true;
+      stop=row.stop=code(error);
+      if (claimed && !row.write) {
+        const recorded=row.actions.find(item=>item.id===claimed.id);
+        result(recorded?.disposition==='not-dispatched'?'not-dispatched':'unknown','操作结果未获确认，保留现场');
+      }
+      row.actual_result||=row.checks.length?reportText(row.checks):'未取得完整独立读值';
+      if (!row.images.some(im=>im.full_page && ['failure','final','ordinary','query'].includes(im.point)))
+        await picture(row.write?.outcome==='unknown'?'unknown':'blocked',row.actual_result+' · '+stop).catch(()=>{});
+    }
+    ended=true;
+    Object.assign(row,await window.finish(!!stop));
+    if (row.write) {
+      row.write.traffic=row.signals.traffic.filter(r=>r.write===row.write.id);
+      if (row.write.traffic.length>1) {
+        row.write.outcome='unknown';
+        stop=row.stop='E_INTERACTIVE_EXTRA_WRITE_REQUEST';
+      }
+      finishWrite(h,claimed,row.object_ref,row.write.outcome);
+    }
+    row.ended_at=now();
+    const file='interactive-'+number(index+1)+'.json';
+    emit(join(output,file),row);
+    records.push({file,sha256:fileHash(join(output,file))});
+    await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelCalls}));
+    if (stop) break;
+  }
+  for (const actor of actors.values()) await actor.close();
+  const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
+  emit(join(output,'interactive-end.json'),end);
+  return end;
+}
+
+module.exports={readChecks,claimWrite,finishWrite,reservation,settleWrite,runInteractive};
