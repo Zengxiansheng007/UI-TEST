@@ -109,8 +109,9 @@ def channel(step, name, source):
         signals = data["signals"]
         bad_requests = [e for e in (step.get("interface_result") or {}).get("events", [])
                         if e["transport"] in ("failed", "cancelled") or (e.get("http_status") or 0) >= 400]
-        events = len(signals) + len(bad_requests)
-        anomalous = bool(bad_requests) or any(set(s["channels"]) - {"info", "debug", "log"} for s in signals)
+        events = len(signals) + len(bad_requests) + len(data.get("late_responses", []))
+        anomalous = bool(bad_requests) or any(f.get("source") == "迟到自然响应"
+                                              for f in step.get("findings", [])) or any(set(s["channels"]) - {"info", "debug", "log"} for s in signals)
     reason = "；".join(filter(None, gaps))
     status = "partial" if reason else "detected" if anomalous else "clear"
     if not available and not events:

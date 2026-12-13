@@ -95,7 +95,7 @@ async function bindChromePage(browser, selected, observeStep) {
       binding,frame,forFrame,assertCurrent,
       watchDialogs:supportsEvents && page.on
         ? step=>watchDialogs(page,binding,step) : undefined,
-      beginSignals:step=>beginSignals(page,scope,step.verify),
+      beginSignals:(step,pendingWrites)=>beginSignals(page,scope,step.verify,pendingWrites,document),
       watchFeedback:step=>watchFeedback(scope,binding,document,frame,step,page),
       async presentation(visible,request) {
         await assertCurrent();
@@ -194,17 +194,19 @@ async function bindChromePage(browser, selected, observeStep) {
           finishAction = resolve;
           cancelAction = reject;
         });
+        const delayed=[];
         let observation, markDispatched;
         await new Promise((armed, failed) => {
           observation = observeStep(page,spec,() => {
             armed();
             return action;
-          },{scope,onArmed:mark => { markDispatched = mark; }});
+          },{scope,onArmed:mark => { markDispatched = mark; },
+            onPending:(req,request_index,started)=>delayed.push({req,request_index,started})});
           observation.then(() => failed(new Error('E_CHROME_OBSERVATION_NOT_ARMED')),failed);
         });
         return {
           markDispatched,
-          async finish() {
+          async finish(pendingWrites,step_id) {
             const returnedAt = performance.now();
             try {
               await assertCurrent({afterAction:allowNavigation});
@@ -216,6 +218,11 @@ async function bindChromePage(browser, selected, observeStep) {
             finishAction({returnedAt});
             const result = await observation;
             await assertCurrent();
+            if (pendingWrites && step_id && spec.write) {
+              for (const {req,request_index,started} of delayed)
+                pendingWrites.set(req,{source_step_id:step_id,request_index,started,
+                  document:before,object:spec.response.object});
+            }
             return {...result,binding,document:{before,after:document},...(frame && {frame})};
           },
           async cancel() {

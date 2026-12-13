@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-504 · 核对行内操作、拒绝提示、可读性与迟到响应](entries/2026/2026-12/CR-20261213-504-web-consistency.md)
+
 - [CR-20261213-503 · 交互式 Chrome 步骤沿用标准执行和来源核对](entries/2026/2026-12/CR-20261213-503-web-consistency.md)
 
 - [CR-20261213-511 · 首次交付绑定原尝试版本](entries/2026/2026-12/CR-20261213-511-first-delivery.md)

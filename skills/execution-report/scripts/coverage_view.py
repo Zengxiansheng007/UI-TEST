@@ -71,6 +71,8 @@ def coverage_overview(cases):
             f' · 只引用 {counts["reference"]} · 执行情况未知 {counts["unknown"]}']
     for name, label in CHANNELS.items():
         rows.append(label + " · " + " · ".join(f"{text} {totals[name][key]}" for key, text in STATES.items()))
-    return ("<section><h2>按实际步骤统计监测覆盖</h2>" + "".join(f"<p>{row}</p>" for row in rows)
+    return ("<section><h2>按实际步骤统计监测覆盖</h2>"
+            "<p>事件数按实际观察时段统计。迟到事件在观察步骤计数，异常归到有证据的来源步骤，原断言保持不变。</p>"
+            + "".join(f"<p>{row}</p>" for row in rows)
             + (f'<h3>监测覆盖缺口 · {len(links)} 步</h3><ul>{"".join(links)}</ul>' if links else "")
             + "</section>")

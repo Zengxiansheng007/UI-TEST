@@ -174,6 +174,10 @@ For a following feedback step use `action: "read"`, `risk_level: "r0-read-only"`
 
 From either start module open the unique stage report. Check the attempt and step IDs, original data, excluded candidates, child actions, binding and dispatch count. Use the final index to compare the plan, step evidence and original observations. Keep raw tool calls and response logs outside step prose.
 
+For a nameless table row in a verbose MCP snapshot, require a named region, all approved cells in order and the exact button nested in the action cell. Compare each cell with the independent current row. Reject incomplete, duplicate or stale matches. Preserve the bounded region, row, cells and button excerpt for publication.
+
+A refusal on the actual verified alert or status node is expected only when it matches the rejection plan, the same object was rejected and the required unchanged field proves no write. Retain any additional notice for separate review.
+
 ## Technical observations during a step
 
 Use the standard adapter for each dispatch. It listens on the bound tab for console messages and script exceptions. It retains channel, order, relative time and whether the approved object ID occurred. An explicit shared event identifier such as [event:27] can associate an exception with its console copy. Repeated exceptions remain separate. A page-level event does not establish which frame caused an error. Check the scope before attribution.
@@ -181,6 +185,8 @@ Use the standard adapter for each dispatch. It listens on the bound tab for cons
 Use verify.response for object-specific requests. Without it only scoped network failure categories and HTTP error status can be observed. A write records each attributable natural request, response status, transport outcome and approved boolean facts. Do not issue any request for verification. An HTTP status alone proves no business result. Distinguish a request made after action return from a reply to a prior step.
 
 When the approved response contract includes required booleans, add verify.write.required with the names attachments or audience, or both. For an expected rejection requiring an explicit no-write assertion, use the single field unchanged. Retain the original invalid input and verify unchanged is true. Do not infer absence of writes by counting requests. If those fields are unavailable, report the missing proof. Inspect the main acceptance independently. Preserve both sides of a conflict, the page failure and any unresolved write. Stop dependent actions and never retry a possible write.
+
+An unresolved approved write can surface in a later monitored step of the same case. Only the live request object on the same page and frame can bind that response. Keep the original deadline result and the observing step's technical.late_responses with the original step, request index, time offset, HTTP status and any verified acceptance boolean. Events between observation windows, in another document or after the case are outside coverage. Recheck required state through verify.visible.before_text or the approved read or write guard. Stop before acting if the prerequisite no longer holds.
 
 ## Native dialogs
 

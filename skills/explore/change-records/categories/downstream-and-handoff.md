@@ -8,6 +8,11 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-504 | downstream-and-handoff | changed | 核对行内操作、拒绝提示、可读性与迟到响应 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-418 | downstream-and-handoff | fixed | 跨路线核对原用例版本 | validated |
 
 
@@ -34,6 +39,17 @@ Track downstream-and-handoff decisions for exploration.
 - CR-20261127-075 · Case-scoped write pause.
 
 ## Detailed Records
+
+### CR-20261213-504 - 核对行内操作、拒绝提示、可读性与迟到响应
+
+- Section changed: downstream-and-handoff
+- Before: 详细快照缺少行名称时会误停，零蓝色通道会被判为透明。已证实的负向拒绝提示会误报，跨步迟到的原请求缺少归属。
+- After: 保留区域、逐格身份及按钮层级，核实原节点与未写入证据，分开颜色和透明度。仅以同次绑定的原请求对象补充观察，报告区分观察时段和来源步骤。过期断言保持原样，前提失效时不派发。
+- Why: Web 探索执行一致性与阶段报告 T04
+- Impact: 既有运行原件保留。未覆盖观察窗口之外的事件。真实 MCP 对照由开发主会话独立验收，不含安装。
+- Validation: 离线行归属、可读性、技术信号和计划与交互式迟到回归。详见 #121 的分票记录。
+- Detail record: [CR-20261213-504](../entries/2026/2026-12/CR-20261213-504-web-consistency.md)
+
 
 ### CR-20261213-418 - 跨路线核对原用例版本
 
