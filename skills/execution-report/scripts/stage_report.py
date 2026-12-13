@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .daily_images import DailyImages
-from .page_proof import page_proof
+from .page_proof import page_proof, onsite_history
 from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
@@ -208,13 +208,23 @@ def chrome_facts(step, review=None):
                 yield f"第 {i} 次定位排除", " / ".join(values) + " · 不同字段 " + "、".join(comparison["different"])
         if attempt.get("reason"):
             yield f"第 {i} 次定位", attempt["reason"]
-    for item in step.get("subactions", []):
+    for number, item in enumerate(step.get("subactions", []), 1):
+        if "action_tool" in item and "action_actor" in item and (step.get("monitoring") or {}).get("source") != "standard":
+            yield f'{step["step_id"]} · 子动作 {number}', "来源未核实，不采信自动操作"
+            continue
+        if "action_tool" in item and "action_actor" in item and "operation" not in item:
+            # Early Midscene pairs stored only the actual SDK tool and receipt.
+            # Do not infer a parent action or rewrite the original attempt.
+            detail = [item.get("target"), item["action_actor"], item["action_tool"],
+                      item.get("dispatch_outcome"), item.get("action_receipt_ref")]
+            yield f'{step["step_id"]} · 子动作 {number}', " · ".join(str(x) for x in detail if x)
+            continue
         readback = item.get("readback") or {}
         actual = readback.get("actual") or {}
         detail = [item["operation"], item["target"], item.get("value"),
                   item["actor"] + "." + item["tool"],
                   "派发 1 次" if item["dispatched"] else "只读观察" if item["actor"] == "playwright" else "未派发",
-                  item.get("action_receipt_ref"), readback.get("actual_result")]
+                  item.get("action_receipt_ref"), item.get("dispatch_outcome"), readback.get("actual_result")]
         if isinstance(actual, dict):
             detail.extend([actual.get("value"), actual.get("condition")])
         yield f'{item["parent_step_id"]} · 子动作 {item["sequence"]}', " · ".join(str(x) for x in detail if x)
@@ -225,6 +235,14 @@ def chrome_facts(step, review=None):
         yield label, f"派发 {count} 次"
     if step.get("prior_receipt_ref"):
         yield "前序动作回执", step["prior_receipt_ref"]
+    guard = step.get("guard_after")
+    if (step.get("status") == "unknown" and step.get("operation") == "aiTap"
+            and (step.get("monitoring") or {}).get("source") == "standard"
+            and isinstance(guard, dict) and guard.get("verification_actor") == "playwright"
+            and guard.get("binding") and guard["binding"] == (step.get("readback") or {}).get("binding")):
+        actual = guard.get("actual") or {}
+        summary = " · ".join(str(actual[k]) for k in ("object", "state") if actual.get(k))
+        yield "事后只读对账", "Playwright · " + (summary or "无法核实") + " · 原动作结果未知，禁止重提"
     write = step.get("write_result") or step.get("prior_write")
     if write:
         labels = {"accepted": "已受理", "rejected": "明确拒绝", "conflict": "证据矛盾"}
@@ -311,7 +329,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
         fields = [("步骤用途", roles.get(step["phase"], step["phase"])), ("动作执行方", step.get("action_actor")),
                   ("定位方", step.get("target_actor")), ("定位来源", step.get("observation_method")),
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
-                  ("核验方", step.get("verification_actor"))]
+                  ("原步骤核验方" if step.get("guard_after") and step.get("operation") == "aiTap"
+                   else "核验方", step.get("verification_actor"))]
         if step.get("operation") in {"aiTap", "aiInput", "aiQuery", "goto", "click"} and not chrome:
             if step.get("action_target"):
                 fields.append(("操作对象", step["action_target"]))
@@ -456,7 +475,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
                                                 chrome=stage == "explore-chrome", review=anomaly_review)
-            proof = page_proof(step, entries[position])
+            proof = page_proof(step, entries[position]) + onsite_history(entries[position])
             # Keep proof visible even when successful Chrome diagnostics are collapsed.
             marker = "</dl></details>" if '<summary>执行、回读与监测详情</summary>' in row else "</dl>"
             row = row.replace(marker, marker + proof, 1)

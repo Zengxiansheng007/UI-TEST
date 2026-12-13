@@ -12,7 +12,7 @@ def selected(suite):
 
 def required(plan, monitoring):
     steps = [{**s, "verify": s.get("observe", {}),
-              "action": "read" if s["operation"] == "aiQuery" else s["operation"],
+              "action": "read" if s["operation"] in ("aiQuery", "read") else s["operation"],
               "expected_result": s.get("expected_result") or ""} for s in plan["steps"]]
     return monitoring["required_steps"]({**plan, "steps": steps})
 
@@ -54,8 +54,9 @@ def project(suite, output, raw):
     cases = batch["cases"]
     plans = envelope["plans"] if valid else [None] * len(cases)
     _, (monitoring, feedback, technical) = selected(suite)
+    trace = envelope.get("trace") if valid else None
     groups = defaultdict(list)
-    for case, plan in zip(cases, plans, strict=True):
+    for index, (case, plan) in enumerate(zip(cases, plans, strict=True)):
         if not plan:
             external(case)
             continue
@@ -65,7 +66,23 @@ def project(suite, output, raw):
             raise ValueError("E_MIDSCENE_STEP_ORDER")
         rows = [dict(step) for step in steps]
         for original, step, row in zip(planned, steps, rows):
-            if step.get("dispatch_count") == 2:
+            if step.get("subactions") is not None:
+                actions = step["subactions"]
+                confirm = original.get("confirmation")
+                if (not trace or index != 1 or not confirm or not original.get("write_guard")
+                        or len(actions) != step["dispatch_count"] or not 1 <= len(actions) <= 2
+                        or len(set(a["action_receipt_ref"] for a in actions)) != len(actions)
+                        or [a["target"] for a in actions] != [step["action_target"], confirm["name"]][:len(actions)]
+                        or step["action_receipt_ref"] != actions[-1]["action_receipt_ref"]
+                        or any(a["action_tool"] != "aiTap" or a["action_actor"] != step["action_actor"]
+                               or a["actor"] != a["action_actor"] or a["operation"] != a["tool"] or a["tool"] != "aiTap"
+                               or a["sequence"] != n or a["parent_step_id"] != step["step_id"]
+                               or a["dispatched"] != (a["actor"] != "none") for n, a in enumerate(actions, 1))
+                        or (step["status"] == "passed" and (len(actions) != 2 or
+                            any(a["dispatch_outcome"] != "returned" for a in actions)))):
+                    raise ValueError("E_MIDSCENE_CONFIRMATION")
+                row["subactions"] = [dict(tool=a["action_tool"], claim=a["action_receipt_ref"]) for a in actions]
+            elif step.get("dispatch_count") == 2:
                 first, takeover = step["first_attempt"], step["takeover"]
                 if (not original.get("takeover", {}).get("permitted")
                         or original["operation"] != "aiTap" or original["verify"]
@@ -84,9 +101,14 @@ def project(suite, output, raw):
         case["dispatch_count"] = sum(step.get("dispatch_count", 0) for step in steps)
         identity = {name: case[name] for name in ("run_id", "case_id", "branch_id", "attempt_ref")}
         feedback["collect_feedback"](planned, rows, steps, binding, identity)
-        technical["collect_technical"](planned, rows, steps, binding, identity, feedback["finding"])
+        technical["collect_technical"](planned, rows, steps, binding, identity, feedback["finding"],
+                                       linked_pair=bool(trace and index < 2))
         monitoring["collect"](planned, rows, steps, identity, "standard", feedback["finding"])
         for step in steps:
+            if "display" in step.get("guard_after", {}).get("changed", []):
+                step.setdefault("findings", []).append(feedback["finding"](
+                    identity, step, "write/display", "failed", "展示检查",
+                    "展示与预期不一致", "保留差异，依据业务状态和原始回执独立判断后续操作"))
             if step.get("native_dialog"):
                 step.setdefault("findings", []).append(feedback["finding"](
                     identity, step, "native/dialog", "insufficient", "浏览器原生弹框",
@@ -101,6 +123,13 @@ def project(suite, output, raw):
         problem = next((f for s in steps for f in s.get("findings", []) if f["status"] != "note"), None)
         if problem and case["status"] == "observed":
             case.update(status="blocked", reason=problem["recommendation"])
+    if trace:
+        module = runpy.run_path(str(suite.skill_path("explore-chrome") / "scripts/linked_case.py"))
+        links = envelope["plan"]["cases"]
+        receipt = dict(cases=cases, transfers=[dict(linked_call=trace, actions_started_at=batch["started_at"],
+                                                    actions_ended_at=batch["ended_at"])] + [{} for _ in cases[1:]])
+        module["project"](batch, links, receipt)
+        technical["linked_responses"](batch, receipt, feedback["finding"])
     if groups:
         completed = passed = 0
         for attempts in groups.values():

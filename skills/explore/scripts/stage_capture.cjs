@@ -1,7 +1,7 @@
 /** Capture the live page only at the observation reported by the authorized case. */
 const path = require('node:path');
 const points = new Set(['pre_submit','receipt','final','timeout','failure','blocked','unknown','query','author','ordinary']);
-function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirname,'../../explore-chrome/scripts')) {
+function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirname,'../../explore-chrome/scripts'),hooks={}) {
   const {savePage}=require(path.join(shared,'page_evidence.cjs'));
   return async function capture(page, step, moment, missingReason) {
     const { point, object_ref, observation, reason, fullPage = true, maskSelectors = [] } = moment;
@@ -27,17 +27,38 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
       full_page:fullPage,preferred,support,...qualifiers};
     if (reason) { image.reason = reason; entry.key_reason = reason; }
     entry.actual_result = observation;
-    (entry.images ||= []).push(image);
+    entry.images ||= [];
     const doc=step.readback?.document;
     const expected=moment.document || doc?.after;
-    if (doc && step.operation!=='goto' && (!doc.after || doc.before.timeOrigin!==doc.after.timeOrigin ||
+    const rebound=step.new_document;
+    const approved=!!doc?.after && step.operation==='aiTap' && rebound?.verification_actor==='playwright' &&
+      rebound.document?.url===doc?.after?.url && rebound.document?.timeOrigin===doc?.after?.timeOrigin;
+    if (doc && step.operation!=='goto' && !approved && (!doc.after || doc.before.timeOrigin!==doc.after.timeOrigin ||
         doc.before.url!==doc.after.url)) missingReason ??= '无法确认原业务文档，未借用其他页面';
     const check=async()=>{
       if (!expected) return;
       const current=await page.evaluate(()=>({url:location.href,timeOrigin:performance.timeOrigin}));
       if (expected.url!==current.url || expected.timeOrigin!==current.timeOrigin) throw Error('page changed');
     };
-    return savePage(page,output,image,{check,missingReason,reveal:moment.reveal,masks:[...caseMasks,...maskSelectors]});
+    const {collect}=require(path.join(shared,'onsite.cjs'));
+    const protect=moment.protect===true || point==='pre_submit';
+    const readFields=async fields=>{
+      await check();
+      const values={};
+      for (const [key,selector] of Object.entries(fields)) {
+        const target=page.locator(selector);
+        if (await target.count()!==1 || !await target.isVisible()) throw Error('ambiguous field');
+        values[key]=await target.innerText({timeout:1500});
+      }
+      await check();
+      return values;
+    };
+    return collect({image,images:entry.images,reviewPage:hooks.reviewPage,repairPage:hooks.repairPage,
+      readback:{...step.readback,model_observation:step.model_observation},protect,
+      rule:step.status==='passed'?moment.revisit:undefined,readFields,
+      take:(entry,review)=>savePage(page,output,entry,{check,missingReason,reveal:moment.reveal,
+        review,requireReview:protect || !!entry.repair_of,
+        masks:[...caseMasks,...maskSelectors]})});
   };
 }
 

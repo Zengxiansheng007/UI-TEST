@@ -48,3 +48,25 @@ def test_rebuild_never_borrows_a_neighboring_receipt(tmp_path):
         observations.write_text(json.dumps(dict(stage="midscene", run_id="r", cases=[case])))
         with pytest.raises(ValueError, match="IMAGE_IDENTITY"):
             owner.rebuild(observations, None, tmp_path / field)
+
+
+def test_only_correctly_bound_onsite_repair_closes_a_missing_original(tmp_path):
+    from scripts.ui_test_core.stage_delivery import report_engine
+    _, engine = report_engine()
+    source = tmp_path / "page.gif"
+    source.write_bytes(base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="))
+    event = dict(run_id="r", case_id="c", attempt_ref="a", step_id="read", object_ref="T-07", point="query",
+                 moment_ref="query", observation="read", full_page=True, document_time_origin=4)
+    first = dict(event, requested_at="2026-12-13T12:00:00Z", request_id="first", missing_reason="bad file",
+                 onsite=dict(decision="retake", repair="storage restored", repaired_at="2026-12-13T12:00:01Z"))
+    for name, repaired in (("neighbor", "other"), ("repaired", "first")):
+        second = dict(event, capture_id="second", request_id="second", path=str(source), original_origin=4,
+                      repair_of=repaired, captured_at="2026-12-13T12:00:02Z", visual_review=dict(context="T-07"),
+                      sha256=hashlib.sha256(source.read_bytes()).hexdigest())
+        step = dict(step_id="read", status="passed", action="read T-07", images=[first, second])
+        case = dict(run_id="r", case_id="c", attempt_ref="a", status="observed", steps=[step])
+        delivery = engine.publish_stage_report("midscene", "r", [case], tmp_path / name)
+        html = Path(delivery["report_html"]).read_text(encoding="utf8")
+        assert "storage restored" in html and "bad file" in html
+        assert ("报告质量未通过" in html) is (name == "neighbor")
+        assert ('data-page-proof="present"' in html) is (name == "repaired")

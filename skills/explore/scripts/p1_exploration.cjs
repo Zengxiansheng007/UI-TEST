@@ -165,7 +165,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
     const {page,python,PlaywrightAgent,agentOptions,nativeReplay,maskSelectors,captureUnknown}=stage;
     try {
       delivery=await require('./exploration_stage.cjs').runExplorationStage({outputRoot,runId,page,python,
-        PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,maskSelectors,captureUnknown,
+        PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,reviewPage:stage.reviewPage,repairPage:stage.repairPage,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,maskSelectors,captureUnknown,
           steps:draft.steps.filter(s=>selected.has(s.step_id))}]});
     } catch (error) {
       if (!error.delivery) throw error; // No finalized normal archive can support a current evidence link.

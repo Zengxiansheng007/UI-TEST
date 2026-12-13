@@ -46,14 +46,14 @@ async function choose(scope,step,binding,frame,chooseTarget) {
   return {...selected,basis:result.basis,actor:'interactive'};
 }
 
-function monitorCase(page,shared) {
+function monitorCase(page,shared,linked) {
   const {documentIdentity,childDocument}=require(join(shared,'chrome_page.cjs'));
   const {watchFeedback}=require(join(shared,'feedback.cjs'));
   const {beginSignals}=require(join(shared,'technical.cjs'));
   const {assessWrite,validWrite}=require(join(shared,'write_result.cjs'));
   const {watchDialogs}=require(join(shared,'native_dialog.cjs'));
-  const pendingWrites=new Map();
-  let binding,prior,revoked;
+  const pendingWrites=linked?.pendingWrites??new Map();
+  let binding=linked?.binding,prior,revoked;
   return async function observe(s,step,chooseTarget,act,read,recover,atAction) {
     const verify=s.observe??{};
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
@@ -64,9 +64,10 @@ function monitorCase(page,shared) {
     if (document && (!Number.isFinite(document.timeOrigin) || typeof document.url!=='string')) throw Error('page changed');
     if (document) binding??={...document,page_ref:randomUUID()};
     const {scope,frame}=verify.frame?await childDocument(page,verify.frame):{scope:page};
+    let activeDocument=document;
     const check=async()=>{
       if (frame && (await childDocument(page,frame)).scope!==scope ||
-          document && !equal(document,await documentIdentity(page))) throw Error('page changed');
+          activeDocument && !equal(activeDocument,await documentIdentity(page))) throw Error('page changed');
     };
     if (s.interactive) {
       step.choice=await choose(scope,s,binding,frame,chooseTarget);
@@ -79,6 +80,7 @@ function monitorCase(page,shared) {
     const started_at=new Date().toISOString();
     async function dispatch(activate) {
       await check();
+      if (linked) await linked.guard(step,document);
       const tool=activate?s.takeover.kind:s.operation;
       if (document) {
         // Keep a single observer pair alive through the first read, evidence
@@ -94,19 +96,53 @@ function monitorCase(page,shared) {
       }
       markDispatched?.();
       step.action_tool=tool;
+      if (s.operation==='read') return; // Still observe both channels through the independent read.
       step.action_receipt_ref=randomUUID();
       step.dispatch_count=activate?2:1;
       step.dispatch_outcome='unconfirmed';
       if (activate) step.action_actor='playwright';
-      const work=activate?activate():act(step.choice?.name??s.target,scope);
+      if (step.business_target?.identity) {
+        step.action_target=[linked.active.target.scope,...step.business_target.identity,step.business_target.name].join(' · ');
+      }
+      const invoke=async()=>{
+        const action=async target=>{
+          const event={operation:s.operation,tool,action_tool:tool,parent_step_id:s.step_id,
+            sequence:step.subactions.length+1,action_receipt_ref:step.action_receipt_ref,
+            target,dispatch_outcome:'unconfirmed',started_at:new Date().toISOString()};
+          step.subactions.push(event);
+          try {
+            await act(target,scope);
+            event.dispatch_outcome='returned';
+          } finally {
+            event.actor=event.action_actor=step.action_actor;
+            event.dispatched=event.actor!=='none';
+            event.ended_at=new Date().toISOString();
+          }
+        };
+        step.subactions=[];
+        await action(step.action_target);
+        await check();
+        // The confirmation dialog is the final pre-submit scene of this write.
+        await atAction?.('before',document);
+        await check();
+        await linked.guard(step,document,true);
+        if (dialogs?.record) throw Error('native dialog');
+        await monitor.mark(tool);
+        dialogs?.mark(tool,2);
+        step.action_receipt_ref=randomUUID();
+        step.dispatch_count=2;
+        await action(s.confirmation.name);
+      };
+      const work=activate?activate():linked && s.confirmation?invoke():act(step.action_target,scope);
       const result=dialogs?await Promise.race([work,dialogs.interrupted.then(()=>{throw Error('native dialog');})]):await work;
       if (!activate || result) step.dispatch_outcome='returned';
+      if (linked && s.rebind_to) activeDocument=await linked.rebind(step,s.rebind_to);
       if (s.operation!=='goto') await check();
       if (verify.write && !activate) immediate=atAction?.('returned',document);
       return result;
     }
     try {
-      if (verify.write || s.capture_viewport===true) {
+      if (verify.write && !s.confirmation || s.capture_viewport===true) {
         await atAction?.('before',document);
         await check();
       }
@@ -114,6 +150,7 @@ function monitorCase(page,shared) {
         const observed=await observeStep(page,verify,dispatch,{scope,onArmed:mark=>{markDispatched=mark;},
           onPending:(req,request_index,started)=>{
             if (document && verify.write) pendingWrites.set(req,{source_step_id:s.step_id,request_index,started,
+              ...(linked && {source_ref:{...linked.linkedOwner,action_receipt_ref:step.action_receipt_ref}}),
               document,object:verify.response.object});
           }});
         Object.assign(step,verify.write?assessWrite(verify,observed):observed);
@@ -168,7 +205,7 @@ function monitorCase(page,shared) {
         if (step.first_attempt) {
           Object.assign(step.first_attempt.readback,{binding,document:{before:document}});
         }
-        if (step.dispatch_count===2) step.takeover.readback=step.readback;
+        if (step.takeover && step.dispatch_count===2) step.takeover.readback=step.readback;
         if (!equal(document,after) && step.feedback) {
           if (step.technical) step.technical_termination='document';
           const cov=step.feedback.coverage;

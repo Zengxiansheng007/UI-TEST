@@ -72,7 +72,7 @@ async function sample(mode='valid',reserved,exercise){
     let index=0;
     const values={'#signed':'创建人','#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
       '#records0':'无','#records1':'无','#records2':'无','#preview':'AB'};
-    const bound={binding,
+    const bound={binding,capturePage:require('./page_sample.cjs').capturePage,
       async assertBefore({selector,before_text}){
         return {selector,actual:before_text,verification_actor:'playwright'};
       },async assertCurrent(){},async assertTarget(){return true;},
@@ -134,7 +134,7 @@ async function sample(mode='valid',reserved,exercise){
       if(mode.startsWith('single-'))throw Error('lost');
       return {ref:'act'+index};
     }
-    const options={output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
+    const options={reviewPage:require('./page_sample.cjs').reviewPage,output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
     if(mode.startsWith('single-batch')){
       options.caseIndex=2;
       if(mode.endsWith('-ready')){

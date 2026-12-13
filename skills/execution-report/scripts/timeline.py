@@ -85,6 +85,16 @@ def relation_note(trace, anchors):
         resumed = (identity(trace["caller"]), trace["resume_step"]) in anchors and back.get("authorized")
         action = "返回并接续" if resumed else "未接续，计划返回"
         detail += f' · {last} → {action} {resume} · {facts(back)}'
+    for audit in trace.get("reconciliations", []):
+        n = audit.get("after_sequence")
+        if type(n) is not int or not 0 < n <= len(trace["timeline"]):
+            continue
+        event = trace["timeline"][n - 1]
+        role = "caller" if identity(event) == identity(trace["caller"]) else "callee"
+        origin = point(role, event["step_id"])
+        actor = escape(str(audit.get("verification_actor") or "未核实"))
+        outcome = "允许接续" if audit.get("can_continue") is True else "停止依赖动作，禁止重提"
+        detail += f' · {origin} 中断后只读核对 · {actor} · {facts(audit) or "无法核实"} · {outcome}'
     return f'<p class="linked-call"><strong>关联调用</strong> · {detail}</p>'
 
 

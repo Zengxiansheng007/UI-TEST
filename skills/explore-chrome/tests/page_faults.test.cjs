@@ -2,23 +2,8 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {crc32,deflateSync}=require('node:zlib');
+const {synthetic}=require('./page_sample.cjs');
 const {savePage}=require('../scripts/page_evidence.cjs');
-
-function synthetic(width,height,blank=false) {
-  const part=(type,payload)=>{
-    const data=Buffer.concat([Buffer.from(type),payload]);
-    const size=Buffer.alloc(4),crc=Buffer.alloc(4);
-    size.writeUInt32BE(payload.length);crc.writeUInt32BE(crc32(data));
-    return Buffer.concat([size,data,crc]);
-  };
-  const header=Buffer.alloc(13);
-  header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;
-  const rows=Buffer.alloc((3*width+1)*height);
-  if (!blank) rows[rows.length-1]=127;
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),part('IHDR',header),
-    part('IDAT',deflateSync(rows)),part('IEND',Buffer.alloc(0))]);
-}
 
 test('a tiny strip, control, viewport or blank original cannot count as document evidence',async t=>{
   const output=fs.mkdtempSync(path.join(os.tmpdir(),'pages-'));

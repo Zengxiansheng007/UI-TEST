@@ -31,6 +31,28 @@ await runExplorationStage({page, PlaywrightAgent, runId, outputRoot, cases:[{
 
 Start a menu test with the menu closed. Pick a postcondition that becomes true because of this action. For field tests with a verified starting route, a `goto` or `click` may be a separate `preparation` step. A scripted comparison click uses `phase:'control'`. An `aiQuery` observation can follow it as a separate step. The report keeps that click attributed to Playwright. Use `aiTap` or `aiInput` for tested actions. Each `expect` has a unique CSS selector and exactly one expected `visible` boolean, `value` or visible `text` string. For passive evidence add `observe` with the control, visible result or required response for this step. An `observe.visible` or `observe.response` assertion can stand alone. Its listener is established before the single authorized action. For submissions or unknown writes retain the existing explicit write-state callback contract below.
 
+### 关联审核、接续与纯读
+
+在同一次 `runExplorationStage` 调用中按调用方、被调用方、后续独立例的顺序列出实际用例。前两例均使用 `usesStagePage:true`、`dependsOn:[]`、唯一的 `id` 和 `packet_id`，保留原 `branch_id` 与 `attempt`。提供同一 `target_url`、`session_guard`（当前身份的 `selector,text`）及 `approval_ref`。在调用方给出关联约定。下面是合成示例，按钮、对象、范围和状态应取自本次已批计划。
+
+```json
+{
+  "linked_call": {
+    "packet_id": "P-B",
+    "resume_step": "A10",
+    "object": {"selector":"#id","text":"T-02"},
+    "state": {"selector":"#state","text":"待审核","after":"已审核"},
+    "permission": {"selector":"#permission","text":"审核通过","after":"发送"}
+  }
+}
+```
+
+- 主例先执行到接续步骤之前，再执行清单中的被调例。只有同一对象、真实前序记录、身份、状态、授权和接续证据均得到核实时才执行接续步骤。只核对页面事实时用 `operation:"read"` 配合 `expect` 或 `observe.visible`，无需模型动作。
+- 关联写入沿用本套件 Chrome 的 `write_guard`、单次业务额度 `max_actions:1` 和 `risk_level:"r2-ui-write-test"`。将原 `verify` 作为 `observe`，原按钮定义作为 `business_target`，用 `phase:"test",operation:"aiTap"`，`target` 填按钮名称。业务行先核对来源和唯一行，再用本轮可见区域、对象、状态与按钮作为 SDK 定位提示。禁止将脚本定位结果代为点击。保持 SDK 截图原尺度，原页面和提示都须在允许披露的范围内。
+- 审核中先点通过再确认时，在同一写入步骤设置 `confirmation:{selector:"#confirm",name:"确认审核",empty_input:"#reason"}`。每个界面动作各自记录回执，确认前独立核实原约束、空原因和唯一确认按钮。任一回执不明均保留原额度并停止依赖发送。仅 `write_guard.display` 显示不符而业务已核实时保留差异，允许继续。
+- 同一页内受批的非写入 `aiTap` 切换文档时，提供明确的同源绝对地址 `rebind_to`。页面变更后先核对当前文档与身份、原对象和前序事实，再独立读值。切换到不同浏览器目标、不可识别的地址或无法核实的对象时停止。
+- 传入只读的 `authorize({run_id,approval_ref,plan_sha256,object,step_id})`，由获准调用方核对原范围及剩余额度。恢复与边界核对时可能没有当前步骤。只有明确返回布尔值 true 才继续。该回调不授予许可。中断用 `signal`，收到 `paused:true` 后保留原目录、浏览器目标及运行号，用原计划、有效授权、未触发的信号和 `resume:true` 重入。先只读核对，再接续未执行部分。已封存报告只读。缺少有效回执时禁止补点确认、另立新运行或改名重提。后续独立只读例声明 `dependsOn:[]` 与明确同源 `target_url`，在新顶层窗口执行。
+
 ### Callback compatibility
 
 Wrap the approved batch inside its normal Midscene Playwright fixture. Supply the existing Python runtime, the governed output root, a fresh run ID and the complete ordered checklist. One callback corresponds to one case. Choose the page and context per the approved packet. Specialized explorations supply their own case callbacks to the same entry.
@@ -112,3 +134,11 @@ For failure, blockage or timeout, record the observed state and capture the same
 在获准取证的同一业务页运行。步骤可用 `business_object` 指明非敏感对象。页面内滚动容器需要露出目标时，仅在确认滚动安全且允许的计划内提供 `reveal` 的唯一选择器。先保留现场，再滚动补图。每次核对原步骤、对象、尝试、时点、字段与整页上下文。操作返回时的画面不能直接当作最终成功。失败或超时保留停点，缺证按原原因单列，未执行不取图，不重复发送。
 
 本地 Playwright 从当前页采集整页，遮盖标准敏感字段。其他敏感内容须在计划中设置 `maskSelectors`（Midscene 用例级，Chrome 步骤级）。仅在对应视口另有许可时设置 `capture_viewport: true`。Chrome 的 MCP 原视口保留其独立工具回执，适用安全画面限制。Midscene 的本地脱敏辅助视口不证明模型实际接收内容。模型输入仍用获准的原始视口和既有范围，不向模型提供整页。若原视口包含未授权数据，停止对应调用。报告里的整页标识只表示来源和初步完整性，实际内容需看图复核。
+
+### 整页故障与当前用例停点
+
+使用标准运行入口，在有下一步操作或提交前提供本机 reviewPage。回调接收脱敏原图 original、图像身份 image、日志 metadata 及独立 business.observation 与 business.readback，禁止把业务字段展开到日志参数。现场查看原图，逐项对照同页回读、实际对象、时点及可辨内容。返回核对过的 capture_id、sha256、step_id、object_ref、point、readable 与简短脱敏的画面依据 context。只有布尔结论、尺寸或摘要不足以放行。定位视口单列。任何回调均不得触发业务动作、扩大可见范围或向外发送原图。
+
+若本步出错，repairPage 可在原页暂停期间修复本地采集配置并返回简短脱敏的 repair 依据。执行器在同一文档内重新采集一次，保留原件、原故障、修复时间和新图，复查仍不满足即停。弹窗确认前也要保留原现场，瞬时回执不得以后图替代。写入次数、授权与原读值单独保留，不得通过重复派发补图。已完成独立核验的读值不会因截图故障而撤销。
+
+只有原计划允许只读重访的稳定详情才能给步骤声明 revisit。提供既有许可的 permission_ref，并用 object、version、result 各自唯一的 selector 与确切 text 核对对象、版本及结果。对象值须等于 business_object。仍须同页独立核实这三个可见值。可安全重访时保持截图待补和报告质量缺口，允许继续。否则在破坏唯一现场前暂停本例，依赖项等待，明确独立项在新窗口串行执行。未经证实的未知写入优先按原流程停止，不得重提。

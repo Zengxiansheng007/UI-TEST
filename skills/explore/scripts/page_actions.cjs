@@ -1,6 +1,6 @@
 /** Execute the approved plan on the page supplied by the current stage attempt. */
 const nonempty = s => typeof s === 'string' && s.trim().length > 0;
-const actors = {aiTap:'midscene', aiInput:'midscene', aiQuery:'midscene', click:'playwright', goto:'playwright'};
+const actors = {read:'none', aiTap:'midscene', aiInput:'midscene', aiQuery:'midscene', click:'playwright', goto:'playwright'};
 const phases = new Set(['preparation','test','control']);
 
 function validateSteps(steps) {
@@ -12,6 +12,8 @@ function validateSteps(steps) {
         (s.phase === 'test' && actors[s.operation] === 'playwright') ||
         (s.operation === 'aiInput' && typeof s.value !== 'string'))
       throw Error('Invalid action, phase or step identity');
+    if (s.operation==='read' && (s.observe?.response || s.observe?.write || s.takeover))
+      throw Error('A pure read cannot dispatch a business action');
     if (s.operation==='aiQuery' && s.phase==='test')
       throw Error('A model query cannot perform a tested action');
     if (s.interactive && (s.operation!=='aiTap' || s.takeover ||
@@ -43,10 +45,10 @@ async function readExpected(page, expected) {
   return {status: actual === expected[key] ? 'passed':'failed',actual,key};
 }
 
-async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop, agentOptions = {}, chooseTarget, midsceneRoot,
+async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop, agentOptions = {}, chooseTarget, midsceneRoot, linked,
     shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
-  const observe=monitorCase(page,shared);
+  const observe=monitorCase(page,shared,linked);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
   let agent;
   for (const [index,s] of steps.entries()) {
@@ -57,15 +59,22 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
     const {probe} = require('./step_takeover.cjs');
     const baseline = await probe(page,s); // Bind the closed control before Midscene attempts the action.
     let point = 'blocked';
+    const protect=!!linked || steps.slice(index+1).some(next=>!['aiQuery','read'].includes(next.operation));
     const snapshot=(point,observation,extra={})=>capture(page,step,{
+      protect:protect && point!=='receipt',revisit:s.revisit,
       point,object_ref:[s.business_object,s.observe?.response?.object?.value,step.action_target,s.target].find(nonempty),
       observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra});
     const atAction=async (when,document)=>{
       if (when==='before' && s.capture_viewport===true && s.operation.startsWith('ai'))
         await snapshot('ordinary','动作前本地脱敏视口，不代表实际模型输入',
           {fullPage:false,support:'context',moment_ref:'locator',document});
-      if (s.observe?.write)
-        await snapshot(when==='before'?'pre_submit':'receipt',when==='before'?'提交前':'动作返回时画面，回执内容待核对',{document});
+      if (s.observe?.write && (when!=='before' || !s.confirmation || step.dispatch_count===1)) {
+        const image=await snapshot(when==='before'?'pre_submit':'receipt',when==='before'?'提交前':'动作返回时画面，回执内容待核对',{document});
+        if (when==='before' && image?.onsite?.decision==='pause') {
+          step.capture_pause='提交前整页待补，保留本例唯一现场';
+          throw Error('capture interrupted');
+        }
+      }
     };
     async function act(target,scope) {
       if (actors[s.operation] === 'midscene') {
@@ -152,18 +161,24 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
       point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {
-      describeFailure(error);
+      if (step.capture_pause) {
+        step.reason=step.actual_result=step.capture_pause;
+        step.status='blocked';
+      } else describeFailure(error);
     }
+    if (linked) await linked.after(step);
     if (step.interval?.termination==='timeout') point='timeout';
     if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
     if (point==='ordinary' && s.observe?.write) point='final';
     if (point==='ordinary' && ['aiQuery','read'].includes(s.operation)) point='query';
     let scene=await snapshot(point,step.actual_result);
-    if (s.reveal && step.status==='passed')
+    if (s.reveal && step.status==='passed' && scene?.onsite?.decision!=='pause')
       scene=await snapshot(point,step.actual_result,{moment_ref:'after-scroll',reveal:s.reveal});
     if (baseline) await baseline.dispose().catch(()=>{});
 
+    if (scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
     record(step);
+    if (step.capture_pause) { stop(step.capture_pause,next,scene); return; }
     if (step.status !== 'passed') { stop(step.reason || step.actual_result,next,scene); return; }
   }
 }
