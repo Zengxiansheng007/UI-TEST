@@ -25,6 +25,10 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 
 先检查 missing、review.sync_required 和 review.unsynced。报告或摘要落后时说明未同步，使用已核清原件的复核同步入口。单独登记中断可用原项目命令刷新再只读核对。原件或历史缺失、身份冲突时说明具体缺口，不按近似名称补齐。查回及补登不派发业务动作。
 
+## 首次登记与补登
+
+确认首次交付的日常报告末尾、同批 stage.json 以及按原件查回的尝试都指向执行时入口。Chrome 计划按原摘要和实际尝试绑定，Midscene 使用所选计划快照，正式执行使用封存上下文中的脚本及依赖。登记提示 catalog_error 时保留原件和报错，恢复后刷新项目索引，再按原运行号查回。没有阶段原件时先检查原交付缺口。重发只读原件。不得拿当前脚本填写历史缺项。
+
 ## 独立登记
 
 在已选定套件的 Python 进程中，以 `owner = selected_suite().load_package("run-catalog")` 取登记入口。调用 `owner.stage_started(project, stage, stage_id, started_at, owners)` 保留原阶段和用例分支身份；每次实际尝试调用 `owner.record_attempt(project, stage, stage_id, case_owner, attempt)`。以上 project 传入绝对 Path，owners 的每项含 case_id、branch_id，attempt 含当次 attempt_ref、status 及已有版本绑定和证据。已有完整封存记录时调用 `owner.register_stage(project, record)`。查询已有记录使用上一节命令。

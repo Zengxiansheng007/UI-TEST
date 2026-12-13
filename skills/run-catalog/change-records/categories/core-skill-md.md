@@ -8,6 +8,7 @@ Track changes to the skill entry and operating instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-511 | core-skill-md | fixed | 首次交付绑定原尝试版本 | applied |
 | 2026-12-13 | CR-20261213-413 | core-skill-md | changed | 按项目、模块与待审状态查回本批 | validated |
 | 2026-12-12 | CR-20261212-102 | 多例计划登记与缺证定位 | fixed | 查询沿用证据核查，损坏的受阻记录必须列为缺证。 | applied |
 
@@ -48,3 +49,13 @@ Track changes to the skill entry and operating instructions.
 - Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
 - Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
 - Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261213-511 - 首次交付绑定原尝试版本
+
+- Section changed: core-skill-md
+- Before: 目录推导的 Chrome 计划未持久化到首次交付，重建也可能接受其他批次的绑定。
+- After: 首发和索引重放共用运行、用例、分支、尝试和计划摘要核对。错绑列缺项，已归档版本沿用封存记录。
+- Why: T11 / N11 要求首次登记能定位实际版本和原尝试。
+- Impact: 正常交付、重建和离线查阅。原观察与 V5 不变。
+- Validation: 隔离原件、目录和报告回归，见本次变更详情。
+- Detail record: [CR-20261213-511](../entries/2026/2026-12/CR-20261213-511-first-delivery.md)

@@ -70,7 +70,9 @@ def rebuild_batch(task, batch_id, destination):
 def rebuild(observations, session, destination):
     if (observations is None) == (session is None):
         raise ValueError("E_STAGE_SELECT_ONE_SOURCE")
+    from ui_test_core.artifact_layout import ProjectLayout
     source = Path(observations or session).resolve(strict=True)
+    project = None
     destination = Path(destination).resolve()
     if observations is not None:
         if source.name != "observations.json":
@@ -78,11 +80,19 @@ def rebuild(observations, session, destination):
         batch = load_strict_json(source)
         cases = observation_cases(batch, source.parent)
         stage, run_id, evidence_root = batch["stage"], batch["run_id"], source.parent
+        if evidence_root.parent.name == "运行":
+            layout = ProjectLayout(evidence_root.parent.parent)
+            if layout.run_dir(stage, run_id) == evidence_root:
+                project = layout
     else:
         from ui_test_core.stage_delivery import formal_cases
         cases = formal_cases(source)
+        project = ProjectLayout.from_evidence(source)
         stage, run_id, evidence_root = "playwright", source.stem, source.parent.parent
     if destination.is_relative_to(evidence_root):
         raise ValueError("E_STAGE_OUTPUT_OVERLAPS_ORIGINAL: " + str(destination))
     destination.mkdir(parents=True, exist_ok=False)
-    return publish_stage_report(stage, run_id, cases, destination, source_root=evidence_root)
+    # Version entries are relative to the original project. Captures belong to the stage.
+    return publish_stage_report(stage, run_id, cases, destination,
+                                source_root=project.root if project else evidence_root,
+                                original_folder=project.run_dir(stage, run_id) if project else None)

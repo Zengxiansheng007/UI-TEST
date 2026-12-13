@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-511 | scripts-and-validation | fixed | 首次交付绑定原尝试版本 | applied |
 | 2026-12-13 | CR-20261213-417 | scripts-and-validation | fixed | 复核后区分当前裁决与原始建议 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -213,3 +214,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
 - Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
 - Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261213-511 - 首次交付绑定原尝试版本
+
+- Section changed: scripts-and-validation
+- Before: Chrome 报告只按文件名链接计划，无法区分缺少绑定和已核对的版本。
+- After: 按原件生成每次尝试的计划版本和入口，传入同一阶段登记。重发从原件位置解析，缺少版本依据时说明缺口。
+- Why: T11 / N11 要求首次登记能定位实际版本和原尝试。
+- Impact: 正常交付、重建和离线查阅。原观察与 V5 不变。
+- Validation: 隔离原件、目录和报告回归，见本次变更详情。
+- Detail record: [CR-20261213-511](../entries/2026/2026-12/CR-20261213-511-first-delivery.md)
