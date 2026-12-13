@@ -1,5 +1,42 @@
 """Derive monitoring requirements from the approved input, never from a case verdict."""
+import hashlib
+import json
 import re
+import struct
+
+
+def canonical(value):
+    if type(value) in (int, float):
+        return ["number", struct.pack(">d", value or 0).hex()]
+    if isinstance(value, list):
+        return ["array", list(map(canonical, value))]
+    if isinstance(value, dict):
+        keys = sorted(value, key=lambda s: s.encode("utf-16-be"))
+        return ["object", [[k, canonical(value[k])] for k in keys]]
+    return value
+
+
+def reconcile(output, digest, index, steps, rows, binding):
+    """Independent first-seal check. A raw label alone never proves collection."""
+    result = []
+    for step, row in zip(steps, rows):
+        if evidence_source(row) == "standard" and (
+                "technical" in row or "feedback" in row or "choice" in (row.get("locator") or {})
+                or "evidence_source" in row):
+            path = output / f".chrome-observation-{index}-{step['step_id']}.sha256"
+            observed = {k: v for k, v in row.items() if k not in ("guard_before", "guard_after")}
+            material = canonical([digest, step, binding, observed])
+            payload = json.dumps(material, ensure_ascii=False, separators=(",", ":")).encode()
+            try:
+                match = (path.resolve(strict=True).parent == output.resolve() and not path.is_symlink()
+                         and path.read_bytes() == hashlib.sha256(payload).hexdigest().encode())
+            except OSError:
+                match = False
+            if not match:
+                row = dict(row, evidence_source="conflict")
+        result.append(row)
+    return result
+
 
 
 NO_ERROR = re.compile(r"(?:无|不得|不应|不能|禁止|没有|不可|不允许|不)(?:出现|发生|有)?(?:任何|其他|额外)?(?:报错|错误|异常|错)|no[ -]errors?\b", re.I)

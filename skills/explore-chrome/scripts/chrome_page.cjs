@@ -146,9 +146,18 @@ async function bindChromePage(browser, selected, observeStep) {
         await assertCurrent();
         return scope.evaluate(inspectSelections,{target,value});
       },
-      async assertTarget({selector,role,name},candidates) {
+      async assertTarget({selector,role,name,name_prefix},candidates) {
         await assertCurrent();
-        const scoped = scope.locator(selector).and(scope.getByRole(role,{name,exact:true}));
+        const area = scope.locator(selector);
+        const exact = scope.getByRole(role,{name,exact:true});
+        if (name_prefix) {
+          // Dynamic names are scoped to one visible approved region or control.
+          // A duplicate elsewhere cannot be correlated with an unscoped snapshot UID.
+          if (await area.count() !== 1 || !await area.isVisible() || await exact.count() !== 1) return false;
+          const inside = area.getByRole(role,{name,exact:true});
+          return await area.and(exact).or(inside).count() === 1 && await exact.isVisible();
+        }
+        const scoped = area.and(exact);
         const count = await scoped.count();
         if (count === 1 && await scoped.isVisible()) return true;
         // Only the approved locator and visible match ordinals, never unrelated page text.

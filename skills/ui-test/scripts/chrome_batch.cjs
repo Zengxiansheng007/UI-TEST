@@ -81,7 +81,7 @@ async function runChromeBatch(options) {
       };
       proof.actions_started_at=now();
       const row=await runChromeCase({plan:current,bound:scene.bound,call:checkedCall,tools,
-        output,plan_sha256,caseIndex:index+1,host:options.host,locateViewport:options.locateViewport});
+        output,plan_sha256,caseIndex:index+1,chooseTarget:options.chooseTarget,host:options.host,locateViewport:options.locateViewport});
       proof.actions_ended_at=now();
       Object.assign(result,row);
       try {await verifySession();proof.login_retained=true;}
