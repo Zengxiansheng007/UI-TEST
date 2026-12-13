@@ -124,7 +124,7 @@ function originalStep(selected,actual,row) {
 // Use the selected suite's read-only T11 reader to replay reply scope, corrections,
 // original digest and registered prefix. Cache for one comparison, never across reviews.
 function readHistory(context) {
-  if (context.route!=='explore-chrome') return {};
+  const method=context.route==='explore-chrome'?'chrome':'midscene';
   const fs=require('node:fs'), path=require('node:path');
   const dir=path.dirname(context.observations);
   const journal=path.join(dir,'anomaly-decisions.json'), stage=path.join(dir,'stage.json');
@@ -141,7 +141,7 @@ function readHistory(context) {
       ? 'review-history-conflict' : 'review-history-unverified'};
     const view=JSON.parse(result.stdout);
     if (view.source_sha256!==context.observations_sha256 || view.run_id!==context.row.run_id ||
-        view.schema_version!=='ui-test.chrome-anomaly-review.v1') return {gap:'review-history-conflict'};
+        view.schema_version!=='ui-test.'+method+'-anomaly-review.v1') return {gap:'review-history-conflict'};
     return view;
   } catch {
     return {gap:'review-history-unverified'};
@@ -170,17 +170,19 @@ function monitored(step, selected, actual, row) {
 // For a historical write the button and URL do not identify the business record.
 // Bind both the request and the independently observed result to the same ID.
 function objectMatches(step, prior, plan, actual) {
-  const id=plan.write_guard?.object?.text ?? plan.object_id ?? plan.verify?.response?.object?.value;
+  const verify=plan.verify ?? plan.observe;
+  const request=step.chrome?.verify ?? step.observe;
+  const id=plan.write_guard?.object?.text ?? plan.object_id ?? verify?.response?.object?.value;
   if ((prior.object_id!==undefined && prior.object_id!==id) ||
       (step.object_id!==undefined && step.object_id!==id)) return false;
-  if (!plan.write_guard && !plan.verify?.write) return true;
+  if (!plan.write_guard && !verify?.write) return !request?.write;
   const result=actual.interface_result;
   return text(id) && step.object_id===id && actual.write_result?.object_id===id &&
     actual.write_result.acceptance==='accepted' && result?.status==='passed' &&
     result.matches===1 && result.object?.value===id && result.response_object===id &&
-    plan.verify?.response?.object?.value===id &&
+    verify?.response?.object?.value===id &&
     (!step.chrome?.write_guard || equal(step.chrome.write_guard,plan.write_guard)) &&
-    (!step.chrome?.verify?.write || equal(step.chrome.verify.write,plan.verify.write));
+    (!request?.write || equal(request.write,verify.write));
 }
 
 function evidenceScope(selected,actual,context,step) {
@@ -196,17 +198,86 @@ function evidenceScope(selected,actual,context,step) {
   return {
     source_status:actual.status, condition:plan.condition ?? (chrome ? context.row.browser_binding?.url : null),
     business_object:plan.business_object ?? actual.control?.selector ?? plan.target?.heading ?? null,
-    object_id:plan.write_guard?.object?.text ?? plan.object_id ?? plan.verify?.response?.object?.value ?? null,
+    object_id:plan.write_guard?.object?.text ?? plan.object_id ?? (plan.verify ?? plan.observe)?.response?.object?.value ?? null,
     action:chrome ? plan.intent : plan.action, operation:actual.operation,
     data:plan.data ?? null, value:plan.value ?? null, expected_result:plan.expected_result,
     assertion:step.chrome?.verify ?? step.observe ?? step.expect ?? null,
     process:step.chrome?.feedback ?? step.feedback ?? null, required:step.evidence_required ?? null,
     image_missing_reason:actual.image_missing_reason ?? null,
+    ...(actual.images?.length && {images:actual.images}),
+    ...(actual.write_state && {write_state:actual.write_state}),
+    ...(actual.reason && {reason:actual.reason}),
     findings, feedback_coverage:coverage ?? null,
     technical_coverage:actual.technical?.coverage ?? null,
     monitoring_gap:coverage?.gap ?? (coverage?.termination==='complete' ? null : 'monitoring-not-recorded'),
     review_revision:view.revision ?? null, review_gap:view.gap ?? null, sync_required:!!view.sync_required
   };
+}
+
+// Compare the original command, not the wording, run or current locator alone.
+function writeAction(s) {
+  const a=s?.chrome ?? s;
+  const verify=a?.verify ?? a?.observe;
+  return !!a && a.target?.strategy!=='query' && !!(a.write_guard || verify?.write ||
+    a.risk_level==='r2-ui-write-test' || ['POST','PUT','PATCH','DELETE'].includes(verify?.response?.method));
+}
+
+function overlaps(step, original, old) {
+  const action=step.chrome ?? step;
+  const response=action.verify?.response ?? action.observe?.response;
+  const previous=original?.verify?.response ?? original?.observe?.response ?? old.interface_result;
+  if (text(response?.pathname) && text(previous?.pathname)) {
+    const same=['pathname','method'].every(k=>response[k]===previous[k]) &&
+      (!previous.origin || !response.origin || previous.origin===response.origin);
+    if (same) {
+      const a=response.object,b=previous.object;
+      // Only two positively identified records can distinguish two writes to one endpoint.
+      return !(text(a?.key) && a.key===b?.key && a.source===b.source &&
+        text(a.value) && text(b.value) && a.value!==b.value);
+    }
+  }
+  const priorId=old.write_result?.object_id ?? original?.write_guard?.object?.text ??
+    previous?.object?.value ?? original?.object_id;
+  const proposedId=action.write_guard?.object?.text ?? response?.object?.value ?? step.object_id;
+  if (text(priorId) && priorId===proposedId && writeAction(step) &&
+      !(text(response?.pathname) && text(previous?.pathname) && response.pathname!==previous.pathname)) return true;
+  if (old.step_id===step.step_id || old.action===step.action ||
+      text(step.business_object) && [original?.business_object,original?.target?.selector,
+        original?.target,old.locator?.selector].includes(step.business_object) ||
+      text(action.target) && action.target===original?.target) return true;
+  // Do not dispatch an unbound write over a known write after cosmetic changes.
+  return writeAction(step) && !(text(response?.pathname) && text(previous?.pathname)) &&
+    (writeAction(original) || old.write_state || old.write_result?.acceptance ||
+      ['unknown','outcome-unknown'].includes(old.status));
+}
+
+// Read only P1 reservations. Chrome also checks its own publisher records
+// and verified non-dispatch separately. Missing receipts never restore a claim.
+function priorP1Write(root,steps,selected,url,includeChrome) {
+  const next=steps.filter(s=>selected.has(s.step_id) && writeAction(s));
+  if (!next.length) return;
+  const fs=require('node:fs'),path=require('node:path');
+  const reviews=path.join(fs.realpathSync(root),'P1评审');
+  if (!fs.existsSync(reviews)) return;
+  if (fs.realpathSync(reviews)!==reviews) throw Error('Invalid P1 history directory');
+  for (const folder of fs.readdirSync(reviews,{withFileTypes:true})) {
+    if (!folder.isDirectory()) continue;
+    const dir=path.join(reviews,folder.name);
+    if (fs.realpathSync(dir)!==dir) throw Error('Invalid P1 history directory');
+    for (const name of fs.readdirSync(dir)) {
+      if (!/^(?:review-[a-f0-9]{32}\.)?midscene-write\.json$/.test(name) &&
+          !(includeChrome && /^(?:review-[a-f0-9]{32}\.)?chrome-plan\.json$/.test(name))) continue;
+      const file=path.join(dir,name);
+      if (fs.realpathSync(file)!==file) throw Error('Invalid P1 claim');
+      const plan=JSON.parse(fs.readFileSync(file));
+      if (url && plan.target_url && new URL(url).href!==new URL(plan.target_url).href) continue;
+      for (const old of plan.steps.filter(writeAction)) {
+        const conflict=next.find(s=>overlaps(s,old,{...old,action:old.intent??old.action,status:'unknown'}));
+        if (conflict) return {reason:'prior-write-plan-reserved',step_id:conflict.step_id,
+          prior_run_id:plan.run_id,prior_step_id:old.step_id};
+      }
+    }
+  }
 }
 
 function classify(step, p0, context, verifyOther) {
@@ -297,4 +368,4 @@ function classify(step, p0, context, verifyOther) {
     ...(written.length && {reason})};
 }
 
-module.exports = {classify,controlFact,sameIntent,verifiedResult,evidenceScope,objectMatches};
+module.exports = {priorP1Write,overlaps,writeAction,classify,controlFact,sameIntent,verifiedResult,evidenceScope,objectMatches};

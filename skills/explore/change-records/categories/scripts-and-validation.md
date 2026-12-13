@@ -8,6 +8,11 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-510 | scripts-and-validation | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-514 | scripts-and-validation | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
 
 
@@ -62,6 +67,17 @@ Track scripts-and-validation decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261213-510 - 按原始事实引用双路线 P0 并限定 P1 补探
+
+- Section changed: scripts-and-validation
+- Before: 原来只重放 Chrome 答复，部分独立读值无法跨路线复用。改名后的写入和评审提议缺少一致的历史核对。
+- After: 两包独立核实原计划、同次读值、原图指针、差异和两种复核历史。新提议和初稿按已批准项、必要抵达与预留记录限制派发。
+- Why: Web 探索执行一致性与阶段报告 T10
+- Impact: 既有运行原件保留。隔离样本，仅验证候选入口。执行者仍需核对真实身份、动作及本轮批准。
+- Validation: T10/验收.md。四种组合、终态与禁错、改判、只读复入、暂缓、局部批准与跨路线禁重提。
+- Detail record: [CR-20261213-510](../entries/2026/2026-12/CR-20261213-510-web-consistency.md)
+
 
 ### CR-20261213-514 - 保留采集故障并在离开唯一现场前复查整页
 

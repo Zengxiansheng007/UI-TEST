@@ -9,6 +9,7 @@ Track safety-and-governance decisions for exploration.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-521 | safety-and-governance | changed | 从三个入口核对动态目标、交互选择与关联用例的适用能力 | applied |
+| 2026-12-13 | CR-20261213-510 | safety-and-governance | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -66,6 +67,15 @@ Track safety-and-governance decisions for exploration.
 - Impact: 既有运行原件保留。合成页适配器，不接触真实业务或模型。新对话发现与集成复核另验。
 - Validation: 隔离阶段 scope21 两例只读，普通附注继续，必验无报错缺证。pytest test_exploration_navigation.py 及双路线回归见 T21 实现与回归。
 - Detail record: [CR-20261213-521](../entries/2026/2026-12/CR-20261213-521-web-consistency.md)
+### CR-20261213-510 - 按原始事实引用双路线 P0 并限定 P1 补探
+
+- Section changed: safety-and-governance
+- Before: 原来只重放 Chrome 答复，部分独立读值无法跨路线复用。改名后的写入和评审提议缺少一致的历史核对。
+- After: 两包独立核实原计划、同次读值、原图指针、差异和两种复核历史。新提议和初稿按已批准项、必要抵达与预留记录限制派发。
+- Why: Web 探索执行一致性与阶段报告 T10
+- Impact: 既有运行原件保留。隔离样本，仅验证候选入口。执行者仍需核对真实身份、动作及本轮批准。
+- Validation: T10/验收.md。四种组合、终态与禁错、改判、只读复入、暂缓、局部批准与跨路线禁重提。
+- Detail record: [CR-20261213-510](../entries/2026/2026-12/CR-20261213-510-web-consistency.md)
 
 
 ### CR-20261213-514 - 保留采集故障并在离开唯一现场前复查整页

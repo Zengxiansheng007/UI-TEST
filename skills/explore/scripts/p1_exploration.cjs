@@ -1,5 +1,5 @@
 /** Compare the completed draft with one selected P0 attempt before opening a page. */
-const {classify,sameIntent} = require('./p1_facts.cjs');
+const {classify,verifiedResult,sameIntent,overlaps,writeAction,priorP1Write} = require('./p1_facts.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
@@ -39,33 +39,33 @@ function archivedAttempt(p0,url) {
   }
   const b = row.binding;
   if (!b || b.node_id!==row.node_id || b.source!=='selected-plan.json' || !/^[a-f0-9]{64}$/.test(b.sha256) ||
-      b.entry!=='版本/'+b.sha256.slice(0,32)+'.json') return {row,plan:[]};
+      b.entry!=='版本/'+b.sha256.slice(0,32)+'.json') return {...context,plan:[]};
   const root = path.resolve(path.dirname(p0.observations),'../..');
   if (url) {
     const scopes = b.dependencies?.filter(d=>d.source==='confirmed-scope.json');
-    if (scopes?.length!==1) return {plan:[]};
+    if (scopes?.length!==1) return {...context,plan:[]};
     const [scope] = scopes;
-    if (!/^[a-f0-9]{64}$/.test(scope.sha256) || scope.entry!=='版本/'+scope.sha256.slice(0,32)+'.json') return {plan:[]};
+    if (!/^[a-f0-9]{64}$/.test(scope.sha256) || scope.entry!=='版本/'+scope.sha256.slice(0,32)+'.json') return {...context,plan:[]};
     const file = path.join(root,scope.entry);
-    if (!fs.existsSync(file) || fs.realpathSync(file)!==file) return {plan:[]};
+    if (!fs.existsSync(file) || fs.realpathSync(file)!==file) return {...context,plan:[]};
     const rawScope=fs.readFileSync(file);
     if (createHash('sha256').update(rawScope).digest('hex')!==scope.sha256 ||
-        new URL(JSON.parse(rawScope).url).href!==new URL(url).href) return {plan:[]};
+        new URL(JSON.parse(rawScope).url).href!==new URL(url).href) return {...context,plan:[]};
   }
   const source = path.join(root,b.entry);
   if (!fs.existsSync(source) || path.relative(fs.realpathSync(root),fs.realpathSync(source)).split(path.sep).join('/')!==b.entry)
-    return {row,plan:[]};
+    return {...context,plan:[]};
   const bytes=fs.readFileSync(source);
-  if (createHash('sha256').update(bytes).digest('hex') !== b.sha256) return {row,plan:[]};
+  if (createHash('sha256').update(bytes).digest('hex') !== b.sha256) return {...context,plan:[]};
   const selected=JSON.parse(bytes);
   return {...context,case_version:selected.case_version,plan_sha256:b.sha256,plan:selected.page_steps || []};
 }
 function proven(p1,selected,observed) {
   if (!selected || !sameIntent(p1,selected) || !observed || observed.action!==selected.action ||
     observed.expected_result!==selected.expected_result || observed.operation!==selected.operation ||
-    observed.first_attempt || observed.takeover || observed.status!=='passed' || observed.verification_actor!=='playwright') return false;
+    observed.first_attempt || observed.takeover || !verifiedResult(p1,observed) || observed.verification_actor!=='playwright') return false;
   if (!['operation','phase','target','value','expect','observe','business_object','data'].every(k=>isDeepStrictEqual(selected[k],p1[k]))) return false;
-  const actor = {aiTap:'midscene',aiInput:'midscene',aiQuery:'none',click:'playwright',goto:'playwright'}[selected.operation];
+  const actor = {read:'none',aiTap:'midscene',aiInput:'midscene',aiQuery:'none',click:'playwright',goto:'playwright'}[selected.operation];
   if (observed.action_actor!==actor || (selected.operation==='aiQuery' && observed.observation_actor!=='midscene')) return false;
   return (!selected.expect || observed.readback?.status==='passed' &&
       selected.expect[observed.readback.key]===observed.readback.actual) &&
@@ -83,21 +83,24 @@ function unsafeStep(steps, selected, context) {
     const action = step.chrome ?? step;
     const click = action.action === 'click' || ['aiTap','click'].includes(action.operation);
     const query = action.target?.strategy === 'query';
-    const prior = context.row?.steps?.filter(old => {
-      const original = context.plan.find(s=>s.step_id===old.step_id);
-      return old.step_id === step.step_id || old.action === step.action ||
-        (text(step.business_object) && original?.business_object === step.business_object);
-    }) ?? [];
-    const dispatched = prior.some(old => ['unknown','outcome-unknown'].includes(old.status) ||
-      (old.risk_level === 'r2-ui-write-test' || context.plan.some(s=>s.step_id===old.step_id &&
-        s.risk_level === 'r2-ui-write-test')) && (old.status === 'passed' || old.action_receipt_ref) && !query ||
-      ['write_succeeded_verified','write_outcome_unknown'].includes(old.write_state) ||
-      (click && old.operation !== 'read' && (old.status === 'passed' || old.action_receipt_ref) &&
-        !query && action.phase !== 'preparation' && action.risk_level !== 'r0-read-only'));
+    if (['read','aiQuery'].includes(action.operation)) continue;
+    const dispatched = context.row?.steps?.find(old => {
+      const original=context.plan.find(s=>s.step_id===old.step_id);
+      if (!overlaps(step,original,old)) return false;
+      return ['unknown','outcome-unknown'].includes(old.status) ||
+        ['accepted','unknown','conflict'].includes(old.write_result?.acceptance) ||
+        ['write_succeeded_verified','write_outcome_unknown'].includes(old.write_state) ||
+        (writeAction(old) || writeAction(original)) &&
+          (old.status==='passed' || old.action_receipt_ref || old.dispatch_count>0 || old.claim) ||
+        click && old.operation!=='read' && (old.status==='passed' || old.action_receipt_ref) &&
+          !query && action.phase!=='preparation' && action.risk_level!=='r0-read-only';
+    });
     if (dispatched || required.has(step.step_id) && !query &&
-        (action.risk_level === 'r2-ui-write-test' || click && action.phase !== 'preparation' &&
+        (writeAction(step) || click && action.phase!=='preparation' &&
           !['r0-read-only','r1-read-only-authenticated'].includes(action.risk_level)))
-      return {step_id:step.step_id, reason:'prior-write-or-unsafe-arrival'};
+      return {step_id:step.step_id, reason:'prior-write-or-unsafe-arrival',
+        ...(dispatched && {prior_step_id:dispatched.step_id,
+          write_state:dispatched.write_state ?? dispatched.write_result?.acceptance ?? dispatched.status})};
   }
 }
 
@@ -119,6 +122,19 @@ function selectApproved(steps, entries, ids, approvalRef) {
   }
   if (selected.size !== approved.size) throw Error('Unnecessary reference in approved P1 actions');
   return selected;
+}
+
+function checkProposal(project,p0,step,targetUrl) {
+  const selected=new Set([step.step_id]);
+  return unsafeStep([step],selected,archivedAttempt(p0,targetUrl)) ||
+    priorP1Write(project,[step],selected,targetUrl,true);
+}
+
+function reserveWrites(directory,run_id,target_url,items,review=false) {
+  const steps=items.filter(writeAction);
+  if (!steps.length) return;
+  const name=(review ? run_id+'.' : '')+'midscene-write.json';
+  fs.writeFileSync(path.join(directory,name),JSON.stringify({run_id,target_url,steps}),{flag:'wx'});
 }
 
 function compareDraft(p0,draft) {
@@ -152,21 +168,37 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
     if(option!==undefined && typeof option!=='boolean') throw Error('Expected boolean P1 options');
   if (stage.compare_only === true) return {entries,next_action:'compare'};
   const selected=selectApproved(draft.steps,entries,stage.review_only?[]:stage.approved_step_ids,stage.approval_ref);
-  const stop=unsafeStep(draft.steps,selected,context);
+  let stop=unsafeStep(draft.steps,selected,context);
+  for (const entry of entries) {
+    const requiredBy=draft.steps.filter(s=>selected.has(s.step_id) && s.requires?.includes(entry.step_id));
+    if (requiredBy.length) entry.required_by=requiredBy.map(s=>s.step_id);
+  }
   const approval={approval_ref:stage.approval_ref,step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
   const directory=path.resolve(outputRoot,'P1评审',runId);
   fs.mkdirSync(path.dirname(directory),{recursive:true});
   if (path.dirname(fs.realpathSync(path.dirname(directory)))!==fs.realpathSync(outputRoot)) throw Error('P1 handoff must stay in the project');
-  fs.mkdirSync(directory); // One exclusive review handoff for each request.
   const p1_handoff=path.join(directory,'p1-handoff.json');
+  const request_sha256=createHash('sha256').update(JSON.stringify({
+    draft,p0,approval,review_only:!!stage.review_only,source:context.observations_sha256
+  })).digest('hex');
+  if (fs.existsSync(directory)) {
+    if (fs.realpathSync(directory)!==directory || !fs.existsSync(p1_handoff) ||
+        fs.realpathSync(p1_handoff)!==p1_handoff || loadJson(p1_handoff).request_sha256!==request_sha256)
+      throw Error('P1 review already reserved, incomplete or request changed');
+    return {next_action:'review',p1_handoff};
+  }
+  stop ??= priorP1Write(outputRoot,draft.steps,selected,draft.target_url,true);
+  fs.mkdirSync(directory); // A pending claim never grants a retry.
 
   let delivery={},interrupted;
   if (!stop && !stage.review_only && selected.size) {
+    const selectedSteps=draft.steps.filter(s=>selected.has(s.step_id));
+    reserveWrites(directory,runId,draft.target_url,selectedSteps);
     const {page,python,PlaywrightAgent,agentOptions,nativeReplay,maskSelectors,captureUnknown}=stage;
     try {
       delivery=await require('./exploration_stage.cjs').runExplorationStage({outputRoot,runId,page,python,
         PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,reviewPage:stage.reviewPage,repairPage:stage.repairPage,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,maskSelectors,captureUnknown,
-          steps:draft.steps.filter(s=>selected.has(s.step_id))}]});
+          steps:selectedSteps}]});
     } catch (error) {
       if (!error.delivery) throw error; // No finalized normal archive can support a current evidence link.
       delivery=error.delivery;
@@ -179,17 +211,18 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
       const actual=current.steps.find(s=>s.step_id===entry.step_id);
       if (!actual) continue; // Preserve genuinely unexecuted dependencies after a stop.
       if (actual.action_actor && actual.action_actor!=='none' || ['midscene','midscene-substitute'].includes(actual.observation_actor))
-        entry.execution=entry.classification==='reference'?'arrival':'gap';
+        entry.execution=entry.required_by || entry.classification==='reference'?'arrival':'gap';
       entry.current_ref={...evidenceRef(delivery.observations,current,entry.step_id),
         observations_sha256:currentDigest};
       entry.status=actual.status;
     }
   }
   const source={id:p0.id,version:p0.version ?? p0.case_version,steps:p0.steps,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
+    observations_sha256:context.observations_sha256,
     observations:p0.observations?fs.realpathSync(p0.observations):null};
-  fs.writeFileSync(p1_handoff,JSON.stringify({schema:'ui-test.p1-handoff.v1',draft,p0:source,entries,approval,stop},null,2),{flag:'wx'});
+  fs.writeFileSync(p1_handoff,JSON.stringify({schema:'ui-test.p1-handoff.v1',request_sha256,draft,p0:source,entries,approval,stop},null,2),{flag:'wx'});
   delivery={...delivery,next_action:'review',p1_handoff};
   if (interrupted) throw Object.assign(interrupted,{delivery});
   return delivery;
 }
-module.exports={classifyP1,runP1Exploration};
+module.exports={reserveWrites,checkProposal,classifyP1,runP1Exploration};
