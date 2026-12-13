@@ -44,17 +44,20 @@ function setup(t) {
           uiContext:{shotSize:{width:1280,height:720},screenshot:'excluded-content'}},
         {type:'Action Space',subType,status:'finished',timing:{callActionStart:when,callActionEnd:when},
           taskId:'operation-fixture',param:{value:'excluded-content'}}];
+      const focused=subType==='KeyboardPress' && args.length===1;
+      const target=tasks[1];
+      if (focused) tasks.shift();
       this.dump.executions.push({id:'fixture-exec-'+this.calls.length,tasks,name:'excluded-content'});
       if (this.interface.onBeforeInvokeAction) {
-        tasks[1].uiContext={shrunkShotToLogicalRatio:2};
-        tasks[1].status='running';
-        tasks[1].timing={};
+        target.uiContext={shrunkShotToLogicalRatio:2};
+        target.status='running';
+        target.timing={};
         try {
-          await this.interface.onBeforeInvokeAction(subType,{locate:tasks[0].output.element});
+          await this.interface.onBeforeInvokeAction(subType,focused ? {keyName:args[0]} : {...args[1],locate:tasks[0].output.element});
           this.invoked++;
-          tasks[1].status='finished';
-          tasks[1].timing={callActionStart:Date.now(),callActionEnd:Date.now()};
-        } catch (error) {tasks[1].status='failed';throw error;}
+          target.status='finished';
+          target.timing={callActionStart:Date.now(),callActionEnd:Date.now()};
+        } catch (error) {target.status='failed';throw error;}
       } else this.invoked++;
       await this.after?.(tasks);
     }
@@ -210,5 +213,78 @@ test('a concurrent wrapper cannot claim a second operation during an input resol
   }});
   await actor.act({id:'one',kind:'fill',intent:'field',value_ref:'data'});
   assert.equal(agent.calls.length,1);
+  await actor.close();
+});
+
+const field={case_id:'case-one',step_id:'edit-note',intent:'note field'};
+const fill={...field,id:'line-one',kind:'fill',value_ref:'first'};
+const enter={...field,id:'linebreak',kind:'press_key',focused:true,key:'Enter'};
+const append={...field,id:'line-two',kind:'type_text',value_ref:'second'};
+const sampleInput=ref=>ref==='first'?'first line':'next line';
+
+test('focus-only Enter follows the same successful fill and typeOnly appends once',async t=>{
+  const {config,agent}=setup(t);
+  const hits=[];
+  const actor=stage.createInteractiveActor({...config,resolveInput:sampleInput,verifyHit:async (a,point)=>{
+    hits.push([a.id,point]);
+    return true;
+  }});
+  const one=await actor.act(fill);
+  const newline=await actor.act(enter);
+  const two=await actor.act(append);
+  assert.deepEqual(agent.calls,[
+    {subType:'Input',args:['note field',{value:'first line'}]},
+    {subType:'KeyboardPress',args:['Enter']},
+    {subType:'Input',args:['note field',{value:'next line',mode:'typeOnly'}]}]);
+  assert.deepEqual(hits,[['linebreak',{focused:true}],['line-two',{x:39,y:10}]]);
+  assert.equal(newline.receipt.case_id,field.case_id);
+  assert.deepEqual(newline.receipt.locate,{status:'inherited',source_action_id:'line-one',
+    source_execution_ref:one.receipt.execution_ref,source_receipt_ref:one.receipt.ref,
+    source_sha256:one.receipt.sha256,task_ref:one.receipt.locate.task_ref});
+  assert.deepEqual(newline.receipt.hit,{focused:true,approved:true});
+  assert.equal(newline.receipt.execution.operation,'KeyboardPress');
+  assert.equal(two.receipt.locate.status,'finished');
+  assert.equal(two.receipt.execution.operation,'Input');
+  assert.doesNotMatch(JSON.stringify([one,newline,two]),/first line|next line/);
+  await actor.close();
+});
+
+test('Enter cannot inherit a different case, step, failed fill, stale action or another Enter',async t=>{
+  for (const kind of ['case','step','gap','failed','missing','duplicate']) {
+    const {config,agent}=setup(t);
+    const actor=stage.createInteractiveActor({...config,resolveInput:sampleInput,verifyHit:()=>true});
+    if (kind==='failed') {
+      agent.after=()=>{throw Error('unfinished');};
+      await assert.rejects(actor.act(fill));
+      delete agent.after;
+    } else if (kind!=='missing') await actor.act(fill);
+    if (kind==='gap') await actor.act({...field,id:'after',kind:'hover'});
+    if (kind==='duplicate') await actor.act(enter);
+    const count=agent.calls.length;
+    await assert.rejects(actor.act({...enter,id:'second-press',
+      ...(kind==='case'?{case_id:'different'}:kind==='step'?{step_id:'different'}:{})}));
+    assert.equal(agent.calls.length,count);
+    await actor.close();
+  }
+});
+
+test('type_text accepts only approved references and the focused key is restricted to Enter',async t=>{
+  const {config,agent}=setup(t);
+  const actor=stage.createInteractiveActor({...config,resolveInput:sampleInput,verifyHit:()=>true});
+  for (const action of [{...enter,key:'Tab'},{...enter,write:true},{...append,secret:true},
+      {...append,write:true},{...append,key:'Enter'},{...append,value:'literal'},{...append,value_ref:undefined}])
+    await assert.rejects(actor.act(action));
+  assert.equal(agent.calls.length,0);
+  await actor.close();
+});
+
+test('lost focus blocks Enter at the SDK hook and prevents a follow-up append',async t=>{
+  const {config,agent}=setup(t);
+  const actor=stage.createInteractiveActor({...config,resolveInput:sampleInput,verifyHit:()=>false});
+  await actor.act(fill);
+  await assert.rejects(actor.act(enter),e=>e.receipt.hit.focused && !e.receipt.hit.approved);
+  assert.equal(agent.invoked,1);
+  await assert.rejects(actor.act(append));
+  assert.equal(agent.invoked,1);
   await actor.close();
 });
