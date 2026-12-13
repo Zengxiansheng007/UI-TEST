@@ -103,7 +103,7 @@ def test_false_failure_requires_explicit_user_correction_and_is_not_a_new_execut
     assert Path(delivery["observations"]).read_bytes() == prior
 
 
-def test_double_success_requires_both_complete_receipts_and_reuses_same_delivery(tmp_path):
+def test_missing_page_prevents_double_success_even_after_both_receipts(tmp_path):
     engine, delivery, stage, look, _ = packets(tmp_path)
     directory = tmp_path / "partial"
     engine.prepare_appearance_review(delivery, directory)
@@ -124,10 +124,10 @@ def test_double_success_requires_both_complete_receipts_and_reuses_same_delivery
     for row in response["cases"] + response["steps"]:
         row.update(difference="agree")
     state = engine.receive_review(stage, "business", directory, response, context="c", dispatch="c")
-    assert state["qualified"] and not state["pending"]
+    assert not state["qualified"] and not state["pending"] and state["page_quality"]["missing_cases"] == 1
     assert state == engine.review_status(stage)
     assert engine.review_delivery(stage)["review_version"] == version
-    assert "双检合格" in Path(delivery["report_html"]).read_text("utf8")
+    assert "双检未通过" in Path(delivery["report_html"]).read_text("utf8")
 
 
 def test_t09_answer_preserves_the_old_review_and_same_stage_reissue(tmp_path):
@@ -201,3 +201,61 @@ def test_midscene_attempts_link_the_generated_index_separately_from_execution(tm
     for label, key in (("执行原件", "observations"), ("证据索引", "evidence_index")):
         ref, = re.findall(r'<a href="([^"]+)">' + label + '</a>', html)
         assert (page.parent / unquote(ref)).resolve() == Path(delivery[key])
+
+
+def registered_repair(tmp_path):
+    import hashlib
+    from ui_test_core.artifact_layout import ProjectLayout
+    from ui_test_core.suite import selected_suite
+    from test_repair_review import in_place
+    suite = selected_suite()
+    engine, _, _, _ = in_place(tmp_path, "narrow")
+    project = tmp_path / "project"
+    project.mkdir()
+    folder = ProjectLayout(project).reserve_run("midscene", "r")
+    (folder / "images").mkdir(exist_ok=True)
+    batch = json.loads((tmp_path / "r/observations.json").read_bytes())
+    for image in batch["cases"][0]["steps"][0]["images"]:
+        source = Path(image["path"])
+        image["path"] = "images/" + source.name
+        output = folder / image["path"]
+        output.write_bytes(source.read_bytes())
+        output.with_suffix(".json").write_text(json.dumps(image), "utf8")
+    raw = json.dumps(batch, sort_keys=True).encode()
+    (folder / ".midscene-projection.sha256").write_bytes(hashlib.sha256(raw).hexdigest().encode())
+    delivery = engine.deliver_observations(suite, batch, folder)
+    return engine, delivery
+
+
+def test_coverage_separates_rejected_history_from_the_actually_viewed_replacement(tmp_path):
+    engine, delivery = registered_repair(tmp_path)
+    folder = tmp_path / "reader"
+    packet = engine.prepare_appearance_review(delivery, folder)
+    task = json.loads(Path(packet["input"]).read_bytes())
+    response = fixture_opinion(task)
+    old, new = response["images"]
+    old.update(original=dict(head="深绿上缘", tail="细窄底边"), viewer=None, comparison="unseen",
+               repair_anchor=new["anchor"])
+    marks = dict(head="顶部标题", tail="单据尾部")
+    new.update(original=marks, viewer=marks, comparison="same")
+    state = engine.receive_review(delivery["stage_record"], "appearance", folder, response,
+                                  context="double", dispatch="controlled")
+    assert state["results"]["appearance"]["reviewed_rejected"] == [old["anchor"]]
+    assert state["results"]["appearance"]["coverage"]["images"] == 1
+    text = Path(delivery["report_html"]).read_text("utf8")
+    assert "图片 1/1" in text and "历史补拍关联 1" in text and "被拒原图 1" in text
+    assert state["version"] == delivery["review_version"] and not state["qualified"]
+    directory = tmp_path / "fresh"
+    version = engine.prepare_business_review(delivery, directory)["version"]
+    first = opinion(version)
+    for row in first["cases"] + first["steps"]:
+        row.update(verdict="passed", evidence=["case-1-step-1/images"])
+    seal = engine.seal_business_review(delivery, directory, first, reviewer="other")
+    response = opinion(version, seal=seal["seal"])
+    for row in response["cases"] + response["steps"]:
+        row.update(difference="agree")
+    final = engine.receive_review(delivery["stage_record"], "business", directory, response,
+                                  context="other", dispatch="separate")
+    assert final["qualified"] and not final["pending"] and final["version"] == version
+    assert final == engine.review_status(delivery["stage_record"])
+    assert "双检合格" in Path(delivery["report_html"]).read_text("utf8")

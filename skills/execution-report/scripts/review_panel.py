@@ -121,7 +121,7 @@ def project(version, summary, index, log):
     states = {role: active.get(role, {}).get("state", "pending") for role in ROLES}
     missing = [role for role, state in states.items() if state not in ("checked", "issues")
                or active[role].get("unseen")]
-    totals = dict(cases=len(material["cases"]), steps=len(material["steps"]), images=len(index["images"]))
+    totals = dict(cases=len(material["cases"]), steps=len(material["steps"]), images=sum(bool(i.get("href")) for i in index["images"]))
     quality = summary.get("page_quality", {})
     eligible, verified = {}, {}
     for case, detail in zip(summary["cases"], material["cases"], strict=True):
@@ -165,6 +165,8 @@ def show(document, index, summary, log):
         coverage = [f'{label} {result.get("coverage", {}).get(key, 0)}/{state["totals"][key]}'
                     for key, label in zip(keys, ("用例尝试", "步骤", "图片"))]
         notes = escape(result.get("reason", ""))
+        if role == "appearance" and result.get("reviewed_repairs"):
+            notes += f' · 历史补拍关联 {len(result["reviewed_repairs"])} · 被拒原图 {len(result.get("reviewed_rejected", []))}'
         if role == "appearance" and result.get("unseen"):
             notes += f' · 未查 {len(result["unseen"])} 项'
         if role == "business":
@@ -175,9 +177,10 @@ def show(document, index, summary, log):
                 anchor = ref.split("-image-")[0] if ref.startswith("case-") else "acceptance"
                 top.append(f'<p><a href="#{anchor}">格式问题或未查 · {escape(ref)}</a></p>')
     badge = " · ".join(labels)
+    conclusion = "双检合格" if state["qualified"] else "双检未完成" if state["pending"] else "双检未通过"
     top.append(f'<p>裁决后可计通过 {state["effective_passed"]} · 本版已核实通过 {state["verified_passed"]}'
                f' · 业务争议待审 {state["occurrence_count"]} 次 · '
-               f'{"双检合格" if state["qualified"] else "双检未通过"} · '
+               f'{conclusion} · '
                '<a href="#review-detail">完整意见与历次处理</a></p>')
     for group in state["original_groups"]:
         for member in group["members"]:

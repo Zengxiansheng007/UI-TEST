@@ -552,7 +552,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     if images is not None:
         images.page_quality = quality
     quality_label = (f'<p class="evidence-limit" id="page-quality">{business}截图待补 {missing_cases} 例 · '
-                     f'{"报告质量未通过" if missing_cases else "报告质量待校验"}</p>')
+                     f'{"报告质量未通过" if missing_cases else "整页齐备，报告质量见独立校验"}</p>')
     limits = coverage_overview(cases) if stage == "explore-chrome" or stage == "midscene" and summary else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     from .review_report import review_section
