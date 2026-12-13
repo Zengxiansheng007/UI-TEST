@@ -141,6 +141,25 @@ def source_cases(doc):
         raise ValueError("E_STEP_SOURCE_REQUIRED")
 
 
+def _capture_stop(case, step):
+    """Preserve a sealed failed acquisition as a stop, never a dispatch or success."""
+    ref = step.get("capture_stop_ref")
+    if (not ref or step.get("status") != "blocked" or step.get("dispatch_count") != 0
+            or step.get("action_tool") is not None or step.get("action_receipt_ref") is not None):
+        return False
+    matches = [image for image in step.get("images", []) if image.get("request_id") == ref]
+    if len(matches) != 1:
+        return False
+    image = matches[0]
+    event = image.get("onsite") or {}
+    return (image.get("stage") == "explore-chrome" and image.get("point") == "pre_submit"
+            and image.get("step_id") == step["step_id"] and image.get("full_page") is True
+            and all(case.get(k) and image.get(k) == case[k] for k in
+                    ("run_id", "case_id", "branch_id", "attempt_ref"))
+            and event.get("decision") == "pause" and image.get("missing_reason")
+            and event.get("reason") == image["missing_reason"])
+
+
 def chrome_case_attempted(case, prefix):
     """An approved attempt reference alone is a reservation, never proof of execution."""
     gap = ValueError("E_STEP_MATERIAL_REQUIRED: " + prefix)
@@ -195,8 +214,10 @@ def chrome_case_attempted(case, prefix):
             if "candidates" in step and (not isinstance(candidates, list) or any(
                     not isinstance(value, str) or not value.strip() for value in candidates)):
                 raise gap
+            if "capture_stop_ref" in step and not _capture_stop(case, step):
+                raise gap
             if step.get("action_tool") is None and not (
-                    candidates is not None or step.get("locator") or step.get("guard_before")
+                    step.get("capture_stop_ref") or candidates is not None or step.get("locator") or step.get("guard_before")
                     or step.get("selection_evidence", {}).get("candidates") is not None
                     or step.get("target_evidence", {}).get("attempts") or step.get("visual_evidence", {}).get("host")
                     or step.get("subactions") or step.get("missing_capability") in ("take_snapshot", "take_screenshot", "click_at", "click", "fill")
@@ -209,6 +230,13 @@ def chrome_case_attempted(case, prefix):
     allowed = {"run_id", "case_id", "branch_id", "attempt_ref", "status", "reason", "stopped_before",
                "planned_steps", "browser_binding", "steps", "dispatch_count", "attempted",
                "attempt_progress", "progress", "final_passed", "start_module", "topic"}
+    # A planned cross-case reference survives a stop before entering the other case.
+    # It cannot provide an attempt, a browser binding or an action receipt.
+    relation = case.get("linked_call")
+    if (unstarted and isinstance(relation, dict) and set(relation) == {"index", "role"}
+            and type(relation["index"]) is int and relation["index"] >= 0
+            and relation["role"] in ("caller", "callee")):
+        allowed.add("linked_call")
     if (not (unstarted or legacy) or case.get("browser_binding") is not None or set(case) - allowed
             or case.get("attempted", False) is not False or case.get("final_passed", False) is not False
             or case.get("attempt_progress", "not_started") != "not_started"

@@ -139,8 +139,13 @@ def chrome_facts(step, review=None):
         coverage = feedback["coverage"]
         document = feedback["frame"] or feedback["document"]
         frame = feedback["frame"]["title"] if feedback["frame"] else "主文档"
+        start, end = coverage.get("started_ms"), coverage.get("ended_ms")
+        if start is None:
+            interval = "时段未记录" if end is None else f"开始时间未记录 · 结束 {end} ms"
+        else:
+            interval = f"开始 {start} ms · 结束时间未记录" if end is None else f"{start} 至 {end} ms"
         yield "网页提示观察", (f'页面 {feedback["binding"].get("pageId", feedback["binding"].get("page_ref"))} · {frame} · 文档 {document["timeOrigin"]} · '
-                             f'{coverage["started_ms"]} 至 {coverage["ended_ms"]} ms · '
+                             f'{interval} · '
                              + ("要求无报错" if feedback["expectation"] == "no-error" else "观察额外提示"))
         if "image_end_ms" in feedback:
             yield "取图返回", f'{feedback["image_end_ms"]} ms · 以原图可见内容为准'

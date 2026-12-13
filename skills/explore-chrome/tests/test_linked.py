@@ -114,3 +114,61 @@ def test_guarded_write_accepts_only_verified_verbose_row_cells(tmp_path):
     send["locator"]["snapshot_excerpt"] = send["locator"]["snapshot_excerpt"].replace('T-02', 'T-01')
     with pytest.raises(ValueError, match="E_CHROME_STEP_TARGET"):
         publisher["build_case"](tmp_path, sample["plan"], sample["result"], "run", require_origin=True)
+
+
+def test_sealed_capture_pause_publishes_without_lending_authority_to_a_note(tmp_path, monkeypatch):
+    import subprocess
+    from pathlib import Path
+
+    main = Path(__file__).resolve().parents[2] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.artifact_layout import ProjectLayout
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    output = ProjectLayout(tmp_path).reserve_run("explore-chrome", "late", exclusive=True)
+    data = json.loads(subprocess.check_output(
+        ["node", str(Path(__file__).with_name("attribution.cjs")), str(output), "linked-no-capture"], timeout=45))
+    assert not data["actions"]
+    plan, receipt = sample_receipt("linked", dict(plan=data["plan"], result=data["receipt"]))
+    digest = hashlib.sha256((output / "chrome-plan.json").read_bytes()).hexdigest()
+    receipt["plan_sha256"] = digest
+    item = receipt["cases"][0]["steps"][0]
+    assert item["dispatch_count"] == 0
+    first = item["pages"][0]
+    assert first["point"] == "pre_submit" and first["onsite"]["decision"] == "pause"
+    with pytest.raises(ValueError, match="MATERIAL_REQUIRED"):
+        publisher["build_batch"](output, plan, digest, receipt)
+    for change in ("reason", "request_id", "binding"):
+        fake = copy.deepcopy(receipt)
+        if change == "binding":
+            fake["cases"][0]["binding"]["pageId"] += 1
+        else:
+            fake["cases"][0]["steps"][0]["pages"][0][change] = "other"
+        with pytest.raises(ValueError, match="MATERIAL_REQUIRED"):
+            publisher["build_batch"](output, plan, digest, fake, check_observations=True)
+    path = output / "chrome-receipt.json"
+    path.write_bytes(json.dumps(receipt).encode())
+    result = publisher["seal"](suite, tmp_path, path)
+    source = Path(result["observations"])
+    archived = source.read_bytes()
+    a, b = json.loads(archived)["cases"]
+    assert a["status"] == "blocked" and a["attempt_progress"] == "interrupted"
+    assert b["steps"] == [] and not a["final_passed"] and not b["final_passed"]
+    evidence = suite.load_package("evidence")
+    assert b["linked_call"] == dict(index=0, role="callee")
+    assert not evidence.chrome_case_attempted(b, "/cases/1/steps")
+    for bad in (dict(index=0, role="other"), dict(index=False, role="callee"),
+                dict(index=0, role="callee", dispatched=True)):
+        with pytest.raises(ValueError, match="MATERIAL_REQUIRED"):
+            evidence.chrome_case_attempted(dict(b, linked_call=bad), "/cases/1/steps")
+    assert a["dispatch_count"] == b["dispatch_count"] == 0
+    step, = a["steps"]
+    assert step["capture_stop_ref"] == first["request_id"]
+    assert step["images"][0]["missing_reason"] == first["missing_reason"]
+    assert "报告质量未通过" in Path(result["report_html"]).read_text(encoding="utf8")
+    assert publisher["seal"](suite, tmp_path, path)["observations"] == str(source)
+    assert source.read_bytes() == archived
+    invalid = copy.deepcopy(a)
+    invalid["steps"][0]["capture_stop_ref"] = "another"
+    with pytest.raises(ValueError, match="MATERIAL_REQUIRED"):
+        suite.load_package("evidence").chrome_case_attempted(invalid, "/cases/0/steps")

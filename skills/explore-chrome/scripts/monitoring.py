@@ -75,6 +75,25 @@ def required_steps(plan):
     return result
 
 
+def capture_stop(step, row):
+    """Called only after the original plan, binding and full row have been reconciled."""
+    if (not step.get("verify", {}).get("write") or evidence_source(row) != "standard"
+            or row.get("status") != "blocked" or row.get("dispatch_count") != 0
+            or any(row.get(key) is not None for key in
+                   ("action_tool", "action_receipt_ref", "claim", "readback", "dispatch_outcome"))):
+        return None
+    stops = []
+    for image in row.get("pages") or []:
+        event = image.get("onsite") or {}
+        if (image.get("point") == "pre_submit" and image.get("full_page") is True
+                and event.get("decision") == "pause" and image.get("missing_reason")
+                and event.get("reason") == image["missing_reason"] and event.get("at")
+                and image.get("requested_at") and image.get("object_ref")
+                and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", str(image.get("request_id")))):
+            stops.append(image["request_id"])
+    return stops[0] if len(stops) == 1 else None
+
+
 def evidence_source(*objects):
     # Only raw receipt metadata is considered. Report case.evidence_source is a path.
     names = set()

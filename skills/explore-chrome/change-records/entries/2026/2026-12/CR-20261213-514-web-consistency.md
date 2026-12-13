@@ -24,6 +24,7 @@
 | File | Section | Change Summary |
 |---|---|---|
 | references/p0-runtime.md、scripts/chrome_pages.cjs、scripts/chrome_step.cjs、scripts/onsite.cjs、scripts/page_evidence.cjs、scripts/step_actions.cjs、tests/chain_sample.cjs、tests/onsite.test.cjs、tests/page_faults.test.cjs、tests/page_sample.cjs、tests/step_actions.test.cjs | T14 | 保留采集故障并在离开唯一现场前复查整页 |
+| scripts/publish.py、scripts/monitoring.py、tests/test_linked.py、tests/attribution.cjs、tests/write_sample.cjs | T14 联验 | 把零派发的提交前暂停关联到同版步骤观察和原始截图请求。缺少步骤封存、尝试或请求不一致时拒绝仅凭说明登记。正常合成页补齐截图与复核能力，保留缺能力对照。语义回执测试使用独立观察窗，产品时限和短时限测试保持原值。 |
 
 ## Decision And Alternatives
 
@@ -35,6 +36,8 @@
 
 本机浏览器首跑发现发布时把采集后形成的现场决定也拿去与先前写入的原图回执比较。publish.py 逐项核实原始回执，现场决定另归已经封存的步骤观察。后续新增的检查见 tests/test_onsite_receipt.py，覆盖原件不改、冲突及回执缺失。复用同批原件发布，不重跑操作。
 
+把零派发的提交前暂停关联到同版步骤观察和原始截图请求。缺少步骤封存、尝试或请求不一致时拒绝仅凭说明登记。正常合成页补齐截图与复核能力，保留缺能力对照。语义回执测试使用独立观察窗，产品时限和短时限测试保持原值。
+
 ## Impact Analysis
 
 提交前无效原图不会阻止操作，独立回读与补拍记录缺少现场处置依据。 现通过上述入口统一处理，历史交付保留。
@@ -45,6 +48,7 @@
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | onsite.test.cjs、onsite_mid.test.cjs、test_page_evidence.py、恢复回归和隔离现场见 T14 验收。 |
 | 结构与记录 | validate_create_skill.py skills/explore-chrome --require-change-records | 见分票验收 | T14 结构验证日志 |
+| 联验 | test_linked.py、test_timeline.py、test_chrome_receipts.py | 通过 | 49 项本地隔离检查 |
 
 ## Safety And Privacy
 

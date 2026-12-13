@@ -1,6 +1,7 @@
 """Public report interface for stage producers and read-only offline rebuilds."""
 from pathlib import Path
 from .generate_report import scan_sensitive
+from .appearance_review import prepare_appearance_recheck, complete_appearance_review, prepare_appearance_review
 from .business_review import complete_business_review, prepare_business_review, seal_business_review
 from .module_report import correct_module
 from .review_report import project_review, refresh_review, registered_review_version
