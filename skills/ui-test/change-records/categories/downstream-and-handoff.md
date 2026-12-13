@@ -10,6 +10,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-512 | downstream-and-handoff | changed | 正式执行按步骤保留整页和现场时点 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-418 | downstream-and-handoff | fixed | 跨例依赖与受阻现场 | validated |
 
 
@@ -44,6 +49,17 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261213-512 - 正式执行按步骤保留整页和现场时点
+
+- Section changed: downstream-and-handoff
+- Before: 正式采集默认只留视口，视口外内容无法从原图查回。
+- After: 在已授权的步骤上默认采集遮罩整页。按原步骤记录单独的采集时间和标识，可在同页确认唯一对象后补充滚动画面。读取器保留 V5 判定与原件，说明整页和待补依据。
+- Why: Web 探索执行一致性与阶段报告 T12
+- Impact: 既有运行原件保留。真实页面适读性仍需独立审阅。内层滚动只在调用方核实操作安全后使用。
+- Validation: test_formal_pages.py、test_stage_capture.py、test_stage_report_images.py、test_stage_report_attempts.py、test_daily_images.py 及本地 V5 双例对照
+- Detail record: [CR-20261213-512](../entries/2026/2026-12/CR-20261213-512-web-consistency.md)
+
 
 ### CR-20261213-418 - 跨例依赖与受阻现场
 
