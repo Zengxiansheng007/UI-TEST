@@ -21,11 +21,14 @@ function requireFact(condition,code) {
 
 // A regenerated UID does not prove continuity. Compare role and label in
 // the original scope, including every cell when a row is not named.
-function targetIdentity(snapshot,uid,press,typing) {
+function targetIdentity(snapshot,uid,tool) {
+  const press=tool==='press_key',typing=tool==='type_text';
   const nodes=snapshot.text.split('\n').map(snapshotNode).filter(Boolean);
   const matches=nodes.filter(n=>n.uid===uid);
   requireFact(reference(uid) && matches.length===1,'TARGET');
   const [target]=matches;
+  if (target.role==='text')
+    requireFact(text(target.name) && (tool==='click' || tool==='hover'),'TARGET');
   const flags=n=>n.line.replace(/"(?:[^"\\]|\\.)*"/g,'').split(/\s+/);
   // Keyboard text is routed by focus, not by the chosen UID.
   if (typing) {
@@ -50,7 +53,7 @@ function targetIdentity(snapshot,uid,press,typing) {
     candidates.push({node,identity:{scope,fields}});
   }
   const {identity}=candidates.find(c=>c.node===target);
-  if (identity.fields.length)
+  if (target.role==='text' || identity.fields.length)
     requireFact(candidates.filter(c=>equal(c.identity,identity)).length===1,'TARGET');
   return identity;
 }
@@ -104,7 +107,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       const choice=await chooseTarget(structuredClone({action:selection,pageId,snapshot:view}));
       requireFact(text(choice?.basis),'TARGET');
       return {uid:choice.uid,basis:secret?'受控输入，已核实当前字段':choice.basis,
-        identity:targetIdentity(view,choice.uid,press,typing)};
+        identity:targetIdentity(view,choice.uid,tool)};
     }
     const first=await choose(snapshot);
     const args=press?{pageId,key}:{pageId};

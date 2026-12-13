@@ -61,3 +61,9 @@ Refs: UIT-WEB-CONSISTENCY-20261213-V10 T24
 - scripts/interactive.cjs 复用原选择和授权流程，两次快照中只允许唯一聚焦的同一业务目标。追加动作仅接受非凭据的受控输入引用，拒绝原始值、额外按键、写入、秘密输入和内嵌换行。宿主须保留脱敏引用，不能记录回显的正文。
 - tests/interactive_actor.test.cjs 用隔离替身核对 fill → press_key(Enter) → type_text 的三次实际工具调用参数、焦点丢失、歧义、业务目标切换和回执未知。32 项执行器断言通过。另跑交互选择、原步骤与关联恢复定向回归。证据见本地 T24 实现目录的追加文本记录。
 - 尚未在客户页面执行。本次没有修改主工作流的数据契约、全局安装或真实写入次数。
+
+### 1.16.0 快照中的纯文字叶节点
+
+补充基线 588d83bd001a899cd2cd7b090fe58796ce15356b。官方 SnapshotFormatter 在 StaticText 省去角色，旧解析器遇到带 UID 的纯引号文案返回空。scripts/snapshot_node.cjs 单独解析完整行，按原 UID、缩进和文案保留 text 身份，不赋予按钮或输入框角色。scripts/interactive.cjs 仅接受对这类目标的点击与悬停，核对父级、原文和作用域内唯一性，保留授权前后的两次检查。
+
+tests/interactive_actor.test.cjs 用通用合成文案验证父控件与文案的不同 UID、转义、重名、禁用、换区及文字变化。修复前 3 项失败，修复后定向结果见本地 T24 无角色文案记录。合成回归不证明真实业务动作成功。
