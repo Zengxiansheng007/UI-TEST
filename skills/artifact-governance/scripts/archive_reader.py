@@ -371,7 +371,12 @@ def archive_view(folder, manifest):
             if durable_review_image(target, files.roots[0] / run, entry["sha256"]):
                 durable[key] = target
     plans, review = {}, None
-    if source["stage_type"] == "explore-chrome":
+    # Preserve the verification projection of packages sealed before history was tracked.
+    histories = None
+    if manifest.get("evidence_history") == 1:
+        from .evidence_history import verify_history
+        histories = verify_history(files, run, source, index)
+    if source["stage_type"] == "explore-chrome" or (histories is not None and source["stage_type"] == "midscene"):
         from .archive_review import verify_review
         plans, review = verify_review(files, run, source, summary, durable)
     results = []
@@ -437,6 +442,8 @@ def archive_view(folder, manifest):
     info.append("</ul></aside>")
     body = html.replace("</body>","".join(info)+"</body>",1) if "</body>" in html else html+"".join(info)
     checks = dict(stage_id=sid, cases=results, images=reader.images, origin=origin)
+    if histories is not None:
+        checks["evidence_history"] = histories
     if review:
         checks["review"] = review
     return body.encode("utf8"), checks, related

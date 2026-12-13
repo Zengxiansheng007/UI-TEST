@@ -75,6 +75,43 @@ def pictures(step, owner, root, formal_refs=None, *, archived_image=None):
     return picture_rows(items, owner, root, archived_image=archived_image)
 
 
+def relocated_capture(root, owner, image):
+    """Resolve only the same registered capture in an isolated copy. Never open the old drive."""
+    from ui_test_core.artifact_layout import run_leaf
+    from ui_test_core.path_planner import validate_existing_path_containment
+    from ui_test_core.strict_json import load_strict_json
+
+    ref = Path(image["path"])
+    if not ref.is_absolute() or ref.is_relative_to(root):
+        return root / ref
+    capture = image.get("capture_id", "")
+    stage = owner["stage"]
+    if (stage not in EXPLORATION_STAGES or root.parent.name != "运行"
+            or root.name != run_leaf(stage, owner["run_id"]) or ".." in ref.parts
+            or not re.fullmatch(r"[0-9a-f-]{36}", capture) or ref.name != capture + ".png"
+            or ref.parts[-4:-1] != ("运行", root.name, "images")):
+        raise ValueError("E_IMAGE_SCOPE")
+    picture = root / "images" / ref.name
+    proof = picture.with_suffix(".json")
+    index = root / "step-evidence.json"
+    source = root / "observations.json"
+    for path in (picture, proof, index, source):
+        validate_existing_path_containment(root, path)
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("E_IMAGE_SCOPE")
+    receipt = load_strict_json(proof)
+    steps = load_strict_json(index)
+    matches = [row for row in steps["steps"] if all(row[k] == owner.get(k) for k in IDENTITY)]
+    sha = hashlib.sha256(picture.read_bytes()).hexdigest()
+    target = dict(path=picture.relative_to(root).as_posix(), sha256=sha)
+    if (steps["source_sha256"] != hashlib.sha256(source.read_bytes()).hexdigest()
+            or len(matches) != 1 or target not in matches[0]["screenshots"]
+            or any(receipt.get(k) != owner.get(k) for k in (*IDENTITY, "stage"))
+            or receipt.get("path") != image["path"] or image.get("sha256") != sha or receipt.get("sha256") != sha):
+        raise ValueError("E_IMAGE_SCOPE")
+    return picture
+
+
 def picture_rows(items, owner, root, *, archived_image=None):
     rows = []
     for img in items:
@@ -104,7 +141,7 @@ def picture_rows(items, owner, root, *, archived_image=None):
                 raise ValueError("E_IMAGE_ARCHIVE_MISMATCH")
             rows.append({"path": relative, "sha256": digest})
             continue
-        candidate = root / ref
+        candidate = relocated_capture(root, owner, img)
         if candidate.drive.casefold() != root.drive.casefold() or not candidate.is_relative_to(root):
             raise ValueError("E_IMAGE_SCOPE")
         path = candidate.resolve()
@@ -256,6 +293,13 @@ def archived_chrome_index(raw, archived_image):
     if not callable(archived_image) or loads_strict(raw.decode("utf8")).get("stage") != "explore-chrome":
         raise ValueError("E_ARCHIVED_CHROME_REQUIRED")
     return _project_index(raw, "observations.json", None, False, archived_image)
+
+
+def archived_midscene_index(raw, archived_image):
+    """Match the original Midscene projection, including attempts stopped before a step."""
+    if not callable(archived_image) or loads_strict(raw.decode("utf8")).get("stage") != "midscene":
+        raise ValueError("E_ARCHIVED_MIDSCENE_REQUIRED")
+    return _project_index(raw, "observations.json", None, True, archived_image)
 
 
 def _project_index(raw, source_name, root, allow_empty_attempts, archived_image=None):

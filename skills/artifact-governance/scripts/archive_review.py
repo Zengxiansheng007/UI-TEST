@@ -1,4 +1,4 @@
-"""Verify the Chrome review at archive time from immutable package objects only."""
+"""Verify the exploration review at archive time from immutable package objects only."""
 from pathlib import Path
 
 from ui_test_core.suite import selected_suite
@@ -12,15 +12,19 @@ def verify_review(files, run, stage, summary, durable):
     if Path(source) not in files.keys and not registration:
         return {}, None
     batch = files.json(source)
-    if not (batch.get("plan_sha256") or registration or journal in files.keys):
+    chrome = stage["stage_type"] == "explore-chrome"
+    if not (registration or journal in files.keys or (batch.get("plan_sha256") if chrome else
+            run / "step-evidence.json" in files.keys and "summary" in summary)):
         return {}, None
     suite = selected_suite()
-    plan = (run / "chrome-plan.json").as_posix()
-    plans = suite.load_package("run-catalog").chrome_plan_bindings(
-        stage, batch, files.json(plan), files.row("", plan)["sha256"], Path(source))
     sid = stage["stage_id"]
-    if not plans or len(plans) != len(batch["cases"]):
-        raise ValueError("E_ARCHIVE_CHROME_PLAN " + sid)
+    plans = {}
+    if chrome:
+        plan = (run / "chrome-plan.json").as_posix()
+        plans = suite.load_package("run-catalog").chrome_plan_bindings(
+            stage, batch, files.json(plan), files.row("", plan)["sha256"], Path(source))
+        if not plans or len(plans) != len(batch["cases"]):
+            raise ValueError("E_ARCHIVE_CHROME_PLAN " + sid)
     if not all("attempt_progress" in c for c in batch["cases"]):
         if registration or journal in files.keys:
             raise ValueError("E_ARCHIVE_REVIEW_SOURCE " + sid)
@@ -42,10 +46,12 @@ def verify_review(files, run, stage, summary, durable):
         return path.as_posix(), row["sha256"]
 
     raw = files.path(files.row("", source)["archived_ref"]).read_bytes()
-    expected = suite.load_package("evidence").archived_chrome_index(raw, image)
+    evidence = suite.load_package("evidence")
+    expected = (evidence.archived_chrome_index if chrome else evidence.archived_midscene_index)(raw, image)
     steps = files.json((run / "step-evidence.json").as_posix())
     for row in steps["steps"]:
-        row.pop("row_order", None)  # Separate, optional locator projection.
+        if chrome:
+            row.pop("row_order", None)  # Separate, optional locator projection.
     if steps != expected:
         raise ValueError("E_ARCHIVE_STEP_EVIDENCE " + sid)
     try:

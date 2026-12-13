@@ -40,6 +40,8 @@ def _read(stage):
     validate_existing_path_containment(root, page)
     document, index = report_data(root, page, folder, record, owner)
     summary = load_strict_json(folder / "execution-summary.json")
+    if "review_material" not in index:
+        raise ValueError("E_REVIEW_LEGACY_UNBOUND: 历史原件可查，缺少同版复核材料")
     version = review_version(document, index, summary)
     delivery = dict(report_html=str(page), review_version=version, execution_summary=str(folder / "execution-summary.json"),
                     evidence_index=str(folder / "evidence-index.json"), stage_record=str(stage))

@@ -157,7 +157,8 @@ def show(document, index, summary, log):
     text = bind_decisions(document, log)
     version = review_version(text, index, summary)
     state = project(version, summary, index, log)
-    labels, top = [], []
+    labels = []
+    top = [f'<p>业务复判裁决 {len(log["history"])} 次</p>']
     for role, name in ROLES.items():
         result = state["results"].get(role, {})
         labels.append(name + STATES[state["states"][role]])

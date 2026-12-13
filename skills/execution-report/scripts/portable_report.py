@@ -39,7 +39,7 @@ def verify_identity(row, info):
         raise ValueError("E_STAGE_PORTABLE_INDEX")
 
 
-def portable_document(document, report, folder, rows):
+def portable_document(document, report, folder, rows, losses=None):
     daily = '<meta name="ui-test-delivery" content="daily">'
     if document.count(daily) != 1:
         raise ValueError("E_STAGE_PORTABLE_FORMAT")
@@ -48,10 +48,13 @@ def portable_document(document, report, folder, rows):
         raise ValueError("E_STAGE_PORTABLE_INDEX")
 
     gaps = []
+    if losses is None:
+        losses = {}
     if scan_sensitive(rows):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
 
     def gap(row, reason):
+        losses[row["anchor"]] = reason
         timing = row.get("point") or row.get("moment_ref") or "本步执行时"
         labels = [row.get("case_id"), row.get("branch_id"), row.get("attempt_ref"),
                   row.get("step_id") or row["anchor"], timing, reason]
@@ -93,6 +96,8 @@ def portable_document(document, report, folder, rows):
     document = document.replace(daily, daily.replace("daily", "portable"))
     document = re.sub(r'<a href="(?!#)[^"]*">([^<]*)</a>', r'\1（原件另查）', document)
     note = '<p>便携审阅副本 · 仅含本次可用审阅图，原件与正式归档请查原项目。</p>'
+    gaps = [gap for gap in gaps if not any(r.get("history") and r["history"]["repair_anchor"] not in losses
+                                         and not r.get("rejected_original") and f'#{r["anchor"]}"' in gap for r in rows)]
     if gaps:
         note += '<aside role="alert"><h2>证据不全</h2><ul>' + "".join(gaps) + '</ul></aside>'
     return document.replace("</header><nav", note + "</header><nav", 1), len(gaps)
@@ -100,13 +105,29 @@ def portable_document(document, report, folder, rows):
 
 def export_portable(stage_record, output):
     source = local_image_path(stage_record).absolute()
-    report, document, rows = daily_source(source)
+    from .dual_review import _read
+    from .portable_review import seal_edition
+    from .review_repairs import review_images
+    from .business_review import digest
+    from pathlib import Path
+    delivery, state, _, document, summary, index, log = _read(source)
+    report = Path(delivery["report_html"])
+    original = source.with_name("observations.json") if "observations" in delivery else None
+    if original and digest(original.read_bytes()) != index["review_material"]["observation_sha256"]:
+        raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
+    try:
+        rows = review_images(original, index)
+    except (ValueError, OSError):
+        # If a repair cannot be corroborated, no row can stand in for its original.
+        rows = [{k: v for k, v in r.items() if k not in ("history", "rejected_original")} for r in index["images"]]
     path = local_image_path(output).absolute()
     validate_existing_path_containment(path.parent, path)
     target = checked_path(path.resolve())
     if target.suffix.lower() != ".html" or target.is_relative_to(source.parents[2].resolve()):
         raise ValueError("E_STAGE_PORTABLE_OUTPUT")
-    document, missing = portable_document(document, report, source.parent, rows)
+    losses = {}
+    document, _ = portable_document(document, report, source.parent, rows, losses)
+    document, result = seal_edition(document, delivery, state, index, summary, rows, losses, log)
     encoded = document.encode("utf8")
     try:
         with target.open("xb") as stream:
@@ -114,4 +135,4 @@ def export_portable(stage_record, output):
     except FileExistsError:
         if target.read_bytes() != encoded:
             raise ValueError("E_STAGE_PORTABLE_COLLISION") from None
-    return dict(report_html=str(target), report_url=target.as_uri(), missing=missing)
+    return dict(report_html=str(target), report_url=target.as_uri(), **result)

@@ -33,14 +33,22 @@ def verify_capture(image, owner, output):
             image.get(k) != v or receipt.get(k) != v for k, v in expected.items()):
         raise ValueError("E_EXPLORATION_IMAGE_IDENTITY")
     if image.get("path"):
-        path = (output / local_image_path(image["path"])).resolve()
-        recorded = (output / local_image_path(receipt["path"])).resolve()
+        candidate = local_image_path(image["path"])
+        if candidate.is_absolute() and not candidate.is_relative_to(output):
+            from ui_test_core.suite import selected_suite
+            evidence = selected_suite().load_package("evidence")
+            path = evidence.relocated_capture(output, owner, image).resolve()
+            recorded = path  # The resolver checked the sealed receipt path and original index.
+        else:
+            path = (output / candidate).resolve()
+            recorded = (output / local_image_path(receipt["path"])).resolve()
         if image.get("data_uri") or path != recorded or not path.is_relative_to(output.resolve()):
             raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
         image = {**image, "path": str(path)}
     pixels, _ = read_bitmap(image)
     if image.get("data_uri") and pixels is None:
         raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
+    return image.get("path")
 
 
 def verified_coverage(batch, output):
@@ -115,6 +123,7 @@ def _observation_cases(batch, output):
         cases = [case if evidence.chrome_case_attempted(case, f"/cases/{i}/steps")
                  else dict(case, status="not_executed", attempt_progress="not_started")
                  for i, case in enumerate(cases)]
+    remapped = {}
     identities = set()
     legacy_owners = Counter((case["case_id"], case["attempt_ref"]) for case in cases)
     for case in cases:
@@ -131,9 +140,19 @@ def _observation_cases(batch, output):
                 expected = dict(owner)
                 if "branch_id" in image or legacy_owners[case["case_id"], case["attempt_ref"]] > 1:
                     expected["branch_id"] = identity[1]
-                verify_capture(image, expected, output)
+                resolved = verify_capture(image, expected, output)
+                if resolved and local_image_path(image["path"]).is_absolute() and resolved != image["path"]:
+                    remapped[id(image)] = dict(image, path=resolved)
     from .revisit_evidence import project_revisits
     cases = project_revisits(batch, [project_case(case) for case in cases], output)
+    if remapped:
+        def relocated(step):
+            if step.get("images"):
+                return dict(step, images=[remapped.get(id(i), i) for i in step["images"]])
+            if id(step.get("ui_evidence")) in remapped:
+                return dict(step, ui_evidence=remapped[id(step["ui_evidence"])])
+            return step
+        cases = [dict(c, steps=[relocated(s) for s in c["steps"]]) for c in cases]
     from .timeline import bind_timeline
     bind_timeline(batch, cases)
     if stage == "explore-chrome":
