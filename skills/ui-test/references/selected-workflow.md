@@ -2,6 +2,15 @@
 
 ## Special exploration paths
 
+**从所选套件加载。** 下列路径首段是包名。用 `python scripts/ui_test_suite.py resolve <包名>` 返回的绝对 `skill` 替换首段，再由获准的 Node runner 用 `require` 加载。仅查入口时不调用执行函数。
+
+- Midscene 的 `explore/scripts/exploration_stage.cjs` 导出 `runExplorationStage`。工作流提供 `require(process.env.UI_TEST_EXPLORE_ENTRY)`。
+- Chrome 批次的 `ui-test/scripts/chrome_batch.cjs` 导出 `runChromeBatch` 和封存后只读的 `inspectChromeBatch`。用 `require(exploration_handoff.batch_entry)` 加载，沿用原交接。内部由 `explore-chrome/scripts/chrome_step.cjs` 的 `runChromeCase` 办理，`explore-chrome/scripts/chrome_page.cjs` 的 `bindChromePage` 配合 `explore/scripts/step_observation.cjs` 的 `observeStep` 核验。单例不假定有批次入口。
+
+**计划能否成立。** 批准前可按本轮规则生成完整名称，核对业务日期、唯一性和预期后冻结具体值。绑定同页后才读到的编号、状态或其他字段可在原许可内只读消歧，不改变批准对象。两条路线的关联写入都要求事先固定 `linked_call.object`，各步 `write_guard.object.text` 必须与自然请求及响应中计划核验的对象值一致。名称只有满足这一条件并可由页面与写入记录独立核实，才可承担该身份。
+
+若唯一可用的写入标识在提交后才生成，当前入口不能把它回填到封存计划。整条关联计划依赖它时，在首次写入前停下。已独立获准且完成的创建只读核对原件，保留已用次数并交回剩余范围与缺口。不能猜编号试点、重新创建或补做未知写入。
+
 开始探索或换编排前，从所选套件运行 `python scripts/ui_test_suite.py resolve explore`，本轮明确选择 Chrome 时改为 `resolve explore-chrome`。打开返回目录的 SKILL.md 及对应场景说明。向用户说明本轮执行方、用例版本、数据规则和授权停点。咨询时 `$ask-test` 只按目录推荐，不预留运行或派发操作。
 
 | 业务情形 | 在原工作流内交接 |

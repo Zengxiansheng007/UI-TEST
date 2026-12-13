@@ -39,3 +39,39 @@ def test_special_exploration_paths_in_selected_installation(owner):
             assert check in section, (owner, path, anchor, check)
         for fragment in re.findall(r"\]\(#([^)]+)\)", section):
             assert fragment in destinations, (owner, path, fragment)
+
+
+def test_documented_modules_load_from_selected_owners():
+    """Exercise imports only. Reading the guide must never reserve or run a case."""
+    references = {
+        "ui-test": "selected-workflow.md",
+        "explore": "exploration-delivery.md",
+        "explore-chrome": "p0-runtime.md",
+    }
+    modules = {
+        "explore/scripts/exploration_stage.cjs": ("runExplorationStage",),
+        "ui-test/scripts/chrome_batch.cjs": ("runChromeBatch", "inspectChromeBatch"),
+        "explore-chrome/scripts/chrome_step.cjs": ("runChromeCase",),
+        "explore-chrome/scripts/chrome_page.cjs": ("bindChromePage",),
+        "explore/scripts/step_observation.cjs": ("observeStep",),
+    }
+    roots = {name: Path(launch("resolve", name)["skill"]) for name in references}
+    for location, functions in modules.items():
+        owner, relative = location.split("/", 1)
+        exports = json.loads(subprocess.check_output([
+            "node", "-e",
+            "const mod = require(process.argv[1]); console.log(JSON.stringify("
+            "Object.keys(mod).filter(k => typeof mod[k] === 'function')))",
+            str(roots[owner] / relative),
+        ], timeout=30))
+        assert set(functions) <= set(exports), location
+        guide = "explore" if "runExplorationStage" in functions else "explore-chrome"
+        for name in (guide, "ui-test"):
+            text = (roots[name] / "references" / references[name]).read_text(encoding="utf8")
+            section = re.split(r"^#{2,4} ", text.split("Special exploration paths", 1)[1],
+                               maxsplit=1, flags=re.MULTILINE)[0]
+            assert location in section, (name, location)
+            for function in functions:
+                assert function in section, (name, function)
+            for term in ("完整名称", "只读", "提交后", "封存计划", "write_guard.object.text"):
+                assert term in section, (name, term)

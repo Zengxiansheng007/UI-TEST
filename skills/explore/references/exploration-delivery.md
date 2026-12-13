@@ -2,6 +2,12 @@
 
 ### Special exploration paths
 
+**实际入口。** `explore/scripts/exploration_stage.cjs` 导出 `runExplorationStage`。从所选主包执行 `python scripts/ui_test_suite.py resolve explore`。独立调用从结果的绝对 `skill` 目录加载 `require(path.join(skill, 'scripts/exploration_stage.cjs'))`（`path` 为 Node 的 `node:path` 模块）。工作流 runner 则用 `require(process.env.UI_TEST_EXPLORE_ENTRY)`。仅对已获准的整批调用一次，不拆出关联写入。详见 [页面步骤](#run-a-confirmed-page-action)。
+
+**先判断能否绑定。** 批准前能按规则生成的完整名称，在核实本轮日期、范围和唯一性后写入计划并冻结。绑定页面后可用本次可见来源的编号、名称和状态只读消歧。关联写入用 `business_target` 校验行或唯一按钮，不允许用 `interactive` 或接管替换。关联计划的 `linked_call.object` 必须预先确定，且每步 `write_guard.object.text` 与 `observe.response.object.value` 相同。仅当完整名称本身就是这一稳定标识，页面、自然请求、响应及写入记录均能按它核实时，才可这样绑定。
+
+若唯一必需的写入编号在提交后才产生，当前入口不支持回填封存计划。整批依赖它时在首个写入前停止，不能猜编号试点。已有独立获准的创建时，只读核实原结果，交回原件、次数及剩余范围，不重复创建或补做未知写入。
+
 在 [批次入口](../scripts/exploration_stage.cjs) 将获准的有序 `steps` 交给 `runExplorationStage`。先按 [监测与同页回读](#shared-monitoring-in-the-stage-entry) 核实原用例、当前页、模型可见范围及实际执行者。P1 仅对获准补探执行这些步骤。
 
 - **动态目标**（如结果中刚生成的条目）用本轮回读的唯一业务标识与状态核实对象，保留原预期和实际定位依据。不能仅凭同名、排序或模型判断派发。
