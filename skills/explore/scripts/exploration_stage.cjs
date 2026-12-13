@@ -34,9 +34,17 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, midsceneRoot, nativeReplay, python = 'python' }) {
+async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
+  const linked = cases.some(c=>c.linked_call !== undefined);
+  if (linked && (!cases[0]?.linked_call?.packet_id || !cases[1]?.packet_id ||
+      cases[0].linked_call.packet_id !== cases[1].packet_id || cases.slice(1).some(c=>c.linked_call !== undefined)))
+    throw Error('E_MIDSCENE_LINK');
+  if (!linked && (resume || cases.some(c=>c.steps?.some(s=>s.write_guard || s.confirmation || s.rebind_to))))
+    throw Error('E_MIDSCENE_LINK');
+  if (linked) cases=structuredClone(cases);
+  if (linked && typeof authorize!=='function') throw Error('E_MIDSCENE_LINK_AUTHORITY');
   const bridge = path.join(__dirname, 'publish_observations.py');
   // Resolve the shared observers from the same suite as this stage.
   const validated=spawnSync(python,['-X','utf8',bridge,'--prepare-monitor'],{
@@ -75,16 +83,20 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       !step.step_id.trim() || typeof step.action !== 'string' || !step.action.trim()) ||
       new Set(plan.map(step => step.step_id)).size !== plan.length) throw new Error('Invalid step plan');
   }
+  const pair=linked && require('./linked_stage.cjs');
+  const plan=linked && pair.linkedPlan(cases,runId,shared);
   fs.mkdirSync(outputRoot, { recursive: true });
   if (fs.existsSync(path.join(outputRoot, 'midscene', runId)))
     throw Object.assign(new Error('Existing exploration run'), {code: 'EEXIST'});
-  const allocation = spawnSync(python, ['-X','utf8',bridge,'--reserve',outputRoot,runId],
+  const allocation = spawnSync(python, ['-X','utf8',bridge,resume?'--allocate':'--reserve',outputRoot,runId],
     { encoding: 'utf8', windowsHide: true });
   if (allocation.error) throw allocation.error;
   if (allocation.status !== 0) throw new Error(allocation.stderr.trim() || 'Exploration allocation failed');
   const output = JSON.parse(allocation.stdout);
   if (output === null) throw Object.assign(new Error('Existing exploration run'), {code:'EEXIST'});
-  const started_at = new Date().toISOString();
+  if (resume && ['observations.json','.linked-1-closed'].some(name=>fs.existsSync(path.join(output,name))))
+    throw Error('E_MIDSCENE_RESUME');
+  const started_at = resume ? JSON.parse(fs.readFileSync(path.join(output,'start.json'))).started_at : new Date().toISOString();
   const rows = cases.map(item => ({
     start_module: item.start_module, topic: item.topic,
     branch_id: item.branch_id ?? item.id, case_id: item.id, node_id: item.id, run_id: runId, attempt_ref: item.attempt || '1',
@@ -97,11 +109,42 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
     if (result.status !== 0) throw new Error(result.stderr.trim() || 'Stage checkpoint failed');
     if (result.stdout.trim() !== 'null') console.warn('Catalog refresh pending: ' + result.stdout.trim());
   }
-  checkpoint('start', {started_at, owners: rows.map(({case_id, branch_id}) => ({case_id, branch_id}))});
+  if (!resume) checkpoint('start', {started_at, owners: rows.map(({case_id, branch_id}) => ({case_id, branch_id}))});
   let failure;
   let blocked = false;
   const waiting = new Set(); // A later attempt at the same business case must also wait.
+  function bindingInput(item,row) {
+    const selected = { ...(linked && {linked_plan:plan}), planned_steps: row.planned_steps, callback: Function.prototype.toString.call(item.run), ...(item.steps && {page_steps:item.steps,original_case:item.original_case,expected_result:item.expected_result}),
+      ...(item.dependsOn !== undefined && {dependsOn:item.dependsOn}), ...(item.usesStagePage && {usesStagePage:true}),
+      ...(item.captureUnknown === false && {captureUnknown:false}) };
+    return {node_id:row.node_id, selected_plan:selected, dependencies:planDependencies(item,outputRoot)};
+  }
+  function bind(items,targets) {
+    const binding = spawnSync(python, ['-X', 'utf8', bridge, '--bind-plans', outputRoot], {
+      input: JSON.stringify(items.map((item,i)=>bindingInput(item,targets[i]))),
+      encoding: 'utf8', windowsHide: true
+    });
+    if (binding.error || binding.status !== 0) throw new Error(binding.stderr || 'Exploration plan binding failed');
+    const bindings=JSON.parse(binding.stdout);
+    targets.forEach((row,i)=>{
+      row.binding=bindings[i];
+      row.version=row.binding.version;
+    });
+  }
+  let trace;
+  if (linked) {
+    bind(cases,rows);
+    const outcome=await pair.runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
+      signal,resume,agentOptions,chooseTarget,midsceneRoot});
+    if (outcome.paused) return outcome;
+    trace=outcome.trace;
+    for (const row of rows.slice(0,2)) if (row.status!=='observed') {
+      waiting.add(row.case_id);
+      blocked=true;
+    }
+  }
   for (const [index, item] of cases.entries()) {
+    if (linked && index<2) continue; // The listed callee already owns its one actual attempt.
     const row = rows[index];
     if (waiting.size) {
       const dependencies = (item.dependsOn || []).filter(id => waiting.has(id));
@@ -153,22 +196,19 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       throw new ExplorationStop(reason);
     }
     try {
-      const selected = { planned_steps: row.planned_steps, callback: Function.prototype.toString.call(item.run), ...(item.steps && {page_steps:item.steps,original_case:item.original_case,expected_result:item.expected_result}),
-        ...(item.dependsOn !== undefined && {dependsOn:item.dependsOn}), ...(item.usesStagePage && {usesStagePage:true}),
-        ...(item.captureUnknown === false && {captureUnknown:false}) };
-      const binding = spawnSync(python, ['-X', 'utf8', bridge, '--bind-plan', outputRoot], {
-        input: JSON.stringify({node_id: row.node_id, selected_plan: selected, dependencies: planDependencies(item, outputRoot)}),
-        encoding: 'utf8', windowsHide: true
-      });
-      if (binding.error || binding.status !== 0) throw new Error(binding.stderr || 'Exploration plan binding failed');
-      row.binding = JSON.parse(binding.stdout);
-      row.version = row.binding.version;
+      if (!linked) bind([item],[row]);
       let freshPage;
-      if (waiting.size) {
+      if (waiting.size || linked && !item.dependsOn.length) {
         try {
           const opened = await openContinuationWindow(page);
           freshPage = opened.page;
           row.browser_window = opened.evidence;
+          if (linked) {
+            if (!item.target_url || new URL(item.target_url).origin!==new URL(plan.cases[0].target_url).origin)
+              throw Error('E_MIDSCENE_LINK');
+            await freshPage.goto(item.target_url);
+            if (freshPage.url()!==item.target_url) throw Error('E_MIDSCENE_LINK');
+          }
         } catch {
           row.reason = 'Waiting for a verified separate browser window in the authorized context';
           waiting.add(item.id);
@@ -257,7 +297,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
   // callback may record facts, but cannot supply its own monitoring verdict.
   const plans=cases.map(({steps,id,original_case,expected_result})=>
     steps?{steps,case_id:id,original_case,expected_result}:null);
-  const payload=JSON.stringify({batch,plans});
+  const payload=JSON.stringify({batch,plans,...(linked && {plan,trace})});
   fs.writeFileSync(path.join(output,'.midscene-observation.sha256'),
     require('node:crypto').createHash('sha256').update(payload).digest('hex'),{flag:'wx'});
   const child = spawnSync(python, ['-X', 'utf8', bridge, output], {

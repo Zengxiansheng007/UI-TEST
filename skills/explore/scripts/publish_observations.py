@@ -34,6 +34,9 @@ if __name__ == "__main__":
     if sys.argv[1] == "--prepare-monitor":
         from stage_monitor import validation
         print(json.dumps(str(validation(suite, json.load(sys.stdin)))))
+    elif sys.argv[1] == "--bind-plans":
+        from ui_test_core.execution_version import bind_exploration
+        print(json.dumps([bind_exploration(sys.argv[2], plan) for plan in json.load(sys.stdin)]))
     elif sys.argv[1] == "--bind-plan":
         from ui_test_core.execution_version import bind_exploration
         print(json.dumps(bind_exploration(sys.argv[2], json.load(sys.stdin))))

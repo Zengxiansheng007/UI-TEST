@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-508 · Midscene 关联审核、原对象重核和中断接续](entries/2026/2026-12/CR-20261213-508-web-consistency.md)
+
 - [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
 
 - [CR-20261213-513 · 两条探索路线按原步骤留存整页](entries/2026/2026-12/CR-20261213-513-web-consistency.md)
