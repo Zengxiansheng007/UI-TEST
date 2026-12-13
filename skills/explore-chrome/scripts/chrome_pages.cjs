@@ -26,8 +26,8 @@ function pageCollector({output,plan_sha256,caseIndex,bound,step}) {
   async function collect(point,observation,{row,reveal,missingReason}={}) {
     const object_ref=[step.business_object,step.verify.response?.object?.value,row?.locator?.choice?.name,
       step.target?.name,step.target?.heading,step.intent].find(v=>typeof v==='string' && v.trim());
-    const image={...owner,point,observation,object_ref,full_page:true,support:'direct',
-      moment_ref:reveal?'after-scroll':point,role:point==='ordinary'?'ordinary':'key',
+    const image={...owner,point,observation,object_ref,full_page:point!=='locator',support:point==='locator'?'context':'direct',
+      moment_ref:reveal?'after-scroll':point,role:['ordinary','locator'].includes(point)?'ordinary':'key',
       caption:[object_ref,point,observation].join(' · '),requested_at:new Date().toISOString()};
     pages.push(image);
     if (missingReason || !bound.capturePage) {
@@ -38,6 +38,7 @@ function pageCollector({output,plan_sha256,caseIndex,bound,step}) {
     catch { image.missing_reason='无法保存本步同页原图'; }
   }
   return {
+    viewport:()=>collect('locator','动作前本地脱敏视口，与 MCP 定位原件分开'),
     before:()=>collect('pre_submit','提交前'),
     returned() {
       // Do not shift the time of action return or consume the readback deadline.

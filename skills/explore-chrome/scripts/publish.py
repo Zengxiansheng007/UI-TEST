@@ -1088,9 +1088,9 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         if not row.get("pages"):
             continue
         for view in step["images"]:
-            view.update(full_page=False, caption="辅助视口 · " + view.get("caption", step["action"]))
+            view.update(full_page=False, locator_only=True)
         for image in row["pages"]:
-            expected = dict(identity, stage=STAGE, step_id=step["step_id"], full_page=True)
+            expected = dict(identity, stage=STAGE, step_id=step["step_id"], full_page=image.get("point") != "locator")
             if any(image.get(k) != v for k, v in expected.items()):
                 raise ValueError("E_CHROME_PAGE_OWNER")
             if source == "standard" and monitoring["evidence_source"](row) == "standard":

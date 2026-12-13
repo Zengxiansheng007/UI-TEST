@@ -68,17 +68,26 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal}=
       await check?.();
     }
     const measure=()=>page.evaluate?.(()=>({
-      width:Math.max(document.scrollingElement.scrollWidth,innerWidth)*devicePixelRatio,
-      height:Math.max(document.scrollingElement.scrollHeight,innerHeight)*devicePixelRatio,
+      // Scroll dimensions cover the overflowing body but exclude browser
+      // scrollbar chrome. Zoom and display scaling both affect PNG pixels.
+      width:Math.max(document.scrollingElement.scrollWidth,document.documentElement.clientWidth)*devicePixelRatio,
+      height:Math.max(document.scrollingElement.scrollHeight,document.documentElement.clientHeight)*devicePixelRatio,
+      dpr:devicePixelRatio,viewport:innerWidth,
       origin:performance.timeOrigin
     }));
     const extent=await measure();
-    if (Number.isFinite(extent?.origin)) image.document_time_origin=extent.origin;
+    if (Number.isFinite(extent?.origin)) Object.assign(image,{document_time_origin:extent.origin,
+      document_extent:{width:extent.width,height:extent.height,dpr:extent.dpr,viewport:extent.viewport}});
     operation='prepare the configured local screenshot masks';
-    const mask=page.frames().flatMap(frame=>[standardMask,...masks].map(s=>frame.locator(s)));
+    // Full-page rasterization can reflow a centered field when a native
+    // scrollbar disappears. Hide its contents in addition to the overlay.
+    const selectors=[standardMask,...masks];
+    if (selectors.some(s=>typeof s!=='string' || !s.trim() || /[{}@;]/.test(s))) return missing('遮罩范围无法核实');
+    const mask=page.frames().flatMap(frame=>selectors.map(s=>frame.locator(s)));
+    const style=selectors.map(s=>s+' { visibility:hidden !important }').join('\n');
     operation='capture the current business page';
     image.captured_at=new Date().toISOString();
-    const bytes=await page.screenshot({fullPage:image.full_page,mask,maskColor:'#000000',type:'png',timeout:10000});
+    const bytes=await page.screenshot({fullPage:image.full_page,style,mask,maskColor:'#000000',type:'png',timeout:10000});
     image.completed_at=new Date().toISOString();
     await check?.();
     if (extent?.origin!==(await measure())?.origin) return missing('截图前后文档变化');

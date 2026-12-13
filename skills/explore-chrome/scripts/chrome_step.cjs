@@ -172,6 +172,7 @@ async function execute(options,context) {
     return result;
   };
   try {
+    if (step.capture_viewport===true) await pages?.viewport();
     if (step.verify?.write) await pages?.before();
     row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
     if (dialogs?.record) row.native_dialog=dialogs.record;
