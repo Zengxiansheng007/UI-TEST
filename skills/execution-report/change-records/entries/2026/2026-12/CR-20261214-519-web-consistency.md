@@ -23,7 +23,7 @@
 
 | File | Section | Change Summary |
 |---|---|---|
-| SKILL.md、references/review-progress.md、scripts/__init__.py、scripts/business_review.py、scripts/dual_review.py、scripts/review_panel.py、scripts/review_report.py、scripts/stage_report.py、tests/test_dual_review.py | T19 | 日常报告同版独立校验与逐项裁决 |
+| SKILL.md、references/review-progress.md、scripts/__init__.py、scripts/business_review.py、scripts/dual_review.py、scripts/review_panel.py、scripts/stage_footer.py、references/business-review.md、scripts/review_report.py、scripts/stage_report.py、tests/test_dual_review.py | T19 | 日常报告同版独立校验与逐项裁决 |
 
 ## Decision And Alternatives
 
@@ -57,3 +57,7 @@ Refs: UIT-WEB-CONSISTENCY-20261213-V10 T19
 ## 独立离线读取回归
 
 扩展回归发现只带报告能力时，模块导入预先要求执行控制器。将原子登记写入依赖移入状态更新路径。只读重建不要求载入 playwright-run。正文、校验版本、原始证据及意见协议不变。原两项失败与定向补验见 T19 回归记录。
+
+## 独立审阅发现的整例层次与证据链接
+
+仅在首轮封存后提供原判中额外待确认项的来源、影响、建议和步骤。使用原批次的必验项判定逻辑区分已通过和暂不计入最终通过。保留明确失败和写入未知。Midscene 在页尾分别指向执行原件和生成的阶段证据索引。受控失败及回归见 T19 复核记录。

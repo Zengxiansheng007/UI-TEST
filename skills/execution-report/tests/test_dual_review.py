@@ -156,3 +156,48 @@ def test_t09_answer_preserves_the_old_review_and_same_stage_reissue(tmp_path):
     assert "宿主暂时不可用" in page.read_text("utf8")
     assert revised["summary"]["unknown_writes"] == 1 and revised["occurrence_count"] == 1
     assert review.decide_anomalies(page, answer) == revised
+
+
+def test_pending_extras_do_not_force_a_false_failure_or_leak_into_first_read(tmp_path):
+    from test_decisions import deliver, sample
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite()
+    engine = suite.load_package("execution-report")
+    case = sample(1)
+    case.update(status="observed")
+    step = case["steps"][0]
+    step["page_result"]["actual"] = "已通过"
+    step["findings"].extend(sample(2)["steps"][0]["findings"])
+    delivery = deliver(suite, tmp_path / "source", [case], "midscene")
+    folder = tmp_path / "review"
+    packet = engine.prepare_business_review(delivery, folder)
+    facts = Path(packet["blind"]).read_text("utf8")
+    assert not any(key in facts for key in ("pending", "final_passed", "sidebar", "E1", "E2"))
+    first = opinion(packet["version"])
+    for row in first["cases"] + first["steps"]:
+        row.update(verdict="passed", basis="回读符合原预期")
+    release = engine.seal_business_review(delivery, folder, first, reviewer="blind")
+    original = json.loads(Path(release["compare"]).read_bytes())["original"][0]
+    assert not original["final_passed"] and original["business_status"] == "passed"
+    assert [m["occurrence_id"] for m in original["pending_findings"]] == ["E1", "E2"]
+    assert all(m["anchor"] == "case-1-step-1" and m["source"] == "sidebar" for m in original["pending_findings"])
+    second = opinion(packet["version"], seal=release["seal"])
+    for row in second["cases"] + second["steps"]:
+        row["difference"] = "agree"
+    wrong = dict(second, cases=[dict(second["cases"][0], difference="false_fail")])
+    with pytest.raises(ValueError, match="CONTRADICTION"):
+        engine.complete_business_review(delivery, folder, wrong, reviewer="blind")
+    state = engine.receive_review(delivery["stage_record"], "business", folder, second, context="blind", dispatch="test")
+    assert state["effective_passed"] == state["verified_passed"] == state["occurrence_count"] == 0
+    assert suite.load_package("review").review_anomalies(delivery["stage_record"])["occurrence_count"] == 2
+
+
+def test_midscene_attempts_link_the_generated_index_separately_from_execution(tmp_path):
+    import re
+    from urllib.parse import unquote
+    _, delivery = publish(tmp_path)
+    page = Path(delivery["report_html"])
+    html = page.read_text("utf8").split('id="agent"')[1]
+    for label, key in (("执行原件", "observations"), ("证据索引", "evidence_index")):
+        ref, = re.findall(r'<a href="([^"]+)">' + label + '</a>', html)
+        assert (page.parent / unquote(ref)).resolve() == Path(delivery[key])

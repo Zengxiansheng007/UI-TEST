@@ -4,7 +4,7 @@ from pathlib import Path
 from ui_test_core.strict_json import loads_strict
 from ui_test_core.suite import selected_suite
 
-from .decisions import _check_reply
+from .decisions import _check_reply, passed_without_extras
 from .anomaly_review import _groups
 from .decisions import archived_review, catalog_review, decide_anomalies, review_anomalies, sync_anomalies, write_outcome_unknown
 

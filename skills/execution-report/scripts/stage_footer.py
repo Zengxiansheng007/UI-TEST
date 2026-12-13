@@ -82,7 +82,9 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
         else:
             parts.append('<p>' + ("未执行，无实际版本" if case.get("status") in {"not_executed","not-executed"} else "缺少执行时版本绑定") + '</p>')
         original = link(case.get("execution_source"), "执行原件")
-        if stage != "explore-chrome" or case.get("evidence_source") != case.get("execution_source"):
+        if stage == "midscene" and stage_folder and case.get("evidence_source") == case.get("execution_source"):
+            original += ' · ' + link(stage_folder / "evidence-index.json", "证据索引", generated=True)
+        elif stage != "explore-chrome" or case.get("evidence_source") != case.get("execution_source"):
             original += ' · ' + link(case.get("evidence_source"), "证据索引")
         parts.append('<p>' + original + '</p>')
     return "".join(parts) + "</footer>"

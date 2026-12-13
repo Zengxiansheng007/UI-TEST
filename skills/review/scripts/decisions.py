@@ -41,6 +41,14 @@ def _passed(step, effective):
                     for f in step.get("findings", [])))
 
 
+def passed_without_extras(case):
+    """Separate successful required checks from unresolved extra findings, without deciding them."""
+    return (case.get("attempt_progress") == "complete" and case.get("status") != "failed"
+            and bool(case["steps"]) and all(_passed(dict(step, findings=[
+                row for row in step.get("findings", []) if row["status"] != "pending"
+            ]), {}) for step in case["steps"]))
+
+
 def _progress(cases, effective):
     owners = {}
     for case in cases:
