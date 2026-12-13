@@ -223,13 +223,17 @@ def test_two_real_suite_deliveries_from_synthetic_observations(tmp_path, executo
     assert reread["deliveries"]["explore"]["observations_sha256"] == delivery["observations_sha256"]
 
 
-@pytest.mark.parametrize("offset", [349, 400])
-def test_unknown_write_protects_the_unstarted_review(tmp_path, offset):
-    items, folder = complete(tmp_path, "chrome", unknown=True)
+def set_first_request_time(folder, offset):
     row = load(folder / "interactive-02.json")
     for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
         traffic[0]["started_at"] = stamp(2000 + offset)
     replace_row(folder, 2, row)
+
+
+@pytest.mark.parametrize("executor,offset", [("chrome", 349), ("chrome", 400), ("chrome", 399), ("midscene", 352)])
+def test_unknown_write_protects_the_unstarted_review(tmp_path, executor, offset):
+    items, folder = complete(tmp_path, executor, unknown=True)
+    set_first_request_time(folder, offset)
     result = execute(tmp_path, items)
     assert result["reason"] == "E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN", result
     assert result["deliveries"]["explore"]["summary"]["unknown_writes"] == 1
@@ -532,16 +536,15 @@ def test_display_difference_preserves_verified_write_and_linked_return(tmp_path,
 
 @pytest.mark.parametrize("executor", ["chrome", "midscene"])
 @pytest.mark.parametrize("claim_at,offset,error", [
-    (310, 349, "WRITE_TIME"), (350, 350, None), (351, 400, "WRITE_TIME"), (199, 400, "PRECONDITION"),
+    (310, 349, "WRITE_TIME"), (350, 350, "WRITE_TIME"), (351, 400, "WRITE_TIME"), (199, 400, "PRECONDITION"),
+    (350, "before-call", "WRITE_TIME"), (350, "at-call", None),
 ])
 def test_write_request_cannot_predate_dispatch(tmp_path, executor, claim_at, offset, error):
     items, folder = complete(tmp_path, executor)
     claim = load(folder / "interactive-write-01.json")
     emit(folder, "interactive-write-01.json", dict(claim, at=stamp(2000 + claim_at)))
-    row = load(folder / "interactive-02.json")
-    for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
-        traffic[0]["started_at"] = stamp(2000 + offset)
-    replace_row(folder, 2, row)
+    start = 400 if executor == "chrome" else 353
+    set_first_request_time(folder, {"before-call": start - 1, "at-call": start}.get(offset, offset))
     result = execute(tmp_path, items)
     if error:
         assert result.get("reason") == "E_INTERACTIVE_" + error, result
@@ -566,8 +569,8 @@ def test_negative_branch_needs_both_checks_and_no_conflict(tmp_path, fault, exec
     emit(folder, "interactive-result-02.json", dict(final, outcome="rejected"))
     for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
         traffic[0].update(http_status=409, accepted=fault == "conflict")
-        if fault == "early-request":
-            traffic[0]["started_at"] = stamp(4349)
+        start = 400 if executor == "chrome" else 353
+        traffic[0]["started_at"] = stamp(4000 + (350 if fault == "early-request" else start))
     flash(row, status="note")
     event = row["signals"]["feedback"][0]["events"][0]
     event.update(text="Ready", source="other" if fault == "unrelated" else row["write"]["action_id"])
