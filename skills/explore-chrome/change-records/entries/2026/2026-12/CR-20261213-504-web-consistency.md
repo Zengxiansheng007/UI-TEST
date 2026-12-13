@@ -23,7 +23,7 @@
 
 | File | Section | Change Summary |
 |---|---|---|
-| references/p0-runtime.md、scripts/chrome_page.cjs、scripts/chrome_step.cjs、scripts/feedback.cjs、scripts/feedback.py、scripts/monitoring.py、scripts/presentation.cjs、scripts/publish.py、scripts/row_target.cjs、scripts/step_actions.cjs、scripts/technical.cjs、scripts/technical.py、tests/attribution.cjs、tests/chrome_case.test.cjs、tests/row_target.test.cjs、tests/technical.test.cjs、tests/test_attribution.py、tests/test_row_target.py | T04 | 核对行内操作、拒绝提示、可读性与迟到响应 |
+| references/p0-runtime.md、scripts/chrome_page.cjs、scripts/chrome_step.cjs、scripts/feedback.cjs、scripts/feedback.py、scripts/monitoring.py、scripts/presentation.cjs、scripts/publish.py、scripts/row_target.cjs、scripts/step_actions.cjs、scripts/technical.cjs、scripts/technical.py、tests/p1_exploration.test.cjs、tests/read_fixture.cjs、tests/test_chrome_progress.py、tests/attribution.cjs、tests/chrome_case.test.cjs、tests/row_target.test.cjs、tests/technical.test.cjs、tests/test_attribution.py、tests/test_row_target.py | T04 | 核对行内操作、拒绝提示、可读性与迟到响应 |
 
 ## Decision And Alternatives
 
@@ -32,6 +32,8 @@
 ## Detailed Change
 
 保留区域、逐格身份及按钮层级，核实原节点与未写入证据，分开颜色和透明度。仅以同次绑定的原请求对象补充观察，报告区分观察时段和来源步骤。过期断言保持原样，前提失效时不派发。
+
+补充核对 T03 后的存量测试。P1 和批次读操作在准备计划后通过标准适配器产生原件。手工回执只能进入复核，受损交接和已封存历史继续作为反例。
 
 ## Impact Analysis
 

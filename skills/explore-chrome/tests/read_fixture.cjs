@@ -1,8 +1,9 @@
 // Controlled adapter fixture. No browser, page or network access.
 const {runChromeCase} = require('../scripts/chrome_step.cjs');
 
-async function sample(scenario,output) {
+async function sample(scenario,output,caseIndex) {
   const binding = {pageId:7,targetId:'one',url:'http://127.0.0.1:8021/',timeOrigin:100};
+  if (caseIndex===2) Object.assign(binding,{pageId:8,targetId:'two'});
   const plan = {
     case_id:'check',branch_id:'main',attempt_ref:'1',target_url:binding.url,
     read_guard:{selector:'#id',text:'T-02'},
@@ -50,7 +51,7 @@ async function sample(scenario,output) {
   async function call(name,{selector}) {
     if (name!=='take_snapshot') throw new Error('Unexpected action');
     actions.push(selector);
-    return {ref:'snap-'+actions.length,text:'uid=1_'+actions.length+' button "'+selector.slice(1)+'"'};
+    return {ref:(caseIndex===2?'later-':'snap-')+actions.length,text:'uid=1_'+actions.length+' button "'+selector.slice(1)+'"'};
   }
   const tools = [{name:'take_snapshot',inputSchema:{properties:{selector:{}}}}];
   if (output) {
@@ -60,20 +61,20 @@ async function sample(scenario,output) {
     const approved=JSON.parse(raw);
     const signals=JSON.parse(readFileSync(0,'utf8'));
     bound.watchFeedback=async step=>{
-      const data=signals[step.step_id].feedback;
+      const data=signals[step.step_id]?.feedback;
       if (data) return {mark:async()=>{},close:async()=>data};
     };
     bound.beginSignals=step=>{
-      const data=signals[step.step_id].technical;
+      const data=signals[step.step_id]?.technical;
       if(data) return ()=>data;
     };
     const plan_sha256=require('node:crypto').createHash('sha256').update(raw).digest('hex');
-    return runChromeCase({plan:approved,output,plan_sha256,bound,call,tools});
+    return runChromeCase({plan:approved,output,plan_sha256,bound,call,tools,caseIndex});
   }
   return {plan,receipt:await runChromeCase({plan,bound,call,tools}),actions};
 }
 
 if (require.main===module) {
-  sample(process.argv[2],process.argv[3]).then(result=>console.log(JSON.stringify(result)));
+  sample(process.argv[2],process.argv[3],process.argv[4] && Number(process.argv[4])).then(result=>console.log(JSON.stringify(result)));
 }
 module.exports = {sample};
