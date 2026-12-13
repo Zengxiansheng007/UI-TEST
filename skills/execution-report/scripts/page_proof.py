@@ -7,16 +7,21 @@ def page_proof(step, entries):
         return ""
     usable = []
     missing = set()
+    originals = set()
     for _, _, image, _, _, available in entries:
+        if image.get("full_page") is not True:
+            continue  # Separate optional locator pictures cannot satisfy or invalidate a page.
         point = image.get("point", "unknown")
-        if (not available or image.get("full_page") is not True or image.get("missing_reason")
+        moment = (point, image.get("moment_ref"), image.get("object_ref"))
+        if (not available or image.get("missing_reason")
                 or image.get("support") == "context" or not image.get("captured_at")
                 or not image.get("capture_id") or not image.get("object_ref")
                 or not all(image.get(k) for k in ("run_id", "case_id", "step_id", "attempt_ref"))):
-            missing.add(point)
+            missing.add(moment)
             continue
+        originals.add(moment)
         usable.append(point)
-    missing.difference_update(usable)
+    missing.difference_update(originals)
     if not usable:
         reason = "无当步截图" if not entries else "仅有辅助、缺失或无法核实的画面"
     elif step.get("status") in {"failed", "error", "unknown", "blocked"} and not (

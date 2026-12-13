@@ -17,6 +17,9 @@ function validateSteps(steps) {
     if (s.interactive && (s.operation!=='aiTap' || s.takeover ||
         ![s.interactive.selector,s.interactive.role,s.interactive.name_prefix].every(nonempty)))
       throw Error('Invalid interactive scope');
+    if (s.reveal!==undefined && !nonempty(s.reveal) ||
+        s.capture_viewport!==undefined && typeof s.capture_viewport!=='boolean')
+      throw Error('Invalid capture options');
     ids.add(s.step_id);
     if (!s.expect && !s.observe?.visible && !s.observe?.response && !s.observe?.control) throw Error('Missing deterministic assertion');
     if (s.expect) {
@@ -54,6 +57,16 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
     const {probe} = require('./step_takeover.cjs');
     const baseline = await probe(page,s); // Bind the closed control before Midscene attempts the action.
     let point = 'blocked';
+    const snapshot=(point,observation,extra={})=>capture(page,step,{
+      point,object_ref:[s.business_object,s.observe?.response?.object?.value,step.action_target,s.target].find(nonempty),
+      observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra});
+    const atAction=async (when,document)=>{
+      if (when==='before' && s.capture_viewport===true && s.operation.startsWith('ai'))
+        await snapshot('ordinary','动作前本地脱敏视口，不代表实际模型输入',
+          {fullPage:false,support:'context',moment_ref:'locator',document});
+      if (s.observe?.write)
+        await snapshot(when==='before'?'pre_submit':'receipt',when==='before'?'提交前':'动作返回时画面，回执内容待核对',{document});
+    };
     async function act(target,scope) {
       if (actors[s.operation] === 'midscene') {
         agent ??= new PlaywrightAgent(page, {...agentOptions,screenshotShrinkFactor:1});
@@ -99,7 +112,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       // The capture cache merges the first snapshot with the final outcome.
       // Keep its diagnostic and failed read in the first attempt only.
       await capture(page,{...step,reason:undefined,readback:undefined},
-        {point,object_ref:s.step_id,observation:first.actual_result});
+        {point,object_ref:step.action_target || s.target,observation:first.actual_result,moment_ref:'first-attempt'});
       delete step.readback;
       const takeover=step.takeover={action_actor:'none',operation:s.takeover.kind,selector:s.takeover.selector,
         basis:'Step permission, low risk, same identified control and panel still closed',status:'denied'};
@@ -135,7 +148,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
         step.readback = await readExpected(scope,s.expect);
         if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
         step.actual_result = [step.actual_result, JSON.stringify(step.readback)].filter(Boolean).join(' · ');
-      },baseline?recover:undefined);
+      },baseline?recover:undefined,atAction);
       if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
       point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {
@@ -143,7 +156,11 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
     }
     if (step.interval?.termination==='timeout') point='timeout';
     if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
-    const scene = await capture(page,step,{point,object_ref:s.step_id,observation:step.actual_result});
+    if (point==='ordinary' && s.observe?.write) point='final';
+    if (point==='ordinary' && ['aiQuery','read'].includes(s.operation)) point='query';
+    let scene=await snapshot(point,step.actual_result);
+    if (s.reveal && step.status==='passed')
+      scene=await snapshot(point,step.actual_result,{moment_ref:'after-scroll',reveal:s.reveal});
     if (baseline) await baseline.dispose().catch(()=>{});
 
     record(step);

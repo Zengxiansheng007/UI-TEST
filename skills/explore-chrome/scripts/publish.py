@@ -305,6 +305,10 @@ def validate_case(plan, *, archived=False, linked_pair=False):
                 not all(text(step.get(k)) for k in ("intent", "expected_result"))):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
+        if ("reveal" in step and not text(step["reveal"]) or
+                "maskSelectors" in step and (not isinstance(step["maskSelectors"], list)
+                or not all(map(text, step["maskSelectors"])))):
+            raise ValueError("E_CHROME_CAPTURE_CONFIG")
         if "presentation" in step:
             presentation["validate"](step, guard)
         if "feedback" in step:
@@ -925,10 +929,11 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     point = "failure" if failure else "after"
     if not failure and linked_result(plan_step):
         point = "receipt" if action == "click" else "after"
-    images.extend(image_evidence(output, case, step_id, row, point=point,
-                                 role="key" if failure or point == "receipt" else "normal"))
-    if point == "receipt":
-        images[-1]["caption"] = "写入回读 · " + plan_step["intent"]
+    if "pages" not in row or row.get("image") or plan_step.get("capture_viewport"):
+        images.extend(image_evidence(output, case, step_id, row, point=point,
+                                     role="key" if failure or point == "receipt" else "normal"))
+        if point == "receipt":
+            images[-1]["caption"] = "写入回读 · " + plan_step["intent"]
     observation_method = "take_screenshot" if strategy == "viewport" else "take_snapshot"
     return dict(step_id=step_id, action=plan_step["intent"], expected_result=plan_step["expected_result"],
                 phase="control", status=status, reason=row.get("reason"), action_actor="chrome-devtools-mcp" if actor else None,
@@ -1078,6 +1083,21 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         else:
             evidence.append({k: v for k, v in row.items() if k not in ("feedback", "technical")})
     feedback["collect_feedback"](planned, evidence, recorded, binding, identity)
+    # Feedback's MCP viewport receipt applies only to that exact tool call.
+    for step, row in zip(recorded, rows):
+        if not row.get("pages"):
+            continue
+        for view in step["images"]:
+            view.update(full_page=False, caption="辅助视口 · " + view.get("caption", step["action"]))
+        for image in row["pages"]:
+            expected = dict(identity, stage=STAGE, step_id=step["step_id"], full_page=True)
+            if any(image.get(k) != v for k, v in expected.items()):
+                raise ValueError("E_CHROME_PAGE_OWNER")
+            if source == "standard" and monitoring["evidence_source"](row) == "standard":
+                step["images"].append(image)
+            else:
+                step["images"].append(dict(expected, point=image.get("point"), role="key",
+                                           missing_reason="未核实当前步骤整页的采集来源"))
     for item in recorded:
         dialog = item.get("native_dialog")
         if dialog:

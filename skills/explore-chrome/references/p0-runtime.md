@@ -269,3 +269,9 @@ Both the normal suite and direct prepared child use the same ordered batch. A wr
 On disconnect abort the batch signal. The executor finishes the current observation and returns a paused prefix. Do not publish it as a finished receipt. After reconnecting to the original browser call `runChromeBatch({...options,resume:true})` with the original handoff and a fresh signal. Restore the same target, window, document and attempt. Recovery reads the original identity, content, recipients, stage, prior records, permission and remaining effects before considering the unstarted suffix. Missing or changed inputs, an unknown dispatch and a rollback block dependent work. Preserve the original finding when only display differs. Keep a stopped page open. Independent cases continue serially in another top-level window.
 
 For a sealed attempt use `inspectChromeBatch(handoff)` from the batch entry. It only reads saved transfers, counts, claims and remaining steps. An unconfirmed allowance is never fresh authority. Use the existing receipt to rebuild the report. A missing or inconsistent checkpoint, changed page or inaccessible original requires review, never automatic resubmission.
+
+### 本地整页与定位视口
+
+在获准取证的同一业务页运行。步骤可用 `business_object` 指明非敏感对象。页面内滚动容器需要露出目标时，仅在确认滚动安全且允许的计划内提供 `reveal` 的唯一选择器。先保留现场，再滚动补图。每次核对原步骤、对象、尝试、时点、字段与整页上下文。操作返回时的画面不能直接当作最终成功。失败或超时保留停点，缺证按原原因单列，未执行不取图，不重复发送。
+
+本地 Playwright 从当前页采集整页，遮盖标准敏感字段。其他敏感内容须在计划中设置 `maskSelectors`（Midscene 用例级，Chrome 步骤级）。仅在对应视口另有许可时设置 `capture_viewport: true`。Chrome 的 MCP 原视口保留其独立工具回执，适用安全画面限制。Midscene 的本地脱敏辅助视口不证明模型实际接收内容。模型输入仍用获准的原始视口和既有范围，不向模型提供整页。若原视口包含未授权数据，停止对应调用。报告里的整页标识只表示来源和初步完整性，实际内容需看图复核。

@@ -54,7 +54,7 @@ function monitorCase(page,shared) {
   const {watchDialogs}=require(join(shared,'native_dialog.cjs'));
   const pendingWrites=new Map();
   let binding,prior,revoked;
-  return async function observe(s,step,chooseTarget,act,read,recover) {
+  return async function observe(s,step,chooseTarget,act,read,recover,atAction) {
     const verify=s.observe??{};
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
         target:{role:s.interactive?.role??'button',strategy:'snapshot'}}))) throw Error('Invalid write plan');
@@ -75,7 +75,7 @@ function monitorCase(page,shared) {
     }
     const plan={...s,verify};
     step.action_target=step.choice?.name??s.target;
-    let monitor,finish,dialogs,markDispatched,termination='cancelled';
+    let monitor,finish,dialogs,markDispatched,immediate,termination='cancelled';
     const started_at=new Date().toISOString();
     async function dispatch(activate) {
       await check();
@@ -102,9 +102,14 @@ function monitorCase(page,shared) {
       const result=dialogs?await Promise.race([work,dialogs.interrupted.then(()=>{throw Error('native dialog');})]):await work;
       if (!activate || result) step.dispatch_outcome='returned';
       if (s.operation!=='goto') await check();
+      if (verify.write && !activate) immediate=atAction?.('returned',document);
       return result;
     }
     try {
+      if (verify.write || s.capture_viewport===true) {
+        await atAction?.('before',document);
+        await check();
+      }
       if (s.observe) {
         const observed=await observeStep(page,verify,dispatch,{scope,onArmed:mark=>{markDispatched=mark;},
           onPending:(req,request_index,started)=>{
@@ -143,6 +148,7 @@ function monitorCase(page,shared) {
       if (verify.write && step.dispatch_count) step.write_state='write_outcome_unknown';
       throw err;
     } finally {
+      await immediate;
       if (finish) {
         step.technical=finish();
         if (step.technical.late_responses?.some(e=>e.accepted===false)) revoked=true;
