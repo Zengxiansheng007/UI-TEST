@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-518 · 独立格式复核与原件修正复查](entries/2026/2026-12/CR-20261213-518-web-consistency.md)
+
 - [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
 
 - [CR-20261213-513 · 两条探索路线按原步骤留存整页](entries/2026/2026-12/CR-20261213-513-web-consistency.md)

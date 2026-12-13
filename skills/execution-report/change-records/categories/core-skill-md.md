@@ -8,6 +8,11 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-518 | core-skill-md | changed | 独立格式复核与原件修正复查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-509 | core-skill-md | changed | 两条探索路线按批复核与限定引用 | applied |
 
 
@@ -49,6 +54,17 @@ Track offline report selection instructions.
 The formal stage reader accepts the original journal path and batch ID.
 
 ## Detailed Records
+
+### CR-20261213-518 - 独立格式复核与原件修正复查
+
+- Section changed: core-skill-md
+- Before: 业务交接已绑定版本，但没有实际页面和原图的独立格式交接、受影响范围及修正复查。
+- After: 交付时向独立格式代理提供同版正文、摘要、时间线和原图索引。按每个锚点核对原序与覆盖，区分呈现问题、原件缺口和未查。仅对原件可核对的呈现意见重新生成离线副本，关联前版意见并重新复核。
+- Why: Web 探索执行一致性与阶段报告 T18
+- Impact: 既有运行原件保留。宿主负责真实身份、权限和独立调度。程序验证交接、覆盖及版本，不自行证明看图或判读正确。未授权业务操作、模型调用或全局安装。
+- Validation: test_appearance_review.py、业务复判、页面整图和时间线隔离回归，真实交付复核按 T18 分票记录。
+- Detail record: [CR-20261213-518](../entries/2026/2026-12/CR-20261213-518-web-consistency.md)
+
 
 ### CR-20261213-509 - 两条探索路线按批复核与限定引用
 
