@@ -10,6 +10,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-514 | safety-and-governance | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-506 | safety-and-governance | changed | 原批次关联中断只读对账并共享写入次数 | applied |
 
 
@@ -46,6 +51,17 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261213-514 - 保留采集故障并在离开唯一现场前复查整页
+
+- Section changed: safety-and-governance
+- Before: 提交前无效原图不会阻止操作，独立回读与补拍记录缺少现场处置依据。
+- After: 本机核对原图、对象和时点，故障及独立读值分开保存。只允许同页补拍，原许可下核实稳定详情后允许带缺口继续。报告呈现首次故障、修复与补拍，留存原结论。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。本机候选。执行方负责现场看图。原始证据不发布，实际模型与安装另验。
+- Validation: onsite.test.cjs、onsite_mid.test.cjs、test_page_evidence.py、恢复回归和隔离现场见 T14 验收。
+- Detail record: [CR-20261213-514](../entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
 
 ### CR-20261213-506 - 原批次关联中断只读对账并共享写入次数
 

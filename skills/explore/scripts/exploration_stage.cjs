@@ -34,7 +34,7 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
+async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const linked = cases.some(c=>c.linked_call !== undefined);
@@ -135,7 +135,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
   if (linked) {
     bind(cases,rows);
     const outcome=await pair.runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
-      signal,resume,agentOptions,chooseTarget,midsceneRoot});
+      signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage});
     if (outcome.paused) return outcome;
     trace=outcome.trace;
     for (const row of rows.slice(0,2)) if (row.status!=='observed') {
@@ -193,6 +193,10 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       }
       if (scene && scene === latestCapture && ['failure','blocked','timeout'].includes(scene.point) &&
           row.steps.at(-1)?.images?.at(-1) === scene) stopScene = scene; // Accept only the current step's own receipt.
+      if (row.steps.at(-1)?.capture_pause) {
+        pause=new ExplorationStop(reason);
+        throw pause;
+      }
       throw new ExplorationStop(reason);
     }
     try {
@@ -219,7 +223,7 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
       attemptStarted = true;
       const activePage = freshPage || page;
       let evidencePage = item.usesStagePage ? activePage : undefined; // Legacy callers identify their authorized page on the first explicit capture.
-      const captureEvidence = caseCapture(row, output, item.maskSelectors, shared);
+      const captureEvidence = caseCapture(row, output, item.maskSelectors, shared, {reviewPage,repairPage});
       async function scopedCapture(target, step, moment) {
         const excluded = item.captureUnknown === false && (moment.point === 'unknown' || unknownWrites.has(step.write_state));
         const missingReason = step.native_dialog ? 'Native dialog interrupts page capture' : excluded ? 'Unknown-scene screenshot excluded by the case capture scope'

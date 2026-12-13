@@ -1215,10 +1215,15 @@ def publish_image_receipts(output, batch, *, archived):
                 path = directory / (image["capture_id"] + ".json")
                 if path.resolve().parent != directory:
                     raise ValueError("E_CHROME_SCREENSHOT_SOURCE")
+                # The immutable PNG receipt predates the executor's onsite
+                # decision. The observation seal binds that later event.
+                record = image
+                if image.get("request_id") and image.get("full_page") is True:
+                    record = {key: value for key, value in image.items() if key != "onsite"}
                 if path.exists():
-                    if image != json.loads(path.read_bytes()):
+                    if record != json.loads(path.read_bytes()):
                         raise ValueError("E_CHROME_IMAGE_RECEIPT_CONFLICT")
-                elif archived or path in pending and pending[path] != image:
+                elif image.get("request_id") or archived or path in pending and pending[path] != image:
                     raise ValueError("E_CHROME_IMAGE_RECEIPT_CONFLICT")
                 else:
                     pending[path] = image

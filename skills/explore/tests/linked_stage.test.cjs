@@ -99,12 +99,13 @@ async function execute(t,variant){
     '#perm':'Create','#rec0':'none','#rec1':'none','#rec2':'none','#reason':''};
   let origin=1, url=cases[0].target_url;
   const logs=[],clicks=[],controller=new AbortController();
+  const {png,dimensions,reviewPage}=require("../../explore-chrome/tests/page_sample.cjs");
   const page=new (require('node:events').EventEmitter)();
   Object.assign(page,{url:()=>url, mainFrame:()=>page, context:()=>({}),frames:()=>[],isClosed:()=>false,
-    evaluate:async(fn,arg)=>arg?Object.fromEntries(Object.entries(arg).map(([k,v])=>[k,values[v]])):{url,timeOrigin:origin},
+    evaluate:async(fn,arg)=>String(fn).includes('document.scrollingElement')?{...dimensions,origin}:arg?Object.fromEntries(Object.entries(arg).map(([k,v])=>[k,values[v]])):{url,timeOrigin:origin},
     locator:selector=>({count:async()=>1,isVisible:async()=>true,isEnabled:async()=>true,
       and(){return this;},innerText:async()=>values[selector],inputValue:async()=>values[selector]}),
-    getByRole:()=>page.locator(),screenshot:async()=>{throw Error('no browser');}});
+    getByRole:()=>page.locator(),screenshot:async()=>png});
   class Agent{
     async aiTap(name){
       clicks.push(name);
@@ -119,8 +120,20 @@ async function execute(t,variant){
       if(i===1){controller.abort();if(variant==='lost')throw Error('lost');}
     }
   }
-  const options={cases,plan,output,shared,page,PlaywrightAgent:Agent,rows,checkpoint:()=>{},authorize:async()=>true};
+  const options={cases,plan,output,shared,page,PlaywrightAgent:Agent,rows,checkpoint:()=>{},authorize:async()=>true,
+    reviewPage:args=>variant==='capture' && args.image.step_id==='B02' && args.image.point==='pre_submit' ?
+      {...args.image,object_ref:'wrong',readable:true,context:'another review'} : reviewPage(args)};
   const paused=await runPair({...options,signal:controller.signal});
+  if (variant==='capture') {
+    assert.deepEqual(clicks,['Create','Approve']);
+    assert.deepEqual(logs,[0]);
+    const [review]=rows[1].steps;
+    assert.equal(review.dispatch_count,1);
+    assert.match(review.capture_pause,/提交前/);
+    assert.equal(review.images.find(i=>i.point==='pre_submit').onsite.decision,'pause');
+    assert.equal(rows[0].stopped_before,'A10');
+    return;
+  }
   assert.equal(paused.paused,true,JSON.stringify(rows));
   assert.deepEqual(clicks,['Create','Approve','Confirm']);
   if(variant==='other')values['#id']='T-01';
@@ -158,7 +171,7 @@ async function execute(t,variant){
   await assert.rejects(runPair({...options,resume:true}),/RESUME/);
   assert.equal(clicks.length,ok?4:3);
 }
-for(const variant of ['normal','reload','lost','other','rollback','audience','identity',
+for(const variant of ['capture','normal','reload','lost','other','rollback','audience','identity',
   'revoked','permission','changed-url','missing-record','other-page','different-plan'])test('restore only the original attempt: '+variant,t=>execute(t,variant));
 
 test('the two original plans keep seventeen slots, one return and one confirmation pair',()=>{

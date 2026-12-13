@@ -173,7 +173,11 @@ async function execute(options,context) {
   };
   try {
     if (step.capture_viewport===true) await pages?.viewport();
-    if (step.verify?.write) await pages?.before();
+    if (step.verify?.write && await pages?.before()===false) {
+      row={step_id:step.step_id,status:'blocked',dispatch_count:0,
+        reason:'提交前整页待补，保留本例原现场，未派发',image_missing_reason:'保留提交前采集故障，未派发'};
+      return row;
+    }
     row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
     if (dialogs?.record) row.native_dialog=dialogs.record;
     if (stopped) {
@@ -576,6 +580,7 @@ async function runGuardedReads({plan,bound,...adapter}) {
     const row = await execute({...adapter,bound,step},adapter.readContext);
     row.guard_before = before;
     receipt.steps.push(row);
+    if (row.capture_pause) {receipt.reason=row.capture_pause;break;}
     if (!row.readback) {
       receipt.reason = row.reason;
       break;

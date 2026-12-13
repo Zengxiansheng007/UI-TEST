@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .daily_images import DailyImages
-from .page_proof import page_proof
+from .page_proof import page_proof, onsite_history
 from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
@@ -475,7 +475,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
                                                 chrome=stage == "explore-chrome", review=anomaly_review)
-            proof = page_proof(step, entries[position])
+            proof = page_proof(step, entries[position]) + onsite_history(entries[position])
             # Keep proof visible even when successful Chrome diagnostics are collapsed.
             marker = "</dl></details>" if '<summary>执行、回读与监测详情</summary>' in row else "</dl>"
             row = row.replace(marker, marker + proof, 1)

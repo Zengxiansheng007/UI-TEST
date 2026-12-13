@@ -10,13 +10,15 @@ function fixture(t) {
   const outputRoot=fs.mkdtempSync(path.join(os.tmpdir(),'monitor-stage-'));
   t.after(()=>fs.rmSync(outputRoot,{recursive:true,force:true}));
   const page=new EventEmitter();
+  const {dimensions,png,reviewPage}=require('../../explore-chrome/tests/page_sample.cjs');
   const identity={url:'https://sample.invalid/',timeOrigin:7};
   const calls=[];
   const btn={count:async()=>1,isVisible:async()=>true,innerText:async()=> 'done',
     click:async()=>calls.push('script'),ariaSnapshot:async()=>'- button "Show details"',
     getByRole:()=>btn,nth:()=>btn,and:()=>btn,or:()=>btn};
   Object.assign(page,{context:()=>({}),mainFrame:()=>page,frames:()=>[page],locator:()=>btn,
-    getByRole:()=>btn,url:()=>identity.url,evaluate:async()=>({...identity}),
+    getByRole:()=>btn,url:()=>identity.url,screenshot:async()=>png,
+    evaluate:async fn=>String(fn).includes('document.scrollingElement')?dimensions:{...identity},
     evaluateHandle:async()=>{
       let release;
       const end=new Promise(resolve=>{release=resolve;});
@@ -32,7 +34,7 @@ function fixture(t) {
   const step={step_id:'query',phase:'test',operation:'aiTap',target:'Query',action:'Query',
     observe:{visible:{selector:'#result',text:'done',timeoutMs:120}},expected_result:'done'};
   async function stage(cases,options={}) {
-    const delivery=await runExplorationStage({page,PlaywrightAgent:Agent,outputRoot,runId:'check',cases,...options});
+    const delivery=await runExplorationStage({page,PlaywrightAgent:Agent,outputRoot,runId:'check',cases,reviewPage,...options});
     return {...delivery,...JSON.parse(fs.readFileSync(delivery.observations))};
   }
   return {page,calls,step,stage,identity};

@@ -21,7 +21,9 @@ test('the normal stage separates script preparation, model observation and teste
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'roles-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   let open = false, clicked = 0, agentCalls = 0;
-  const page = {context:()=>({}), frames:()=>[], screenshot:async()=>{throw Error('Test has no screenshot');},
+  const {dimensions,png,reviewPage}=require('../../explore-chrome/tests/page_sample.cjs');
+  const page = {context:()=>({}),frames:()=>[],screenshot:async()=>png,
+    mainFrame:()=>({evaluate:async()=>dimensions}),
     locator:sel=>({count:async()=>1, click:async()=>{clicked++;},isVisible:async()=>sel==='#start' || open})};
   class Agent { async aiQuery(){return 'Menu';} async aiTap(){agentCalls++; open = true;} }
   const steps = [
@@ -30,7 +32,7 @@ test('the normal stage separates script preparation, model observation and teste
     {step_id:'menu',action:'Expand tested menu',phase:'test',operation:'aiTap',target:'Menu',expect:{selector:'#form',visible:true}},
     {step_id:'bad',action:'Verify wrong state',phase:'test',operation:'aiTap',target:'Menu',expect:{selector:'#form',visible:false}},
     {step_id:'later',action:'Dependent tap',phase:'test',operation:'aiTap',target:'Never',expect:{selector:'#form',visible:true}}];
-  const d = await runExplorationStage({page, PlaywrightAgent:Agent, outputRoot:root,runId:'roles',cases:[{id:'menu',usesStagePage:true,steps}]});
+  const d = await runExplorationStage({page, PlaywrightAgent:Agent, outputRoot:root,runId:'roles',reviewPage,cases:[{id:'menu',usesStagePage:true,steps}]});
   const [c] = JSON.parse(fs.readFileSync(d.observations)).cases;
   assert.equal(c.stopped_before,'later'); assert.equal(clicked,1); assert.equal(agentCalls,2);
   assert.deepEqual(c.steps.map(x=>[x.phase,x.action_actor,x.status]),[['preparation','playwright','passed'],['control','none','passed'],['test','midscene-substitute','passed'],['test','midscene-substitute','failed']]);

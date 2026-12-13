@@ -40,18 +40,14 @@ function problem(bytes,image,extent) {
   return '整页无可辨内容';
 }
 
-async function savePage(page,output,image,{masks=[],missingReason,check,reveal}={}) {
+async function savePage(page,output,image,{masks=[],missingReason,check,reveal,review,requireReview}={}) {
   image.requested_at=new Date().toISOString();
   const missing=reason=>Object.assign(image,{missing_reason:reason});
   if (missingReason) return missing(missingReason);
   if (!page || page.isClosed?.()) return missing('Business page was already closed before screenshot capture');
   const directory=path.join(output,'images');
-  let operation='prepare the local image directory';
+  let operation='confirm the same business document';
   try {
-    fs.mkdirSync(directory,{recursive:true});
-    if (fs.realpathSync(directory)!==path.join(fs.realpathSync(output),'images'))
-      throw Object.assign(Error('Invalid capture directory'),{code:'E_CAPTURE_ESCAPE'});
-    operation='confirm the same business document';
     await check?.();
     if (reveal) {
       const target=page.locator(reveal);
@@ -67,7 +63,8 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal}=
       image.revealed=true;
       await check?.();
     }
-    const measure=()=>page.evaluate?.(()=>({
+    const documentScope=page.mainFrame?.()??page;
+    const measure=()=>documentScope.evaluate?.(()=>({
       // Scroll dimensions cover the overflowing body but exclude browser
       // scrollbar chrome. Zoom and display scaling both affect PNG pixels.
       width:Math.max(document.scrollingElement.scrollWidth,document.documentElement.clientWidth)*devicePixelRatio,
@@ -78,6 +75,7 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal}=
     const extent=await measure();
     if (Number.isFinite(extent?.origin)) Object.assign(image,{document_time_origin:extent.origin,
       document_extent:{width:extent.width,height:extent.height,dpr:extent.dpr,viewport:extent.viewport}});
+    if (image.repair_of && image.original_origin!==extent?.origin) return missing('原始现场文档已变化');
     operation='prepare the configured local screenshot masks';
     // Full-page rasterization can reflow a centered field when a native
     // scrollbar disappears. Hide its contents in addition to the overlay.
@@ -96,9 +94,19 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal}=
     const issue=problem(bytes,{...image,...size},extent);
     if (issue) missing(issue);
     operation='write the local image and its capture receipt';
+    fs.mkdirSync(directory,{recursive:true});
+    if (fs.realpathSync(directory)!==path.join(fs.realpathSync(output),'images'))
+      throw Object.assign(Error('Invalid capture directory'),{code:'E_CAPTURE_ESCAPE'});
     const id=randomUUID(),file=path.join(directory,id+'.png');
     const receipt={...image,...size,path:file,capture_id:id,sha256:createHash('sha256').update(bytes).digest('hex')};
     fs.writeFileSync(file,bytes,{flag:'wx'});
+    if (!fs.readFileSync(file).equals(bytes)) return missing('整页写入后复读不一致');
+    if (!issue && image.full_page) {
+      const reason=review ? await review(receipt,bytes) : requireReview?'未核对唯一现场的原图与对象':null;
+      if (reason) receipt.missing_reason=reason;
+      await check?.();
+      if (!fs.readFileSync(file).equals(bytes)) return missing('核查期间原图被替换');
+    }
     fs.writeFileSync(path.join(directory,id+'.json'),JSON.stringify(receipt),{flag:'wx'});
     return Object.assign(image,receipt);
   } catch (error) {

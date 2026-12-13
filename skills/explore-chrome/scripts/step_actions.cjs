@@ -119,6 +119,7 @@ async function runSegment(current,options,context,result,execute,runGuardedReads
     }
     const row = await execute({...options,step},context);
     result.steps.push(row);
+    if (row.capture_pause) { result.reason=row.capture_pause;break; }
     if (row.status!=='passed') {result.reason=row.reason;break;}
     if (step.write_guard) {
       const issue=reason(row.guard_after);
@@ -319,6 +320,7 @@ async function navigate(plan,options,context,execute,result) {
       }
       result.reason=row.reason;break;
     }
+    if (row.capture_pause) { result.reason=row.capture_pause;break; }
     const page=row.readback?.page_result;
     if (step!==first) break;
     const doc={url:bound.binding.url,timeOrigin:bound.binding.timeOrigin};
