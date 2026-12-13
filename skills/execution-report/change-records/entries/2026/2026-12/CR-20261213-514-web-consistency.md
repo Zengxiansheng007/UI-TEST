@@ -24,6 +24,7 @@
 | File | Section | Change Summary |
 |---|---|---|
 | scripts/observations.py、scripts/page_proof.py、scripts/stage_report.py、tests/test_page_evidence.py | T14 | 保留采集故障并在离开唯一现场前复查整页 |
+| scripts/stage_report.py、tests/test_timeline.py | T14 联验 | 网页反馈缺时段时显示缺失的时间，实际零值保留，缺口与业务原判不变。 |
 
 ## Decision And Alternatives
 
@@ -32,6 +33,8 @@
 ## Detailed Change
 
 本机核对原图、对象和时点，故障及独立读值分开保存。只允许同页补拍，原许可下核实稳定详情后允许带缺口继续。报告呈现首次故障、修复与补拍，留存原结论。
+
+网页反馈缺时段时显示缺失的时间，实际零值保留，缺口与业务原判不变。
 
 ## Impact Analysis
 
@@ -43,6 +46,7 @@
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | onsite.test.cjs、onsite_mid.test.cjs、test_page_evidence.py、恢复回归和隔离现场见 T14 验收。 |
 | 结构与记录 | validate_create_skill.py skills/execution-report --require-change-records | 见分票验收 | T14 结构验证日志 |
+| 联验 | test_linked.py、test_timeline.py、test_chrome_receipts.py | 通过 | 49 项本地隔离检查 |
 
 ## Safety And Privacy
 

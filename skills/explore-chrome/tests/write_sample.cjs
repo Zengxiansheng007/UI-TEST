@@ -9,7 +9,9 @@ const origin = 'http://127.0.0.1:8442';
 const accepted = {id:'T-02',accepted:true};
 const refused = {id:'T-02',accepted:false};
 
-async function submit({responseTimeout=180, body=accepted, feedback, before='', ready=true, calls=1,
+// Exercise reply semantics even when local reservation and image I/O are slow.
+// Short deadline behavior is covered separately in observation_deadline.test.cjs.
+async function submit({responseTimeout=1500, body=accepted, feedback, before='', ready=true, calls=1,
                        level='accepted', allow=true, tool, http=200, repeats=1, expected, later, prior=false, signal, checks, transport, duplicate, delay}={}) {
   const page = new EventEmitter();
   const context = {pages:()=>[page],newCDPSession:async()=>({
@@ -32,7 +34,7 @@ async function submit({responseTimeout=180, body=accepted, feedback, before='', 
         business:{key:'accepted',value:level!=='rejected'},timeoutMs:responseTimeout}}};
   if (checks) step.verify.write.required=checks;
   if (feedback !== undefined) {
-    step.verify.visible = {selector:'#feedback',text:expected ?? (level==='feedback'?'操作成功':'T-02 已受理'),require_change:true,timeoutMs:180};
+    step.verify.visible = {selector:'#feedback',text:expected ?? (level==='feedback'?'操作成功':'T-02 已受理'),require_change:true,timeoutMs:responseTimeout};
     step.verify.write.rejected_text='T-02 已拒绝';
   }
   if (prior) {
@@ -79,7 +81,8 @@ async function submit({responseTimeout=180, body=accepted, feedback, before='', 
   const fs=require('node:fs/promises'),path=require('node:path');
   const root=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'write-'));
   const output=path.join(root,'run');
-  const plan={run_id:'one',approval_ref:'controlled',target_url:bound.binding.url,steps:[step]};
+  const plan={run_id:'write-check',case_id:'case',branch_id:'main',attempt_ref:'1',
+    approval_ref:'controlled',target_url:bound.binding.url,steps:[step]};
   const raw=JSON.stringify(plan);
   const plan_sha256=require('node:crypto').createHash('sha256').update(raw).digest('hex');
   let row;
@@ -88,7 +91,9 @@ async function submit({responseTimeout=180, body=accepted, feedback, before='', 
     await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
     await fs.writeFile(path.join(output,'.chrome-plan-approval.json'),
       JSON.stringify({run_id:plan.run_id,approval_ref:plan.approval_ref,plan_sha256}));
-    row=await runChromeStep({bound,step,call,output,plan_sha256,tools:['take_snapshot','click']});
+    const {capturePage,reviewPage}=require('./page_sample.cjs');
+    bound.capturePage=capturePage;
+    row=await runChromeStep({bound,step,call,output,plan_sha256,reviewPage,tools:['take_snapshot','click']});
   } finally { await fs.rm(root,{recursive:true,force:true}); }
   assert.deepEqual(page.eventNames(),[]);
   assert.equal(actions,calls);
