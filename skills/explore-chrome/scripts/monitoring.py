@@ -1,0 +1,102 @@
+"""Derive monitoring requirements from the approved input, never from a case verdict."""
+import re
+
+
+NO_ERROR = re.compile(r"(?:无|不得|不应|不能|禁止|没有|不可|不允许|不)(?:出现|发生|有)?(?:任何|其他|额外)?(?:报错|错误|异常|错)|no[ -]errors?\b", re.I)
+GLOBAL = re.compile(r"全程|全过程|整个(?:流程|过程)|throughout", re.I)
+
+
+def required_steps(plan):
+    """Resolve original expectations before matching evidence. Do not edit approved bytes."""
+    original = plan.get("original_case", {})
+    steps = plan["steps"]
+    if "original_case" in plan:
+        if (not isinstance(original, dict) or original.get("case_id") != plan["case_id"]
+                or not isinstance(original.get("expected_result", ""), str)
+                or not isinstance(original.get("steps"), list)
+                or any(not isinstance(s, dict) or not isinstance(s.get("expected_result"), str)
+                       or not s["expected_result"].strip() for s in original["steps"])
+                or [s.get("step_id") for s in original["steps"]] != [s["step_id"] for s in steps]):
+            raise ValueError("E_CHROME_ORIGINAL_CASE")
+    originals = original.get("steps", steps)
+    shared = [text for text in (original.get("expected_result"), plan.get("expected_result"))
+              if isinstance(text, str) and NO_ERROR.search(text)]
+    for step in [*originals, *steps]:
+        text = step["expected_result"]
+        if GLOBAL.search(text) and NO_ERROR.search(text):
+            shared.append(text)
+    result = []
+    for step, origin in zip(steps, originals, strict=True):
+        local = [t for t in (origin["expected_result"], step["expected_result"]) if NO_ERROR.search(t)]
+        requirement = next(iter(shared or local), None)
+        feedback = step.get("feedback", {})
+        if requirement or feedback.get("expectation") == "no-error":
+            step = {**step, "feedback": {**feedback, "expectation": "no-error"},
+                    "no_error_basis": requirement or "feedback.expectation = no-error"}
+        result.append(step)
+    return result
+
+
+def evidence_source(*objects):
+    # Only raw receipt metadata is considered. Report case.evidence_source is a path.
+    names = set()
+    for item in objects:
+        if "monitoring" in item:
+            return "conflict"
+        if "evidence_source" in item:
+            label = item["evidence_source"]
+            if not isinstance(label, str):
+                return "conflict"
+            names.add(label)
+    if not names or names == {"standard"}:
+        return "standard"
+    return next(iter(names)) if len(names) == 1 and names <= {"manual", "external"} else "conflict"
+
+
+def channel(step, name, source):
+    data = step.get(name)
+    if source != "standard":
+        return dict(status="missing", reason="来源非标准或冲突，未采信为自动监测", events=None)
+    if not data:
+        return dict(status="missing", reason="本步无通道回执", events=None)
+    coverage = data["coverage"]
+    if name == "feedback":
+        available = coverage["started_ms"] is not None
+        gaps = [coverage.get("gap"), *coverage.get("limits", [])]
+        if coverage["termination"] != "complete":
+            gaps.append("观察提前结束 " + coverage["termination"])
+        events = sum(e["visible"] and bool(e["text"]) for e in data["events"])
+        anomalous = any("event_index" in f and f["status"] != "note" for f in step.get("findings", []))
+    else:
+        gaps = [key + " 不可用" for key, value in coverage.items() if value == "unavailable"]
+        available = coverage["script"] == "page" or coverage["network"] in ("status-only", "object")
+        signals = data["signals"]
+        bad_requests = [e for e in (step.get("interface_result") or {}).get("events", [])
+                        if e["transport"] in ("failed", "cancelled") or (e.get("http_status") or 0) >= 400]
+        events = len(signals) + len(bad_requests)
+        anomalous = bool(bad_requests) or any(set(s["channels"]) - {"info", "debug", "log"} for s in signals)
+    reason = "；".join(filter(None, gaps))
+    status = "partial" if reason else "detected" if anomalous else "clear"
+    if not available and not events:
+        status, events = "missing", None
+    return dict(status=status, reason=reason, events=events)
+
+
+def collect(planned, rows, steps, identity, source, finding):
+    for plan, row, step in zip(planned, rows, steps):
+        origin = evidence_source(dict(evidence_source=source), row) if source != "standard" else evidence_source(row)
+        required = "no_error_basis" in plan
+        details = step["monitoring"] = dict(
+            kind="read" if plan["action"] == "read" else "action", source=origin,
+            required=required, basis=plan.get("no_error_basis"),
+            feedback=channel(step, "feedback", origin), technical=channel(step, "technical", origin))
+        missing = [k for k in ("feedback", "technical") if details[k]["status"] in ("missing", "partial")]
+        if not missing:
+            continue
+        details["verdict"] = "insufficient" if required or origin != "standard" else "note"
+        if details["verdict"] == "insufficient" and not any(
+                f["status"] == "insufficient" for f in step.get("findings", [])):
+            step.setdefault("findings", []).append(finding(
+                identity, step, "monitoring/gap", "insufficient", "监测覆盖",
+                "；".join(k + " " + details[k]["reason"] for k in missing),
+                "无报错依据不足" if required else "整理材料未证明标准执行"))

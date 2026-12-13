@@ -21,6 +21,7 @@ native = runpy.run_path(str(Path(__file__).with_name("native_dialog.py")))
 audit_transfers = runpy.run_path(str(Path(__file__).with_name("batch_transfer.py")))["audit"]
 chain = runpy.run_path(str(Path(__file__).with_name("write_chain.py")))
 technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
+monitoring = runpy.run_path(str(Path(__file__).with_name("monitoring.py")))
 findings_pass = feedback["findings_pass"]
 STAGE = "explore-chrome"
 TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
@@ -395,6 +396,7 @@ def validate_plan(raw, approved_sha256, *, archived=False):
     cases = case_plans(plan)
     for case in cases:
         validate_case(case, archived=archived)
+        monitoring["required_steps"](case)
     if len({case_identity(case) for case in cases}) != len(cases):
         raise ValueError("E_CHROME_PLAN_CASES")
     return plan
@@ -941,9 +943,10 @@ def guarded_reads(plan, rows, recorded):
     return bool(recorded and recorded[-1]["disposition"] == "finish")
 
 
-def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=False):
+def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=False, historical=False, source=None):
     identity = {"run_id": run_id, **{key: plan[key] for key in CASE_KEYS}}
-    planned = plan["steps"]
+    planned = plan["steps"] if historical else monitoring["required_steps"](plan)
+    source = source or monitoring["evidence_source"](receipt)
     rows = receipt.get("steps")
     if not isinstance(rows, list):
         raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"])
@@ -1010,7 +1013,13 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                                or item.get("subactions") or item.get("missing_capability")
                                or any(pic.get("capture_id") for pic in item["images"])):
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + identity["case_id"] + "/" + item["step_id"])
-    feedback["collect_feedback"](planned, rows, recorded, binding, identity)
+    evidence = []
+    for row in rows:
+        if source == "standard" and monitoring["evidence_source"](row) == "standard":
+            evidence.append(row)
+        else:
+            evidence.append({k: v for k, v in row.items() if k not in ("feedback", "technical")})
+    feedback["collect_feedback"](planned, evidence, recorded, binding, identity)
     for item in recorded:
         dialog = item.get("native_dialog")
         if dialog:
@@ -1019,7 +1028,9 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             item.setdefault("findings", []).append(feedback["finding"](
                 identity, item, "native/dialog", "note", "浏览器原生弹框", detail,
                 "回查原步骤的触发、授权和开闭记录", image_missing_reason=dialog["image_missing_reason"]))
-    technical["collect_technical"](planned, rows, recorded, binding, identity, feedback["finding"])
+    technical["collect_technical"](planned, evidence, recorded, binding, identity, feedback["finding"])
+    if not historical:
+        monitoring["collect"](planned, rows, recorded, identity, source, feedback["finding"])
     if guarded_chain:
         reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"], guarded_reads)
     passed = reached and all(map(findings_pass, recorded))
@@ -1045,7 +1056,7 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                 steps=recorded, attempt_progress="not_started" if not rows else "complete" if reached else "interrupted")
 
 
-def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, legacy_stop=False):
+def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, legacy_stop=False, historical=False):
     if receipt["plan_sha256"] != plan_sha256:
         raise ValueError("E_CHROME_RECEIPT_PLAN")
     started, ended = (datetime.fromisoformat(receipt[key]) for key in ("started_at", "ended_at"))
@@ -1066,7 +1077,8 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
                 started_at=receipt["started_at"], ended_at=receipt["ended_at"], plan_sha256=plan_sha256,
                 official_guides=receipt.get("official_guides", []),
                 cases=[build_case(output, {**case, "approval_ref": plan.get("approval_ref")}, row,
-                                  plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop)
+                                  plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop,
+                                  historical=historical, source=monitoring["evidence_source"](receipt, row))
                        for case, row in zip(cases, rows, strict=True)])
     if "cases" in plan:
         audit_transfers(output, batch, cases, receipt, feedback["finding"])
@@ -1164,13 +1176,16 @@ def seal(suite, project, receipt_path):
         if (plan["run_id"] != receipt["run_id"] or
                 approved is not None and plan["approval_ref"] != approved.get("approval_ref")):
             raise ValueError("E_CHROME_RECEIPT_IDENTITY")
-        batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None)
+        historical = archived is not None and not any(
+            "monitoring" in step for case in archived["cases"] for step in case["steps"])
+        batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
+                            historical=historical)
         if archived is not None and batch != archived and any(
                 case["attempt_progress"] == "complete" and (case["stopped_before"]
                     or case["steps"] and case["steps"][-1].get("write_result")) for case in batch["cases"]):
             # Compare the previous stop projection only for re-delivery of a sealed record.
             batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
-                                legacy_stop=True)
+                                legacy_stop=True, historical=historical)
         if archived is not None and "summary" not in archived:
             # Older sealed originals did not store derived progress. Compare their exact original shape.
             batch.pop("summary")

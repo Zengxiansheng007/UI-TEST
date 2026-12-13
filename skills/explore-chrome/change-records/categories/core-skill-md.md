@@ -18,6 +18,7 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-501 | core-skill-md | fixed | 按原用例核实双通道监测与缺口 | validated |
 | 2026-12-12 | CR-20261212-101 | Guarded read-only checks | changed | Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof. | applied |
 
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
@@ -161,3 +162,13 @@ Record changes to core-skill-md.
 - Impact: Scoped Chrome plans and offline daily reports.
 - Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
 - Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)
+
+### CR-20261213-501 - 按原用例核实双通道监测与缺口
+
+- Section changed: core-skill-md
+- Before: 计划缺省与无回执都可能被判为无异常。
+- After: 按获准原件校验必验范围，分列两通道来源、已知事件和缺口。
+- Why: 区分零事件、未观察及整理材料。
+- Impact: Chrome 探索及统一报告，保留封存原件。
+- Validation: T01 合成样本、首份报告、历史只读与定向回归。
+- Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)

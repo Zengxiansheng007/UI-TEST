@@ -66,15 +66,19 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
         data = row.get("technical")
         receipt = step.get("interface_result") or {}
         if "technical" not in row:
-            require("events" not in receipt)
-            continue
+            if "events" not in receipt:
+                continue
+            require("write_result" in step)
+            # Independent write receipts remain meaningful if the listener record is missing.
+            data = {"signals": [], "coverage": {"script": "unavailable", "network": "unavailable"}, "elapsed_ms": 0}
         require(isinstance(data, dict) and set(data) == {"signals", "coverage", "elapsed_ms"}
                 and isinstance(data["signals"], list) and elapsed(data["elapsed_ms"]) and binding)
         coverage = data["coverage"]
         require(isinstance(coverage, dict) and set(coverage) == {"script", "network"}
                 and coverage["script"] in ("page", "unavailable") and
                 coverage["network"] in ("object", "status-only", "unavailable"))
-        step["technical"] = data
+        if "technical" in row:
+            step["technical"] = data
         occurrences = []
 
         def add(status, source, impact, recommendation, **fields):
@@ -112,7 +116,7 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
             require((coverage["network"] == "object") == ("response" in approved["verify"]))
         for index, event in enumerate(receipt.get("events", [])):
             transport = event["transport"]
-            if transport in ("failed", "cancelled") or event.get("http_status", 0) >= 400:
+            if transport in ("failed", "cancelled") or (event.get("http_status") or 0) >= 400:
                 impact = {"failed": "传输失败", "cancelled": "请求取消"}.get(transport, "HTTP 异常")
                 add("note" if step["status"] == "passed" else "insufficient", "自然请求",
                     impact, "对照同对象业务结果", request_index=index)
