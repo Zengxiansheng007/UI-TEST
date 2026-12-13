@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-502 · 稳定隔离检查中合成请求的归因样本](entries/2026/2026-12/CR-20261213-502-web-consistency.md)
+
 - [CR-20261213-501 · 按原用例核实双通道监测与缺口](entries/2026/2026-12/CR-20261213-501-monitoring.md)
 
 - [CR-20261213-420 · 核实预留后受阻的写入是否已派发](entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)

@@ -1,6 +1,9 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
-const {submit,accepted,refused}=require('./write_sample.cjs');
+const {submit:submitSample,accepted,refused}=require('./write_sample.cjs');
+// The monitored interval includes local reservation I/O. These cases check
+// attribution, while observation_deadline.test.cjs exercises short deadlines.
+const submit = options => submitSample({...options,responseTimeout:1500});
 
 test('natural POST after return is attributed, contradictory replies never pass from first receipt or page',async()=>{
   const {row}=await submit({feedback:'T-02 已受理',repeats:2,duplicate:refused,delay:35});

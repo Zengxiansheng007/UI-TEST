@@ -1,0 +1,10 @@
+{
+  "runner": ["tests/test_isolated_runner.py"],
+  "observation": [
+    "skills/explore/tests/observation_deadline.test.cjs",
+    "skills/explore/tests/passive_window.test.cjs",
+    "skills/explore-chrome/tests/technical.test.cjs"
+  ],
+  "cross-route": ["tests/p1_facts.test.cjs"],
+  "report": ["skills/execution-report/tests/test_daily_images.py"]
+}
