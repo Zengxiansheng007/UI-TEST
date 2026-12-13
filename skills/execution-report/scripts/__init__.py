@@ -1,6 +1,7 @@
 """Public report interface for stage producers and read-only offline rebuilds."""
 from pathlib import Path
 from .generate_report import scan_sensitive
+from .business_review import complete_business_review, prepare_business_review, seal_business_review
 from .module_report import correct_module
 from .review_report import refresh_review
 from .portable_report import export_portable
@@ -94,5 +95,6 @@ def rebuild(observations, session, destination):
     destination.mkdir(parents=True, exist_ok=False)
     # Version entries are relative to the original project. Captures belong to the stage.
     return publish_stage_report(stage, run_id, cases, destination,
+                                observation_source=source if observations is not None else None,
                                 source_root=project.root if project else evidence_root,
                                 original_folder=project.run_dir(stage, run_id) if project else None)
