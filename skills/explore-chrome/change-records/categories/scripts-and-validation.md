@@ -8,6 +8,11 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-502 | scripts-and-validation | changed | 稳定隔离检查中合成请求的归因样本 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-501 | scripts-and-validation | fixed | 按原用例核实双通道监测与缺口 | validated |
 | 2026-12-13 | CR-20261213-420 | scripts-and-validation | fixed | 核实预留后受阻的写入是否已派发 | validated |
 
@@ -75,6 +80,17 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261213-502 - 稳定隔离检查中合成请求的归因样本
+
+- Section changed: scripts-and-validation
+- Before: 技术事件归因样本包含派发前的本地写入预留。180 ms 观察窗可能在合成事件发生前结束。
+- After: 仅 technical.test.cjs 复用合成样本的 responseTimeout 参数，在本组使用 1500 ms。保持事件归属、冲突回执和脱敏断言。生产设置与专用超时测试不变。
+- Why: Web 探索执行一致性与阶段报告 T02
+- Impact: 既有运行原件保留。本次仅调整合成测试。真实环境、模型与 PR 运行均另验。
+- Validation: python tests/run_isolated.py，包含 3 项技术事件归因检查及独立超时反例，详见 T02 两份干净副本回执。
+- Detail record: [CR-20261213-502](../entries/2026/2026-12/CR-20261213-502-web-consistency.md)
+
 
 ### CR-20261213-420 - 核实预留后受阻的写入是否已派发
 
