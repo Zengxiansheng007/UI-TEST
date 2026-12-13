@@ -8,6 +8,11 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-524 | scripts-and-validation | changed | 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-514 | scripts-and-validation | changed | 使用本批批准计划和目录核对合成联调回执 | applied |
 
 
@@ -126,6 +131,17 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261214-524 - 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作
+
+- Section changed: scripts-and-validation
+- Before: 原关联流程仅适用于固定可见字段与已声明的动作组合，无法表达通用的多动作选择与业务行切换。
+- After: 保留原批次与单步入口，新增所选套件的交互执行器。逐动作验证同页身份、当前快照和业务行，等待授权并重新核验后才可调用官方工具。回传脱敏引用，结果未知时停止。
+- Why: Web 探索执行一致性与阶段报告 T24
+- Impact: 既有运行原件保留。此执行器依赖主工作流核准范围、监测、写入预留、独立回读和登记。受控替身不计入真实业务验收。
+- Validation: 本地合成测试 interactive_actor.test.cjs 及原入口定向回归，详见 T24 实现目录。
+- Detail record: [CR-20261214-524](../entries/2026/2026-12/CR-20261214-524-web-consistency.md)
+
 
 ### CR-20261214-514 - 使用本批批准计划和目录核对合成联调回执
 
