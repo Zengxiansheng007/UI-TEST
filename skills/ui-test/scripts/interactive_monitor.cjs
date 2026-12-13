@@ -6,7 +6,8 @@ const {join}=require('node:path');
 
 function observeTraffic(page,match) {
   const requests=new Map(),pending=[],unresolved=new Set();
-  let rows=[],late=[],stepId=null,armed=null,partial=false;
+  const late=new Map();
+  let rows=[],stepId=null,armed=null,partial=false;
   let active=true,unavailable=false;
   function open(key) {
     active=true;
@@ -21,23 +22,28 @@ function observeTraffic(page,match) {
       if (item.source===stepId && item.row.write) unresolved.add(item);
     }
     const snapshot=structuredClone(rows);
-    late=[];
+    late.clear();
     return snapshot;
   }
   // Keep the original Playwright Request identity, never match a URL or a later row.
-  function receipt(item) {
-    if (!item || active && item.source===stepId) return item?.row;
-    if (!item.late) {
-      const {index,http_status,transport,accepted}=item.row;
-      item.late={source_step_id:item.source,request_index:index,http_status,transport,
-        response_at:new Date().toISOString(),...(typeof accepted==='boolean' && {accepted})};
-      late.push(item.late);
-    }
-    return item.late;
+  // The live row stays with Request until transport ends. Queue just the
+  // events observed since the last snapshot, including inter-step arrivals.
+  function record(item,field) {
+    const at=new Date().toISOString();
+    item.row[field]=at;
+    if (active && item.source===stepId) return;
+    if (!late.has(item)) late.set(item,{source_step_id:item.source,request_index:item.row.index});
+    late.get(item)[field]=at;
+  }
+  function arrivals() {
+    return Array.from(late,([item,event])=>{
+      const {http_status,transport,accepted}=item.row;
+      return {...event,http_status,transport,...(typeof accepted==='boolean' && {accepted})};
+    });
   }
   const confirmed=row=>row?.transport==='finished' && row.accepted===true &&
     row.http_status>=200 && row.http_status<300;
-  const safe=()=>[...unresolved].every(item=>confirmed(item.late));
+  const safe=()=>[...unresolved].every(item=>confirmed(item.row));
   const blocks=event=>[...unresolved].some(item=>item.source===event.source_step_id &&
     item.row.index===event.request_index && !confirmed(event));
   function request(req) {
@@ -63,8 +69,9 @@ function observeTraffic(page,match) {
   }
   function response(res) {
     const item=requests.get(res.request());
-    const row=receipt(item);
-    if (!row) return;
+    if (!item) return;
+    const {row}=item;
+    record(item,'response_at');
     row.http_status=res.status();
     if (item.row.write && typeof res.json==='function') {
       // Inspect only an already returned response. Keep no free text, identifiers
@@ -79,10 +86,10 @@ function observeTraffic(page,match) {
     }
   }
   function finish(req,transport) {
-    const row=receipt(requests.get(req));
-    if (!row) return;
-    row.transport=transport;
-    row.ended_at=new Date().toISOString();
+    const item=requests.get(req);
+    if (!item) return;
+    item.row.transport=transport;
+    record(item,'ended_at');
     requests.delete(req);
   }
   const listeners={request,response,requestfinished:req=>finish(req,'finished'),
@@ -90,7 +97,7 @@ function observeTraffic(page,match) {
   const stop=()=>{for (const pair of Object.entries(listeners)) page.off(...pair);return rows;};
   try {for (const pair of Object.entries(listeners)) page.on(...pair);}
   catch {stop();partial=unavailable=true;}
-  return {open,end,safe,blocks,late:()=>structuredClone(late),start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
+  return {open,end,safe,blocks,late:arrivals,start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
     async flush(){await Promise.all(pending.splice(0));},
     writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,partial:()=>partial};
 }
@@ -103,6 +110,7 @@ function finding(source,impact,status) {
 }
 const channels=[
   ['error','.el-message--error,.el-notification .el-icon-error,.ant-message-error,.ant-notification-notice-error,.next-message-error,.next-feedback-error'],
+  ['success','.next-message-success,.el-message--success,.ant-message-success'],
   ['toast','.toast,.el-message,.ant-message-notice,.layui-layer-msg,.van-toast'],
   ['message','.message,[role="alert"],.el-form-item__error,.next-message,.next-feedback'],
   ['notification','.notification,.el-notification,.ant-notification-notice,[role="status"]'],
@@ -122,6 +130,16 @@ function feedbackFindings(view,required,frame_index=0,refusal) {
       frame_index,event_index});
   }
   return result;
+}
+
+// Local performance clocks belong to individual documents. Never combine
+// a start in one document with the end or action marks of another.
+const tick=value=>Number.isFinite(value) && value>=0;
+function completeFrame(view,tools) {
+  const {started_ms:start,ended_ms:end}=view.coverage;
+  if (!tick(start) || !tick(end) || end<=start || view.actions.length!==tools.length) return false;
+  return [view.actions,view.events].every(items=>items.every(({at_ms:at,tool},i)=>
+    tick(at) && at>=(i?items[i-1].at_ms:start) && at<=end && (items!==view.actions || tool===tools[i])));
 }
 
 async function beginWindow(h,page,binding,step,host,traffic) {
@@ -171,7 +189,7 @@ async function beginWindow(h,page,binding,step,host,traffic) {
     safe();
     await Promise.all([...marks].filter(([f])=>!f.isDetached()).map(([,m])=>m.view.mark(tool)));
   }
-  async function finish(cancelled,resolveRefusal) {
+  async function finish(cancelled,resolveRefusal,actions=step.actions) {
     disposed=true;
     for (const pair of Object.entries(listeners)) page.off(...pair);
     if (!blocked) await Promise.allSettled(tasks);
@@ -186,9 +204,13 @@ async function beginWindow(h,page,binding,step,host,traffic) {
     if (cancelled) gap=true;
     const findings=[];
     const gaps=new Set();
-    if (blocked) findings.push(finding('原生弹框','发生未获准处理的浏览器原生弹框',required?'failed':'pending'));
+    if (blocked) findings.push(finding('原生弹框','发生未获准处理的浏览器原生弹框','pending'));
     // Keep occurrence identities and timing. No arbitrary page text is persisted.
+    // A tool may report non-dispatch after the pre-dispatch mark.
+    const tools=['observe',...actions.filter(a=>a.evidence ||
+      !['skipped','not-dispatched'].includes(a.disposition)).map(a=>a.kind)];
     for (const view of feedback) {
+      if (!completeFrame(view,tools)) gaps.add('网页提示时段或动作标记不完整');
       if (view.coverage.gap) gaps.add('文档切换或提示监听中断');
       for (const limit of view.coverage.limits||[]) {
         if (['dynamic-frame','detached-frame','popup','canvas'].includes(limit)) gaps.add(limit);
@@ -210,12 +232,12 @@ async function beginWindow(h,page,binding,step,host,traffic) {
       (row.write?' · '+row.write:' · 未证明与本步对象有关'),row.write && !refusal?'pending':'note'),request_index:row.index});
     for (const item of late_responses) {
       const {source_step_id,request_index,http_status,transport}=item;
-      findings.push({...finding('迟到响应',source_step_id+' · 请求 '+request_index+' · '+(http_status||transport),
+      findings.push({...finding('迟到响应',source_step_id+' · 请求 '+request_index+' · '+(http_status?http_status+' · ':'')+transport,
         traffic.blocks(item)?'pending':'note'),source_step_id,request_index});
     }
     const techMissing=technical.coverage.script==='unavailable';
     const partial=traffic.partial() || technical.coverage.network==='unavailable' || blocked;
-    const covered=feedback.some(v=>v.coverage.started_ms!==null);
+    const covered=feedback.some(v=>tick(v.coverage.started_ms));
     const state=(missing,part,found)=>missing?'missing':part?'partial':found?'detected':'clear';
     const monitoring={source:'standard',kind:step.actions.length?'action':'read',required,
       feedback:{status:state(!covered,gaps.size||blocked,findings.some(f=>['网页提示','原生弹框'].includes(f.source))),
@@ -235,4 +257,22 @@ async function beginWindow(h,page,binding,step,host,traffic) {
   }
   return {mark,guard,finish,traffic,blocked:()=>blocked};
 }
-module.exports={observeTraffic,feedbackFindings,beginWindow};
+// This can annotate a known success only *after* the independent checks
+// and write reconciliation. It never supplies evidence for either one.
+function reviewSuccess(row) {
+  const {write,actions,checks,findings}=row;
+  if (!findings.length || row.stop || row.monitoring.verdict || !actions.some(a=>a.dispatched) ||
+      !checks.some(c=>c.phase==='after') || !checks.every(c=>c.actor==='playwright' && c.passed) ||
+      (actions.some(a=>a.write) && (write?.outcome!=='accepted' || write.subject!==row.object_ref)) ||
+      !findings.every(item=>{
+        if (item.source!=='网页提示') return false;
+        const frame=row.signals.feedback[item.frame_index],event=frame.events[item.event_index];
+        return frame.channels[event.channel].kind==='success' && event.at_ms>=frame.actions.at(-1).at_ms;
+      })) return;
+  row.monitoring.feedback.status='clear';
+  for (const item of findings) {
+    item.status='note';
+    item.recommendation='成功组件与本步独立回读一致，仅作附注';
+  }
+}
+module.exports={observeTraffic,feedbackFindings,beginWindow,reviewSuccess};

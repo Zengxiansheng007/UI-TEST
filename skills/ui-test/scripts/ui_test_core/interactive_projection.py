@@ -1,6 +1,7 @@
 """Project validated interactive rows into the shared observation and timeline shapes."""
 from datetime import datetime
 import json
+import math
 import re
 from pathlib import Path
 
@@ -197,32 +198,72 @@ def rejection_check(row, step):
     return checks[spec["rejected"]]
 
 
+def tick(value):
+    return type(value) in (float, int) and math.isfinite(value) and value >= 0
+
+
+def complete_frame(view, tools):
+    interval = view["coverage"]
+    start, end = interval.get("started_ms"), interval.get("ended_ms")
+    marks = view.get("actions") or []
+    if not tick(start) or not tick(end) or end <= start or [m.get("tool") for m in marks] != tools:
+        return False
+    for records in (marks, view["events"]):
+        previous = start
+        for item in records:
+            at = item.get("at_ms")
+            if not tick(at) or not previous <= at <= end:
+                return False
+            previous = at
+    return True
+
+
 def verify_feedback(row, required, refusal):
     """Reconcile each finding with the original event without reading redacted copy."""
-    expected = []
+    expected, successes = [], []
     for frame_index, view in enumerate(row["signals"]["feedback"]):
         actions = view.get("actions") or []
-        first = actions[0]["at_ms"] if actions else None
+        first = actions[0].get("at_ms") if actions else None
         for event_index, event in enumerate(view["events"]):
             channel = event["channel"]
             require(type(channel) is int and 0 <= channel < len(view["channels"])
                     and type(event["visible"]) is bool, "FEEDBACK")
             rule = view["channels"][channel]
             kind = rule["kind"]
-            require(kind in {"modal", "toast", "notification", "message", "error"}
+            if kind == "success":
+                require(rule["selector"] == ".next-message-success,.el-message--success,.ant-message-success", "FEEDBACK")
+            require(kind in {"modal", "toast", "notification", "message", "error", "success"}
                     and rule["severity"] == ("error" if kind == "error" else "unknown"), "FEEDBACK")
-            if not event["visible"] or kind == "modal" or first is not None and event["at_ms"] < first:
+            if not event["visible"] or kind == "modal" or tick(first) and tick(event.get("at_ms")) and event["at_ms"] < first:
                 continue
             matched = (refusal and event.get("source") == row["write"]["action_id"]
                        and refusal["kind"] == "text" and not refusal["private"]
                        and event["text"] not in ("", "（受控内容）") and event["text"] == refusal["actual"])
             status = "note" if matched else "failed" if kind == "error" and required else "pending"
             expected.append([frame_index, event_index, status])
+            if (kind == "success" and actions and tick(actions[-1].get("at_ms"))
+                    and tick(event.get("at_ms")) and event["at_ms"] >= actions[-1]["at_ms"]):
+                successes.append(expected[-1])
+    checks, write = row["checks"], row["write"] or {}
+    only_success = (bool(successes) and len(successes) == len(row["findings"]) == len(expected)
+            and not row["stop"] and not row["monitoring"].get("verdict")
+            and any(a["dispatched"] for a in row["actions"])
+            and any(c["phase"] == "after" for c in checks)
+            and all(c["actor"] == "playwright" and c["passed"] for c in checks)
+            and (not any(a.get("write") for a in row["actions"])
+                 or write.get("outcome") == "accepted" and write["subject"] == row["object_ref"]))
+    if only_success:
+        for occurrence in successes:
+            occurrence[2] = "note"
     actual = [[f.get("frame_index"), f.get("event_index"), f["status"]]
               for f in row["findings"] if f["source"] == "网页提示"]
     native = [f["status"] for f in row["findings"] if f["source"] == "原生弹框"]
-    require(same(expected, actual) and native == (["failed" if required else "pending"]
-            if row["signals"].get("native") else []), "FEEDBACK")
+    dialog = row["signals"].get("native")
+    require(same(expected, actual) and native == (["pending"] if dialog else []), "FEEDBACK")
+    if dialog:
+        require(row["stop"] and dialog["type"] in ("confirm", "alert", "prompt", "beforeunload"), "FEEDBACK")
+        within(row["signals"]["started_at"], dialog["at"], row["signals"]["ended_at"])
+    return only_success
 
 
 def late_responses(row, state):
@@ -230,14 +271,31 @@ def late_responses(row, state):
     signals = row["signals"]
     late = signals.get("late_responses", [])
     expected = []
+    seen = set()
     for item in late:
         ref = item["source_step_id"], item["request_index"]
-        require(type(ref[1]) is int and ref in pending, "LATE_RESPONSE")
-        source, end = pending.pop(ref)
-        at = within(end, item["response_at"], signals["ended_at"])
+        require(type(ref[1]) is int and ref in pending and ref not in seen, "LATE_RESPONSE")
+        seen.add(ref)
+        source = pending[ref]
+        # The listener stays attached between steps. An arrival may predate
+        # this step's opening, but never the previously sealed window.
+        at = state["traffic_end"]
+        if "response_at" in item:
+            require(source["http_status"] is None and type(item["http_status"]) is int, "LATE_RESPONSE")
+            at = within(at, item["response_at"], signals["ended_at"])
+        else:
+            require(same(source["http_status"], item["http_status"]), "LATE_RESPONSE")
         require(item["transport"] in ("finished", "pending", "failed", "cancelled")
-                and (item["http_status"] is None or type(item["http_status"]) is int)
-                and ("accepted" not in item or type(item["accepted"]) is bool), "LATE_RESPONSE")
+                and ("accepted" not in item or type(item["accepted"]) is bool and source.get("write")
+                     and item["http_status"] is not None)
+                and ("accepted" not in source or item.get("accepted") is source["accepted"]), "LATE_RESPONSE")
+        if item["transport"] == "pending":
+            require("response_at" in item and "ended_at" not in item, "LATE_RESPONSE")
+            pending[ref] = dict(source, **item)
+        else:
+            require("ended_at" in item, "LATE_RESPONSE")
+            at = within(at, item["ended_at"], signals["ended_at"])
+            del pending[ref]
         confirmed = True
         if source.get("write"):
             confirmed = (item.get("accepted") is True and item["transport"] == "finished"
@@ -249,11 +307,12 @@ def late_responses(row, state):
     actual = [[f.get("source_step_id"), f.get("request_index"), f["status"]]
               for f in row["findings"] if f["source"] == "迟到响应"]
     require(same(expected, actual), "LATE_RESPONSE")
-    if any(source.get("write") for source, _ in pending.values()):
+    if any(source.get("write") for source in pending.values()):
         require(not any(a["dispatched"] for a in row["actions"]), "LATE_RESPONSE")
     for event in signals["traffic"]:
         if event["transport"] == "pending":
-            pending[row["step_id"], event["index"]] = (event, signals["ended_at"])
+            pending[row["step_id"], event["index"]] = event
+    state["traffic_end"] = signals["ended_at"]
 
 
 def monitor(row, basis, step):
@@ -269,8 +328,8 @@ def monitor(row, basis, step):
         require(same(frame["binding"], row["binding"]) and frame["step_id"] == row["step_id"]
                 and isinstance(frame["events"], list), "FEEDBACK")
     refusal = rejection_check(row, step)
-    verify_feedback(row, bool(basis), refusal)
-    active = any(f["coverage"]["started_ms"] is not None for f in frames)
+    only_success = verify_feedback(row, bool(basis), refusal)
+    active = any(tick(f["coverage"].get("started_ms")) for f in frames)
     count = sum(len(f["events"]) for f in frames) if active else None
     technical = tech["signals"]
     failures = [t for t in signals["traffic"] if t["transport"] == "failed" or (t["http_status"] or 0) >= 400]
@@ -293,10 +352,13 @@ def monitor(row, basis, step):
         require(data["technical"]["status"] in ("partial", "missing"), "COVERAGE")
     if trouble or failures:
         require((not trouble or "技术异常" in notices) and (not failures or "自然流量" in notices), "FINDING")
-    if any(f["coverage"].get("gap") or {"dynamic-frame", "detached-frame", "popup", "canvas"}
-           & set(f["coverage"].get("limits", [])) for f in frames):
-        require(data["feedback"]["status"] in ("partial", "missing"), "COVERAGE")
-    detected = bool(notices & {"网页提示", "原生弹框"})
+    tools = ["observe"] + [a["kind"] for a in row["actions"]
+                           if a.get("evidence") or a["disposition"] in ("unknown", "dispatched")]
+    if "原生弹框" in notices or any(not complete_frame(f, tools) or f["coverage"].get("gap")
+            or {"dynamic-frame", "detached-frame", "popup", "canvas"} & set(f["coverage"].get("limits", []))
+            for f in frames):
+        require(data["feedback"]["status"] in ("partial", "missing") and text(data["feedback"]["reason"]), "COVERAGE")
+    detected = not only_success and bool(notices & {"网页提示", "原生弹框"})
     late = signals.get("late_responses", [])
     partial = False
     for channel, events, seen in ((data["feedback"], count, detected),
@@ -315,8 +377,14 @@ def monitor(row, basis, step):
                 and (event["http_status"] is None or type(event["http_status"]) is int), "TRAFFIC")
         require("accepted" not in event or type(event["accepted"]) is bool, "TRAFFIC")
         require(all(re.fullmatch(r"[a-z_]{1,40}", key) for key in event.get("matches", [])), "TRAFFIC")
-        at = within(row["started_at"], event["started_at"], signals["ended_at"])
-        if event["transport"] != "pending":
+        at = within(start, event["started_at"], signals["ended_at"])
+        # Earlier same-window receipts may contain a status without a response clock.
+        if "response_at" in event:
+            require(event["http_status"] is not None, "TRAFFIC")
+            at = within(at, event["response_at"], signals["ended_at"])
+        if event["transport"] == "pending":
+            require("ended_at" not in event, "TRAFFIC")
+        else:
             within(at, event["ended_at"], signals["ended_at"])
 
 
@@ -486,7 +554,8 @@ def attribute_late(indexed, steps, run_id):
             source_id = event["source_step_id"]
             original = indexed[source_id]
             spec = steps[source_id][0]
-            offset = (datetime.fromisoformat(event["response_at"]) -
+            arrival = event.get("response_at") or event["ended_at"]
+            offset = (datetime.fromisoformat(arrival) -
                       datetime.fromisoformat(signals["started_at"])).total_seconds() * 1000
             ref = dict(owner(spec), packet_id=spec["packet_id"], run_id=run_id,
                        action_receipt_ref=original.get("action_receipt_ref"))

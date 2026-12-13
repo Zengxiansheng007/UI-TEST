@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const {join,resolve,relative,isAbsolute,sep}=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const {isDeepStrictEqual:equal}=require('node:util');
-const {beginWindow,observeTraffic}=require('./interactive_monitor.cjs');
+const {beginWindow,observeTraffic,reviewSuccess}=require('./interactive_monitor.cjs');
 
 const now=()=>new Date().toISOString();
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -360,7 +360,7 @@ async function runInteractive(host) {
     ended=true;
     const refusal=traffic=>expectedRejection(step,row.checks,row.write && {...row.write,traffic})?
       {action:row.write.action_id,check:row.checks.find(c=>c.phase==='after' && c.id===step.expected_rejection.rejected)}:null;
-    Object.assign(row,await window.finish(!!stop,refusal));
+    Object.assign(row,await window.finish(!!stop,refusal,row.actions));
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
     if (row.write) {
@@ -381,6 +381,7 @@ async function runInteractive(host) {
       }
       finishWrite(h,claimed,row.object_ref,write.outcome);
     }
+    reviewSuccess(row);
     row.ended_at=now();
     const file='interactive-'+number(index+1)+'.json';
     emit(join(output,file),row);
