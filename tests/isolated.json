@@ -1,10 +1,50 @@
 {
-  "runner": ["tests/test_isolated_runner.py"],
+  "runner": [
+    "tests/test_isolated_runner.py"
+  ],
+  "execution": [
+    "skills/ui-test/tests/test_exploration_navigation.py",
+    "tests/test_entry_parity.py",
+    "skills/explore-chrome/tests/interactive.test.cjs",
+    "skills/explore-chrome/tests/test_interactive.py",
+    "skills/explore/tests/stage_monitor.test.cjs"
+  ],
   "observation": [
     "skills/explore/tests/observation_deadline.test.cjs",
     "skills/explore/tests/passive_window.test.cjs",
-    "skills/explore-chrome/tests/technical.test.cjs"
+    "skills/explore-chrome/tests/technical.test.cjs",
+    "skills/explore-chrome/tests/feedback.test.cjs",
+    "skills/explore-chrome/tests/test_monitoring.py",
+    "skills/explore/tests/takeover_monitor.test.cjs"
   ],
-  "cross-route": ["tests/p1_facts.test.cjs"],
-  "report": ["skills/execution-report/tests/test_daily_images.py"]
+  "report": [
+    "skills/execution-report/tests/test_timeline.py",
+    "skills/execution-report/tests/test_batch_reader.py",
+    "skills/execution-report/tests/test_dual_review.py",
+    "skills/execution-report/tests/test_repair_review.py"
+  ],
+  "screenshots": [
+    "skills/execution-report/tests/test_daily_images.py",
+    "skills/execution-report/tests/test_page_evidence.py",
+    "skills/explore-chrome/tests/chrome_capture.test.cjs",
+    "skills/explore/tests/capture_page.test.cjs",
+    "skills/ui-test/tests/test_stage_report_images.py"
+  ],
+  "linked": [
+    "skills/ui-test/tests/test_chrome_batch.py",
+    "skills/ui-test/tests/test_linked_batch.py",
+    "skills/ui-test/tests/chrome_continuation.test.cjs",
+    "skills/explore/tests/linked_stage.test.cjs",
+    "skills/explore-chrome/tests/linked.test.cjs",
+    "skills/explore-chrome/tests/test_linked.py"
+  ],
+  "cross-route": [
+    "tests/p1_facts.test.cjs",
+    "tests/p1_consistency.test.cjs"
+  ],
+  "preservation": [
+    "skills/run-catalog/tests/test_first_delivery.py",
+    "skills/ui-test-execution-report/tests/test_v5_cli.py",
+    "skills/artifact-governance/tests/test_evidence_history.py"
+  ]
 }

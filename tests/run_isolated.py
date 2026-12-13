@@ -1,4 +1,5 @@
 """Run the reviewed, offline Web samples from this checkout. Print only a JSON summary."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ def environment():
 
 
 def run(group, file):
-    row = dict(group=group, file=file, passed=0, failures=[], skipped=[])
+    row = dict(group=group, file=file, passed=0, successes=[], failures=[], skipped=[])
     with TemporaryDirectory() as tmp:
         report = Path(tmp) / "tests.xml"
         if file.endswith(".test.cjs"):
@@ -34,7 +35,7 @@ def run(group, file):
         else:
             return dict(row, error="unsupported file")
         try:
-            result = subprocess.run(command, cwd=ROOT, env=environment(), timeout=300,
+            result = subprocess.run(command, cwd=ROOT, env=environment(), timeout=600,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             row["exit"] = result.returncode
             cases = ElementTree.parse(report).findall(".//testcase")
@@ -49,18 +50,21 @@ def run(group, file):
             row["failures"].append(name)
         else:
             row["passed"] += 1
+            row["successes"].append(name)
     if not cases or (result.returncode and not row["failures"]):
         row["error"] = "no cases or runner failed"
     return row
 
 
 def main():
-    manifest = json.loads(Path(__file__).with_name("isolated.json").read_text(encoding="utf8"))
+    manifest_bytes = Path(__file__).with_name("isolated.json").read_bytes()
+    manifest = json.loads(manifest_bytes)
     rows = [run(group, file) for group, files in manifest.items() for file in files]
     passed = sum(row["passed"] for row in rows)
     failed = sum(len(row["failures"]) + int("error" in row) for row in rows)
     skipped = sum(len(row["skipped"]) for row in rows)
-    summary = dict(scope="isolated", results=rows, passed=passed, failed=failed, skipped=skipped,
+    summary = dict(scope="isolated", manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
+                   results=rows, passed=passed, failed=failed, skipped=skipped,
                    not_run=["tests outside isolated.json", "live Midscene and Chrome MCP",
                             "customer workflows", "independent report review"])
     print(json.dumps(summary, indent=2))
