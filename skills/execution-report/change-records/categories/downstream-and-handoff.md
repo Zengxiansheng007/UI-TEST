@@ -8,7 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-14 | CR-20261214-520 | downstream-and-handoff | changed | 同一运行的日常重建、离线复核与原件查回 | applied |
+| 2026-12-14 | CR-20261214-520 | downstream-and-handoff | changed | 同一运行的日常重建、离线复核与原件查回（含预期修订可读性和两类答复） | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -103,7 +103,7 @@ Record changes to downstream-and-handoff.
 
 ## Detailed Records
 
-### CR-20261214-520 - 同一运行的日常重建、离线复核与原件查回
+### CR-20261214-520 - 同一运行的日常重建、离线复核与原件查回（含预期修订可读性和两类答复）
 
 - Section changed: downstream-and-handoff
 - Before: 补拍、历史摘要及搬移图片缺少同链接重建和单文件独立校验。
@@ -111,6 +111,7 @@ Record changes to downstream-and-handoff.
 - Why: Web 探索执行一致性与阶段报告 T20
 - Impact: 既有运行原件保留。只在本地合成副本验证。真实审阅、授权和安装由宿主独立核实。
 - Validation: test_report_lifecycle.py、test_portable_report.py；本机隔离样本核对历史摘要、补拍与负例。
+- Follow-up: 在普通正文和实际步骤展示复核预期、原判和依据，原异常与复判裁决分列。用 test_review_display.py 和迁移副本离线核查。
 - Detail record: [CR-20261214-520](../entries/2026/2026-12/CR-20261214-520-web-consistency.md)
 
 

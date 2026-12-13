@@ -22,16 +22,33 @@ def with_expectations(document, index):
     if not history:
         return document
     steps = {row["anchor"]: row for row in index["review_material"]["steps"]}
-    rows = []
-    for item in history:
+    rows, current = [], {}
+    for number, item in enumerate(history, 1):
         anchor = item["anchor"]
         step = steps[anchor]
         step.setdefault("original_expectation", step.get("expected_result"))
         step["expected_result"] = item["expected_result"]
-        rows.append(f'<li><a href="#{anchor}">{anchor}</a> · 原预期 {escape(str(step["original_expectation"]))}'
-                    f' · 复核预期 {escape(item["expected_result"])} · {escape(item["basis"])}</li>')
-    section = '<section><h2>复核预期修订 · 执行原判保留</h2><ol>' + ''.join(rows) + '</ol></section>'
-    return document.replace("</header><nav", section + "</header><nav", 1)
+        label = escape(str(step.get("step_id") or anchor))
+        value = step["original_expectation"]
+        original = "未记录" if value is None else escape(str(value))
+        expected, basis = escape(item["expected_result"]), escape(item["basis"])
+        version = escape(item["version"][:12])
+        rows.append(f'<li><a href="#{anchor}">{label} · 第 {number} 次修订</a> · 执行时预期 {original}'
+                    f' · 复核预期 {expected}<br>依据 {basis} · 修订前版本 {version}</li>')
+        current[anchor] = (f'<aside class="linked-call"><strong>本版复核预期</strong> · {expected}'
+                           f'<br>执行时预期 · {original}<br>修订依据 · {basis}'
+                           f'<br><a href="#expectation-history">查看修订记录</a> · 修订前版本 {version}</aside>')
+    # A step may be nested in a filtered timeline or have its ordinary details collapsed.
+    for anchor, note in current.items():
+        start = document.index(f'<li id="{anchor}"')
+        end = document.index('</span></div>', start) + len('</span></div>')
+        head = document[start:end].replace('<span>', '<span>执行原判 · ', 1)
+        document = document[:start] + head + note + document[end:]
+    section = ('<section id="expectation-history"><h2>复核预期修订</h2>'
+               '<p>按修订顺序列出。执行原判和当时的读值保持不变，补拍仅用于核对稳定结果。</p>'
+               '<ol>' + ''.join(rows) + '</ol></section>')
+    marker = '<section id="acceptance">'
+    return document.replace(marker, section + marker, 1)
 
 
 def rebuild_daily(source, *, amendment=None):

@@ -49,6 +49,14 @@ def _pixels(doc, rows):
 def seal_edition(doc, delivery, state, index, summary, rows, losses, log):
     """Replace daily progress. A reused opinion stays bound to the source version only."""
     doc = strip_progress(doc)
+    # Older daily editions counted anomaly replies under a generic heading.
+    # Change the display only in this new edition. Preserve the source digest.
+    doc = re.sub(r'(href="#anomaly-review">待确认 \d+ 次</a> · )用户决定 (\d+ 次</p>)',
+                 r'\1原异常答复 \2', doc, count=1)
+    doc = doc.replace('次 · 未提供用户决定</p>', '次 · 未提供原异常答复</p>', 1)
+    marker = '</strong></header>'
+    pos = doc.index(marker, doc.index('id="validation-status"')) + len(marker)
+    doc = doc[:pos] + f'<p>业务复判裁决 {len(log["history"])} 次</p>' + doc[pos:]
     # Local evidence paths are diagnostic metadata, not portable links.
     doc = re.sub(r'(&quot;source&quot;:\s*&quot;)(?:[A-Za-z]:[\\/]|/)[^<\n]*?(&quot;[,\n])', r'\1原件另查\2', doc)
     doc = re.sub(r'<strong id="validation-status">[^<]*</strong>',
