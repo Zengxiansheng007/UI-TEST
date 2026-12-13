@@ -153,3 +153,20 @@ def test_post_action_guard_preserves_unknown_and_requires_the_same_binding():
     assert step["verification_actor"] == "none" and step["status"] == "unknown"
     step["guard_after"]["binding"] = dict(page_ref="different", timeOrigin=10)
     assert "事后只读对账" not in dict(facts(step))
+
+
+def test_monitoring_without_clock_values_never_renders_a_fictitious_interval():
+    from importlib import import_module
+
+    owner = selected_suite().load_package("execution-report")
+    facts = import_module(owner.__name__ + ".stage_report").chrome_facts
+    coverage = dict(started_ms=None, ended_ms=None, termination="complete", gap="unavailable")
+    feedback = dict(binding=dict(page_ref="p"), frame=None, document=dict(timeOrigin=7),
+                    actions=[], baseline=[], events=[], coverage=coverage, expectation="no-error")
+    step = dict(step_id="Q", status="passed", feedback=feedback)
+    details = dict(facts(step))
+    assert "时段未记录" in details["网页提示观察"] and "None" not in details["网页提示观察"]
+    coverage.update(started_ms=0, ended_ms=None)
+    assert "0 ms" in dict(facts(step))["网页提示观察"] and "结束时间未记录" in dict(facts(step))["网页提示观察"]
+    coverage.update(started_ms=0, ended_ms=125, gap=None)
+    assert "0 至 125 ms" in dict(facts(step))["网页提示观察"]
