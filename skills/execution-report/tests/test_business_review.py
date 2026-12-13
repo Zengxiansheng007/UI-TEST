@@ -282,3 +282,25 @@ def test_disagreement_cannot_be_discarded_by_a_second_round_agree(tmp_path, stat
                 engine.complete_business_review(delivery, out, second, reviewer="test")
             second[peer][0]["difference"] = "agree"
             assert not (out / "business.json").exists()
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_blind_interactive_facts_preserve_nested_technical_evidence_only(tmp_path, stage):
+    event = dict(visible=True, text="短暂提示", change="added", at_ms=9, channel=0, node=4, status="failed")
+    frame = dict(events=[event, dict(event, text="hidden", visible=False)], channels=[dict(kind="error")])
+    traffic = [dict(index=1, method="POST", http_status=202, accepted=True, status="passed", raw="excluded")]
+    engine, delivery = publish(tmp_path, stage, interface_result=None,
+                               write_result=dict(object_id="X", acceptance="accepted", sent="unknown", delivered="unknown"),
+                               write=dict(traffic=traffic, outcome="accepted", actual="prior opinion"),
+                               signals=dict(feedback=[frame], technical=dict(signals=[dict(channels=["pageerror"],
+                                            offsets_ms=[8], linked=False, status="failed")]),
+                                            late_responses=[dict(source_step_id="prior", request_index=1,
+                                                                 http_status=409, status="failed")]))
+    path = Path(engine.prepare_business_review(delivery, tmp_path / "blind")["blind"])
+    text = path.read_text("utf8")
+    fact, = json.loads(text)["steps"]
+    assert fact["visible_feedback"] == [dict(text="短暂提示", change="added", at_ms=9, node=4, kind="error", frame_index=0)]
+    assert fact["response"]["events"] == [dict(index=1, method="POST", http_status=202, accepted=True)]
+    assert fact["late_responses"] == [dict(source_step_id="prior", request_index=1, http_status=409)]
+    assert fact["technical_signals"] == [dict(channels=["pageerror"], offsets_ms=[8])]
+    assert all(s not in text for s in ('"status"', "prior opinion", "passed", "failed", "hidden", "excluded", "outcome"))

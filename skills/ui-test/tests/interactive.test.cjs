@@ -121,3 +121,80 @@ test('an unproved operation cannot advance on a refresh, HTTP 2xx or an ambiguou
   assert.equal(settleWrite([{...row,http_status:500}],checks,proof),'unknown');
   assert.equal(settleWrite([row],checks,{...proof,outcome:'rejected'}),'rejected');
 });
+
+test('mixed messages cannot assert a failure, even under a strict no-error requirement',()=>{
+  const channels=[{kind:'modal'},{kind:'message'},{kind:'error'}];
+  const events=['错误操作确认？','未发现错误','信息','（受控内容）'].map((text,i)=>({
+    node:i+1,channel:[0,1,1,2][i],visible:true,text,change:'added',at_ms:20+i}));
+  const view={channels,events,actions:[{at_ms:10}]};
+  const found=feedbackFindings(view,true,2);
+  assert.deepEqual(found.map(f=>[f.frame_index,f.event_index,f.status]),
+    [[2,1,'pending'],[2,2,'pending'],[2,3,'failed']]);
+});
+
+test('a verified transition survives only unrelated display differences',()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const checks=[{id:'approved',passed:true},{id:'subtitle',passed:false}];
+  const proof={outcome:'accepted',actual:'Approved'};
+  const rows=[{transport:'finished',http_status:200,accepted:true}];
+  assert.equal(settleWrite(rows,checks,{...proof,transition:'approved'}),'accepted');
+  assert.equal(settleWrite(rows,checks,proof,{required_for_next:['approved']}),'accepted');
+  assert.equal(settleWrite(rows,checks,proof,{required_for_next:['subtitle']}),'unknown');
+  assert.equal(settleWrite(rows,checks,{...proof,transition:'subtitle'}),'unknown');
+  assert.equal(settleWrite(rows,checks,proof),'unknown');
+  assert.equal(settleWrite([],checks,proof,{required_for_next:['approved']}),'unknown');
+});
+
+test('the negative branch needs a proven refusal and no prohibited effect',()=>{
+  const {expectedRejection}=require('../scripts/interactive.cjs');
+  const step={expected_rejection:{rejected:'reason',unchanged:'untouched'}};
+  const write={outcome:'rejected',traffic:[{transport:'finished',http_status:409,accepted:false}]};
+  const reads=['reason','untouched'].map(id=>({id,phase:'after',passed:true}));
+  assert.equal(expectedRejection(step,reads,write),true);
+  assert.equal(expectedRejection({},reads,write),false);
+  assert.equal(expectedRejection(step,reads.slice(0,1),write),false);
+  assert.equal(expectedRejection(step,reads,{...write,traffic:[{...write.traffic[0],accepted:true}]}),false);
+  assert.equal(expectedRejection(step,reads,{...write,outcome:'unknown'}),false);
+});
+
+test('one passive session keeps prior responses out of the next request set and guards dispatch',async()=>{
+  for (const status of [202,409]) {
+    const page=new EventEmitter(),frame={page:()=>page};
+    const traffic=observeTraffic(page,()=> 'approval');
+    const req={frame:()=>frame,method:()=> 'POST',postData:()=>null,url:()=>''};
+    traffic.open('approve');
+    traffic.start('approval');
+    page.emit('request',req);
+    const sealed=traffic.end();
+    assert.equal(sealed[0].transport,'pending');
+    if (status===202) traffic.open('read');
+    assert.equal(traffic.safe(),false);
+    page.emit('response',{request:()=>req,status:()=>status,json:async()=>({accepted:status===202})});
+    page.emit('requestfinished',req);
+    if (status===409) traffic.open('read');
+    await traffic.flush();
+    assert.equal(traffic.safe(),status===202);
+    const [late]=traffic.late();
+    assert.equal(late.source_step_id,'approve');
+    assert.equal(late.request_index,1);
+    assert.equal(late.http_status,status);
+    assert.equal(late.accepted,status===202);
+    assert.equal(typeof late.response_at,'string');
+    assert.equal(sealed[0].http_status,null);
+    assert.deepEqual(traffic.end(),[]);
+    traffic.stop();
+    assert.equal(page.listenerCount('response'),0);
+  }
+});
+
+test('a contradictory natural response received during capture prevents continuation',()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const checks=[{id:'verified',passed:true}];
+  const proof={outcome:'accepted',actual:'Record read',transition:'verified'};
+  const started={transport:'pending',http_status:null};
+  assert.equal(settleWrite([started],checks,proof),'accepted');
+  assert.equal(settleWrite([started],checks,{...proof,transition:null}),'unknown');
+  const response={transport:'finished',http_status:200,accepted:true};
+  assert.equal(settleWrite([response],checks,{...proof,outcome:'rejected'}),'unknown');
+  assert.equal(settleWrite([{...response,accepted:false}],checks,proof),'unknown');
+});

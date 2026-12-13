@@ -51,17 +51,23 @@ def verify_capture(image, owner, output):
     return image.get("path")
 
 
+def projection_matches(batch, output):
+    """No marker, an unreadable marker and an incorrect digest all withhold trust."""
+    names = {"midscene": ".midscene-projection.sha256", "explore-chrome": ".chrome-projection.sha256"}
+    stamp = output / names[batch["stage"]]
+    try:
+        return (not stamp.is_symlink() and stamp.is_file()
+                and stamp.read_bytes() == hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest().encode())
+    except OSError:
+        return False
+
+
 def verified_coverage(batch, output):
     """Downgrade unverified imported projections for both exploration methods."""
     if batch["stage"] not in ("explore-chrome", "midscene"):
         return batch
-    stamp = output / (".midscene-projection.sha256" if batch["stage"] == "midscene" else ".chrome-projection.sha256")
-    try:
-        digest = hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest()
-        if not stamp.is_symlink() and stamp.read_bytes() == digest.encode():
-            return batch
-    except OSError:
-        pass
+    if projection_matches(batch, output):
+        return batch
     cases = []
     changed = False
     for case in batch["cases"]:

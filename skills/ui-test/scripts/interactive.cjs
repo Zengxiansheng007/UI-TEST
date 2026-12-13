@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const {join,resolve,relative,isAbsolute,sep}=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const {isDeepStrictEqual:equal}=require('node:util');
-const {beginWindow}=require('./interactive_monitor.cjs');
+const {beginWindow,observeTraffic}=require('./interactive_monitor.cjs');
 
 const now=()=>new Date().toISOString();
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -97,18 +97,38 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const approved=read(plan);
   requireFact(fileHash(plan)===files[exp.steps] && files[exp.steps]===h.plan_sha256 &&
     approved.executor===exp.executor && approved.run_id===run_id,'PLAN');
+  for (const item of approved.cases) {
+    requireFact(text(h.scope.case_version) && item.case_version===h.scope.case_version,'IDENTITY');
+    for (const step of item.steps) {
+      for (const ids of [step.checks,...(step.actions.some(a=>a.write)?[step.before_checks]:[])])
+        requireFact(Array.isArray(ids) && ids.length && ids.every(text) && new Set(ids).size===ids.length,'CHECK_SCOPE');
+    }
+  }
   return approved;
 }
 
 // A technical response alone does not establish the business effect. Absence of
 // traffic can only be overcome by an approved, independently re-read transition.
-function settleWrite(requests,checks,proof) {
+function settleWrite(requests,checks,proof,step={}) {
   if (!text(proof?.actual) || !checks.length || requests.length>1) return 'unknown';
-  if (proof.outcome==='rejected') return 'rejected';
-  if (proof.outcome!=='accepted' || checks.some(c=>!c.passed)) return 'unknown';
+  if (proof.outcome==='rejected') return requests[0]?.accepted===true?'unknown':'rejected';
+  const proves=id=>checks.some(c=>c.id===id && c.passed);
+  const decisive=proof.transition?[proof.transition]:step.required_for_next;
+  if (proof.outcome!=='accepted' || (decisive?.length?!decisive.every(proves):checks.some(c=>!c.passed)))
+    return 'unknown';
   const [row]=requests;
-  if (!row) return text(proof.transition) && checks.some(c=>c.id===proof.transition && c.passed)?'accepted':'unknown';
+  if (!row || row.transport==='pending' && row.http_status===null)
+    return text(proof.transition)?'accepted':'unknown';
   return row.accepted!==false && row.transport==='finished' && row.http_status>=200 && row.http_status<300?'accepted':'unknown';
+}
+
+function expectedRejection(step,checks,write) {
+  const spec=step.expected_rejection;
+  if (!spec || write?.outcome!=='rejected') return false;
+  const [row]=write.traffic;
+  return write.traffic.length<=1 && (!row || row.transport==='finished' && row.accepted!==true &&
+    row.http_status>=200 && row.http_status<500) && [spec.rejected,spec.unchanged].every(id=>
+    checks.some(c=>c.phase==='after' && c.id===id && c.passed));
 }
 
 async function pageBinding(page,pageId) {
@@ -172,14 +192,24 @@ async function runInteractive(host) {
     return actors.get(entry);
   }
 
-  for (const [index,key] of plan.order.entries()) {
+  const session=observeTraffic(page,host.matchTraffic);
+  try {
+    for (const [index,key] of plan.order.entries()) {
+      await runStep(index,key);
+      if (stop) break;
+    }
+  } finally {
+    session.stop();
+    for (const actor of actors.values()) await actor.close();
+  }
+  async function runStep(index,key) {
     const owner=plan.cases.find(c=>c.steps.some(s=>s.step_id===key));
     const {case_id,branch_id,attempt_ref}=owner;
     const step=owner.steps.find(s=>s.step_id===key);
     const ids={stage,run_id,case_id,branch_id,attempt_ref,step_id:key};
     const row={...ids,plan_sha256,request_sha256,sequence:index+1,started_at:now(),binding,
       actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
-    const window=await beginWindow(h,page,binding,step,host);
+    const window=await beginWindow(h,page,binding,step,host,session);
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
     let active=null,claimed=null,armed=false,ended=false;
@@ -192,7 +222,7 @@ async function runInteractive(host) {
       const items=await host.read(key,phase);
       const results=await readChecks(page,items,phase);
       const expected=phase==='after'?step.checks:step.before_checks;
-      requireFact(!expected || equal(results.map(c=>c.id),expected),'CHECK_SCOPE');
+      requireFact(equal(results.map(c=>c.id),expected),'CHECK_SCOPE');
       await validate();
       return results;
     }
@@ -225,12 +255,15 @@ async function runInteractive(host) {
       await guard(action);
       if (!chrome && !step.credential_entry && !action.focused) requireFact(++modelCalls<=h.scope.model_calls,'MODEL_BUDGET');
       if (action.write) {
+        await session.flush();
+        requireFact(session.safe(),'LATE_RESPONSE');
         claimWrite(h,action,row.object_ref);
         claimed=action;
         window.traffic.start(action.write);
       }
       await window.mark(action.kind);
       requireFact(!ended,'STOPPED');
+      requireFact(session.safe(),'LATE_RESPONSE');
       armed=true;
       // A dialog or page loss during the tool call must never appear as a proven non-dispatch.
       row.actions.at(-1).disposition='unknown';
@@ -299,10 +332,13 @@ async function runInteractive(host) {
         if (claimed) {
           await window.traffic.flush();
           const traffic=window.traffic.writes(claimed.write);
-          const proof=await host.writeProof(claimed.write,structuredClone(observations),traffic);
-          const outcome=settleWrite(traffic,observations,proof);
+          const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic));
+          requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
+          const outcome=settleWrite(traffic,observations,proof,step);
           result(outcome,proof?.actual||'缺少写入结果的独立证明',proof?.transition);
-          requireFact(outcome==='accepted',outcome==='rejected'?'WRITE_REJECTED':'WRITE_UNKNOWN');
+          if (outcome==='accepted') requireFact(!step.expected_rejection,'UNEXPECTED_WRITE');
+          else requireFact(expectedRejection(step,observations,row.write),
+            outcome==='rejected'?'WRITE_REJECTED':'WRITE_UNKNOWN');
         }
         const point=observations.some(c=>!c.passed)?'failure':
           claimed?'final':step.actions.length?'ordinary':'query';
@@ -322,26 +358,38 @@ async function runInteractive(host) {
         await picture(row.write?.outcome==='unknown'?'unknown':'blocked',row.actual_result+' · '+stop).catch(()=>{});
     }
     ended=true;
-    Object.assign(row,await window.finish(!!stop));
+    const refusal=traffic=>expectedRejection(step,row.checks,row.write && {...row.write,traffic})?
+      {action:row.write.action_id,check:row.checks.find(c=>c.phase==='after' && c.id===step.expected_rejection.rejected)}:null;
+    Object.assign(row,await window.finish(!!stop,refusal));
+    if (row.signals.late_responses.some(session.blocks) && !stop)
+      stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
     if (row.write) {
       row.write.traffic=row.signals.traffic.filter(r=>r.write===row.write.id);
       if (row.write.traffic.length>1) {
         row.write.outcome='unknown';
         stop=row.stop='E_INTERACTIVE_EXTRA_WRITE_REQUEST';
       }
-      finishWrite(h,claimed,row.object_ref,row.write.outcome);
+      // A response can arrive while the final full-page evidence is being reviewed.
+      const after=row.checks.filter(c=>c.phase==='after');
+      const write=row.write;
+      if (['accepted','rejected'].includes(write.outcome) &&
+          settleWrite(write.traffic,after,write,step)!==write.outcome) {
+        write.outcome='unknown';
+        stop=row.stop='E_INTERACTIVE_WRITE_UNKNOWN';
+      } else if (write.outcome==='rejected' && !expectedRejection(step,after,write) && !stop) {
+        stop=row.stop='E_INTERACTIVE_WRITE_REJECTED';
+      }
+      finishWrite(h,claimed,row.object_ref,write.outcome);
     }
     row.ended_at=now();
     const file='interactive-'+number(index+1)+'.json';
     emit(join(output,file),row);
     records.push({file,sha256:fileHash(join(output,file))});
     await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelCalls}));
-    if (stop) break;
   }
-  for (const actor of actors.values()) await actor.close();
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
   emit(join(output,'interactive-end.json'),end);
   return end;
 }
 
-module.exports={readChecks,claimWrite,finishWrite,reservation,settleWrite,runInteractive};
+module.exports={readChecks,claimWrite,finishWrite,reservation,settleWrite,expectedRejection,runInteractive};

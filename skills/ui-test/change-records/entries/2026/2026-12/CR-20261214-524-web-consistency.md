@@ -24,6 +24,7 @@
 | File | Section | Change Summary |
 |---|---|---|
 | references/interactive-exploration.md、references/selected-workflow.md、scripts/interactive.cjs、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_flow.py、scripts/ui_test_core/interactive_projection.py、scripts/ui_test_core/interactive_publish.py、scripts/ui_test_core/workflow.py、tests/interactive.test.cjs、tests/test_interactive.py、tests/test_interactive_publish.py | T24 | 按原步骤管理两条路线的多次交互、独立回读与关联返回 |
+| scripts/interactive.cjs、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_flow.py、scripts/ui_test_core/interactive_projection.py、scripts/ui_test_core/interactive_publish.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive.py、tests/test_interactive_publish.py | #117 集成复审 | 绑定授权版本和回读清单，按帧复核提示，分开核验业务效果、显示断言和迟到响应。 |
 
 ## Decision And Alternatives
 
@@ -32,6 +33,8 @@
 ## Detailed Change
 
 所选工作流原样绑定项目、执行方、用例、期望及调用顺序。每个业务写入先核对当前对象和授权，再独占领取。两条路线保留各自实际动作、同页独立观察、整页核图和原始凭据引用。核验回执后交回同一登记与报告入口。
+
+集成复审基线 `588d83bd001a899cd2cd7b090fe58796ce15356b`。绑定授权版本和回读清单，按帧复核提示，分开核验业务效果、显示断言和迟到响应。
 
 ## Impact Analysis
 
@@ -43,6 +46,7 @@
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | 本地主入口 35 项、交付 46 项、节点 6 项、旧流程兼容和两例五步本地浏览器联调。见 T23 和 T24 分票验收。 |
 | 结构与记录 | validate_create_skill.py skills/ui-test --require-change-records | 见分票验收 | T24 结构验证日志 |
+| 集成复审 | test_interactive.py、test_interactive_publish.py、interactive.test.cjs | 隔离样本 | 见本地 #117 集成复审 588d83bd 实施日志，真实操作及独立复判另验。 |
 
 ## Safety And Privacy
 

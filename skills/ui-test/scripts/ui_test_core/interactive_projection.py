@@ -174,12 +174,86 @@ def checks(row, step):
     require(after or row["stop"], "CHECK_MISSING")
     require(before or not row["write"] or row["write"]["outcome"] == "not-dispatched", "PRECONDITION")
     for name, ids in (("checks", after), ("before_checks", before)):
-        if name in step and (ids or not row["stop"]):
-            require(ids == step[name], "CHECK_ORDER")
+        if name == "checks" or any(a.get("write") for a in step["actions"]):
+            require(step.get(name), "CHECK_SCOPE")
+        if ids or name in step and not row["stop"]:
+            require(ids == step.get(name), "CHECK_ORDER")
     if not row["stop"]:
         require(all(any(c["phase"] == "after" and c["id"] == key and c["passed"]
                         for c in row["checks"]) for key in step.get("required_for_next", [])), "DEPENDENCY")
     return failed, "；".join(actual)
+
+
+def rejection_check(row, step):
+    spec, write = step.get("expected_rejection"), row.get("write")
+    if not spec or not write or write["outcome"] != "rejected":
+        return None
+    checks = {c["id"]: c for c in row["checks"] if c["phase"] == "after" and c["passed"]}
+    traffic = write["traffic"]
+    if (not set(spec.values()) <= checks.keys() or len(traffic) > 1 or
+            any(t["transport"] != "finished" or t.get("accepted") is True
+                or not 200 <= (t["http_status"] or 0) < 500 for t in traffic)):
+        return None
+    return checks[spec["rejected"]]
+
+
+def verify_feedback(row, required, refusal):
+    """Reconcile each finding with the original event without reading redacted copy."""
+    expected = []
+    for frame_index, view in enumerate(row["signals"]["feedback"]):
+        actions = view.get("actions") or []
+        first = actions[0]["at_ms"] if actions else None
+        for event_index, event in enumerate(view["events"]):
+            channel = event["channel"]
+            require(type(channel) is int and 0 <= channel < len(view["channels"])
+                    and type(event["visible"]) is bool, "FEEDBACK")
+            rule = view["channels"][channel]
+            kind = rule["kind"]
+            require(kind in {"modal", "toast", "notification", "message", "error"}
+                    and rule["severity"] == ("error" if kind == "error" else "unknown"), "FEEDBACK")
+            if not event["visible"] or kind == "modal" or first is not None and event["at_ms"] < first:
+                continue
+            matched = (refusal and event.get("source") == row["write"]["action_id"]
+                       and refusal["kind"] == "text" and not refusal["private"]
+                       and event["text"] not in ("", "（受控内容）") and event["text"] == refusal["actual"])
+            status = "note" if matched else "failed" if kind == "error" and required else "pending"
+            expected.append([frame_index, event_index, status])
+    actual = [[f.get("frame_index"), f.get("event_index"), f["status"]]
+              for f in row["findings"] if f["source"] == "网页提示"]
+    native = [f["status"] for f in row["findings"] if f["source"] == "原生弹框"]
+    require(same(expected, actual) and native == (["failed" if required else "pending"]
+            if row["signals"].get("native") else []), "FEEDBACK")
+
+
+def late_responses(row, state):
+    pending = state.setdefault("pending_traffic", {})
+    signals = row["signals"]
+    late = signals.get("late_responses", [])
+    expected = []
+    for item in late:
+        ref = item["source_step_id"], item["request_index"]
+        require(type(ref[1]) is int and ref in pending, "LATE_RESPONSE")
+        source, end = pending.pop(ref)
+        at = within(end, item["response_at"], signals["ended_at"])
+        require(item["transport"] in ("finished", "pending", "failed", "cancelled")
+                and (item["http_status"] is None or type(item["http_status"]) is int)
+                and ("accepted" not in item or type(item["accepted"]) is bool), "LATE_RESPONSE")
+        confirmed = True
+        if source.get("write"):
+            confirmed = (item.get("accepted") is True and item["transport"] == "finished"
+                         and 200 <= (item["http_status"] or 0) < 300)
+            require(confirmed or row["stop"], "LATE_RESPONSE")
+            require(all(not a["dispatched"] or confirmed and a["evidence"]["started_at"] >= at
+                        for a in row["actions"]), "LATE_RESPONSE")
+        expected.append([*ref, "note" if confirmed else "pending"])
+    actual = [[f.get("source_step_id"), f.get("request_index"), f["status"]]
+              for f in row["findings"] if f["source"] == "迟到响应"]
+    require(same(expected, actual), "LATE_RESPONSE")
+    if any(source.get("write") for source, _ in pending.values()):
+        require(not any(a["dispatched"] for a in row["actions"]), "LATE_RESPONSE")
+    for event in signals["traffic"]:
+        if event["transport"] == "pending":
+            pending[row["step_id"], event["index"]] = (event, signals["ended_at"])
 
 
 def monitor(row, basis, step):
@@ -194,11 +268,18 @@ def monitor(row, basis, step):
     for frame in frames:
         require(same(frame["binding"], row["binding"]) and frame["step_id"] == row["step_id"]
                 and isinstance(frame["events"], list), "FEEDBACK")
+    refusal = rejection_check(row, step)
+    verify_feedback(row, bool(basis), refusal)
     active = any(f["coverage"]["started_ms"] is not None for f in frames)
     count = sum(len(f["events"]) for f in frames) if active else None
     technical = tech["signals"]
     failures = [t for t in signals["traffic"] if t["transport"] == "failed" or (t["http_status"] or 0) >= 400]
-    trouble = any(set(s["channels"]) & {"error", "pageerror"} for s in technical)
+    expected_failures = [[t["index"], "pending" if t["write"] and not refusal else "note"] for t in failures]
+    actual_failures = [[f.get("request_index"), f["status"]] for f in row["findings"] if f["source"] == "自然流量"]
+    require(same(expected_failures, actual_failures), "FINDING")
+    trouble = [s for s in technical if set(s["channels"]) & {"error", "pageerror"}]
+    require([f["status"] for f in row["findings"] if f["source"] == "技术异常"]
+            == ["pending"] * len(trouble), "FINDING")
     notices = set()
     for finding in row["findings"]:
         require(finding["status"] in {"failed", "pending", "note", "insufficient"}
@@ -216,9 +297,10 @@ def monitor(row, basis, step):
            & set(f["coverage"].get("limits", [])) for f in frames):
         require(data["feedback"]["status"] in ("partial", "missing"), "COVERAGE")
     detected = bool(notices & {"网页提示", "原生弹框"})
+    late = signals.get("late_responses", [])
     partial = False
     for channel, events, seen in ((data["feedback"], count, detected),
-                                   (data["technical"], len(technical) + len(failures), trouble or failures)):
+                                   (data["technical"], len(technical) + len(failures) + len(late), trouble or failures or late)):
         status = channel["status"]
         require(same(channel["events"], events) and isinstance(channel["reason"], str)
                 and (status in ("missing", "partial") or status == ("detected" if seen else "clear")), "COVERAGE")
@@ -238,7 +320,7 @@ def monitor(row, basis, step):
             within(at, event["ended_at"], signals["ended_at"])
 
 
-def verify_write(row, state, scope, read):
+def verify_write(row, step, state, scope, read):
     entry = next((a for a in row["actions"] if a.get("write")), None)
     write = row["write"]
     traffic = [t for t in row["signals"]["traffic"] if t.get("write")]
@@ -253,7 +335,8 @@ def verify_write(row, state, scope, read):
             and number <= len(scope["writes"]) and scope["writes"][number-1] == entry["write"] == write["id"]
             and write["action_id"] == entry["id"] and text(write["actual"])
             and outcome in ("accepted", "rejected", "not-dispatched", "unknown")
-            and (outcome == "accepted" or row["stop"]), "WRITE")
+            and (outcome == "accepted" and not step.get("expected_rejection")
+                 or rejection_check(row, step) or row["stop"]), "WRITE")
     require((outcome == "not-dispatched") == (entry["disposition"] == "not-dispatched")
             and (entry["disposition"] == "dispatched" or outcome in ("not-dispatched", "unknown")), "OUTCOME")
     claim = read(f"interactive-write-{number:02}.json")
@@ -266,10 +349,21 @@ def verify_write(row, state, scope, read):
         require(at <= entry["evidence"]["started_at"] <= entry["evidence"]["ended_at"] <= final["at"], "WRITE_TIME")
     require(all(c["at"] <= at for c in row["checks"] if c["phase"] == "before"), "PRECONDITION")
     require(same(write["traffic"], traffic) and all(t["write"] == write["id"] for t in traffic), "TRAFFIC")
+    if outcome == "rejected":
+        require(len(traffic) <= 1 and all(t.get("accepted") is not True for t in traffic), "REJECTION")
+    if rejection_check(row, step):
+        require(all(c["at"] >= entry["evidence"]["ended_at"] for c in row["checks"] if c["phase"] == "after")
+                and all(at <= t["started_at"] <= t["ended_at"] <= final["at"] for t in traffic), "REJECTION")
     if outcome == "accepted":
         after = [c for c in row["checks"] if c["phase"] == "after"]
-        require(after and all(c["passed"] and c["at"] >= entry["evidence"]["ended_at"] for c in after), "RESULT")
-        if traffic:
+        decisive = [write["transition"]] if write.get("transition") else step.get("required_for_next")
+        require(after and all(c["at"] >= entry["evidence"]["ended_at"] for c in after)
+                and (set(decisive) <= {c["id"] for c in after if c["passed"]}
+                     if decisive else all(c["passed"] for c in after)), "RESULT")
+        if len(traffic) == 1 and traffic[0]["transport"] == "pending":
+            require(write.get("transition") and traffic[0]["http_status"] is None
+                    and at <= traffic[0]["started_at"] <= final["at"], "TRANSITION")
+        elif traffic:
             require(len(traffic) == 1 and traffic[0]["transport"] == "finished"
                     and traffic[0].get("accepted") is not False
                     and type(traffic[0]["http_status"]) is int and 200 <= traffic[0]["http_status"] < 300
@@ -312,27 +406,37 @@ def pages(folder, row, state):
         require(before and before["object_ref"] == row["write"]["subject"], "BEFORE_IMAGE")
         if action["evidence"]:
             require(before["completed_at"] <= action["evidence"]["started_at"], "BEFORE_IMAGE")
-        if row["write"]["outcome"] == "accepted":
+        if row["write"]["outcome"] == "accepted" or not row["stop"]:
             require("receipt" in points and points["receipt"]["object_ref"] == row["write"]["subject"]
                     and points["receipt"]["captured_at"] >= action["evidence"]["ended_at"], "RECEIPT_IMAGE")
             if not row["stop"]:
-                require("final" in points and points["final"]["captured_at"] >= points["receipt"]["completed_at"],
+                final = points.get("final") or points.get("failure")
+                require(final and final["captured_at"] >= points["receipt"]["completed_at"],
                         "FINAL_IMAGE")
 
 
 def project(folder, row, spec, step, scope, basis, state, read):
     monitor(row, basis, step)
     children = actions(row, step, state, read)
+    late_responses(row, state)
     failed, values = checks(row, step)
-    verify_write(row, state, scope, read)
+    verify_write(row, step, state, scope, read)
     pages(folder, row, state)
     write = row["write"]
     unknown = any(a["disposition"] == "unknown" for a in row["actions"]) or write and write["outcome"] == "unknown"
     page_failed = failed
-    failed |= any(f["status"] == "failed" for f in row["findings"]) or bool(write and write["outcome"] == "rejected")
+    failed |= any(f["status"] == "failed" for f in row["findings"])
+    if write and write["outcome"] in ("accepted", "rejected"):
+        failed |= not bool(rejection_check(row, step)) if write["outcome"] == "rejected" else bool(step.get("expected_rejection"))
     status = "unknown" if unknown else "failed" if failed else "blocked" if row["stop"] else "passed"
     result = {key: row[key] for key in ("step_id", "sequence", "started_at", "ended_at", "actual_result",
                                          "object_ref", "stop", "checks", "images", "monitoring", "signals", "findings", "write")}
+    # event_index in the shared review contract refers to one top-level frame.
+    # Our original event arrays are per frame and cannot use that address.
+    result["findings"] = [dict(item) for item in row["findings"]]
+    for item in result["findings"]:
+        if item["source"] == "网页提示":
+            item["frame_event_index"] = item.pop("event_index")
     actors = [a for a in children if a["actor"] != "none"]
     last = actors[-1] if actors else {}
     reasons = ["用例版本 " + spec["case_version"], "本步对象 " + row["object_ref"]]
@@ -368,11 +472,41 @@ def project(folder, row, spec, step, scope, basis, state, read):
     return result
 
 
+def attribute_late(indexed, steps, run_id):
+    """Keep arrival evidence on the observer. Attribute a bound finding to the original action."""
+    for key, observed in indexed.items():
+        signals = observed["signals"]
+        events = signals.get("late_responses", [])
+        if not events:
+            continue
+        target = steps[key][0]
+        observed["technical"] = dict(signals["technical"], late_responses=[])
+        findings = [f for f in observed["findings"] if f["source"] == "迟到响应"]
+        for event, finding in zip(events, findings, strict=True):
+            source_id = event["source_step_id"]
+            original = indexed[source_id]
+            spec = steps[source_id][0]
+            offset = (datetime.fromisoformat(event["response_at"]) -
+                      datetime.fromisoformat(signals["started_at"])).total_seconds() * 1000
+            ref = dict(owner(spec), packet_id=spec["packet_id"], run_id=run_id,
+                       action_receipt_ref=original.get("action_receipt_ref"))
+            observed["technical"]["late_responses"].append(dict(event, source_ref=ref, offset_ms=offset))
+            observed["findings"].remove(finding)
+            finding.update(source="迟到自然响应", observed_step_id=key, offset_ms=offset)
+            if spec is not target and original.get("action_receipt_ref"):
+                finding.update(source_packet_id=spec["packet_id"], observed_packet_id=target["packet_id"])
+            original["findings"].append(finding)
+            coverage = original["monitoring"]["technical"]
+            if coverage["status"] == "clear" and finding["status"] == "pending":
+                coverage["status"] = "detected"
+
+
 def link_cases(batch, plan, indexed):
     caller, child = batch["cases"]
     call = plan["linked_call"]
     source, resume = call["source_step"], call["resume_step"]
-    trace = dict(caller=owner(caller), callee=owner(child), source_step=source, resume_step=resume,
+    trace = dict(caller=dict(owner(caller), packet_id=plan["cases"][0]["packet_id"]),
+                 callee=dict(owner(child), packet_id=plan["cases"][1]["packet_id"]), source_step=source, resume_step=resume,
                  timeline=batch["timeline"])
     batch["linked_calls"] = [trace]
     caller["linked_call"] = dict(index=0, role="caller")

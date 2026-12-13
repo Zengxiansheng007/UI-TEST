@@ -1,13 +1,11 @@
 """Reconcile missing-file history against the sealed execution, never a note on a picture."""
 from collections import Counter
-from hashlib import sha256
 from pathlib import Path
 from struct import unpack
-import json
 
 from ui_test_core.strict_json import load_strict_json
 from .image_viewer import read_bitmap
-from .observations import verify_capture
+from .observations import projection_matches, verify_capture
 from .revisit_evidence import Revisit, project_revisits
 
 
@@ -81,9 +79,7 @@ def review_images(source, index):
     stage = batch.get("stage")
     if stage not in ("explore-chrome", "midscene") or (stage, batch["run_id"]) != (index["stage"], index["run_id"]):
         return images
-    stamp = source.parent / (".midscene-projection.sha256" if stage == "midscene" else ".chrome-projection.sha256")
-    if (not stamp.is_file() or stamp.is_symlink() or
-            stamp.read_bytes() != sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest().encode()):
+    if not projection_matches(batch, source.parent):
         return images
     for refs in bound_rows(source, batch, images):
         for proof, row in refs.values():

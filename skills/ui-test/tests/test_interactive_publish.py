@@ -40,9 +40,11 @@ def command(root):
     return json.loads(result.stdout)
 
 
-def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False):
+def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, write_plan=None):
     items = example(root, executor)
     plan = items[0]
+    if write_plan:
+        plan["cases"][1]["steps"][1].update(write_plan)
     if login:
         plan["cases"][0]["steps"][0].update(credential_entry=True, actions=[
             dict(id="one", intent="First approved field", kind="fill", secret=True, value_ref="credential:first"),
@@ -106,9 +108,9 @@ def synthetic_png():
     return subprocess.check_output(["node", "-e", "process.stdout.write(require(process.argv[1]).png)", str(picture)])
 
 
-def complete(root, executor, *, unknown=False, login=False, mandatory=False):
+def complete(root, executor, *, unknown=False, login=False, mandatory=False, write_plan=None):
     import uuid
-    items, folder = sample(root, executor, stop=2 if unknown else None, login=login, mandatory=mandatory)
+    items, folder = sample(root, executor, stop=2 if unknown else None, login=login, mandatory=mandatory, write_plan=write_plan)
     end = load(folder / "interactive-end.json")
     number = 0
     writes = sdk = 0
@@ -461,3 +463,127 @@ def test_focused_return_needs_the_preceding_input_in_this_same_step(changed):
             enter()
     else:
         enter()
+
+
+def flash(row, kind="error", status="pending"):
+    view = row["signals"]["feedback"][0]
+    view.update(channels=[dict(kind=kind, severity="error" if kind == "error" else "unknown")],
+                actions=[dict(tool="observe", at_ms=2)],
+                events=[dict(channel=0, visible=True, text="（受控内容）", node=2, at_ms=20, change="added"),
+                        dict(channel=0, visible=False, text="", node=2, at_ms=22, change="removed")])
+    row["monitoring"]["feedback"].update(events=2, status="detected")
+    row["findings"].append(dict(source="网页提示", frame_index=0, event_index=0, status=status,
+                                occurrence_id="flash", recommendation="Check", impact="Transient feedback",
+                                observed_step_id=row["step_id"]))
+
+
+@pytest.mark.parametrize("fault", ["hidden", "downgraded", "wrong-event", "unfounded", None])
+def test_seal_reconciles_redacted_flash_by_origin_and_severity(tmp_path, fault):
+    items, folder = complete(tmp_path, "chrome", mandatory=True)
+    row = load(folder / "interactive-01.json")
+    row["monitoring"].update(required=True, basis="feedback.expectation = no-error")
+    flash(row, status="failed")
+    if fault == "hidden":
+        row["findings"].clear()
+        row["monitoring"]["feedback"]["status"] = "clear"
+    elif fault == "downgraded":
+        row["findings"][0]["status"] = "note"
+    elif fault == "wrong-event":
+        row["findings"][0]["event_index"] = 1
+    elif fault == "unfounded":
+        row["signals"]["feedback"][0]["events"].clear()
+        row["monitoring"]["feedback"]["events"] = 0
+    replace_row(folder, 1, row)
+    result = execute(tmp_path, items)
+    if fault:
+        assert not (folder / "stage.json").exists(), result
+    else:
+        assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", result
+        assert load(folder / "observations.json")["cases"][0]["steps"][0]["status"] == "failed"
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+def test_display_difference_preserves_verified_write_and_linked_return(tmp_path, executor):
+    items, folder = complete(tmp_path, executor, write_plan=dict(checks=["seen", "subtitle"], required_for_next=["seen"]))
+    row = load(folder / "interactive-04.json")
+    row["checks"].append(dict(row["checks"][-1], id="subtitle", label="Caption", expected="Text", passed=False))
+    replace_row(folder, 4, row)
+    result = execute(tmp_path, items)
+    assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    batch = load(folder / "observations.json")
+    step = batch["cases"][1]["steps"][-1]
+    assert step["write_state"] == "accepted" and step["status"] == "failed"
+    assert batch["timeline"][-1]["step_id"] == "resume"
+    assert batch["summary"]["completed"] == 2 and batch["summary"]["passed"] == 1
+
+
+@pytest.mark.parametrize("fault", ["missing", "conflict", "unrelated", None])
+def test_negative_branch_needs_both_checks_and_no_conflict(tmp_path, fault):
+    spec = dict(checks=["seen", "unchanged"], expected_rejection=dict(rejected="seen", unchanged="unchanged"))
+    items, folder = complete(tmp_path, "chrome", write_plan=spec)
+    row = load(folder / "interactive-04.json")
+    row["checks"].append(dict(row["checks"][-1], id="unchanged", label="Record",
+                              expected="Ready" if fault != "missing" else "Other", passed=fault != "missing"))
+    row["write"].update(outcome="rejected", actual="Refused")
+    final = load(folder / "interactive-result-02.json")
+    emit(folder, "interactive-result-02.json", dict(final, outcome="rejected"))
+    for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
+        traffic[0].update(http_status=409, accepted=fault == "conflict")
+    flash(row, status="note")
+    event = row["signals"]["feedback"][0]["events"][0]
+    event.update(text="Ready", source="other" if fault == "unrelated" else row["write"]["action_id"])
+    row["monitoring"]["technical"].update(status="detected", events=1)
+    row["findings"].append(dict(source="自然流量", status="note", occurrence_id="denied",
+                                impact="409", recommendation="Check", request_index=1))
+    replace_row(folder, 4, row)
+    result = execute(tmp_path, items)
+    if fault:
+        assert not (folder / "stage.json").exists()
+    else:
+        assert result["status"] == "completed", result
+        step = load(folder / "observations.json")["cases"][1]["steps"][-1]
+        assert step["status"] == "passed" and step["write_state"] == "rejected"
+
+
+@pytest.mark.parametrize("fault", ["wrong-step", "wrong-time", "continued", "missing", None])
+def test_late_denial_cannot_be_lost_or_allow_a_dependent_write(tmp_path, fault):
+    items, folder = complete(tmp_path, "chrome")
+    source = load(folder / "interactive-04.json")
+    source["write"]["transition"] = "seen"
+    for request in (source["signals"]["traffic"][0], source["write"]["traffic"][0]):
+        request.update(http_status=None, transport="pending")
+        request.pop("ended_at")
+    replace_row(folder, 4, source)
+    row = load(folder / "interactive-05.json")
+    row["signals"]["late_responses"] = [dict(source_step_id="read" if fault == "wrong-step" else "confirm",
+                                             request_index=1, http_status=409, accepted=False, transport="finished",
+                                             response_at=stamp(4120 if fault == "wrong-time" else 5020))]
+    row["monitoring"]["technical"].update(events=1, status="detected")
+    if fault != "missing":
+        row["findings"].append(dict(source="迟到响应", source_step_id="confirm", request_index=1,
+                                    occurrence_id="late", status="pending", recommendation="Check", impact="409"))
+    if fault != "continued":
+        row["stop"] = "E_INTERACTIVE_LATE_RESPONSE"
+        end = load(folder / "interactive-end.json")
+        emit(folder, "interactive-end.json", dict(end, stop=row["stop"]))
+    replace_row(folder, 5, row)
+    result = execute(tmp_path, items)
+    if fault:
+        assert not (folder / "stage.json").exists()
+    else:
+        assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", result
+        batch = load(folder / "observations.json")
+        assert batch["cases"][1]["steps"][-1]["write"]["traffic"][0]["http_status"] is None
+        assert batch["cases"][0]["steps"][-1]["signals"]["late_responses"][0]["http_status"] == 409
+
+
+def test_pending_redacted_feedback_retains_its_real_frame_through_review(tmp_path):
+    items, folder = complete(tmp_path, "midscene")
+    row = load(folder / "interactive-02.json")
+    flash(row, kind="message")
+    replace_row(folder, 2, row)
+    result = execute(tmp_path, items)
+    assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    assert result["deliveries"]["explore"]["summary"]["pending_occurrences"] == 1
+    event = load(folder / "observations.json")["cases"][0]["steps"][1]["findings"][0]
+    assert event["frame_index"] == 0 and event["frame_event_index"] == 0
