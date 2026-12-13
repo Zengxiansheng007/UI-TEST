@@ -161,7 +161,7 @@ def complete(root, executor, *, unknown=False, login=False, mandatory=False, wri
                 outcome = "unknown" if unknown and writes == 1 else "accepted"
                 claim = dict(run_id=row["run_id"], subject=row["object_ref"], id=action["write"], action_id=action["id"])
                 emit(folder, f"interactive-write-{writes:02}.json", dict(claim, at=stamp(base+310)))
-                emit(folder, f"interactive-result-{writes:02}.json", dict(claim, at=stamp(base+810), outcome=outcome))
+                emit(folder, f"interactive-result-{writes:02}.json", dict(claim, at=row["signals"]["ended_at"], outcome=outcome))
                 row["checks"].insert(0, dict(row["checks"][0], id="verify", phase="before", at=stamp(base+200)))
                 requests = [dict(index=1, method="POST", transport="finished", http_status=200, write=action["write"],
                                  started_at=stamp(base+400), ended_at=stamp(base+500))]
@@ -223,12 +223,20 @@ def test_two_real_suite_deliveries_from_synthetic_observations(tmp_path, executo
     assert reread["deliveries"]["explore"]["observations_sha256"] == delivery["observations_sha256"]
 
 
-def test_unknown_write_protects_the_unstarted_review(tmp_path):
+@pytest.mark.parametrize("offset", [349, 400])
+def test_unknown_write_protects_the_unstarted_review(tmp_path, offset):
     items, folder = complete(tmp_path, "chrome", unknown=True)
+    row = load(folder / "interactive-02.json")
+    for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
+        traffic[0]["started_at"] = stamp(2000 + offset)
+    replace_row(folder, 2, row)
     result = execute(tmp_path, items)
     assert result["reason"] == "E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN", result
     assert result["deliveries"]["explore"]["summary"]["unknown_writes"] == 1
-    assert not load(folder / "observations.json")["cases"][1]["steps"]
+    cases = load(folder / "observations.json")["cases"]
+    assert not cases[1]["steps"]
+    assert cases[0]["steps"][-1]["write"]["traffic"][0]["started_at"] == stamp(2000 + offset)
+    assert not (folder / "interactive-write-02.json").exists()
 
 
 def replace_row(folder, n, row):
@@ -522,18 +530,44 @@ def test_display_difference_preserves_verified_write_and_linked_return(tmp_path,
     assert batch["summary"]["completed"] == 2 and batch["summary"]["passed"] == 1
 
 
-@pytest.mark.parametrize("fault", ["missing", "conflict", "unrelated", None])
-def test_negative_branch_needs_both_checks_and_no_conflict(tmp_path, fault):
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("claim_at,offset,error", [
+    (310, 349, "WRITE_TIME"), (350, 350, None), (351, 400, "WRITE_TIME"), (199, 400, "PRECONDITION"),
+])
+def test_write_request_cannot_predate_dispatch(tmp_path, executor, claim_at, offset, error):
+    items, folder = complete(tmp_path, executor)
+    claim = load(folder / "interactive-write-01.json")
+    emit(folder, "interactive-write-01.json", dict(claim, at=stamp(2000 + claim_at)))
+    row = load(folder / "interactive-02.json")
+    for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
+        traffic[0]["started_at"] = stamp(2000 + offset)
+    replace_row(folder, 2, row)
+    result = execute(tmp_path, items)
+    if error:
+        assert result.get("reason") == "E_INTERACTIVE_" + error, result
+        assert not (folder / "stage.json").exists()
+    else:
+        assert result["status"] == "completed", result
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("fault", ["missing", "conflict", "unrelated", "early-request", "late-check", None])
+def test_negative_branch_needs_both_checks_and_no_conflict(tmp_path, fault, executor):
     spec = dict(checks=["seen", "unchanged"], expected_rejection=dict(rejected="seen", unchanged="unchanged"))
-    items, folder = complete(tmp_path, "chrome", write_plan=spec)
+    items, folder = complete(tmp_path, executor, write_plan=spec)
     row = load(folder / "interactive-04.json")
     row["checks"].append(dict(row["checks"][-1], id="unchanged", label="Record",
                               expected="Ready" if fault != "missing" else "Other", passed=fault != "missing"))
     row["write"].update(outcome="rejected", actual="Refused")
     final = load(folder / "interactive-result-02.json")
+    if fault == "late-check":
+        final["at"] = stamp(4810)
+        row["checks"][-1]["at"] = stamp(4850)
     emit(folder, "interactive-result-02.json", dict(final, outcome="rejected"))
     for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
         traffic[0].update(http_status=409, accepted=fault == "conflict")
+        if fault == "early-request":
+            traffic[0]["started_at"] = stamp(4349)
     flash(row, status="note")
     event = row["signals"]["feedback"][0]["events"][0]
     event.update(text="Ready", source="other" if fault == "unrelated" else row["write"]["action_id"])
@@ -543,6 +577,9 @@ def test_negative_branch_needs_both_checks_and_no_conflict(tmp_path, fault):
     replace_row(folder, 4, row)
     result = execute(tmp_path, items)
     if fault:
+        if fault in ("early-request", "late-check"):
+            reason = "E_INTERACTIVE_WRITE_TIME" if fault == "early-request" else "E_INTERACTIVE_TIME"
+            assert result.get("reason") == reason, result
         assert not (folder / "stage.json").exists()
     else:
         assert result["status"] == "completed", result
@@ -821,8 +858,14 @@ def test_after_read_requires_finished_navigation(tmp_path, executor, offset, suc
 
 
 @pytest.mark.parametrize("executor", ["chrome", "midscene"])
-@pytest.mark.parametrize("before,after", [(20, 800), (200, 520), (200, 800)])
-def test_reads_bracket_the_write_and_follow_final_navigation(tmp_path, executor, before, after):
+@pytest.mark.parametrize("before,after,final_at,error", [
+    (20, 800, 990, "CHECK_TIME"),    # before the first action ends
+    (200, 520, 990, "CHECK_TIME"),   # before navigation ends
+    (200, 850, 810, "TIME"),         # after the recorded decision
+    (200, 800, 989, "TIME"),         # before the observation window closes
+    (200, 800, 990, None),           # close and record in the same millisecond
+])
+def test_reads_bracket_the_write_and_follow_final_navigation(tmp_path, executor, before, after, final_at, error):
     plan = example(tmp_path, executor)[0]
     actions = plan["cases"][1]["steps"][1]["actions"]
     actions.append(dict(id="return", kind="click", intent="View updated list"))
@@ -830,10 +873,12 @@ def test_reads_bracket_the_write_and_follow_final_navigation(tmp_path, executor,
     row = load(folder / "interactive-04.json")
     row["checks"][0]["at"] = stamp(4000 + before)
     row["checks"][1]["at"] = stamp(4000 + after)
+    final = load(folder / "interactive-result-02.json")
+    emit(folder, "interactive-result-02.json", dict(final, at=stamp(4000 + final_at)))
     replace_row(folder, 4, row)
     result = execute(tmp_path, items)
-    if before < 150 or after < 650:
-        assert result.get("reason") == "E_INTERACTIVE_CHECK_TIME", result
+    if error:
+        assert result.get("reason") == "E_INTERACTIVE_" + error, result
         assert not (folder / "stage.json").exists()
     else:
         assert result["status"] == "completed", result

@@ -122,6 +122,18 @@ test('an unproved operation cannot advance on a refresh, HTTP 2xx or an ambiguou
   assert.equal(settleWrite([row],checks,{...proof,outcome:'rejected'}),'rejected');
 });
 
+test('matching traffic before the write action cannot settle either outcome',()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const action={started_at:'2025-01-01T00:00:00.350Z'};
+  const early={started_at:'2025-01-01T00:00:00.349Z',transport:'finished',http_status:200};
+  const checks=[{id:'seen',passed:true}];
+  for (const outcome of ['accepted','rejected']) {
+    const proof={outcome,actual:'Record read'};
+    assert.equal(settleWrite([early],checks,proof,{},action),'unknown');
+    assert.equal(settleWrite([{...early,started_at:action.started_at}],checks,proof,{},action),outcome);
+  }
+});
+
 test('mixed messages cannot assert a failure, even under a strict no-error requirement',()=>{
   const channels=[{kind:'modal'},{kind:'message'},{kind:'error'}];
   const events=['错误操作确认？','未发现错误','信息','（受控内容）'].map((text,i)=>({
