@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-510 · 按原始事实引用双路线 P0 并限定 P1 补探](entries/2026/2026-12/CR-20261213-510-web-consistency.md)
+
 - [CR-20261213-514 · 保留采集故障并在离开唯一现场前复查整页](entries/2026/2026-12/CR-20261213-514-web-consistency.md)
 
 - [CR-20261213-513 · 两条探索路线按原步骤留存整页](entries/2026/2026-12/CR-20261213-513-web-consistency.md)
