@@ -16,3 +16,5 @@
 - 二轮还须传顶层 seal。每行仅用 anchor、difference、basis。difference 取 agree、false_pass、false_fail、missing_evidence、other，分别表示一致、疑似误通过、疑似误失败、缺证或其他差异。
 
 程序核对版本、封存、来源范围与覆盖，不授予读写权限，也不能自行证明独立代理身份、实际看图或意见真实。协调者须保留独立会话记录，不把合成输入、程序替身或本地文件摘要当作真实业务验收。
+
+控件以 control_readback 的 value、label 为准，初次和最终期望回读分列 initial_readback 与 expect_readback。保留原 false、空字符串和观察窗口，null 表示未取得值。缺少字段类型的诊断文本不能当作实值。只引用预期或空缺不能判定通过或失败。明确相反的业务通过与失败不可填为一致，出现矛盾时由原代理核对后重新交回比较。仅凭 observed 或执行完整度不能推断原业务通过。

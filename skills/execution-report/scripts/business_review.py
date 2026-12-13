@@ -24,6 +24,44 @@ def fields(source, *names):
     return {key: source[key] for key in names if isinstance(source.get(key), (str, bool, float, int))}
 
 
+def expected_text(fact):
+    """Some expect-only observations store the fallback check as JSON, including selectors."""
+    raw = fact.get("expected_result")
+    if not isinstance(raw, str) or not raw.lstrip().startswith("{"):
+        return
+    try:
+        spec = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(spec, dict):
+        return
+    if "selector" in spec:
+        fact["expected_result"] = fields(spec, "visible", "value", "text", "label")
+    elif any(k in spec for k in ("control", "visible", "response")):
+        fact["expected_result"] = {key: fields(spec[key], "text", "label", "value", "field")
+                                   for key in ("control", "visible", "response") if isinstance(spec.get(key), dict)}
+
+
+def typed_reads(fact, step):
+    """Take only typed observations. A locator diagnostic can have actual text but no key."""
+    for name, item in (("initial_readback", step.get("first_attempt") or {}), ("expect_readback", step)):
+        read = item.get("readback") or {}
+        if read.get("key") in ("visible", "text", "value") and isinstance(read.get("actual"), (str, bool)):
+            fact[name] = fields(read, "key", "actual")
+    actual = (step.get("control_result") or {}).get("actual")
+    if isinstance(actual, dict):
+        values = fields(actual, "label", "value")
+        for key in ("label", "value"):
+            if key in actual and actual[key] is None:
+                values[key] = None
+        if values:
+            control = fields(step.get("control"), "label", "accessible_name")
+            label = control.get("label") or control.get("accessible_name")
+            if label:
+                values.setdefault("label", label)
+            fact["control_readback"] = values
+
+
 def review_material(cases):
     """Whitelist raw facts only. Keep the verdicts on the coordinator's side."""
     owners, steps, original = [], [], []
@@ -38,10 +76,14 @@ def review_material(cases):
         for j, step in enumerate(case["steps"], 1):
             ref = f"{anchor}-step-{j}"
             spec = planned.get(step.get("step_id"), step)
-            fact = fields(spec, "step_id", "action", "expected_result")
+            fact = fields(step, "step_id", "action", "expected_result")
+            fact.update(fields(spec, "action", "expected_result"))
+            expected_text(fact)
+            typed_reads(fact, step)
             fact.update(anchor=ref, owner=anchor, images=[])
             fact.update(fields(step, "operation", "recorded", "reference_only"))
-            fact.update(fields(step.get("timing") or {}, "started_at"))
+            fact.update(fields(step.get("timing"), "started_at"))
+            fact.update(fields(step.get("interval"), "started_at", "ended_at"))
             fact.update(fields(case.get("chronology", {}).get(j, {}), "sequence", "started_at", "ended_at"))
             fact.update(fields(step.get("write_result") or step.get("prior_write"), "object_id"))
             before = fields(step.get("before_readback"), "actual")
@@ -169,6 +211,11 @@ def validate_opinion(input_data, opinion, *, seal=None):
         direct.update(anchor + "/" + key for key in ("readback", "response", "late_responses",
                                                       "visible_feedback", "presentation", "before_readback")
                       if key in step)
+        if "expect_readback" in step:
+            direct.add(anchor + "/expect_readback")
+        control = step.get("control_readback", {})
+        if control.get("value" if "value" in control else "label") is not None:
+            direct.add(anchor + "/control_readback")
         for image in step["images"]:
             if image.get("file"):
                 direct.update((anchor + "/" + image["file"], anchor + "/images"))
@@ -253,6 +300,19 @@ def complete_business_review(delivery, directory, opinion, *, reviewer):
     if digest(path.read_bytes()) != seal or comparison.read_bytes() != encoded(release):
         raise ValueError("E_BUSINESS_REVIEW_SEAL")
     validate_opinion(blind, opinion, seal=seal)
+    # Only explicit opposites are mechanically decidable. Do not infer a verdict from completion.
+    recorded = {row["anchor"]: row for row in original}
+    for key in ("steps", "cases"):
+        initial = {row["anchor"]: row["verdict"] for row in first["initial"][key]}
+        for item in opinion[key]:
+            anchor = item["anchor"]
+            if item["difference"] != "agree" or initial[anchor] not in {"passed", "failed"}:
+                continue
+            prior = recorded[anchor]
+            opposite = "failed" if initial[anchor] == "passed" else "passed"
+            if (prior.get("status") == opposite
+                    or prior.get("final_passed") is (opposite == "passed")):
+                raise ValueError("E_BUSINESS_REVIEW_CONTRADICTION: " + anchor)
     issues = [row["anchor"] for key in ("cases", "steps") for row in opinion[key]
               if row["difference"] != "agree"]
     gaps = [row["anchor"] for key in ("cases", "steps") for row in first["initial"][key]

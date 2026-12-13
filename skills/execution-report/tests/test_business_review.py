@@ -8,7 +8,7 @@ from ui_test_core.artifact_layout import ProjectLayout
 from ui_test_core.suite import selected_suite
 
 
-def publish(tmp_path, stage="midscene"):
+def publish(tmp_path, stage="midscene", **facts):
     suite = selected_suite()
     engine = suite.load_package("execution-report")
     (tmp_path / 'source').mkdir()
@@ -19,6 +19,7 @@ def publish(tmp_path, stage="midscene"):
                 page_result=dict(actual="X 已受理", status="passed", explanation="先验结论"),
                 interface_result=dict(status="passed", http_status=202, accepted=True),
                 timing=dict(started_at=stamp), findings=[])
+    step.update(facts)
     case = dict(case_id="C", branch_id="main", attempt_ref="1", run_id="r", status="observed",
                 start_module="综合", steps=[step], reason="另一位意见")
     if stage == "explore-chrome":
@@ -203,3 +204,81 @@ def test_same_object_facts_keep_actual_timeline_without_exposing_event_assessmen
     original.write_text("{}", encoding="utf8")
     with pytest.raises(ValueError, match="E_BUSINESS_REVIEW_SOURCE"):
         engine.prepare_business_review(delivery, tmp_path / "new")
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_standard_delivery_retains_typed_control_and_expect_reads_without_diagnostics(tmp_path, stage):
+    expect = dict(key="visible", actual=True, status="passed", binding=dict(url="位置提示", timeOrigin=123))
+    first = dict(readback=dict(expect, actual=False, status="failed"), reason="断言解释")
+    actual = dict(label="数量", selector="#raw-path", value="", extra="原判注释")
+    engine, delivery = publish(tmp_path, stage, page_result={"status": "not-required"},
+                               control_result=dict(actual=actual, status="failed", reason="断言解释"),
+                               first_attempt=first, readback=expect, timing={},
+                               interval=dict(started_at="t0", ended_at="t1", termination="complete"),
+                               expected_result='{"selector":"#raw-path","visible":true}')
+    packet = engine.prepare_business_review(delivery, tmp_path / "blind")
+    text = Path(packet["blind"]).read_text("utf8")
+    row, = json.loads(text)["steps"]
+    assert row["control_readback"] == {"label": "数量", "value": ""}
+    assert row["expect_readback"] == {"key": "visible", "actual": True}
+    assert (row["started_at"], row["ended_at"]) == ("t0", "t1")
+    assert row["initial_readback"] == {"key": "visible", "actual": False}
+    assert row["expected_result"] == {"visible": True}
+    assert not any(x in text for x in ("#raw-path", "位置提示", "断言解释", "原判注释", "passed", "failed"))
+    for key in ("expect_readback", "control_readback"):
+        reply = opinion(packet["version"])
+        for item in reply["cases"] + reply["steps"]:
+            item.update(evidence=["case-1-step-1/" + key], verdict="passed")
+        if key == "expect_readback":
+            engine.seal_business_review(delivery, tmp_path / "blind", reply, reviewer="test")
+        else:
+            engine.prepare_business_review(delivery, tmp_path / "another")
+            engine.seal_business_review(delivery, tmp_path / "another", reply, reviewer="test")
+
+
+def test_null_control_is_a_gap_and_failed_locator_text_is_not_page_evidence(tmp_path):
+    engine, delivery = publish(tmp_path, page_result={}, interface_result={},
+                               control_result=dict(actual=dict(value=None, selector="#q")),
+                               readback=dict(status="blocked", actual="Final read unavailable"))
+    ref = engine.prepare_business_review(delivery, tmp_path / "audit")
+    raw = Path(ref["blind"]).read_text("utf8")
+    row, = json.loads(raw)["steps"]
+    assert row["control_readback"] == {"value": None}
+    assert "Final read unavailable" not in raw and "expect_readback" not in row
+    reply = opinion(ref["version"])
+    for item in reply["cases"] + reply["steps"]:
+        item.update(evidence=["case-1-step-1/control_readback"], verdict="passed")
+    with pytest.raises(ValueError, match="E_BUSINESS_REVIEW_EVIDENCE"):
+        engine.seal_business_review(delivery, tmp_path / "audit", reply, reviewer="test")
+
+
+@pytest.mark.parametrize("status,final,verdict", [
+    ("passed", True, "failed"), ("failed", False, "passed"), ("observed", None, "failed")])
+def test_disagreement_cannot_be_discarded_by_a_second_round_agree(tmp_path, status, final, verdict):
+    engine = selected_suite().load_package("execution-report")
+    step = dict(step_id="s", action="读值", expected_result="已送达", status=status,
+                page_result=dict(actual="待处理"))
+    case = dict(case_id="A", attempt_ref="1", status="observed", steps=[step])
+    if final is not None:
+        case["final_passed"] = final
+    delivery = engine.publish_stage_report("midscene", "r", [case], tmp_path / "source")
+    out = tmp_path / "audit"
+    version = engine.prepare_business_review(delivery, out)["version"]
+    first = opinion(version)
+    for item in first["steps"] + first["cases"]:
+        item["verdict"] = verdict
+    seal = engine.seal_business_review(delivery, out, first, reviewer="test")["seal"]
+    second = opinion(version, seal=seal)
+    for item in second["steps"] + second["cases"]:
+        item["difference"] = "agree"
+    if final is None:
+        result = engine.complete_business_review(delivery, out, second, reviewer="test")
+        assert not result["issues"]
+    else:
+        for disputed in ("steps", "cases"):
+            peer = "steps" if disputed == "cases" else "cases"
+            second[peer][0]["difference"] = "other"
+            with pytest.raises(ValueError, match="E_BUSINESS_REVIEW_CONTRADICTION"):
+                engine.complete_business_review(delivery, out, second, reviewer="test")
+            second[peer][0]["difference"] = "agree"
+            assert not (out / "business.json").exists()
