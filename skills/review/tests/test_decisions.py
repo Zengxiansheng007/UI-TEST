@@ -35,12 +35,12 @@ def sample(number, impact="refresh", verdict="pending", *, unknown=False):
                 attempt_progress=progress, progress=progress, final_passed=not verdict and not unknown, steps=[step])
 
 
-def deliver(suite, root, cases):
+def deliver(suite, root, cases, stage="explore-chrome"):
     from ui_test_core.artifact_layout import ProjectLayout
     root.mkdir(parents=True, exist_ok=True)
-    folder = ProjectLayout(root).run_dir("explore-chrome", "B1")
+    folder = ProjectLayout(root).run_dir(stage, "B1")
     folder.mkdir(parents=True)
-    batch = dict(stage="explore-chrome", run_id="B1", cases=cases)
+    batch = dict(stage=stage, run_id="B1", cases=cases)
     return suite.load_package("execution-report").deliver_observations(suite, batch, folder)
 
 
@@ -218,3 +218,68 @@ def test_prior_failed_attempt_and_note_only(suite, tmp_path):
     result = review.decide_anomalies(delivery["stage_record"], reply(view, "unrelated"))
     assert result["summary"]["completed"] == 2 and result["summary"]["passed"] == 1
     assert result["cases"][0]["final_passed"] is False
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_route_review_report_reopen_and_catalog(suite, tmp_path, stage):
+    delivery = deliver(suite, tmp_path, four(), stage)
+    report = Path(delivery["report_html"])
+    original = Path(delivery["observations"])
+    before = original.read_bytes()
+    review = suite.load_package("review")
+    view = review.review_anomalies(report)
+    assert view["stage"] == stage
+    assert view["summary"]["completed"] == 3 and view["summary"]["passed"] == 1
+    assert delivery["review_handoff"]["revision"] == 0
+    assert delivery["review_handoff"]["report"] == str(report)
+    assert "待审 1 组" in report.read_text("utf8")
+    from importlib import import_module
+    catalog = import_module(suite.load_package("run-catalog").__name__ + ".lookup")
+    match, = catalog.lookup(tmp_path, review="pending", case="C2", read_only=True)["matches"]
+    assert match["review"]["summary"] == view["summary"] and not match["review"]["unsynced"]
+    decision = reply(view)
+    confirmed = review.decide_anomalies(report, decision)
+    assert confirmed["summary"]["passed"] == 1
+    revised = review.decide_anomalies(report, reply(confirmed, "unrelated", ref="A2", revise=True))
+    assert revised["summary"]["passed"] == 2 and revised["summary"]["unknown_writes"] == 1
+    assert "最终通过 2" in report.read_text("utf8") and "确认无关" in report.read_text("utf8")
+    assert review.review_anomalies(report) == revised == review.decide_anomalies(report, decision)
+    match, = catalog.lookup(tmp_path, review="resolved", read_only=True)["matches"]
+    assert match["review"]["revision"] == 2 and not match["review"]["unsynced"]
+    assert original.read_bytes() == before
+    index = Path(delivery["evidence_index"])
+    facts = index.read_bytes()
+    reissued = suite.load_package("execution-report").deliver_observations(
+        suite, json.loads(before), original.parent, archived=True)
+    assert index.read_bytes() == facts
+    assert reissued["review_version"] == revised["review_version"]
+    assert "review_handoff" not in reissued
+
+
+@pytest.mark.parametrize("route", ["midscene", "explore-chrome"])
+def test_review_one_case_many_issues_with_versioned_history(suite, tmp_path, route):
+    case = sample(1)
+    case["steps"][0]["findings"].extend(sample(2)["steps"][0]["findings"])
+    delivery = deliver(suite, tmp_path / "product", [case], route)
+    review = suite.load_package("review")
+    report = Path(delivery["report_html"])
+    view = review.review_anomalies(report)
+    assert view["summary"]["completed"] == 1 and view["occurrence_count"] == 2
+    deferred = review.decide_anomalies(report, reply(view, "defer"))
+    confirmed = review.decide_anomalies(report, reply(deferred, ref="both"))
+    split = review.decide_anomalies(report, reply(confirmed, "unrelated", ref="first", members=["E1"], revise=True))
+    assert split["summary"]["confirmed_defects"] == 1 and split["summary"]["passed"] == 0
+    corrected = review.decide_anomalies(report, reply(split, "unrelated", ref="second", members=["E2"], revise=True))
+    assert [s["passed"] for s in corrected["summary_history"]] == [0, 0, 0, 0, 1]
+    assert corrected["summary_history"][0] == view["summary"]
+    assert corrected["effective"]["E1"]["reply_id"] == "first"
+    assert corrected["summary"]["completed"] == 1
+    assert corrected["review_version"] != delivery["review_version"]
+    engine = suite.load_package("execution-report")
+    with pytest.raises(ValueError, match="E_BUSINESS_REVIEW_VERSION"):
+        engine.prepare_business_review(delivery, tmp_path / "old")
+    engine.prepare_business_review(dict(delivery, review_version=corrected["review_version"]), tmp_path / "new")
+    rebuilt = engine.rebuild(delivery["observations"], None, tmp_path / "rebuild")
+    assert "最终通过 1" in Path(rebuilt["report_html"]).read_text("utf8")
+    assert "人工复核 · 第 4 版" in Path(rebuilt["report_html"]).read_text("utf8")
+    assert review.review_anomalies(report) == corrected

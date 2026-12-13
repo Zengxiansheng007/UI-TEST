@@ -21,7 +21,7 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 
 从本 Skill 根目录运行 `python -B scripts/project_catalog.py PROJECT --read-only --review pending`。只读模式在内存中重放，不写项目或刷新磁盘索引。可叠加 `--module 模块名`、`--date YYYY-MM-DD`、`--case 用例号`、分支及尝试。模块按本批主入口和共享入口匹配。限定待审用例、分支或尝试时，仅匹配其自身尚待确认的发生项。已有准确运行号时直接使用 `--read-only --stage 运行号`，包含已处理的批次。支持 `--review resolved` 与 `--review unavailable`。旧材料没有复核事实时不推断通过。
 
-按 stage_id、local_date、original 和 report_ref 列候选。多批匹配时待用户选择后，才交给本套件的 review 读取原判、历次答复或登记新决定。review.entry_refs 为同一报告的模块入口。stage_reviews 每批一行，review.summary 和 review.cases 为重算后的批次和用例结论。原尝试 status 保留当时状态。改判后对照 original_final_passed 与 final_passed。
+按 stage_type、stage_id、local_date、original 和 report_ref 列出 Midscene 和 Chrome 候选。多批匹配时待用户选择后，才交给本套件的 review 读取原判、历次答复或登记新决定。review.entry_refs 为同一报告的模块入口。stage_reviews 每批一行，review.summary 和 review.cases 为重算后的批次和用例结论。原尝试 status 保留当时状态。改判后查看 review.cases 的有效结果，有 Chrome 计划绑定时同时对照 original_final_passed 与 final_passed。
 
 先检查 missing、review.sync_required 和 review.unsynced。报告或摘要落后时说明未同步，使用已核清原件的复核同步入口。单独登记中断可用原项目命令刷新再只读核对。原件或历史缺失、身份冲突时说明具体缺口，不按近似名称补齐。查回及补登不派发业务动作。
 

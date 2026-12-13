@@ -15,8 +15,8 @@ SCOPE = dict(project="local", project_group="local-group", product="tasks", syst
 
 def deliver(project, run, *, source="Q", text="加载错误", impact="侧栏刷新",
             verdict="pending", expectation="查询完成", location="https://example.test/query",
-            module="状态查询", status="passed"):
-    folder = ProjectLayout(project).run_dir("explore-chrome", run)
+            module="状态查询", status="passed", route="explore-chrome", update=None):
+    folder = ProjectLayout(project).run_dir(route, run)
     folder.mkdir(parents=True)
     event = dict(visible=True, text=text, source=source, channel=0, node=1, at_ms=2, change="added")
     finding = dict(occurrence_id="E1", source="toast .toast", impact=impact, status=verdict,
@@ -32,7 +32,9 @@ def deliver(project, run, *, source="Q", text="加载错误", impact="侧栏刷�
                 start_module=module, attempt_progress="complete", progress="complete",
                 final_passed=False, steps=[step])
     now = datetime.now(timezone.utc).isoformat()
-    batch = dict(stage="explore-chrome", run_id=run, cases=[case], started_at=now, ended_at=now)
+    if update:
+        update(step)
+    batch = dict(stage=route, run_id=run, cases=[case], started_at=now, ended_at=now)
     suite = selected_suite()
     return suite.load_package("execution-report").deliver_observations(suite, batch, folder)["stage_record"]
 
@@ -216,3 +218,31 @@ def test_legacy_scope_is_preserved_but_not_combined_with_current_fields(tmp_path
     result = lookup(tmp_path, "two")
     assert not result["records"] and "incomplete-scope" in result["reasons"]
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("route", ["midscene", "explore-chrome"])
+def test_same_route_memory_requires_concordant_evidence(tmp_path, route):
+    decide(deliver(tmp_path, "one", route=route))
+    deliver(tmp_path, "before", route=route)
+    assert not lookup(tmp_path, "before")["records"]
+    with pytest.raises(ValueError, match="explicit-request-required"):
+        remember(tmp_path, remember=1)
+    remember(tmp_path)
+    deliver(tmp_path, "after", route=route)
+    entry, = lookup(tmp_path, "after")["records"]
+    assert entry["source"]["reply_id"] == "A1"
+    assert not lookup(tmp_path, "after", dict(SCOPE, environment="live"))["records"]
+    for i, changes in enumerate((
+        dict(expectation="另一个要求"), dict(location="https://other.test/query"),
+        dict(update=lambda s: s.update(readback={"status": "failed"})),
+        dict(update=lambda s: s["feedback"]["document"].update(url="https://other.test/query")),
+        dict(update=lambda s: s["feedback"]["coverage"].update(gap="lost")),
+        dict(update=lambda s: s.update(interface_result={"status": "failed"})),
+        dict(update=lambda s: s.update(write_state="write_outcome_unknown")),
+        dict(update=lambda s: s.update(expected_result=None)),
+        dict(update=lambda s: s["feedback"]["events"][0].update(visible=False)),
+    )):
+        run = f"changed-{i}"
+        deliver(tmp_path, run, route=route, **changes)
+        result = lookup(tmp_path, run)
+        assert not result["records"] and result["reasons"], i

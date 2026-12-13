@@ -235,4 +235,4 @@ For a standalone project inventory, retention preview, approved archival, releas
 
 ### 批末复核交接
 
-Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。 交付中断时仅核对本批原件后重发，禁止重新派发。
+Midscene 与 Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。 交付中断时仅核对本批原件后重发，禁止重新派发。

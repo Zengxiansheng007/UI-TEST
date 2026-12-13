@@ -32,6 +32,9 @@ def write_outcome_unknown(step):
 def _passed(step, effective):
     required = (step.get("write_result") or {}).get("required", {})
     return (step["status"] == "passed" and not write_outcome_unknown(step)
+            and all((step.get(field) or {}).get("status", "not-required") not in {"failed", "unknown", "blocked", "error"}
+                    for field in ("readback", "page_result", "interface_result", "control_result"))
+            and (step.get("monitoring") or {}).get("verdict") != "insufficient"
             and all(value == "passed" for value in required.values())
             and all(f["status"] == "note" or f["status"] == "pending"
                     and effective.get(f.get("occurrence_id"), {}).get("decision") == "unrelated"
@@ -95,11 +98,22 @@ def _replay(view, document, history):
     original = view["groups"]
     effective = {}
     seen = set()
+    pending, cases, summary = _statistics(original, document, effective)
+    original_cases, summaries = cases, [summary]
     for index, answer in enumerate(history):
         _check_reply(answer, view, index, effective, seen)
         seen.add(answer["reply_id"])
         for key in answer["selected"]:
             effective[key] = answer
+        pending, cases, summary = _statistics(original, document, effective)
+        summaries.append(summary)
+    return dict(view, groups=pending, original_groups=original, group_count=len(pending),
+                occurrence_count=summary["pending_occurrences"], revision=len(history), history=history,
+                effective=effective, original_cases=original_cases, cases=cases, summary=summary,
+                summary_history=summaries)
+
+
+def _statistics(original, document, effective):
     pending = []
     for group in original:
         members = [m for m in group["members"] if effective.get(m["occurrence_id"], {}).get("decision")
@@ -115,8 +129,7 @@ def _replay(view, document, history):
                    passed=sum(c["final_passed"] for c in cases), pending_groups=len(pending),
                    pending_occurrences=total, confirmed_defects=sum(a["decision"] == "defect" for a in effective.values()),
                    unknown_writes=sum(c["unknown_write"] for c in cases))
-    return dict(view, groups=pending, original_groups=original, group_count=len(pending), occurrence_count=total,
-                revision=len(history), history=history, effective=effective, cases=cases, summary=summary)
+    return pending, cases, summary
 
 
 def _digest(history):
@@ -144,6 +157,12 @@ def review_anomalies(source):
                 raise ValueError("E_REVIEW_JOURNAL_CONFLICT")
         if view["history"] and registered != _registration(view):
             view["sync_required"] = True
+        elif view["history"]:
+            try:
+                reporter = selected_suite().load_package("execution-report")
+                view["review_version"] = reporter.registered_review_version(original, registered)
+            except (OSError, ValueError):
+                view["sync_required"] = True
     return view
 
 
@@ -154,14 +173,15 @@ def _check_registration(original, view):
     folder, root = original.parent, original.parents[2]
     record = load_strict_json(folder / "stage.json")
     if (not record.get("report_owner", {}).get("sha256")
-            or folder != ProjectLayout(root).run_dir("explore-chrome", view["run_id"])):
+            or folder != ProjectLayout(root).run_dir(view["stage"], view["run_id"])):
         raise ValueError("E_REVIEW_STAGE_IDENTITY")
     ref = original.relative_to(root).as_posix()
     expected = {}
     for case in load_strict_json(original)["cases"]:
         key = (case["case_id"], case.get("branch_id", case["case_id"]))
         attempts = expected.setdefault(key, [])
-        if case.get("attempt_progress") != "not_started" and case["steps"]:
+        if (case.get("attempt_progress") != "not_started" and case["steps"]
+                or view["stage"] == "midscene" and case["status"] == "blocked" and not case["steps"]):
             attempts.append((case["attempt_ref"], ref))
     actual = [((case["case_id"], case["branch_id"]),
                [(a["attempt_ref"], a.get("execution_ref")) for a in case["attempts"]])
@@ -190,13 +210,13 @@ def _sync(source, answer):
         if answer is not None and not any(_digest(answer) == _digest(a) for a in view["history"]):
             if view.get("sync_required"):
                 raise ValueError("E_REVIEW_SYNC_REQUIRED")
-            report_path(folder, "explore-chrome", run)
+            report_path(folder, view["stage"], run)
             view = _view(original, [*view["history"], answer])
             publish(folder / JOURNAL, view["history"])
-        elif not view["history"]:
+        elif not view["history"] or answer is not None and not view.get("sync_required"):
             return view
         reporter = selected_suite().load_package("execution-report")
-        reporter.refresh_review(original, view, _registration(view))
+        view["review_version"] = reporter.refresh_review(original, view, _registration(view))
         view.pop("sync_required", None)
         try:
             selected_suite().load_package("run-catalog").refresh_catalog(root)
@@ -234,7 +254,7 @@ def catalog_review(stage):
         raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
     unsynced = ["stage.json", "report"] if view.get("sync_required") else []
     try:
-        if not report_path(stage.parent, "explore-chrome", view["run_id"]).is_file():
+        if not report_path(stage.parent, view["stage"], view["run_id"]).is_file():
             unsynced.append("report")
     except ValueError as exc:
         if str(exc) != "E_STAGE_REPORT_DIGEST":
@@ -242,7 +262,7 @@ def catalog_review(stage):
         unsynced.append("report")
     try:
         saved = load_strict_json(summary)
-        if (saved.get("run_id") != view["run_id"] or saved.get("stage") != "explore-chrome"
+        if (saved.get("run_id") != view["run_id"] or saved.get("stage") != view["stage"]
                 or saved.get("summary") != view["summary"]
                 or (view["history"] and saved.get("anomaly_review") != _registration(view))):
             unsynced.append(summary.name)

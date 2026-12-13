@@ -3,7 +3,7 @@ from pathlib import Path
 from .generate_report import scan_sensitive
 from .business_review import complete_business_review, prepare_business_review, seal_business_review
 from .module_report import correct_module
-from .review_report import refresh_review
+from .review_report import project_review, refresh_review, registered_review_version
 from .portable_report import export_portable
 from .observations import deliver_observations, observation_cases
 from .stage_report import publish_stage_report
@@ -73,7 +73,7 @@ def rebuild(observations, session, destination):
         raise ValueError("E_STAGE_SELECT_ONE_SOURCE")
     from ui_test_core.artifact_layout import ProjectLayout
     source = Path(observations or session).resolve(strict=True)
-    project = None
+    project = view = None
     destination = Path(destination).resolve()
     if observations is not None:
         if source.name != "observations.json":
@@ -85,6 +85,14 @@ def rebuild(observations, session, destination):
             layout = ProjectLayout(evidence_root.parent.parent)
             if layout.run_dir(stage, run_id) == evidence_root:
                 project = layout
+                if (evidence_root / "stage.json").is_file() and all("attempt_progress" in c for c in batch["cases"]):
+                    from ui_test_core.suite import selected_suite
+                    view = selected_suite().load_package("review").catalog_review(evidence_root / "stage.json")
+                    if view["unsynced"]:
+                        raise ValueError("E_REVIEW_SYNC_REQUIRED")
+                    if view["history"]:
+                        view["registration"] = load_strict_json(evidence_root / "stage.json")["anomaly_review"]
+                    project_review(cases, view)
     else:
         from ui_test_core.stage_delivery import formal_cases
         cases = formal_cases(source)
@@ -95,6 +103,6 @@ def rebuild(observations, session, destination):
     destination.mkdir(parents=True, exist_ok=False)
     # Version entries are relative to the original project. Captures belong to the stage.
     return publish_stage_report(stage, run_id, cases, destination,
-                                observation_source=source if observations is not None else None,
+                                anomaly_review=view, observation_source=source if observations is not None else None,
                                 source_root=project.root if project else evidence_root,
                                 original_folder=project.run_dir(stage, run_id) if project else None)

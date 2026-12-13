@@ -1,10 +1,10 @@
-"""Read pending Chrome occurrences independently of business step success."""
+"""Read pending exploration occurrences independently of business step success."""
 import hashlib
 import json
 from pathlib import Path
 import re
 
-from ui_test_core.artifact_layout import run_leaf
+from ui_test_core.artifact_layout import EXPLORATION_METHODS, run_leaf
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.stage_origin import report_path
 from ui_test_core.strict_json import load_strict_json, loads_strict
@@ -169,7 +169,7 @@ def _from_report(source):
     validate_existing_path_containment(root, source)
     ref = source.relative_to(root).as_posix()
     matches = []
-    for path in (root / "运行").glob("x*/stage.json"):
+    for path in (root / "运行").glob("[xm]*/stage.json"):
         validate_existing_path_containment(root, path)
         try:
             record = load_strict_json(path)
@@ -188,7 +188,7 @@ def _from_report(source):
     stage, record, owner = matches[0]
     if not owner.get("sha256"):
         raise ValueError("E_REVIEW_REPORT_UNSEALED")
-    target = report_path(stage.parent, "explore-chrome", record["stage_id"])
+    target = report_path(stage.parent, record["stage_type"], record["stage_id"])
     if not target.is_file():
         raise ValueError("E_REVIEW_REPORT_MISSING")
     if target != source:
@@ -217,8 +217,8 @@ def _original(source):
         validate_existing_path_containment(folder, stage)
         record = load_strict_json(stage)
         run = record["stage_id"]
-        if (record["stage_type"] != "explore-chrome" or not run or
-                (folder.parent.name == "运行" and folder.name != run_leaf("explore-chrome", run))):
+        if (record["stage_type"] not in EXPLORATION_METHODS or not run or
+                (folder.parent.name == "运行" and folder.name != run_leaf(record["stage_type"], run))):
             raise ValueError("E_REVIEW_STAGE_IDENTITY")
     return original, run
 
@@ -230,10 +230,12 @@ def original_view(source):
     document = loads_strict(raw.decode("utf8"))
     if expected and document.get("run_id") != expected:
         raise ValueError("E_REVIEW_STAGE_IDENTITY")
-    if document.get("stage") != "explore-chrome":
-        raise ValueError("E_REVIEW_CHROME_REQUIRED")
+    if document.get("stage") not in EXPLORATION_METHODS:
+        raise ValueError("E_REVIEW_EXPLORATION_REQUIRED")
+    if expected and load_strict_json(source.parent / "stage.json")["stage_type"] != document["stage"]:
+        raise ValueError("E_REVIEW_STAGE_IDENTITY")
     evidence = selected_suite().load_package("evidence")
-    index = evidence.build_index(source)
+    index = evidence.build_index(source, allow_empty_attempts=document["stage"] == "midscene")
     digest = hashlib.sha256(raw).hexdigest()
     if index["source_sha256"] != digest:
         raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
@@ -244,6 +246,8 @@ def indexed_view(document, index, evidence):
     digest = index["source_sha256"]
     members, gaps = _collect(document, index, evidence)
     groups = _groups(document["run_id"], members)
-    return dict(schema_version="ui-test.chrome-anomaly-review.v1", run_id=document["run_id"],
+    schema = ("ui-test.chrome-anomaly-review.v1" if document["stage"] == "explore-chrome"
+              else "ui-test.midscene-anomaly-review.v1")
+    return dict(schema_version=schema, stage=document["stage"], run_id=document["run_id"],
                 source_sha256=digest, groups=groups, group_count=len(groups),
                 occurrence_count=len(members), gaps=gaps), document
