@@ -85,6 +85,26 @@ def test_receipt_only_requires_authority_and_matching_identity(tmp_path):
         publisher["recorded_step"](step, row, binding, tmp_path, plan, require_origin=True)
 
 
+@pytest.mark.parametrize("mode,count,status", [("hostRefused", 0, "blocked"), ("replyLost", 1, "unknown")])
+def test_dispatch_uncertainty_and_host_refusal_remain_distinct_in_evidence(tmp_path, monkeypatch, mode, count, status):
+    main = Path(__file__).resolve().parents[2] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    plan, row, binding = sample(mode)
+    plan.update(start_module="申请", topic="受控回执")
+    case = publisher["build_case"](tmp_path, plan, dict(binding=binding, steps=[row]),
+                                   plan["run_id"], require_origin=True)
+    assert case["dispatch_count"] == case["steps"][0]["dispatch_count"] == count
+    assert case["steps"][0]["status"] == status
+    assert case["attempt_progress"] == "interrupted"
+    assert case["start_module"] == "申请" and case["topic"] == "受控回执"
+    evidence = suite.load_package("evidence")
+    assert evidence.chrome_case_attempted(case, "/cases/0/steps")
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        evidence.chrome_case_attempted(dict(case, dispatch_count=1-count), "/cases/0/steps")
+
+
 def test_retry_publication_only_preserves_the_single_original(tmp_path, monkeypatch):
     main = Path(__file__).resolve().parents[2] / "ui-test"
     monkeypatch.syspath_prepend(str(main / "scripts"))
@@ -108,3 +128,64 @@ def test_retry_publication_only_preserves_the_single_original(tmp_path, monkeypa
     restored = publisher["seal"](suite, tmp_path, path)
     assert Path(restored["report_html"]).is_file()
     assert (output / "observations.json").read_bytes() == original
+
+
+@pytest.mark.parametrize("mode", ["blocked", "hostRefused"])
+def test_new_approval_needs_a_complete_sealed_non_dispatch(tmp_path, monkeypatch, mode):
+    main = Path(__file__).resolve().parents[2] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    plan, row, binding = sample(mode)
+    step, = plan["steps"]
+    step.update(risk_level="r2-ui-write-test", max_actions=1)
+    source = tmp_path / "approved.json"
+    source.write_bytes(json.dumps(plan).encode())
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    output = Path(publisher["prepare"](suite, tmp_path, source, digest)["output"])
+    receipt = dict(run_id=plan["run_id"], binding=binding, steps=[row], plan_sha256=digest,
+                   reason=row["reason"], started_at="2026-12-13T10:00:00Z", ended_at="2026-12-13T10:00:01Z")
+    path = output / "chrome-receipt.json"
+    path.write_bytes(json.dumps(receipt).encode())
+    delivery = publisher["seal"](suite, tmp_path, path)
+    original = Path(delivery["observations"])
+    old = dict(step_id=step["step_id"], condition="ready", action=step["intent"],
+               business_object=step["target"]["selector"], expected_result=step["expected_result"])
+    p0 = dict(id=plan["case_id"], branch_id="main", attempt_ref="1", run_id=plan["run_id"],
+              steps=[old], observations=str(original), observations_sha256=hashlib.sha256(original.read_bytes()).hexdigest())
+    verify = dict(step["verify"], visible=dict(selector="#state", text="T-02 已受理", require_change=True))
+    chrome = dict(action="click", target=step["target"], risk_level="r2-ui-write-test", max_actions=1, verify=verify)
+    draft = dict(id="later", version="v1", status="complete", steps=[dict(old, chrome=chrome)])
+    request = dict(target_url=plan["target_url"], p0=p0, draft=draft, approval_ref="new-approval",
+                   branch_id="main", attempt_ref="2", approved_step_ids=[step["step_id"]])
+    entry = Path(__file__).parents[1] / "scripts/p1_exploration.cjs"
+
+    def proposed(run):
+        payload = tmp_path / (run + ".json")
+        payload.write_bytes(json.dumps(dict(request, run_id=run)).encode())
+        reply = json.loads(subprocess.check_output(
+            ["node", str(entry), "prepare", str(payload), "--project", str(tmp_path),
+             "--approved-sha256", hashlib.sha256(payload.read_bytes()).hexdigest()], timeout=50))
+        return reply["next_action"]
+
+    if mode == "hostRefused":
+        assert proposed("fresh") == "explore"
+        return
+    prior = path.read_bytes()
+    for index, damaged in enumerate(({}, dict(receipt, steps=[]), dict(receipt, steps=[dict(row, dispatch_count=1)]),
+                                     dict(receipt, plan_sha256="0"*64))):
+        path.write_bytes(json.dumps(damaged).encode())
+        assert proposed("inconsistent"+str(index)) == "review"
+    path.write_bytes(prior)
+    index = output / "step-evidence.json"
+    raw = index.read_bytes()
+    index.write_bytes(json.dumps(dict(json.loads(raw), source_sha256="0"*64)).encode())
+    assert proposed("unbound") == "review"
+    index.write_bytes(raw)
+    other = tmp_path / "运行/xother"
+    other.mkdir()
+    shadow = other / "chrome-plan.json"
+    shadow.write_bytes(json.dumps(dict(plan, run_id="other-run")).encode())
+    assert proposed("other") == "review"
+    shadow.rename(other / "different-fixture.json")
+    assert proposed("new") == "explore"

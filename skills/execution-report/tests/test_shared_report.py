@@ -30,6 +30,10 @@ def test_approved_order_controls_primary_and_secondary_entries(tmp_path, stage, 
                  start_module=module, status=status, steps=[dict(step_id="s1", action="公共登录", status="passed")],
                  reason="合成样本")
             for branch, module, status in [("A", "消息 管理#", first_status), ("B", "公告管理", "observed")]]
+    if stage == "explore-chrome":
+        for row in rows:
+            row.update(browser_binding=dict(pageId=1, targetId="synthetic-login"), dispatch_count=1)
+            row["steps"][0].update(action_tool="take_snapshot", action_receipt_ref="snapshot-" + row["branch_id"])
     stage_started(tmp_path, stage, run, stamp, rows)
     folder = ProjectLayout(tmp_path).run_dir(stage, run)
     batch = dict(stage=stage, run_id=run, started_at=stamp, ended_at=stamp,

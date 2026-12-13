@@ -2,6 +2,24 @@
 
 ## Latest Changes
 
+- [CR-20261213-417 · 复核后区分当前裁决与原始建议](entries/2026/2026-12/CR-20261213-417-batch-handoff.md) · 标题使用当前复核结论，步骤保留明确标注的原始建议。其他未决事项、独立失败与历史答复继续按原范围呈现。
+
+- [CR-20261213-413 · 重发保留复核登记](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+- [CR-20261213-410 · 混批首版与原步骤](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。
+
+- [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.
+
+- [CR-20261213-411 · 更新原阶段报告的复核结论](entries/2026/2026-12/CR-20261213-411-review-decisions.md) · 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
+
+- [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Show request timing, transport, receipt values and required checks on the original step.
+
+- [CR-20261212-403 · Chrome transient feedback](entries/2026/2026-12/CR-20261212-403-transient-feedback.md) · Show the original Chrome feedback window, status and each occurrence in the daily report.
+
+- [CR-20261212-102 · 阶段交付区分计划与尝试](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。
+
+- [CR-20261212-101 · Chrome progress and failed expectations](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md) · 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。
+
 - [CR-20261212-313 · Stage evidence review](entries/2026/2026-12/CR-20261212-313-evidence-review.md)
 
 - [CR-20261212-113 · Linked feedback](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)

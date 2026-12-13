@@ -80,6 +80,7 @@ test('missing coordinate capability stays blocked with a concrete missing-image 
   assert.equal(row.action_tool,undefined);
   assert.match(row.reason,/click_at/);
   assert.deepEqual(row.visual_evidence.host.tools,[]);
+  assert.equal(row.missing_capability,'click_at');
 });
 
 test('a missing visible target never dispatches and an unconfirmed write is attempted once', async () => {
@@ -147,3 +148,35 @@ for (const status of ['passed', 'failed']) {
     });
   }
 }
+
+
+test('ambiguity preserves candidate identities without dispatching the business action', async () => {
+  const bound = {binding:{pageId:7},assertCurrent:async () => {},assertTarget:async () => true};
+  const step = {step_id:'send',action:'click',verify:{},
+    target:{strategy:'snapshot',selector:'#queue',role:'button',name:'Send'}};
+  const calls = [];
+  const call = async name => {
+    calls.push(name);
+    return {ref:'snapshot-1',text:'uid=1_2 button "Send"\nuid=1_3 button "Send"\nuid=1_4 button "Other"'};
+  };
+  const row = await runChromeStep({bound,step,call,tools:['take_snapshot','click']});
+  assert.deepEqual(calls,['take_snapshot']);
+  assert.equal(row.status,'blocked');
+  assert.deepEqual(row.candidates,['uid=1_2 button "Send"', 'uid=1_3 button "Send"']);
+  assert.equal(row.candidate_receipt_ref,'snapshot-1');
+  assert.equal(row.action_tool,undefined);
+});
+
+test('the host can confirm zero dispatch without losing the tool receipt', async () => {
+  const bound = {binding:{pageId:7},assertCurrent:async () => {},assertTarget:async () => true,
+    begin:async () => ({cancel:async () => {}})};
+  const step = {step_id:'send',action:'click',verify:{},
+    target:{strategy:'snapshot',selector:'#queue',role:'button',name:'Send'}};
+  const call = async name => name === 'take_snapshot'
+    ? {ref:'snapshot-1',text:'uid=1_2 button "Send"'}
+    : {ref:'declined-2',outcome:'not-dispatched'};
+  const row = await runChromeStep({bound,step,call,tools:['take_snapshot','click']});
+  assert.equal(row.status,'blocked');
+  assert.equal(row.action_receipt_ref,'declined-2');
+  assert.equal(row.dispatch_outcome,'not-dispatched');
+});

@@ -97,10 +97,65 @@ def case_pictures(stage, case, anchor, images):
     return rows, {group: ref for group, (_, ref) in winners.items()}
 
 
-def chrome_facts(step):
+def chrome_facts(step, review=None):
     """Use sealed case observations only. Raw network records stay in the index."""
     if step.get("operation") == "read":
         yield "操作类型", "只读观察" if recorded_action(step) else "只读，未执行"
+    if step.get("navigation_recovery"):
+        rule = step["navigation_recovery"]
+        yield "只读恢复", f'首次步骤 {rule["from_step"]} · 对象 {rule["object"]["text"]} · 原计划限一次'
+    display = step.get("presentation")
+    if display:
+        def value(raw):
+            return json.dumps(raw, ensure_ascii=False).replace(" ", "␠")
+        yield "可读性", {True: "采样未见遮挡、透明或截断", False: "不可完整阅读", None: "证据不足"}[step["readable"]]
+        yield "原文格式", "相符" if step["displayed_as_expected"] else "不符"
+        yield "展示值（␠ 为空格）", value(display["text"])
+        yield "画面采样", (f'{display["at_ms"]} ms · {display["rectangles"]} 个文字区域 · '
+                        f'透明 {display["transparent"]} · 遮挡 {display["obscured"]} · 截断 {display["clipped"]}')
+        for key, title in (("stored", "保存内容"), ("selection", "下拉文案和编码")):
+            if key in display:
+                for field in ("label", "value"):
+                    if field in display[key]:
+                        verdict = ("缺证" if display[key][field] is None else "相符"
+                                   if step["presentation_expected"][key][field] == display[key][field] else "不符")
+                        yield title, (f'{verdict} · {field} · 应为 {value(step["presentation_expected"][key][field])} · '
+                                      f'实为 {value(display[key][field])}')
+    feedback = step.get("feedback")
+    if feedback:
+        coverage = feedback["coverage"]
+        document = feedback["frame"] or feedback["document"]
+        frame = feedback["frame"]["title"] if feedback["frame"] else "主文档"
+        yield "网页提示观察", (f'页面 {feedback["binding"]["pageId"]} · {frame} · 文档 {document["timeOrigin"]} · '
+                             f'{coverage["started_ms"]} 至 {coverage["ended_ms"]} ms · '
+                             + ("要求无报错" if feedback["expectation"] == "no-error" else "观察额外提示"))
+        if "image_end_ms" in feedback:
+            yield "取图返回", f'{feedback["image_end_ms"]} ms · 以原图可见内容为准'
+        yield "结束方式", {"complete": "已收尾", "cancelled": "取消或异常结束", "timeout": "回读超时"}[coverage["termination"]]
+        for action in feedback["actions"]:
+            yield "提示观察期间的动作", f'{action["tool"]} · {action["at_ms"]} ms'
+        changes = {"added": "新增", "removed": "移除", "changed": "变更", "shown": "显示",
+                   "hidden": "隐藏", "unmatched": "不再匹配"}
+        for event in feedback["baseline"] + feedback["events"]:
+            group = feedback["channels"][event["channel"]]["kind"]
+            state = changes[event["change"]] + f' · {event["at_ms"]} ms' if "change" in event else "动作前"
+            yield f'{group} · 节点 {event["node"]}', state + " · " + (event["text"] if event["visible"] else "不可见")
+        if "image_ms" in feedback:
+            yield "取图请求", f'{feedback["image_ms"]} ms · 仅证明取图时画面'
+    for item in step.get("findings", []):
+        label = {"pending": "待确认", "failed": "明确失败", "insufficient": "证据不足", "note": "附注"}
+        parts = [item["impact"], item["recommendation"], item.get("image_missing_reason")]
+        if item.get("image_receipt_ref"):
+            parts.append("提示持续期间取图 " + item["image_receipt_ref"])
+        if "duration_ms" in item:
+            parts.append(f'可证实持续 {item["duration_ms"]} ms')
+        parts.append(item["occurrence_id"])
+        verdict = label[item["status"]]
+        if review and (answer := review["effective"].get(item["occurrence_id"])):
+            from .review_report import LABELS
+            verdict = "原判待确认 · 复核" + LABELS[answer["decision"]]
+            parts[1] = "原始建议 · " + item["recommendation"]
+        yield verdict, " · ".join(str(x) for x in parts if x)
     if "review_order" in step:
         order = step["review_order"]
         if order:
@@ -156,6 +211,34 @@ def chrome_facts(step):
             "发送已核实" if write["sent"] == "verified" else "发送未知",
             "送达已核实" if write["delivered"] == "verified" else "送达未知"])
     receipt = step.get("interface_result") or {}
+    technical = step.get("technical") or {}
+    if technical:
+        coverage = technical["coverage"]
+        yield "技术观察", (f'脚本 {coverage["script"]} · 网络 {coverage["network"]} · '
+                           f'派发起 {technical["elapsed_ms"]:.1f} ms')
+        for index, signal in enumerate(technical["signals"], 1):
+            channels = [f"{channel} {offset:.1f} ms" for channel, offset in
+                        zip(signal["channels"], signal["offsets_ms"])]
+            if "http_status" in signal:
+                channels.append(f'HTTP {signal["http_status"]}')
+            yield f"技术信号 {index}", " · ".join(channels)
+    if write:
+        labels = {"attachments": "附件", "audience": "受众", "unchanged": "未写入"}
+        for key, result in write.get("required", {}).items():
+            yield "必验结果", labels.get(key, key) + " · " + status_label(result)
+        for index, event in enumerate(receipt.get("events", []), 1):
+            transport = {"pending": "未见完成", "failed": "传输失败", "cancelled": "请求取消", "finished": "已完成"}
+            parts = [receipt["method"], write["object_id"], f'开始 {event["start_ms"]:.1f} ms']
+            if event["start_ms"] > step.get("timing", {}).get("action_return_ms", float("inf")):
+                parts.append("动作返回后发出")
+            if "http_status" in event:
+                parts.append(f'HTTP {event["http_status"]} · 响应 {event["response_ms"]:.1f} ms')
+            if "accepted" in event:
+                parts.append("受理为真" if event["accepted"] else "受理为假")
+            parts.append(transport[event["transport"]])
+            if "end_ms" in event:
+                parts.append(f'结束 {event["end_ms"]:.1f} ms')
+            yield f"自然请求 {index}", " · ".join(parts)
     if (write and receipt.get("matches") == 1 and receipt.get("status") in {"passed", "failed"}
             and receipt.get("response_object") == write["object_id"] and receipt.get("field") == "accepted"
             and type(receipt.get("actual")) is bool):
@@ -166,7 +249,7 @@ def chrome_facts(step):
         yield "同页核验", page["actual"]
 
 
-def render_step(step, anchor, entries, winners, *, chrome=False):
+def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     action = step.get("action") or step.get("step_id") or "步骤"
     title = escaped(action)
     if chrome and step.get("step_id"):
@@ -207,6 +290,19 @@ def render_step(step, anchor, entries, winners, *, chrome=False):
                   ("定位方", step.get("target_actor")), ("定位来源", step.get("observation_method")),
                   ("模型观察", step.get("observation_actor") if not step.get("target_actor") else None),
                   ("核验方", step.get("verification_actor"))]
+        if step.get("decision_reason"):
+            fields.append(("执行依据", step["decision_reason"]))
+        if "candidates" in step:
+            fields.append(("候选依据", "、".join(step["candidates"]) or "本次核对未找到候选"))
+        if step.get("candidate_receipt_ref"):
+            fields.append(("候选快照回执", step["candidate_receipt_ref"]))
+        if step.get("missing_capability"):
+            fields.append(("宿主缺少能力", step["missing_capability"]))
+        if step.get("read_verified"):
+            page = step["page_result"]
+            fields.extend((("核对对象", step["guard_after"]["actual"]), ("实际文字", page["actual"])))
+            if page["status"] == "failed":
+                fields.append(("预期文字", page["expected"]))
         if step.get("action_actor") == "chrome-devtools-mcp":
             tool_label = "MCP 只读观察" if chrome and step.get("operation") == "read" else "MCP 操作"
             fields.extend(((tool_label, step.get("action_tool")), ("调用回执", step.get("action_receipt_ref"))))
@@ -220,7 +316,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False):
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
     if chrome:
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
-                                for label, value in chrome_facts(step))
+                                for label, value in chrome_facts(step, review))
     first, takeover = step.get("first_attempt"), step.get("takeover")
     if first and takeover:
         facts = [("首次受阻", f'{first.get("action_actor")} · {first.get("status")} · {first.get("reason")}'),
@@ -242,8 +338,54 @@ def render_step(step, anchor, entries, winners, *, chrome=False):
                         f'<dl>{explanations}</dl>{pictures}</li>'), "".join(index)
 
 
+def chrome_summary(stage, cases):
+    if stage != "explore-chrome" or not cases or any("progress" not in row for row in cases):
+        return None
+    completed, passed = set(), set()
+    for row in cases:
+        key = (row["case_id"], row["branch_id"])
+        if row["progress"] == "complete":
+            completed.add(key)
+        if row["final_passed"]:
+            passed.add(key)
+    return dict(completed=len(completed), passed=len(passed))
+
+
+def attempt_label_for(case, review=None):
+    if case.get("attempt_progress") == "not_started":
+        return "未启动"
+    if case.get("attempt_progress") == "interrupted":
+        return "执行中断"
+    if case.get("attempt_progress") == "complete":
+        effective = review["effective"] if review else {}
+        states = {effective.get(f.get("occurrence_id"), {}).get("decision", f["status"])
+                  for step in case["steps"] for f in step.get("findings", [])}
+        if "failed" in states or any(step["status"] == "failed" for step in case["steps"]):
+            return "执行完整，存在失败"
+        if "defect" in states:
+            return "执行完整，已确认额外缺陷"
+        if states.intersection({"pending", "defer", "request_evidence"}):
+            return "执行完整，存在待确认异常"
+        return "执行完整，证据不足" if "insufficient" in states else "执行完整"
+    return status_label(case["status"])
+
+
+def case_reason(case, review):
+    """Only replace a stale pending prompt. Keep independent stops and unresolved peers."""
+    reason = case.get("reason", "")
+    if not review or not reason:
+        return reason
+    answers = [review["effective"].get(item["occurrence_id"]) for step in case["steps"]
+               for item in step.get("findings", []) if item["status"] == "pending"
+               and item["recommendation"] == reason]
+    if not answers or not all(answers):
+        return reason
+    from .review_report import LABELS
+    return "当前复核 · " + "、".join(dict.fromkeys(LABELS[a["decision"]] for a in answers))
+
+
 def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None,
-                      images=None, stage_folder=None):
+                      images=None, stage_folder=None, anomaly_review=None):
     if images is None and folder is None and any(step_images(step) for case in cases for step in case["steps"]):
         raise ValueError("E_STAGE_IMAGE_FOLDER_REQUIRED")
     if images is None and folder is not None:
@@ -252,7 +394,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     footer = agent_footer(stage, run_id, cases, folder, origin or {}, source_root, original_folder, stage_folder)
     title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
              "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage]
-    contents, sections, diagnostics = [], [], []
+    contents, sections, diagnostics, gaps = [], [], [], []
     for index, case in enumerate(cases, 1):
         label = escaped(case.get("case_id") or case["node_id"])
         if case.get("branch_id") and case["branch_id"] != case.get("case_id"):
@@ -262,20 +404,43 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         entries, winners = case_pictures(stage, case, anchor, images)
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
-                                                chrome=stage == "explore-chrome")
+                                                chrome=stage == "explore-chrome", review=anomaly_review)
+            if stage == "explore-chrome" and step.get("feedback"):
+                data = step["feedback"]
+                cov = data["coverage"]
+                if cov.get("gap") or cov.get("limits"):
+                    duration = (f'{cov["started_ms"]} 至 {cov["ended_ms"]} ms' if cov["ended_ms"] is not None
+                                else f'自 {cov["started_ms"]} ms 起，结束时点未知' if cov["started_ms"] is not None
+                                else "本步全段未覆盖")
+                    detail = next((f for f in step.get("findings", []) if f["source"] == "网页提示观察"), None)
+                    if detail:
+                        gaps.append(f'<li><a href="#{anchor}-step-{position}">{label} · {escaped(step["step_id"])}</a>'
+                                    f' · 网页提示 · {duration} · {escaped(detail["impact"])} · '
+                                    f'{escaped(detail["recommendation"])}</li>')
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
-        attempt = "" if case["status"] in {"not-executed", "not_executed"} else escaped(case.get("attempt_ref", ""))
+        attempt = "" if case.get("attempt_progress") == "not_started" or case["status"] in {"not-executed", "not_executed"} else escaped(case.get("attempt_ref", ""))
         attempt_label = f" · 尝试 {attempt}" if attempt else ""
         node_label = " · " + escaped(case["node_id"]) if case.get("node_id") else ""
         contents.append(f'<li><a href="#{anchor}">{label}{node_label}{attempt_label}</a>'
                         f'<ul>{"".join(links)}</ul></li>')
-        identity = " · ".join(escaped(case[k]) for k in ("node_id", "session_id", "run_id", "attempt_ref") if case.get(k))
-        last = next((step for step in reversed(case["steps"]) if recorded_action(step)), None)
-        last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else "本次无已记录动作"
-        sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(status_label(case["status"]))}</strong>'
-                        f'</header><p class="identity">{identity}</p><p>{escaped(case.get("reason", ""))}</p>'
+        identity = " · ".join(escaped(case[k]) for k in ("node_id", "session_id", "run_id") if case.get(k))
+        identity += attempt_label
+        if "dispatch_count" in case:
+            identity += f' · 实际派发 {escaped(case["dispatch_count"])} 次'
+        if "final_passed" in case:
+            identity += " · 整例通过" if case["final_passed"] else " · 整例未通过"
+        actions = (step for step in reversed(case["steps"]) if recorded_action(step))
+        if stage == "explore-chrome":
+            last = next((step for step in actions if step.get("action_tool")
+                         and step.get("dispatch_outcome") != "not-dispatched"), None)
+            no_action = "本次无已派发动作"
+        else:
+            last, no_action = next(actions, None), "本次无已记录动作"
+        last_action = (last.get("action") or last.get("step_id") or "未命名步骤") if last else no_action
+        sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case, anomaly_review))}</strong>'
+                        f'</header><p class="identity">{identity}</p><p>{escaped(case_reason(case, anomaly_review))}</p>'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p><ol class="steps">{"".join(rows)}</ol></section>')
         replay = case.get("native_replay_url", "")
         replay_link = (f'<a href="{escaped(replay)}">查看本地原始回放</a>' if replay.startswith("file:///") else "")
@@ -284,18 +449,27 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     count = len({(case.get("case_id") or case["node_id"], case.get("branch_id")) for case in cases})
     attempts = sum(c["status"] not in {"not-executed", "not_executed"} or bool(c.get("run_result")) for c in cases)
     count_label = f"{count} 条用例" + (f" · {attempts} 次尝试" if attempts != count else "")
+    summary = chrome_summary(stage, cases)
+    if stage == "explore-chrome":
+        attempted = sum(case.get("attempt_progress") != "not_started" and case["status"] not in {"not-executed", "not_executed"} for case in cases)
+        count_label = f"{count} 条用例 · {attempted} 次尝试"
+    if summary:
+        count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
+    limits = f'<section><h2>监测覆盖缺口 · {len(gaps)} 步</h2><ul>{"".join(gaps)}</ul></section>' if gaps else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
+    from .review_report import review_section
     return install_image_viewer(
         f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         f'<meta name="ui-test-delivery" content="daily"><meta name="viewport" '
         f'content="width=device-width, initial-scale=1"><title>{title}</title><style>{css}</style></head>'
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
         f'</header><nav aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol></nav>'
-        f'{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
+        f'{limits}{review_section(anomaly_review, cases)}{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
         f'</details>{footer}</main></body></html>')
 
 
-def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None):
+def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None,
+                         anomaly_review=None):
     """Call only after the stage adapter has checked source identity and finalized evidence."""
     from .generate_report import scan_sensitive
 
@@ -310,7 +484,8 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         source_root, original_folder = output.parent.parent, output
     images = DailyImages(report.parent, original_folder or source_root or output, output)
     html_document = render_stage_html(stage, run_id, cases, folder=report.parent, origin=origin, stage_folder=output,
-                                      source_root=source_root, images=images, original_folder=original_folder)
+                                      source_root=source_root, images=images, original_folder=original_folder,
+                                      anomaly_review=anomaly_review)
     local_io_path(output).mkdir(parents=True, exist_ok=True)
     if owner:
         import hashlib
@@ -324,11 +499,16 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     summary = output / "execution-summary.json"
     index = output / "evidence-index.json"
     identities = [{key: case[key] for key in ("case_id", "branch_id", "node_id", "session_id", "run_id", "attempt_ref",
-                                               "status", "reason", "run_result_hash") if key in case} for case in cases]
+                                               "status", "reason", "run_result_hash", "dispatch_count",
+                                               "progress", "attempt_progress", "final_passed") if key in case} for case in cases]
     for path, rows in ((summary, identities), (index, [without_inline_pixels(case.get("evidence_index", {})) for case in cases])):
         payload = dict(stage=stage, run_id=run_id, cases=rows)
         if path == index:
             payload["images"] = images.entries
+        if path == summary and (progress := chrome_summary(stage, cases)):
+            payload["summary"] = anomaly_review["summary"] if anomaly_review else progress
+            if anomaly_review and anomaly_review.get("registration"):
+                payload["anomaly_review"] = anomaly_review["registration"]
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
     if owner:

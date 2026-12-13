@@ -8,6 +8,21 @@
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | downstream-and-handoff | fixed | 跨例依赖与受阻现场 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | downstream-and-handoff | fixed | 批内原生确认 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | downstream-and-handoff | changed | 批末复核交接 | validated |
+
+- [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
@@ -15,6 +30,10 @@
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-102 | 未启动原因与阶段来源 | fixed | 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。 | applied |
 
 - CR-20261207-104 · Web exploration routing
 
@@ -25,6 +44,47 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261213-418 - 跨例依赖与受阻现场
+
+- Section changed: downstream-and-handoff
+- Before: 末步回执成功可能掩盖写后核验失效。
+- After: 核对实际停点和原计划，保护受阻窗口。保留展示异常下的合法接续，记录共享登录失效。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: batch-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
+
+### CR-20261213-417 - 批内原生确认
+
+- Section changed: downstream-and-handoff
+- Before: 弹框打开时重复读取文档，导致匹配的确认也无法处理。
+- After: 原生弹框期间保留已批准计划、页面编号、浏览器目标、地址与窗口校验。只由 Chrome 执行器在原触发步骤核对弹框类型、消息和处理许可后处理一次。弹框关闭后重新读取同页状态。
+- Why: 同批计划需贯通确认及换序后的授权操作。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
+
+### CR-20261213-410 - 批末复核交接
+
+- Section changed: downstream-and-handoff
+- Before: 首版缺少待审与风险汇总。
+- After: Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
+
+### CR-20261212-102 - 未启动原因与阶段来源
+
+- Section changed: downstream-and-handoff
+- Before: 主流程只交还受阻状态，恢复和来源读取未核对损坏的实际尝试。
+- After: 返回未启动原因。按实际尝试建立来源并保留原报告锚点，缺失位置可查，不因重开而重新派发。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
 
 - [CR-20261209-928 · Bind the Chrome handoff to the approved plan for legacy Packet steps](../entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
 
@@ -102,3 +162,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: Each stage retains one body, identity and evidence set.
 - Validation: See the shared-report regression and offline receipts.
 - Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+### CR-20261212-408 - 受阻保留与独立换窗
+
+- Section changed: downstream-and-handoff
+- Before: 主入口只核对单例，未关联受阻现场。
+- After: 向已选 Chrome 执行者传入保留的原计划，每次只运行一例。
+- Why: #114 T08 需要逐例保留原授权并允许独立接续。
+- Impact: 保留默认路线和正式阶段停点。
+- Validation: 逐例清单、受限宿主及本机合成页验证见明细。
+- Detail record: [受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)

@@ -6,6 +6,20 @@ Record changes to core-skill-md.
 
 ## Outline
 
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
+- 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
+
+- 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
+
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-101 | Guarded read-only checks | changed | Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof. | applied |
+
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
 
 - 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
@@ -21,6 +35,26 @@ Record changes to core-skill-md.
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: core-skill-md
+- Before: The final page state alone could mask an earlier visible error.
+- After: Observe transient web feedback and classify independently of the business status.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
+
+### CR-20261212-101 - Guarded read-only checks
+
+- Section changed · core-skill-md
+- Before · A failed intermediate expectation prevented delivery of later checks.
+- After · Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof.
+- Why · UI-TEST #114 T01 requires independent progress and result evidence.
+- Impact · The Chrome case maintains its existing formal review boundary.
+- Validation · Controlled adapter, publication and report regressions.
+- Detail record · [Guarded read-only checks](../entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
 ### CR-20261212-097 - Frame-bound Chrome readback
 
@@ -87,3 +121,43 @@ Record changes to core-skill-md.
 - Impact: Chrome caller and passive observer, opt-in only.
 - Validation: Controlled events and publication checks in the ticket evidence.
 - Detail record: [CR-20261212-100](../entries/2026/2026-12/CR-20261212-100-write-receipts.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: core-skill-md
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-405 - Native dialogs
+
+- Section changed: core-skill-md, original Chrome step.
+- Before: Web feedback alone could not prove a native prompt's ownership.
+- After: Bind the native choice to the reserved plan and the triggering receipt.
+- Why: Prevent implicit choices and duplicate submissions.
+- Impact: Browser events, independent verification and publication retain different responsibilities.
+- Validation: Controlled action and publication tests, isolated synthetic Chrome check.
+- Detail record: [CR-20261213-405](../entries/2026/2026-12/CR-20261213-405-native-dialog.md)
+
+### CR-20261213-407 - Verified writes
+
+- Section changed: core-skill-md
+- Before: Accepted clicks did not establish whether prerequisites remained valid.
+- After: Recheck data, previous effects and approval for each distinct write. Verify continuation from the original observations.
+- Why: Keep display failures without permitting unsafe dependent actions.
+- Impact: Chrome reserved case execution and stage publication.
+- Validation: T07 adapter, evidence, publication and package checks.
+- Detail record: [Verified writes](../entries/2026/2026-12/CR-20261213-407-verified-write.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: core-skill-md
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)

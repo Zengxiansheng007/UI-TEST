@@ -31,11 +31,11 @@ def historical_link(path, title):
     return f'<a href="{escape(Path(path).as_uri(), quote=True)}">{label(title)}</a>' if path else ""
 
 
-def render_catalog(root, rows, legacy, downstream=None, current=(), archives=None):
+def render_catalog(root, rows, legacy, downstream=None, current=(), archives=None, reviews=None):
     fields = (("from","开始日自","date"),("to","开始日至","date"),("stage_category","阶段","text"),
-              ("execution_method","执行方式","text"),
+              ("execution_method","执行方式","text"), ("review","异常复核","text"),
               ("case_id","用例","text"),("branch_id","分支","text"),("status","状态","text"),("version","实际版本","text"))
-    rows = [{**dict(row), "stage_category": stage_category(row["stage_type"]),
+    rows = [{**dict(row), "review": (reviews or {}).get(row["stage_id"], {}).get("state", ""), "stage_category": stage_category(row["stage_type"]),
              "execution_method": EXPLORATION_METHODS.get(row["stage_type"], row["stage_type"])} for row in rows]
     html = ['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>项目运行目录</title>',
             '<style>body{font:16px system-ui;max-width:72rem;margin:2rem auto;padding:0 1rem}label, a{margin-right:1rem}label{display:inline-block}input{display:block;width:10rem}section,details{margin:1rem 0}summary{cursor:pointer}</style>',
@@ -73,6 +73,17 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
         html.append(f'<section id="stage-{label(stage_id)}"><h2>{label(stage_id)}</h2><p>登记进度 · {milestone} · {route} · {label(stage["stage_status"])} · '
                     f'{label(stage["started_at"])} 至 {label(stage["ended_at"])} · 项目开始日 {label(stage["local_date"])} '
                     + report_link + '</p>')
+        review = (reviews or {}).get(stage_id)
+        if review and review["summary"] is None:
+            html.append("<p>复核材料缺失或冲突 · " + label("、".join(review["unsynced"])) + "</p>")
+        elif review:
+            stats = review["summary"]
+            html.append(f'<p>异常复核 · {label(review["state"])} · 第 {label(review["revision"])} 版 · '
+                        f'执行完整 {stats["completed"]} · 中断 {stats["interrupted"]} · 未启动 {stats["not_started"]} · '
+                        f'最终通过 {stats["passed"]} · 待确认 {stats["pending_groups"]} 组，共 {stats["pending_occurrences"]} 次 · '
+                        f'已确认额外缺陷 {stats["confirmed_defects"]} · 写入未知 {stats["unknown_writes"]}</p>')
+            if review["sync_required"]:
+                html.append("<p>尚未同步 · " + label("、".join(review["unsynced"])) + "</p>")
         states = {"online":"介质在线","offline":"介质离线","changed":"归档内容已变化","unavailable":"介质不可读"}
         for checksum, items in groupby(history, key=lambda r: r["manifest_sha256"]):
             archive = next(items)
@@ -89,7 +100,7 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
             html.append("<p>关联正式执行 · " + (" · ".join(related) if related else "尚无已登记来源") + "</p>")
         for row in records:
             attrs = ' '.join(f'data-{key}="{escape(str(row[key] or ""))}"' for key in
-                             ("local_date","stage_type","stage_category","execution_method","case_id","branch_id","status","version"))
+                             ("local_date","stage_type","stage_category","execution_method","review","case_id","branch_id","status","version"))
             attempt = "尝试 " + label(row["attempt_ref"]) if row["attempt_ref"] else "无尝试记录"
             historical = next((item for item in history if all(item[k] == row[k] for k in
                                ("case_id","branch_id","attempt_ref","version"))), None)
@@ -134,7 +145,7 @@ function filter() {
     for (const row of section.querySelectorAll('details')) {
       const day = row.dataset.local_date;
       row.hidden = Boolean((f.from && (!day || day < f.from)) || (f.to && (!day || day > f.to)) ||
-        ['stage_category','execution_method','case_id','branch_id','status','version'].some(key => f[key] && f[key] !== row.dataset[key]));
+        ['stage_category','execution_method','review','case_id','branch_id','status','version'].some(key => f[key] && f[key] !== row.dataset[key]));
       visible ||= !row.hidden;
     }
     section.hidden = !visible;

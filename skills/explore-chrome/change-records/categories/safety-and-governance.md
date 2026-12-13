@@ -6,6 +6,39 @@ Track safety and governance changes in `explore-chrome`.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-420 | safety-and-governance | fixed | 核实预留后受阻的写入是否已派发 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-419 | safety-and-governance | fixed | 复核登录、批内前置与已证实未派发的写入 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | safety-and-governance | fixed | 写入防重与交接核验 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 连续写入中的同名行按钮 | validated |
+
+- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提，含纯读样本复核 · changed · validated
+
+- 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
+
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
+- 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
+
+- 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
+
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
@@ -23,11 +56,90 @@ Track safety and governance changes in `explore-chrome`.
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-413 | safety-and-governance | changed | 拒绝交还过期的已复核报告 | validated |
+| 2026-12-12 | CR-20261212-102 | 未启动例与核对后零派发 | fixed | 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。 | applied |
+| 2026-12-12 | CR-20261212-101 | Guarded read-only checks | changed | Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof. 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。 | applied |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-12 | CR-20261212-097 | safety-and-governance | fixed | Frame-bound Chrome readback | applied |
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
 ## Detailed Records
+
+### CR-20261213-420 - 核实预留后受阻的写入是否已派发
+
+- Section changed: safety-and-governance
+- Before: 点击前核对发现变化时已消耗原授权，但未派发。补探会将该预留视为已提交，阻断独立的新批准。
+- After: 按同一原计划、用例和步骤向发布器复核未派发。原批准不可重用，需独立新批准和写入前提核对。已派发、结果未知、缺证或用写入抵达其他步骤仍受阻。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 420-claim-red.log（修复前）、420-chain-green.log、420-p1-green.log、420-original-readonly.log，详见详情。
+- Detail record: [CR-20261213-420](../entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
+
+
+### CR-20261213-419 - 复核登录、批内前置与已证实未派发的写入
+
+- Section changed: safety-and-governance
+- Before: 登录暂缺会误停同身份独立例。直接选取批中单步可能越过依赖。已证实未派发的旧计划仍会阻止新批准。
+- After: 按明确失效记录暂停共享登录。单步入口拒绝批量计划，按序入口核对先前交接。补探仅对经发布器核实的未派发步骤排除原计划占用，其余计划仍需检查。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 419-batch-green.log、419-publication-green.log、419-p1-green.log、419-proof-check.log，详见详情。
+- Detail record: [CR-20261213-419](../entries/2026/2026-12/CR-20261213-419-review-followup.md)
+
+
+### CR-20261213-418 - 写入防重与交接核验
+
+- Section changed: safety-and-governance
+- Before: 普通单写未持久预留，旧发布器不核实跨例交接。补探可能漏掉其他运行和真实版本，缺来源的提示可能归错。
+- After: 两条写入入口共用原计划与次数。逐例核对交接、时序、依赖、登录与原窗口。保留合规例，受影响的例明确失败。补探查同项目运行和评审计划并核对业务版本，按来源约束判断网页提示。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: write-final.log、transfer-contract.log、proof-check.log、scope-green.log、version-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
+
+### CR-20261213-417 - 连续写入中的同名行按钮
+
+- Section changed: safety-and-governance
+- Before: 连续写入只接受单一快照按钮，无法在列表换序后执行获准的同名行操作。
+- After: 连续写入的行按钮必须明定对象编号和操作前状态，并与前序详情、当前行和自然回执对象一致。核对正文、受众、历史及授权后再查行归属。行变化或归属不明时停止。发布核对同一行及按钮快照和派发前复查。
+- Why: 同批计划需贯通确认及换序后的授权操作。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: safety-and-governance
+- Before: The final page state alone could mask an earlier visible error.
+- After: Observe transient web feedback and classify independently of the business status.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
+
+### CR-20261212-102 - 未启动例与核对后零派发
+
+- Section changed: safety-and-governance
+- Before: 原发布把未启动的计划记成受阻尝试，定位失败时未保留候选。
+- After: 按有无真实步骤和派发回执分别记录。保存候选和受阻原因，拒绝与空步骤冲突的尝试痕迹。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
+### CR-20261212-101 - Guarded read-only checks
+
+- Section changed · safety-and-governance
+- Before · A failed intermediate expectation prevented delivery of later checks.
+- After · Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof.
+- Why · UI-TEST #114 T01 requires independent progress and result evidence.
+- Impact · The Chrome case maintains its existing formal review boundary.
+- Validation · Controlled adapter, publication and report regressions.
+- Detail record · [Guarded read-only checks](../entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
 ### CR-20261212-097 - Frame-bound Chrome readback
 
@@ -144,3 +256,73 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: Keep the original click allowance and one report per stage.
 - Validation: See controlled CLI and script checks in the ticket evidence.
 - Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: safety-and-governance
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-405 - Native dialogs
+
+- Section changed: safety-and-governance, original Chrome step.
+- Before: Web feedback alone could not prove a native prompt's ownership.
+- After: Bind the native choice to the reserved plan and the triggering receipt.
+- Why: Prevent implicit choices and duplicate submissions.
+- Impact: Browser events, independent verification and publication retain different responsibilities.
+- Validation: Controlled action and publication tests, isolated synthetic Chrome check.
+- Detail record: [CR-20261213-405](../entries/2026/2026-12/CR-20261213-405-native-dialog.md)
+
+### CR-20261213-407 - Verified writes
+
+- Section changed: safety-and-governance
+- Before: Accepted clicks did not establish whether prerequisites remained valid.
+- After: Recheck data, previous effects and approval for each distinct write. Verify continuation from the original observations.
+- Why: Keep display failures without permitting unsafe dependent actions.
+- Impact: Chrome reserved case execution and stage publication.
+- Validation: T07 adapter, evidence, publication and package checks.
+- Detail record: [Verified writes](../entries/2026/2026-12/CR-20261213-407-verified-write.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: safety-and-governance
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)
+
+### CR-20261213-414 - P1 引用原判和复核历史
+
+- Section changed: safety-and-governance，P1 证据比对与复核。
+- Before: 整步状态会遮蔽已核实的结果，原裁决未随引用交付。
+- After: 按业务对象与断言核对，连带原失败、待审、缺证和历次改判。
+- Why: 将已审核事实与审核过程判据分开。
+- Impact: explore-chrome 只读原件，保持身份和逐项批准范围。
+- Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
+- Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
+### CR-20261213-413 - 拒绝交还过期的已复核报告
+
+- Section changed: safety-and-governance
+- Before: 项目查询缺少异常复核版本，重发或登记中断可能留下旧统计。
+- After: 从已有交付快速返回前核对本批答复与登记，发现未同步时指明缺口。
+- Why: UI-TEST #114 T13，N11、N12、N14、N17。
+- Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
+- Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
+- Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261213-415 - P1 获准抵达、异常证据和防重提
+
+- Section changed: safety-and-governance，补探、交接及新提议。
+- Before: 改名后可能再次准备原提交，评审新提议另有派发路径。
+- After: 核对原动作和已保留计划，带回抵达用途与本轮异常。
+- Why: 区分继续探索、逐项许可与历史写入。
+- Impact: explore-chrome 保留原尝试和正式阶段权限边界。
+- Validation: T15 定向受控回归，双入口隔离核对。6024c72 集成失败后隔离两步样本，防重提与纯读互不干扰。本票全文件 9/9，旧提议 3/3。
+- Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)

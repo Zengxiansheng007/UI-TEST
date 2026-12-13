@@ -112,6 +112,7 @@ def test_real_preparation_and_publication(entry, synthetic, tmp_path, monkeypatc
     write(filename, receipt)
     delivered = cli("publish", str(filename))
     records = json.loads(Path(delivered["observations"]).read_bytes())["cases"][0]
+    assert records["dispatch_count"] == 3  # Fill and query, then open. No confirmation.
     assert records["steps"][0]["subactions"] == receipt["steps"][0]["subactions"]
     assert records["steps"][1]["confirmation"]["confirm_count"] == 0
     assert Path(delivered["report_html"]).is_file()
@@ -127,6 +128,7 @@ def test_review_single_write(tmp_path):
     PUBLISH["validate_case"](plan)
     case = PUBLISH["build_case"](tmp_path, plan, receipt, plan["run_id"], require_origin=True)
     assert case["steps"][1]["action_count"] == 1
+    assert case["dispatch_count"] == 3  # Fill, query, send. The linked final check is read-only.
     assert case["steps"][2]["prior_write"]["acceptance"] == "accepted"
     for change in [
         lambda rows: rows[1].update(claim=""),

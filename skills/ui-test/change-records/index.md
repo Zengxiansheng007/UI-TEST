@@ -6,6 +6,16 @@
 
 ## Latest Changes
 
+- [CR-20261213-418 · 跨例依赖与受阻现场](entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
+- [CR-20261213-417 · 批内原生确认](entries/2026/2026-12/CR-20261213-417-batch-handoff.md) · 原生弹框期间保留已批准计划、页面编号、浏览器目标、地址与窗口校验。只由 Chrome 执行器在原触发步骤核对弹框类型、消息和处理许可后处理一次。弹框关闭后重新读取同页状态。
+
+- [CR-20261213-410 · 批末复核交接](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。
+
+- [CR-20261212-408 · 受阻保留与独立换窗](entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
+- [CR-20261212-102 · 未启动原因与阶段来源](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 来源沿用证据核查，计划引用和无依据的占位均不得作为正式尝试来源。
+
 - [CR-20261212-107 · Shared reports](entries/2026/2026-12/CR-20261212-107-shared-reports.md)
 
 - [CR-20261212-108 · Portable HTML](entries/2026/2026-12/CR-20261212-108-portable-html.md)

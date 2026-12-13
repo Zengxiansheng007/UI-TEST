@@ -15,7 +15,8 @@ def explore(root, stage="midscene", run="branch-1", **fields):
     folder = ProjectLayout(root).reserve_run(stage, run)
     stamp = "2026-12-11T20:00:00Z"
     rows = [dict(case_id=case, branch_id="main", attempt_ref="1", run_id=run,
-                 status="blocked", steps=[], reason="无法登录", **fields) for case in ("甲", "乙")]
+                 status="not_executed" if stage == "explore-chrome" else "blocked",
+                 steps=[], reason="无法登录", **fields) for case in ("甲", "乙")]
     result = engine.deliver_observations(suite, dict(stage=stage, run_id=run, started_at=stamp,
                                          ended_at=stamp, cases=rows), folder)
     return folder, Path(result["report_html"])
@@ -31,6 +32,9 @@ def test_normal_delivery(tmp_path, stage):
     record = json.loads((folder / "stage.json").read_bytes())
     assert tmp_path / record["report_ref"] == report
     assert record["status"] == "blocked"
+    if stage == "explore-chrome":
+        assert all(not case["attempts"] for case in record["cases"])
+        assert "0 次尝试" in report.read_text("utf8")
     with sqlite3.connect(tmp_path / "runs.sqlite3") as db:
         assert db.execute("SELECT report_ref FROM stages").fetchall() == [(record["report_ref"],)]
 

@@ -367,6 +367,8 @@ class ProjectInventory:
             candidate = path.parent/name
             if candidate in self.files:
                 self.bind(path.parent,name,owner,role)
+        if stage["stage_type"] == "explore-chrome":
+            self.review_dependencies(path.parent, stage, owner)
         for candidate in self.related[path.parent]:
             self.bind(candidate.parent, candidate.name, owner, "related")
             self.bind(candidate.parent,load_strict_json(self.source(candidate)).get("source"),owner,"related")
@@ -382,6 +384,26 @@ class ProjectInventory:
                 if attempt.get("version"):
                     self.versions[(case["case_id"],case["branch_id"],attempt["version"])].append(scoped)
                 self.attempt(stage,scoped,attempt)
+
+    def review_dependencies(self, folder, stage, owner):
+        source = folder / "observations.json"
+        journal = folder / "anomaly-decisions.json"
+        registration = stage.get("anomaly_review")
+        batch = load_strict_json(self.source(source)) if source in self.files else {}
+        required = {}
+        if registration or journal in self.files or batch.get("plan_sha256"):
+            required["observations.json"] = "异常原判"
+            required["chrome-plan.json"] = "当时计划"
+            if registration or journal in self.files or any("attempt_progress" in c for c in batch.get("cases", [])):
+                required["step-evidence.json"] = "步骤证据"
+            required["execution-summary.json"] = "有效统计"
+            required["evidence-index.json"] = "原图索引"
+        if registration or journal in self.files:
+            required[journal.name] = "答复历史"
+        for name, basis in required.items():
+            if not self.bind(folder, name, dict(**owner, review_basis=basis),
+                             "version" if name == "chrome-plan.json" else "evidence"):
+                self.issues[-1]["reason"] += "，无法核实" + basis
 
     def assets(self):
         catalog = self.settings("reuse-project.json")

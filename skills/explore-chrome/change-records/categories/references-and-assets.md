@@ -6,6 +6,35 @@ Track references and assets changes in `explore-chrome`.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-420 | references-and-assets | fixed | 核实预留后受阻的写入是否已派发 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-419 | references-and-assets | fixed | 复核登录、批内前置与已证实未派发的写入 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | references-and-assets | fixed | 写入防重与交接核验 | validated |
+
+
+- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
+
+- 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
+
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
+- 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
+
+- 2026-12-13 · CR-20261213-407 · Verified writes · changed · applied
+
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
@@ -21,12 +50,80 @@ Track references and assets changes in `explore-chrome`.
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 | Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-12 | CR-20261212-102 | 未启动例与核对后零派发 | fixed | 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。 | applied |
+| 2026-12-12 | CR-20261212-101 | Guarded read-only checks | changed | Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof. 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。 | applied |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-12 | CR-20261212-097 | references-and-assets | fixed | Frame-bound Chrome readback | applied |
 | 2026-12-09 | CR-20261209-089 | P1 reference | changed | Add the independent Chrome P1 runtime and review handoff instructions. | applied |
 | 2026-12-09 | CR-20261209-087 | Runtime reference | changed | Document the local bridge API and eligible screenshot evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261213-420 - 核实预留后受阻的写入是否已派发
+
+- Section changed: references-and-assets
+- Before: 点击前核对发现变化时已消耗原授权，但未派发。补探会将该预留视为已提交，阻断独立的新批准。
+- After: 按同一原计划、用例和步骤向发布器复核未派发。原批准不可重用，需独立新批准和写入前提核对。已派发、结果未知、缺证或用写入抵达其他步骤仍受阻。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 420-claim-red.log（修复前）、420-chain-green.log、420-p1-green.log、420-original-readonly.log，详见详情。
+- Detail record: [CR-20261213-420](../entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
+
+
+### CR-20261213-419 - 复核登录、批内前置与已证实未派发的写入
+
+- Section changed: references-and-assets
+- Before: 登录暂缺会误停同身份独立例。直接选取批中单步可能越过依赖。已证实未派发的旧计划仍会阻止新批准。
+- After: 按明确失效记录暂停共享登录。单步入口拒绝批量计划，按序入口核对先前交接。补探仅对经发布器核实的未派发步骤排除原计划占用，其余计划仍需检查。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 419-batch-green.log、419-publication-green.log、419-p1-green.log、419-proof-check.log，详见详情。
+- Detail record: [CR-20261213-419](../entries/2026/2026-12/CR-20261213-419-review-followup.md)
+
+
+### CR-20261213-418 - 写入防重与交接核验
+
+- Section changed: references-and-assets
+- Before: 普通单写未持久预留，旧发布器不核实跨例交接。补探可能漏掉其他运行和真实版本，缺来源的提示可能归错。
+- After: 两条写入入口共用原计划与次数。逐例核对交接、时序、依赖、登录与原窗口。保留合规例，受影响的例明确失败。补探查同项目运行和评审计划并核对业务版本，按来源约束判断网页提示。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: write-final.log、transfer-contract.log、proof-check.log、scope-green.log、version-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: references-and-assets
+- Before: The final page state alone could mask an earlier visible error.
+- After: Observe transient web feedback and classify independently of the business status.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
+
+### CR-20261212-102 - 未启动例与核对后零派发
+
+- Section changed: references-and-assets
+- Before: 原发布把未启动的计划记成受阻尝试，定位失败时未保留候选。
+- After: 按有无真实步骤和派发回执分别记录。保存候选和受阻原因，拒绝与空步骤冲突的尝试痕迹。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
+### CR-20261212-101 - Guarded read-only checks
+
+- Section changed · references-and-assets
+- Before · A failed intermediate expectation prevented delivery of later checks.
+- After · Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof.
+- Why · UI-TEST #114 T01 requires independent progress and result evidence.
+- Impact · The Chrome case maintains its existing formal review boundary.
+- Validation · Controlled adapter, publication and report regressions.
+- Detail record · [Guarded read-only checks](../entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
 ### CR-20261212-097 - Frame-bound Chrome readback
 
@@ -135,3 +232,63 @@ Track references and assets changes in `explore-chrome`.
 - Impact: Keep the original click allowance and one report per stage.
 - Validation: See controlled CLI and script checks in the ticket evidence.
 - Detail record: [Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: references-and-assets
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-405 - Native dialogs
+
+- Section changed: references-and-assets, original Chrome step.
+- Before: Web feedback alone could not prove a native prompt's ownership.
+- After: Bind the native choice to the reserved plan and the triggering receipt.
+- Why: Prevent implicit choices and duplicate submissions.
+- Impact: Browser events, independent verification and publication retain different responsibilities.
+- Validation: Controlled action and publication tests, isolated synthetic Chrome check.
+- Detail record: [CR-20261213-405](../entries/2026/2026-12/CR-20261213-405-native-dialog.md)
+
+### CR-20261213-407 - Verified writes
+
+- Section changed: references-and-assets
+- Before: Accepted clicks did not establish whether prerequisites remained valid.
+- After: Recheck data, previous effects and approval for each distinct write. Verify continuation from the original observations.
+- Why: Keep display failures without permitting unsafe dependent actions.
+- Impact: Chrome reserved case execution and stage publication.
+- Validation: T07 adapter, evidence, publication and package checks.
+- Detail record: [Verified writes](../entries/2026/2026-12/CR-20261213-407-verified-write.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: references-and-assets
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)
+
+### CR-20261213-414 - P1 引用原判和复核历史
+
+- Section changed: references-and-assets，P1 证据比对与复核。
+- Before: 整步状态会遮蔽已核实的结果，原裁决未随引用交付。
+- After: 按业务对象与断言核对，连带原失败、待审、缺证和历次改判。
+- Why: 将已审核事实与审核过程判据分开。
+- Impact: explore-chrome 只读原件，保持身份和逐项批准范围。
+- Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
+- Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
+### CR-20261213-415 - P1 获准抵达、异常证据和防重提
+
+- Section changed: references-and-assets，补探、交接及新提议。
+- Before: 改名后可能再次准备原提交，评审新提议另有派发路径。
+- After: 核对原动作和已保留计划，带回抵达用途与本轮异常。
+- Why: 区分继续探索、逐项许可与历史写入。
+- Impact: explore-chrome 保留原尝试和正式阶段权限边界。
+- Validation: T15 定向受控回归，双入口隔离核对。
+- Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)

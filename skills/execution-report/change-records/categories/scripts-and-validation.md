@@ -6,6 +6,21 @@ Track report reader behavior and its executable verification.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | scripts-and-validation | fixed | 复核后区分当前裁决与原始建议 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-413 | scripts-and-validation | changed | 重发保留复核登记 | validated |
+| 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 混批首版与原步骤 | validated |
+
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 - [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
 
 - [CR-20261212-113 · Linked feedback](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
@@ -18,11 +33,77 @@ Track report reader behavior and its executable verification.
 
 - [CR-20261212-105 · Daily stage screenshots](../entries/2026/2026-12/CR-20261212-105-daily-images.md)
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | scripts-and-validation | changed | 按原件摘要、批次与已展示成员重算，并对照四例和拆例受控样本。 | validated |
+| 2026-12-12 | CR-20261212-102 | 阶段交付区分计划与尝试 | fixed | 旧件按核实的尝试数重建，标记计划引用和候选回执，最后动作只取实际派发。 | applied |
+| 2026-12-12 | CR-20261212-101 | Chrome progress and failed expectations | changed | Show completion independently of final passes and preserve each attempt and difference in the offline report. 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。 | applied |
+
 - CR-20261207-101 · Exploration evidence
 
 The selected report owner reads recorded observations or V5 sessions independently.
 
 ## Detailed Records
+
+### CR-20261213-417 - 复核后区分当前裁决与原始建议
+
+- Section changed: scripts-and-validation
+- Before: 当前裁决已生效，标题下仍直接显示原始待审建议。
+- After: 标题使用当前复核结论，步骤保留明确标注的原始建议。其他未决事项、独立失败与历史答复继续按原范围呈现。
+- Why: 同批计划需贯通执行、交付及复核。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
+
+### CR-20261213-410 - 混批首版与原步骤
+
+- Section changed: scripts-and-validation
+- Before: 首版缺少待审与风险汇总。
+- After: 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
+
+### CR-20261213-411 - 更新原阶段报告的复核结论
+
+- Section changed: scripts-and-validation
+- Before: 仅可读取额外异常的初判。
+- After: 按原件摘要、批次与已展示成员重算，并对照四例和拆例受控样本。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: scripts-and-validation
+- Before: The final page state alone could mask an earlier visible error.
+- After: Show the original Chrome feedback window, status and each occurrence in the daily report.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
+
+### CR-20261212-102 - 阶段交付区分计划与尝试
+
+- Section changed: scripts-and-validation
+- Before: 无步骤和执行材料缺失共用原有发布路径。
+- After: 先核对已记录前缀及未启动条件，再投影计划。未启动的批次保留停点，避免进入下一阶段。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
+### CR-20261212-101 - Chrome progress and failed expectations
+
+- Section changed · scripts-and-validation
+- Before · A failed intermediate expectation prevented delivery of later checks.
+- After · Show completion independently of final passes and preserve each attempt and difference in the offline report.
+- Why · UI-TEST #114 T01 requires independent progress and result evidence.
+- Impact · The Chrome case maintains its existing formal review boundary.
+- Validation · Controlled adapter, publication and report regressions.
+- Detail record · [Chrome progress and failed expectations](../entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
 - [CR-20261209-288 · 双路线探索目录](../entries/2026/2026-12/CR-20261209-288-dual-exploration-catalog.md)
 
@@ -102,3 +183,33 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: execution-report candidate
 - Validation: portable-green
 - Detail record: [CR-20261212-313 · Stage evidence review](../entries/2026/2026-12/CR-20261212-313-evidence-review.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: scripts-and-validation
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Show request timing, transport, receipt values and required checks on the original step.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: scripts-and-validation
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)
+
+### CR-20261213-413 - 重发保留复核登记
+
+- Section changed: scripts-and-validation
+- Before: 项目查询缺少异常复核版本，重发或登记中断可能留下旧统计。
+- After: 日常报告重发时，在摘要和阶段登记保留与答复一致的版次、来源、历史摘要及统计。
+- Why: UI-TEST #114 T13，N11、N12、N14、N17。
+- Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
+- Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
+- Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)

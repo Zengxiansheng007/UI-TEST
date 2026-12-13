@@ -1,7 +1,9 @@
+const {assessPresentation} = require('./presentation.cjs');
 const {resolveVisual} = require('./visual_target.cjs');
 const {resolveButton} = require('./row_target.cjs');
 const {resolve} = require('node:path');
 const {isDeepStrictEqual:equal} = require('node:util');
+const {checkFields,reason:guardReason} = require('./write_chain.cjs');
 const {assessWrite,validWrite} = require('./write_result.cjs');
 const {writeFile} = require('node:fs/promises');
 
@@ -40,6 +42,11 @@ function scopedLines(snapshot, frame) {
 }
 
 function findTarget(snapshot, target, frame) {
+  const matches = findTargets(snapshot,target,frame);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function findTargets(snapshot, target, frame) {
   const matches = [];
   for (const line of scopedLines(snapshot,frame)) {
     const match = /^\s*uid=(\S+) ([\w-]+) "((?:[^"\\]|\\.)*)"(?:\s|$)/.exec(line);
@@ -47,20 +54,102 @@ function findTarget(snapshot, target, frame) {
       matches.push({uid:match[1],snapshot_excerpt:match[0].trim()});
     }
   }
-  return matches.length === 1 ? matches[0] : null;
+  return matches;
 }
 
 const {runReserved,isCompound,runActions} = require('./step_actions.cjs');
 
 async function runChromeCase(options) {
-  return runReserved(options,execute);
+  if (options.plan?.read_guard && !options.plan.steps?.some(s=>s.verify?.write))
+    return runGuardedReads(options);
+  return runReserved(options,execute,runGuardedReads);
 }
 
 async function runChromeStep(options) {
+  const {step}=options;
+  if (step.verify?.write && !step.write_guard && !step.native_dialog && !isCompound(step)
+      && options.output && options.plan_sha256) {
+    const result=await runReserved(options,execute,runGuardedReads,step);
+    return result.steps[0];
+  }
   return execute(options);
 }
 
-async function execute({bound,step,call,tools,output,caseIndex,host,locateViewport},context) {
+async function execute(options,context) {
+  const {step,call}=options;
+  let monitor,row,dialogs,endSignals,stopped=false,sequence=0;
+  const state={get stopped(){return stopped;}};
+  const check=async promise=>{
+    if(!dialogs || dialogs.record) return promise;
+    return Promise.race([promise,dialogs.interrupted.then(()=>{stopped=true;throw Error('E_CHROME_DIALOG');})]);
+  };
+  // One observation covers the parent step, including a compound fill and click.
+  async function startFeedback(bound) {
+    dialogs ??= await bound.watchDialogs?.(step);
+    monitor ??= await bound.watchFeedback?.(step);
+  }
+  async function dispatch(bound,tool,args,armed) {
+    if (!step.write_guard) await startFeedback(bound);
+    await monitor?.mark(tool);
+    // A query's second browser operation follows its independent field check.
+    dialogs?.mark(tool,step.target.strategy==='query' && tool==='click' ? 3 : ++sequence);
+    endSignals ??= bound.beginSignals?.(step);
+    armed?.markDispatched?.();
+    let answer;
+    try { answer=await call(tool,args); }
+    catch (error) {
+      if (!dialogs?.record) throw error;
+      stopped=true;
+      return {error:true};
+    }
+    if(dialogs && !await dialogs.check(answer,call,options.tools,context?.authorized)) {
+      stopped=true;
+      return {...answer,error:true};
+    }
+    return answer;
+  }
+  const observedCall=async(tool,args)=>{
+    if (tool!=='take_screenshot') return call(tool,args);
+    await monitor?.mark(tool);
+    const result=await call(tool,args);
+    if (result?.image && !result.error) await monitor?.mark('image_received');
+    return result;
+  };
+  try {
+    row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
+    if (dialogs?.record) row.native_dialog=dialogs.record;
+    if (stopped) {
+      const event=dialogs?.record;
+      const unknown=!!step.verify.write || !event?.trigger?.receipt || !event.matched || event.handler!==null;
+      row.status=unknown?'unknown':'blocked';
+      row.reason=unknown?'原生弹框控制权或操作结果未核实，可能已产生效果，禁止重提':
+        step.native_dialog.choice==='observe'?'原生弹框未获准处理，保留现场，禁止重提':'无法核实 MCP 处理能力或控制权，保留原生弹框，禁止重提';
+      row.image_missing_reason=event && !event.closed_at?'原生弹框阻塞页面，未取网页原图':'未取得可证明原生弹框的原图';
+    }
+    return row;
+  } finally {
+    await dialogs?.close();
+    if (endSignals) {
+      const technical=endSignals();
+      if (row) row.technical=technical;
+    }
+    if (monitor) {
+      const feedback=stopped ? monitor.interrupt(dialogs.completed) : await monitor.close();
+      if (row && (!step.write_guard || row.action_tool)) {
+        const read=row.readback;
+        const timeout=read && ['visible','control'].some(key=>{
+          const result=read[key==='visible'?'page_result':'control_result'];
+          return step.verify[key] && result?.status==='failed' &&
+            (result.cause==='timeout' || read.timing?.ui_checked_ms >= (step.verify[key].timeoutMs??3000));
+        });
+        feedback.coverage.termination=!read?'cancelled':timeout?'timeout':'complete';
+        row.feedback=feedback;
+      }
+    }
+  }
+}
+
+async function perform({bound,step,call,dispatch,startFeedback,state,check,tools,output,caseIndex,host,locateViewport},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -104,6 +193,7 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
   async function stop(status,reason,captureOptions) {
     await armed?.cancel();
     Object.assign(row,{status,reason});
+    if (state.stopped) return row;
     try {
       const evidence = await capture('failure',captureOptions);
       row.image = evidence.image;
@@ -114,6 +204,11 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
     return row;
   }
 
+  if (step.navigation_recovery && !context)
+    return stop('blocked','导航恢复只能在原批准计划和首次失败之后执行');
+  if (write && !step.write_guard && !context) return stop('blocked','缺少本次写入的原始计划和授权预留');
+  if (Object.hasOwn(step,'write_guard') && !context)
+    return stop('blocked','连续写入需要原始计划和逐项授权');
   if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
   const linkedWrite = step.from_step !== undefined && !!write;
   const feedback = step.from_step !== undefined && step.action==='read';
@@ -138,17 +233,22 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
       row.prior_receipt_ref=previous.row.action_receipt_ref;
     }
   } else if (isCompound(step)) {
-    await runActions({step,bound,call,capabilities,context,row,findTarget,lines:text=>scopedLines(text)});
+    const compoundCall=(tool,args)=>['fill','click'].includes(tool)?dispatch(bound,tool,args):call(tool,args);
+    await runActions({step,bound,call:compoundCall,capabilities,context,row,findTarget,lines:text=>scopedLines(text)});
     if (row.status!=='passed') return stop(row.status,row.reason);
     return complete();
   }
 
   if (visual) {
+    if (!capabilities.has(action)) row.missing_capability = action;
     row.visual_evidence = {target:step.target,host:{
       source:host?.source,version:host?.version,tools:[...capabilities.keys()]}};
   }
   const missing = needs.find(tool => !capabilities.has(tool));
-  if (missing) return stop('blocked',`宿主未提供 ${missing}`);
+  if (missing) {
+    row.missing_capability = missing;
+    return stop('blocked',`宿主未提供 ${missing}`);
+  }
   const args = {pageId};
   try {
     if (step.verify.frame) bound = await bound.forFrame(step.verify.frame);
@@ -185,7 +285,7 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
       }
       row.target_evidence = {target:step.target,attempts:[]};
       const result = await resolveButton({bound,step,call,evidence:row.target_evidence,
-        arm:async()=>{ armed = await bound.begin(step.verify); },
+        arm:async()=>{ armed = await bound.begin(step.verify,{allowNavigation:!step.write_guard}); },
         cancel:async()=>{ await armed?.cancel(); armed = undefined; },
         lines:text=>scopedLines(text)});
       if (!result.locator) return stop('blocked',result.reason);
@@ -209,13 +309,18 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
       else Object.assign(args,{x:row.locator.x,y:row.locator.y});
     } else {
       await bound.assertCurrent();
-      if (!await bound.assertTarget(step.target)) return stop('blocked','确认范围内没有唯一的可见业务目标');
+      const candidates = [];
+      if (!await bound.assertTarget(step.target,candidates)) {
+        row.candidates = candidates;
+        return stop('blocked','确认范围内没有唯一的可见业务目标');
+      }
       const scoped = !bound.frame && capabilities.get('take_snapshot').inputSchema?.properties?.selector;
       if (step.action === 'read') {
-        armed = await bound.begin(step.verify);
-        armed.markDispatched?.();
+        armed = await bound.begin(step.verify,{allowNavigation:false});
       }
-      const snapshot = await call('take_snapshot',{pageId,...(scoped && {selector:step.target.selector})});
+      const snapshotArgs={pageId,...(scoped && {selector:step.target.selector})};
+      const snapshot = step.action==='read' ? await dispatch(bound,'take_snapshot',snapshotArgs,armed) :
+        await call('take_snapshot',snapshotArgs);
       if (snapshot?.error || !snapshot?.ref || typeof snapshot.text !== 'string') {
         return stop('blocked','当前控件快照不可用');
       }
@@ -223,36 +328,89 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
         row.action_tool = action;
         row.action_receipt_ref = snapshot.ref;
       }
-      const selected = findTarget(snapshot.text,step.target,bound.frame);
-      if (!selected) return stop(step.action === 'read' ? 'failed' : 'blocked','当前快照没有唯一的业务目标');
+      const matches = findTargets(snapshot.text,step.target,bound.frame);
+      if (matches.length !== 1) {
+        row.candidates = matches.map(item => item.snapshot_excerpt);
+        row.candidate_receipt_ref = snapshot.ref;
+        return stop(step.action === 'read' ? 'failed' : 'blocked','当前快照没有唯一的业务目标');
+      }
+      const [selected] = matches;
       row.locator = {strategy:'snapshot',pageId,selector:step.target.selector,...(bound.frame && {frame:bound.frame}),...selected,snapshot_receipt_ref:snapshot.ref};
       args.uid = selected.uid;
       if (step.action === 'fill') args.value = step.value;
     }
     if (!row.target_evidence && !visual) await bound.assertCurrent();
-    armed ??= await bound.begin(step.verify);
+    armed ??= step.write_guard || context?.navigation ? await bound.begin(step.verify,{allowNavigation:false}) : await bound.begin(step.verify);
   } catch (error) {
     if (error.message === 'E_CHROME_FRAME_IDENTITY') return stop('blocked','未能确认本步唯一的目标框架及文档');
     return stop('blocked','执行前无法确认当前目标、视口或核验订阅');
   }
 
   if (step.action !== 'read') {
-    if (linkedWrite) {
+    if (step.native_dialog) {
+      if (isCompound(step) || !context || !bound.watchDialogs || step.action!=='click' || step.max_actions!==1)
+        return stop('blocked','缺少已保留的原生弹框计划或观察能力');
+      if (!await context.authorized()) return stop('blocked','原生弹框计划或授权已变化，未派发');
       try {
-        row.claim=await context.reserve(step,action,row.source.values);
+        if (!step.write_guard) row.dialog_claim=await context.reserve(step,action,[step.native_dialog.object]);
+      }
+      catch { return stop('blocked','入口已预留或无法保留本次次数，禁止重提'); }
+    }
+    if (write && !step.write_guard && !step.native_dialog) {
+      if (!await context.authorized()) return stop('blocked','本次原计划或授权已变化，未派发');
+      const identity=linkedWrite ? row.source.values : [step.verify.response.object.value];
+      try {
+        row.claim=await context.reserve(step,action,identity);
       } catch (error) {
         return stop('blocked',error.code==='EEXIST'?'本授权已预留或使用过该动作，禁止重提':'无法保留本次写入次数');
+      }
+    }
+    if (step.write_guard) {
+      try {
+        await startFeedback(bound);
+        if (step.target.strategy==='snapshot' && !await bound.assertTarget(step.target))
+          return stop('blocked','派发前当前按钮已变化');
+      } catch {
+        return stop('blocked','派发前无法核实原页面和按钮');
+      }
+      const authorized=await context.authorized();
+      if (authorized) {
+        try {row.claim=await context.reserve(step,action,[step.write_guard.object.text]);}
+        catch (error) {
+          row.budget_error=error.code==='EEXIST'?'reserved':'unavailable';
+        }
+      }
+      row.guard_before={...await checkFields(bound,step,context.history),authorized,
+        remaining:row.claim?1:row.budget_error==='reserved'?0:null};
+      if (!authorized) return stop('blocked','原授权已失效，未派发');
+      if (!row.claim) return stop('blocked','授权次数已用或无法核实，禁止重提');
+      if (step.native_dialog) row.dialog_claim=row.claim;
+      if (row.guard_before.changed.length)
+        return stop('blocked',guardReason(row.guard_before)+'已变化或无法核验，未派发');
+      if (step.target.strategy==='row') {
+        // Claim and field checks also take time. Recheck the same row, scroll
+        // and button ownership after them, never reuse a stale row ordinal.
+        const {comparison,basis,selected,snapshot_receipt_ref,...view}=row.target_evidence.attempts.at(-1);
+        try {
+          if (!equal(view,await bound.actionCandidates(step.target)))
+            return stop('blocked','派发前业务行或按钮归属变化，未派发');
+          row.row_rechecked=true;
+        } catch { return stop('blocked','派发前无法核实当前业务行，未派发'); }
       }
     }
     row.action_tool = action;
     try {
       if (write) row.dispatch_count = 1;
-      armed.markDispatched?.();
-      const result = await call(action,args);
+      const result = await dispatch(bound,action,args,armed);
       if (result?.ref) row.action_receipt_ref = result.ref;
-      if (result?.outcome === 'not-dispatched') {
-        if (write) Object.assign(row,{dispatch_count:0,dispatch_outcome:'not-dispatched'});
+      if (result?.outcome === 'not-dispatched' && result.ref) {
+        row.dispatch_outcome = 'not-dispatched';
+        if (write) row.dispatch_count = 0;
         return stop('blocked','宿主确认操作未发生');
+      }
+      if (state.stopped) {
+        if (write && !result?.ref) row.dispatch_outcome='unconfirmed';
+        return stop('unknown','原生弹框停点');
       }
       if (result?.error || !result?.ref) {
         if (!write) return stop('unknown','未确认 MCP 动作的业务结果',{afterAction:true});
@@ -264,7 +422,7 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
     }
   }
   try {
-    const result = await armed.finish();
+    const result = await check(armed.finish());
     row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : write ? assessWrite(step.verify,result) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :
@@ -275,6 +433,13 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
     row.readback.status='unknown';
     row.readback.actual_result+='。工具派发回执缺失，保留只读对账，停止后续动作';
   }
+  if (step.presentation) {
+    let data=null;
+    try { data=await bound.presentation(step.verify.visible,step.presentation); }
+    catch { /* Missing visual proof never passes. */ }
+    assessPresentation(step,data,row.readback);
+  }
+  if (step.write_guard) row.guard_after=await checkFields(bound,step,context.history,true);
   if (row.readback.status !== 'passed') return stop(row.readback.status,row.readback.actual_result);
   return complete();
   async function complete() {
@@ -291,6 +456,67 @@ async function execute({bound,step,call,tools,output,caseIndex,host,locateViewpo
   return row;
 }
 
+}
+
+// Only approved, snapshot-only reads can continue past a display mismatch.
+async function runGuardedReads({plan,bound,...adapter}) {
+  const {case_id,branch_id,attempt_ref,read_guard:guard,steps,stopped_before} = plan;
+  if (bound.frame || !guard?.selector?.trim() || !guard.text?.trim() || !steps.length ||
+      plan.target_url !== bound.binding.url ||
+      (stopped_before != null && !steps.some(s=>s.step_id===stopped_before)) ||
+      new Set(steps.map(s=>s.step_id)).size !== steps.length ||
+      steps.some(s=>s.action!=='read' || s.target?.strategy!=='snapshot' ||
+        !s.verify?.visible || Object.keys(s.verify).length!==1 ||
+        s.verify.visible.before_text!==undefined)) throw new Error('E_CHROME_READ_PLAN');
+  const receipt = {case_id,branch_id,attempt_ref,binding:bound.binding,steps:[]};
+  const checkObject = () => bound.assertBefore({selector:guard.selector,before_text:guard.text});
+  for (const step of steps) {
+    if (step.step_id===stopped_before) {
+      if (!receipt.steps.length) delete receipt.binding;
+      receipt.reason = '到达批准停点，未执行 '+step.step_id;
+      break;
+    }
+    let before;
+    try {
+      before = await checkObject();
+    } catch (error) {
+      receipt.reason = '步骤前无法确认同页对象或必要前提，未执行 '+step.step_id;
+      if (!receipt.steps.length) {
+        const actual = error?.actual ?? null;
+        receipt.steps.push({
+          step_id:step.step_id,status:'blocked',reason:receipt.reason,
+          guard_before:{selector:guard.selector,actual,verification_actor:'playwright'},
+          candidates:[guard.selector+' · '+(actual ?? '无法唯一读取')],
+          image_missing_reason:'未确认授权对象，未采集现场图'
+        });
+      }
+      break;
+    }
+    const row = await runChromeStep({...adapter,bound,step});
+    row.guard_before = before;
+    receipt.steps.push(row);
+    if (!row.readback) {
+      receipt.reason = row.reason;
+      break;
+    }
+    try {
+      row.guard_after = await checkObject();
+    } catch {
+      receipt.reason = '回读后无法确认同页对象或必要前提，停止后续读取';
+      break;
+    }
+    const page = row.readback.page_result;
+    const mismatch = row.status==='failed' && page?.status==='failed' && page.cause==='mismatch' &&
+      page.selector===step.verify.visible.selector && page.expected===step.verify.visible.text &&
+      typeof page.actual==='string' && page.actual.trim()!==page.expected;
+    const displayFailure=step.presentation ? row.status==='failed' && row.readback.source_valid &&
+      (mismatch || page?.status==='passed') : mismatch;
+    if (row.status!=='passed' && !(step.display_only===true && displayFailure)) {
+      receipt.reason = row.reason;
+      break;
+    }
+  }
+  return receipt;
 }
 
 module.exports = {runChromeStep,runChromeCase};

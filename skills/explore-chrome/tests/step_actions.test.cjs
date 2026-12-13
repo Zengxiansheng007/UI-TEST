@@ -44,11 +44,11 @@ async function fixture(t) {
     if (args.uid==='4') state.dialog='确认发布 M-7？';
     return {ref};
   }
-  async function reserve(run_id,steps=[query,open]){
+  async function reserve(run_id,steps=[query,open],stopped_before){
     const output = path.join(root,run_id);
     await fs.mkdir(output);
     const plan = {run_id,approval_ref:'approval-1',case_id:'monthly',branch_id:'main',attempt_ref:run_id,
-      target_url:binding.url,steps};
+      target_url:binding.url,steps,stopped_before};
     const raw = JSON.stringify(plan);
     const plan_sha256 = createHash('sha256').update(raw).digest('hex');
     await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
@@ -191,4 +191,13 @@ test('linked write requires the same object, stops on unknown, and cannot run ou
     assert.equal(actual.dispatch_count,variant==='lost'?1:0);
     assert.equal(calls.filter(([,args])=>args.uid==='4').length,actual.dispatch_count);
   }
+});
+
+test('an approval stop before the first parent reserves no attempt', async t=>{
+  const {reserve,calls} = await fixture(t);
+  const receipt = await runChromeCase(await reserve('no-start',[query,open],'find'));
+  assert.equal(receipt.binding,undefined);
+  assert.match(receipt.reason,/find/);
+  assert.deepEqual(receipt.steps,[]);
+  assert.deepEqual(calls,[]);
 });

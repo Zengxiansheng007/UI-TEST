@@ -64,13 +64,18 @@ def capture_origin(project):
     cases = observations.get("cases", [])
     if [identity(case) for case in cases] != [identity(case) for case in summary.get("cases", [])]:
         raise ValueError("E_STAGE_ORIGIN_IDENTITY")
+    if stage == "explore-chrome":
+        from .suite import selected_suite
+        evidence = selected_suite().load_package("evidence")
     seen, attempts = set(), []
     for index, case in enumerate(cases, 1):
         case_id, branch_id, attempt_ref = key = identity(case)
         if case.get("run_id", upstream) != upstream or key in seen:
             raise ValueError("E_STAGE_ORIGIN_IDENTITY")
         seen.add(key)
-        if case.get("status") not in {"not_executed", "not-executed"}:
+        attempted = (evidence.chrome_case_attempted(case, f"/cases/{index - 1}/steps")
+                     if stage == "explore-chrome" else case.get("status") not in {"not_executed", "not-executed"})
+        if attempted:
             attempts.append(dict(case_id=case_id, branch_id=branch_id, attempt_ref=attempt_ref,
                                  report_anchor=f"case-{index}"))
     return dict(kind="exploration", stage_id=upstream, stage_type=stage, execution_method=EXPLORATION_METHODS[stage],

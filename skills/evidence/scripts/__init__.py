@@ -62,7 +62,7 @@ def chrome_write_summary(case, step, pointer):
             "evidence_ref": safe_identity(pointer.lstrip("/") + "/interface_result")}
 
 
-def pictures(step, owner, root, formal_refs=None):
+def pictures(step, owner, root, formal_refs=None, *, archived_image=None):
     if formal_refs is not None:
         # Apply the same sealed-step bindings as the formal report before opening any image.
         items = formal_step(step, root, {"evidence_refs": formal_refs}).get("images", [])
@@ -72,10 +72,10 @@ def pictures(step, owner, root, formal_refs=None):
     for ref in step.get("evidence_refs", []):
         if ref not in seen and Path(ref).suffix.lower() in {".png", ".gif", ".jpg", ".jpeg", ".webp", ".bmp"}:
             items.append({"path": ref, "sha256": step.get("screenshot_sha256") if ref == step.get("screenshot_ref") else None})
-    return picture_rows(items, owner, root)
+    return picture_rows(items, owner, root, archived_image=archived_image)
 
 
-def picture_rows(items, owner, root):
+def picture_rows(items, owner, root, *, archived_image=None):
     rows = []
     for img in items:
         if not isinstance(img, dict) or any(img.get(k, v) != v for k, v in owner.items()):
@@ -96,6 +96,14 @@ def picture_rows(items, owner, root):
             continue
         if not isinstance(ref, str) or ref.startswith(("//", "\\")) or ".." in Path(ref).parts:
             raise ValueError("E_IMAGE_SCOPE")
+        if archived_image:
+            # The archive owns the path mapping. Never resolve an original drive on this host.
+            relative, digest = archived_image(ref, owner, img)
+            if (SENSITIVE.search(relative) or re.search(r"[?#=]", relative)
+                    or (img.get("sha256") and img["sha256"].removeprefix("sha256:") != digest)):
+                raise ValueError("E_IMAGE_ARCHIVE_MISMATCH")
+            rows.append({"path": relative, "sha256": digest})
+            continue
         candidate = root / ref
         if candidate.drive.casefold() != root.drive.casefold() or not candidate.is_relative_to(root):
             raise ValueError("E_IMAGE_SCOPE")
@@ -133,14 +141,115 @@ def source_cases(doc):
         raise ValueError("E_STEP_SOURCE_REQUIRED")
 
 
+def chrome_case_attempted(case, prefix):
+    """An approved attempt reference alone is a reservation, never proof of execution."""
+    gap = ValueError("E_STEP_MATERIAL_REQUIRED: " + prefix)
+    steps, plan = case.get("steps"), case.get("planned_steps")
+    if not isinstance(steps, list) or any(
+            not isinstance(step, dict) or step.get("recorded") is False
+            or step.get("status") in {"not-executed", "not_executed", "skipped"}
+            for step in steps):
+        raise gap
+    if plan is not None:
+        if not isinstance(plan, list) or not plan or any(not isinstance(step, dict) for step in plan):
+            raise gap
+        ids = [step.get("step_id") for step in plan]
+        if ([step.get("step_id") for step in steps] != ids[:len(steps)]
+                or case.get("stopped_before") != (ids[len(steps)] if len(steps) < len(ids) else None)):
+            raise gap
+    count = 0
+    for step in steps:
+        outcome = step.get("dispatch_outcome")
+        if "dispatch_outcome" in step:
+            refused = (outcome == "not-dispatched" and step.get("status") == "blocked"
+                       and step.get("action_receipt_ref") and step.get("action_tool") in {"click", "click_at", "fill"})
+            uncertain = (outcome == "unconfirmed" and step.get("status") == "unknown"
+                         and step.get("action_tool") == "click" and step.get("dispatch_count") == 1)
+            if not (refused or uncertain):
+                raise gap
+        if "subactions" in step:
+            children = step["subactions"]
+            if not isinstance(children, list) or any(not isinstance(child, dict)
+                    or type(child.get("dispatched")) is not bool for child in children):
+                raise gap
+            count += sum(child["dispatched"] for child in children)
+        elif step.get("from_step") and step.get("operation") == "read":
+            if step.get("dispatch_count") != 0:
+                raise gap
+        else:
+            count += int(step.get("action_tool") is not None and outcome != "not-dispatched")
+    if "dispatch_count" in case and (type(case["dispatch_count"]) is not int or case["dispatch_count"] != count):
+        raise gap
+    unstarted = case.get("status") in {"not-executed", "not_executed"}
+    if steps:
+        if unstarted or case.get("attempted") is False or case.get("attempt_progress") == "not_started":
+            raise gap
+        binding = case.get("browser_binding")
+        for step in steps:
+            if "dispatch_count" not in case and not plan and step.get("actual_result"):
+                continue  # Older standalone observations can lack binding and tool metadata.
+            if (not isinstance(binding, dict) or not binding.get("targetId")
+                    or type(binding.get("pageId")) is not int):
+                raise gap
+            candidates = step.get("candidates")
+            if "candidates" in step and (not isinstance(candidates, list) or any(
+                    not isinstance(value, str) or not value.strip() for value in candidates)):
+                raise gap
+            if step.get("action_tool") is None and not (
+                    candidates is not None or step.get("locator") or step.get("guard_before")
+                    or step.get("selection_evidence", {}).get("candidates") is not None
+                    or step.get("target_evidence", {}).get("attempts") or step.get("visual_evidence", {}).get("host")
+                    or step.get("subactions") or step.get("missing_capability") in ("take_snapshot", "take_screenshot", "click_at", "click", "fill")
+                    or (step.get("verification_actor") == "playwright" and step.get("actual_result"))
+                    or any(image.get("capture_id") for image in step.get("images", []))):
+                raise gap
+        return True
+    # Legacy Chrome emitted blocked even before binding. Require its original first-step stop.
+    legacy = case.get("status") == "blocked" and plan and "dispatch_count" not in case
+    allowed = {"run_id", "case_id", "branch_id", "attempt_ref", "status", "reason", "stopped_before",
+               "planned_steps", "browser_binding", "steps", "dispatch_count", "attempted",
+               "attempt_progress", "progress", "final_passed", "start_module", "topic"}
+    if (not (unstarted or legacy) or case.get("browser_binding") is not None or set(case) - allowed
+            or case.get("attempted", False) is not False or case.get("final_passed", False) is not False
+            or case.get("attempt_progress", "not_started") != "not_started"
+            or not isinstance(case.get("reason"), str) or not case["reason"].strip()):
+        raise gap
+    return False
+
+
 def build_index(source, *, run_root=None, allow_empty_attempts=False):
     source = Path(source).resolve()
     root = Path(run_root or source.parent).resolve()
-    raw = source.read_bytes()
+    return _project_index(source.read_bytes(), source.name, root, allow_empty_attempts)
+
+
+def archived_chrome_index(raw, archived_image):
+    """Project sealed bytes using only the verified archive image resolver."""
+    if not callable(archived_image) or loads_strict(raw.decode("utf8")).get("stage") != "explore-chrome":
+        raise ValueError("E_ARCHIVED_CHROME_REQUIRED")
+    return _project_index(raw, "observations.json", None, False, archived_image)
+
+
+def _project_index(raw, source_name, root, allow_empty_attempts, archived_image=None):
     doc = loads_strict(raw.decode("utf-8"))
-    rows, seen = [], set()
+    rows, seen, cases = [], set(), []
     for case, steps, prefix in source_cases(doc):
-        if (allow_empty_attempts and doc.get("stage") in EXPLORATION_STAGES and steps == []
+        if doc.get("stage") == "explore-chrome":
+            owner = {key: safe_identity(case.get(key)) for key in ("run_id", "case_id", "attempt_ref")}
+            owner["branch_id"] = safe_identity(case.get("branch_id", owner["case_id"]))
+            pointer = prefix.removesuffix("/steps")
+            attempted = chrome_case_attempted(case, prefix)
+            progress = case.get("attempt_progress", case.get("progress"))
+            if not attempted:
+                owner["planned_attempt_ref"] = owner.pop("attempt_ref")
+                progress = "not_started"
+            cases.append(dict(**owner, pointer=pointer, attempted=attempted,
+                              progress=progress if progress in {"interrupted", "complete", "not_started"} else None,
+                              dispatch_count=case.get("dispatch_count"),
+                              reason_pointer=pointer + "/reason" if case.get("reason") else None))
+            if not attempted:
+                continue
+        elif (allow_empty_attempts and doc.get("stage") in EXPLORATION_STAGES and steps == []
                 and case.get("status") in {"blocked", "not-executed"}):
             continue  # The stage retains the stopping point; no observation exists for this attempt.
         if not isinstance(steps, list) or not steps:
@@ -158,7 +267,7 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
                 if field in case or field in doc:
                     capture_owner[field] = case.get(field, doc.get(field))
             formal_refs = doc["evidence_refs"] if doc.get("schema_version") == "ui-test.run-result.v5" else None
-            images = pictures(step, capture_owner, root, formal_refs)
+            images = pictures(step, capture_owner, root, formal_refs, archived_image=archived_image)
             if images and step.get("status") in {"not_executed", "not-executed"}:
                 raise ValueError("E_UNEXECUTED_IMAGE")
             network = network_summary(step.get("network_evidence"), owner, case.get("session_id", doc.get("session_id")))
@@ -179,4 +288,5 @@ def build_index(source, *, run_root=None, allow_empty_attempts=False):
                          "status": status if status in {"passed", "failed", "blocked", "degraded", "observed",
                                                         "not-executed", "not_executed", "timeout"} else "unknown",
                          "diagnostic": reason if isinstance(reason, str) and reason in DIAGNOSTICS else None})
-    return {"schema_version": VERSION, "source_name": safe_identity(source.name), "source_sha256": hashlib.sha256(raw).hexdigest(), "steps": rows}
+    return {"schema_version": VERSION, "source_name": safe_identity(source_name), "source_sha256": hashlib.sha256(raw).hexdigest(),
+            "steps": rows, **({"cases": cases} if cases else {})}

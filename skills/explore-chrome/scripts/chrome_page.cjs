@@ -1,6 +1,11 @@
 /** Playwright verifies the already-open document chosen by the official MCP. */
+const {watchDialogs,pending} = require('./native_dialog.cjs');
+const {beginSignals} = require('./technical.cjs');
+const {inspectPresentation} = require('./presentation.cjs');
+const {watchFeedback} = require('./feedback.cjs');
 const {inspectVisual} = require('./visual_target.cjs');
 const {inspectActions} = require('./row_target.cjs');
+const {inspectFields} = require('./write_chain.cjs');
 const {inspectQuery} = require('./step_actions.cjs');
 const {inspectSelections} = require('./native_selection.cjs');
 
@@ -38,6 +43,7 @@ async function bindChromePage(browser, selected, observeStep) {
   for (const context of browser.contexts()) {
     for (const page of context.pages()) {
       if (page.url() !== selected.url || page.isClosed()) continue;
+      if (pending.has(page)) throw Error('E_CHROME_DIALOG_PENDING');
       const identity = await documentIdentity(page);
       if (identity.url === selected.url && identity.timeOrigin === selected.timeOrigin)
         matches.push(page);
@@ -45,10 +51,12 @@ async function bindChromePage(browser, selected, observeStep) {
   }
   if (matches.length !== 1) throw new Error('E_CHROME_PAGE_UNBOUND_OR_AMBIGUOUS');
   const [page] = matches;
+  let supportsEvents;
   async function targetInfo() {
     if (page.isClosed()) throw new Error('E_CHROME_PAGE_CHANGED');
     const session = await page.context().newCDPSession(page);
     try {
+      supportsEvents=typeof session.on==='function';
       return (await session.send('Target.getTargetInfo')).targetInfo;
     } finally {
       await session.detach();
@@ -62,6 +70,7 @@ async function bindChromePage(browser, selected, observeStep) {
   let document = {url:binding.url,timeOrigin:binding.timeOrigin};
   const approvedOrigin = new URL(binding.url).origin;
   const checkPage = async ({afterAction=false}={}) => {
+    if (pending.has(page)) throw Error('E_CHROME_DIALOG_PENDING');
     const target = await targetInfo();
     if (target?.type !== 'page' || target.targetId !== targetId) throw new Error('E_CHROME_PAGE_CHANGED');
     const current = await documentIdentity(page);
@@ -84,6 +93,16 @@ async function bindChromePage(browser, selected, observeStep) {
     };
     return {
       binding,frame,forFrame,assertCurrent,
+      watchDialogs:supportsEvents && page.on
+        ? step=>watchDialogs(page,binding,step) : undefined,
+      beginSignals:step=>beginSignals(page,scope,step.verify),
+      watchFeedback:step=>watchFeedback(scope,binding,document,frame,step,page),
+      async presentation(visible,request) {
+        await assertCurrent();
+        const observation=await scope.evaluate(inspectPresentation,{visible,request});
+        await assertCurrent();
+        return observation;
+      },
       async visualTarget(target,point) {
         await assertCurrent();
         return scope.evaluate(inspectVisual,{target,point});
@@ -91,6 +110,12 @@ async function bindChromePage(browser, selected, observeStep) {
       async actionCandidates(target) {
         await assertCurrent();
         return scope.evaluate(inspectActions,target);
+      },
+      async writeSnapshot(selectors) {
+        await assertCurrent();
+        const values=await scope.evaluate(inspectFields,selectors);
+        await assertCurrent();
+        return values;
       },
       async queryView(target,expected) {
         await assertCurrent();
@@ -121,18 +146,27 @@ async function bindChromePage(browser, selected, observeStep) {
         await assertCurrent();
         return scope.evaluate(inspectSelections,{target,value});
       },
-      async assertTarget({selector,role,name}) {
+      async assertTarget({selector,role,name},candidates) {
         await assertCurrent();
         const scoped = scope.locator(selector).and(scope.getByRole(role,{name,exact:true}));
-        return await scoped.count() === 1 && await scoped.isVisible();
+        const count = await scoped.count();
+        if (count === 1 && await scoped.isVisible()) return true;
+        // Only the approved locator and visible match ordinals, never unrelated page text.
+        if (candidates && count > 1) {
+          for (let index = 0; index < count; index++) {
+            if (await scoped.nth(index).isVisible()) candidates.push([selector,role,name,index + 1].join(' · '));
+          }
+          await assertCurrent();
+        }
+        return false;
       },
       async assertBefore({selector,before_text}) {
         await assertCurrent();
         const target = scope.locator(selector);
-        if (await target.count() !== 1 || !await target.isVisible() ||
-            (await target.innerText({timeout:1500})).trim() !== before_text) {
-          throw new Error('E_CHROME_PRECONDITION');
-        }
+        if (await target.count() !== 1 || !await target.isVisible()) throw new Error('E_CHROME_PRECONDITION');
+        const actual = (await target.innerText({timeout:1500})).trim();
+        await assertCurrent();
+        if (actual !== before_text) throw Object.assign(new Error('E_CHROME_PRECONDITION'),{actual});
         return {selector,actual:before_text,verification_actor:'playwright'};
       },
       async viewport() {
@@ -140,8 +174,8 @@ async function bindChromePage(browser, selected, observeStep) {
         return page.evaluate(() => ({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
           scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scrollX,scrollY}));
       },
-      async begin(spec) {
-        if (spec.frame && !frame) return (await forFrame(spec.frame)).begin(spec);
+      async begin(spec,{allowNavigation=true}={}) {
+        if (spec.frame && !frame) return (await forFrame(spec.frame)).begin(spec,{allowNavigation});
         if (frame && (!spec.frame || Object.keys(spec.frame).some(key => spec.frame[key] !== frame[key])))
           throw new Error('E_CHROME_FRAME_IDENTITY');
         await assertCurrent();
@@ -164,7 +198,7 @@ async function bindChromePage(browser, selected, observeStep) {
           async finish() {
             const returnedAt = performance.now();
             try {
-              await assertCurrent({afterAction:true});
+              await assertCurrent({afterAction:allowNavigation});
             } catch (error) {
               cancelAction(error);
               await observation.catch(() => {});

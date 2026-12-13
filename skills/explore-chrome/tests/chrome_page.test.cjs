@@ -155,3 +155,11 @@ for (const secondNavigation of [false,true]) {
     }
   });
 }
+
+test('a passive read cannot silently switch to a replacement document',async () => {
+  const document = {timeOrigin:42,targetId:'confirmed'};
+  const bound = await bindChromePage(browser(document),selected,verify);
+  const active = await bound.begin({},{allowNavigation:false});
+  document.timeOrigin = 43;
+  await assert.rejects(active.finish(),/E_CHROME_PAGE_CHANGED/);
+});

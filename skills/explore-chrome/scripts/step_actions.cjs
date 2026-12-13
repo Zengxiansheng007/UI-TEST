@@ -4,15 +4,45 @@ const {readFile,writeFile} = require('node:fs/promises');
 const {join,dirname} = require('node:path');
 const {isDeepStrictEqual:equal} = require('node:util');
 const {setTimeout:delay} = require('node:timers/promises');
+const {checkPlan,reason} = require('./write_chain.cjs');
 const {resolveButton} = require('./row_target.cjs');
 
 const sha = bytes=>createHash('sha256').update(bytes).digest('hex');
 const isCompound = step=>step.target?.strategy==='query' || step.from_step!==undefined ||
   step.verify?.dialog!==undefined || step.allowed_actions!==undefined;
 
+// A direct case call cannot spend a dependent write before its handoff.
+// Use the same retained serial records as the batch publisher.
+async function checkDependencies(output,plan,index,plan_sha256) {
+  const load=async file=>{
+    try {return JSON.parse(await readFile(join(output,file)));} catch {return null;}
+  };
+  const invalid=()=>{throw Error('E_CHROME_CASE_DEPENDENCY');};
+  const start=await load('.batch-start.json');
+  if (!equal(start,{run_id:plan.run_id,plan_sha256})) invalid();
+  const ready=new Set();
+  for (const [i,item] of plan.cases.slice(0,index-1).entries()) {
+    const {proof,result}=await load('transfer-'+(i+1)+'.json') ?? {};
+    if (!proof || !result || proof.packet_id!==item.packet_id ||
+        ['case_id','attempt_ref','branch_id'].some(k=>proof[k]!==item[k] || result[k]!==item[k]))
+      invalid();
+    const stamps=['started_at','actions_started_at','actions_ended_at','ended_at'].map(k=>Date.parse(proof[k]));
+    if (result.reason || proof.login_verified!==true || proof.login_retained!==true || proof.session_invalid ||
+        !Number.isInteger(proof.current?.windowId) || !equal({...result.binding,windowId:proof.current.windowId},proof.current) ||
+        stamps.some((at,n)=>!Number.isFinite(at) || n && at<stamps[n-1]) ||
+        !item.depends_on.every(id=>ready.has(id)) || result.steps?.length!==item.steps.length) continue;
+    if (result.steps.every((row,n)=>row.step_id===item.steps[n].step_id && row.action_receipt_ref &&
+        equal(row.readback?.binding,result.binding) && row.readback?.verification_actor==='playwright' &&
+        (row.status==='passed' || row.status==='failed' && item.steps[n].display_only && row.guard_after) &&
+        (!item.steps[n].write_guard || row.guard_after && !reason(row.guard_after))))
+      ready.add(item.packet_id);
+  }
+  if (!plan.cases[index-1].depends_on.every(id=>ready.has(id))) invalid();
+}
+
 // Load the reserved original for either entry. Never execute a caller's expanded
 // step list. The private per-case context is created only by this adapter.
-async function runReserved(options,execute) {
+async function runReserved(options,execute,runGuardedReads,singleStep) {
   const {output,caseIndex,plan_sha256,bound} = options;
   const raw = await readFile(join(output,'chrome-plan.json'));
   const approval = JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
@@ -22,10 +52,24 @@ async function runReserved(options,execute) {
     throw Error('E_CHROME_PLAN_APPROVAL');
   const current = plan.cases ? Number.isSafeInteger(caseIndex) && plan.cases[caseIndex-1] :
     caseIndex===undefined && plan;
-  if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url || bound.frame)
+  if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url ||
+      bound.frame && !singleStep?.verify.frame)
     throw Error('E_CHROME_PLAN_CASES');
+  if (singleStep && (plan.cases || !equal(current.steps,[singleStep]) || current.stopped_before!=null))
+    throw Error('E_CHROME_PLAN_APPROVAL');
+  if (plan.cases && current.depends_on?.length)
+    await checkDependencies(output,plan,caseIndex,plan_sha256);
   const result = {binding:bound.binding,steps:[]};
+  checkPlan(current.steps);
   const context = {
+    history:[],
+    async authorized() {
+      try {
+        const file=await readFile(join(output,'chrome-plan.json'));
+        const now=JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
+        return sha(file)===plan_sha256 && equal(approval,now);
+      } catch {return false;}
+    },
     async reserve(step,operation,identity) {
       // Independent of run, attempt and step names. An uncertain handoff
       // consumes the same allowance as a successful one.
@@ -36,14 +80,34 @@ async function runReserved(options,execute) {
       return key;
     },
   };
+  if (current.steps.some(step=>Object.hasOwn(step,'navigation_recovery')))
+    return navigate(current,options,context,execute,result);
   for (const step of current.steps) {
     if (step.step_id===current.stopped_before) {
+      if (!result.steps.length) delete result.binding;
       result.reason='到达原计划停点 '+step.step_id;
       break;
+    }
+    if (current.read_guard && step.action==='read') {
+      // Preserve the existing before/after object check and display-only rule.
+      const read=await runGuardedReads({...options,plan:{...current,steps:[step],
+        target_url:bound.binding.url,stopped_before:null}});
+      result.steps.push(...read.steps);
+      if (read.reason) {result.reason=read.reason;break;}
+      context.previous={step,row:read.steps[0]};
+      continue;
     }
     const row = await execute({...options,step},context);
     result.steps.push(row);
     if (row.status!=='passed') {result.reason=row.reason;break;}
+    if (step.write_guard) {
+      const issue=reason(row.guard_after);
+      if (issue) {
+        result.reason=issue+'与批准成果不符或缺少核验，停止后续写入';
+        break;
+      }
+      context.history.push(step.write_guard.records.selector);
+    }
     context.previous = {step,row};
   }
   return result;
@@ -205,3 +269,45 @@ async function runActions({step,bound,call,capabilities,context,row,findTarget,l
 }
 
 module.exports={runReserved,isCompound,runActions,inspectQuery};
+
+// Only a named follow-up to a specific failed navigation on the original document.
+async function navigate(plan,options,context,execute,result) {
+  const {steps}=plan,{bound}=options;
+  const [first,second]=steps,rule=second?.navigation_recovery;
+  const initial=first.verify.visible,recovery=second?.verify.visible;
+  if (steps.length!==2 || !rule || first.navigation_recovery || rule.from_step!==first.step_id ||
+      !rule.object?.selector || !rule.object.text || !initial || !recovery ||
+      steps.some(s=>s.action!=='click'||s.risk_level!=='r0-read-only'||s.max_actions!==1||
+        s.target?.strategy!=='snapshot'||s.target.role!=='button'||s.value||s.write_guard||isCompound(s)||
+        !equal(Object.keys(s.verify),['visible'])||!s.verify.visible.before_text||s.verify.visible.require_change!==true) ||
+      first.target.name===second.target.name || initial.selector!==recovery.selector || initial.text!==recovery.text ||
+      new Set([initial.before_text,recovery.before_text,initial.text]).size!==3) throw Error('E_CHROME_NAVIGATION');
+  context.navigation=true;
+  const check=()=>bound.assertBefore({selector:rule.object.selector,before_text:rule.object.text});
+  for (const step of steps) {
+    if (step.step_id===plan.stopped_before) {result.reason='到达原计划停点';break;}
+    let before;
+    try {before=await check();} catch {result.reason='未能核实原导航对象，停止后续操作';break;}
+    if (!await context.authorized()) {result.reason='原导航授权已失效';break;}
+    const row=await execute({...options,step},context);
+    result.steps.push(row);
+    row.guard_before=before;
+    try {row.guard_after=await check();} catch {
+      if (row.status==='passed') {
+        row.readback.status=row.status='blocked';
+        row.reason='回读后未能确认原导航对象';
+      }
+      result.reason=row.reason;break;
+    }
+    const page=row.readback?.page_result;
+    if (step!==first) break;
+    const doc={url:bound.binding.url,timeOrigin:bound.binding.timeOrigin};
+    if (row.status!=='failed' || !row.action_receipt_ref || page?.cause!=='mismatch' ||
+        page.actual!==recovery.before_text || !equal(row.readback.document,{before:doc,after:doc})) {
+      result.reason=row.reason||'首次导航未出现获准恢复的异常，未执行恢复';
+      break;
+    }
+  }
+  if (!result.steps.length) delete result.binding;
+  return result;
+}

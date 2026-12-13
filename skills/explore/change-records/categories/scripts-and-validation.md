@@ -6,6 +6,15 @@ Track scripts-and-validation decisions for exploration.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | scripts-and-validation | fixed | 跨路线核对原用例版本 | validated |
+
+
+- 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
+
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
 - [CR-20261212-311 · Stage evidence review](../entries/2026/2026-12/CR-20261212-311-evidence-review.md)
 
 - 2026-12-12 · CR-20261212-100 · Object-bound write receipts · applied
@@ -27,6 +36,17 @@ Track scripts-and-validation decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261213-418 - 跨路线核对原用例版本
+
+- Section changed: scripts-and-validation
+- Before: 原计划的用例版本被摘要替代。
+- After: 读取选定用例及分支尝试，核对业务版本和计划摘要，版本冲突保留缺口。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: version-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
 
 ### CR-20261212-097 - Step-scoped passive observation
 
@@ -108,3 +128,23 @@ Track scripts-and-validation decisions for exploration.
 - Impact: explore candidate
 - Validation: deadline-green、dispatch-write-green、frames-green
 - Detail record: [CR-20261212-311 · Stage evidence review](../entries/2026/2026-12/CR-20261212-311-evidence-review.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: scripts-and-validation
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Track individual natural write requests through HTTP response, completion, transfer failure or cancellation.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-414 - P1 引用原判和复核历史
+
+- Section changed: scripts-and-validation，P1 证据比对与复核。
+- Before: 整步状态会遮蔽已核实的结果，原裁决未随引用交付。
+- After: 按业务对象与断言核对，连带原失败、待审、缺证和历次改判。
+- Why: 将已审核事实与审核过程判据分开。
+- Impact: explore 只读原件，保持身份和逐项批准范围。
+- Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
+- Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)

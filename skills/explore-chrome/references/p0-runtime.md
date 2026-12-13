@@ -83,6 +83,26 @@ In a batch, pass the case's one-based `caseIndex` to give original screenshots d
 
 Publish the returned rows using the same reserved plan. Scoped snapshot rows carry the selector and snapshot receipt in `locator`. A viewport row carries original-image and CSS coordinates, the original screenshot receipt, the before-state observation and the `click_at` receipt. The stage report lists independently observed assertion statuses and links to the originals.
 
+## Web feedback
+
+Use the existing Chrome step or ordered case adapter. Pass the original step unchanged to both execution and publication. The adapter observes visible notices in the bound document, including notices outside a form. Default selectors cover common toast, message, notification, alert, status and dialog elements. Their severity is unknown. Select approved, non-sensitive containers only. For custom surfaces supply `feedback` beside `verify` on every applicable original step, including reads. Set `expectation` to `no-error` for an explicit no-error requirement, otherwise `observe`.
+
+```json
+{"feedback":{"expectation":"no-error","source":"LOOKUP-02","channels":[{"kind":"toast","selector":".lookup-error","severity":"error"},{"kind":"notification","selector":"[role=status]","severity":"info"}]}}
+```
+
+Custom channels replace defaults. Use distinct CSS selectors in priority order with kind `toast`, `message`, `notification` or `modal`. Use `error` or `info` only when the component's business meaning is established. Use `unknown` for mixed notices. Do not infer severity from red pixels or matching text. An independently verified final value on the very same status node is an annotation. Keep earlier unexpected values and other nodes as separate observations. The optional `source` binds a unique business action identifier in the attempt to a matching DOM `data-action-id`. Omit it when unavailable. A later observation can cite a prior verified source on the same document and frame. Never repair an expired assertion or retry a write.
+
+Keep the original completion signal and time limits. Return the adapter's `feedback` receipt unedited. Times in milliseconds are relative to the observed document's time origin. Check its scope, baseline, changes, coverage and image request against the original step and tool receipt. A missing end leaves duration unknown. The observer covers matching DOM transitions, not arbitrary pixels, native prompts or inaccessible documents. A gap in auxiliary monitoring is an annotation. A gap for a required no-error check leaves evidence insufficient. The publisher derives `findings` separately from the business status. Retain their occurrence IDs when returning pending issues. Reissue only from the same original.
+
+## Guarded read-only case
+
+When the task requires checking the same object through a sequence of display reads, include a case-level `read_guard` with an approved unique visible `selector` and exact `text` for that object. Use a selector scoped to the authorized, non-sensitive object identifier. A rejected candidate may be retained in the receipt. Use only snapshot targets, `action: "read"` and `verify.visible` for this contract. The target identifies the control, and the scoped visible selector independently identifies the value. Mark a step `display_only: true` only when its text mismatch cannot invalidate later reads. Other mismatches stop the sequence. Do not add this designation to a receipt or revise the plan after seeing a result.
+
+After checking the reserved bytes and page, call `await runChromeCase({plan,bound,call,tools,output,caseIndex})` from the step adapter once for the approved case. Supply the case's effective target URL and a distinct real call reference per snapshot. The adapter checks the same document and object around each read and honors `stopped_before`. A mismatch is eligible for continuation only with a verified scoped value. Missing targets, loss of binding or unconfirmed prerequisites stop the case. A first failed object check records a candidate without dispatch. An authorization stop before any check leaves no attempt. Store the returned case receipt as is.
+
+On delivery compare the per-attempt `attempt_progress` with whole-case `progress` and `final_passed`. The verified last approved read completes the case, including the read immediately before an explicit stop. A failure anywhere in the approved prefix prevents a pass. A passing prefix still leaves the unauthorized suffix unexecuted and blocks formal handoff. A later successful attempt cannot erase earlier failure. Any such failure still requires review by the main workflow before a formal handoff.
+
 ## Icons and canvas
 
 For two dropdowns with the same placeholder, use the approved headings and [native selection](#business-selection-under-a-heading). Inspect the heading, selected UID and option in each snapshot excerpt. A placeholder alone cannot identify the control.
@@ -102,7 +122,7 @@ python scripts/publish.py --suite MAIN --project PROJECT publish RECEIPT.json
 
 The receipt contains `run_id`, `plan_sha256` from preparation, ISO timestamps with timezone offsets `started_at` and `ended_at`, `binding` from the verifier and `steps`. Optional `official_guides` lists only guides used with `name`, `version` and `reason`. Each attempted step is an ordered row with `step_id`, `status` (`passed`, `failed`, `blocked`, `unknown`), a `reason` for non-passing statuses, the available `locator`, `action_tool`, `action_receipt_ref` and independent `readback`. Use the adapter's row for a planned target. For earlier UID plans, the locator uses `pageId`, `uid` and `snapshot_excerpt`. Use `image` for an original saved under the reserved run folder, as a run-relative path, with `image_receipt_ref` for a planned target. Record `image_missing_reason` when no original can be retained. Never invent a call, return value or image. If the host fails before any step, use an empty step list and a top-level `reason` naming the missing capability. Supply a top-level `reason` also when stopping before the next authorized step without a failed action.
 
-For a batch receipt, place each case's `binding`, `steps` and optional `reason` alongside its `case_id`, `branch_id` and `attempt_ref` in `cases`, in approved order. An unstarted case has no binding, an empty step list and the reason. Publish once after the batch to get one report for all cases.
+For a batch receipt, place each case's `binding`, `steps` and optional `reason` alongside its `case_id`, `branch_id` and `attempt_ref` in `cases`, in approved order. An unstarted case has no binding, an empty step list and a nonempty reason. Its approved attempt_ref is a reservation only. Publication records not_executed and zero dispatches. Once target verification starts, keep the bound step, its stop reason and the scoped candidates even if no action was sent. A stop reason and a missing image alone do not document a check. Preserve an explicit empty candidates list for a confirmed absence or missing_capability for the specific unavailable host tool. The adapter records ambiguous snapshot excerpts with candidate_receipt_ref or visible match ordinals within the approved scope. For an explicit host refusal retain the action receipt and dispatch_outcome of not-dispatched. An uncertain action still counts as attempted and must not be repeated. dispatch_count counts business actions, including planned read snapshots, independently of auxiliary observations, requests and successful writes. If actual step material is missing, report the gap without replacing it with an empty reservation. Publish once after the batch to get one report for all cases.
 
 Check that publication returns `report_html`, `stage_record`, `observations` and `step_evidence`. Inspect the stop boundary and same-tab identity in observations. If publication fails after the original is sealed, retry only publication with the same receipt. A subsequent preparation requires a separately confirmed run identity.
 
@@ -135,7 +155,7 @@ Require a nonempty approved object ID, a unique matching request and the same id
 
 With `allow_receipt_only: false` or a `sent`, `delivered` or `feedback` expectation, include `visible` with a selector, exact text and `require_change: true`. For object state, require the full ID in the expected text and specify the precise state for that level. Add `write.rejected_text` for a distinct object-specific refusal. For feedback, preserve the observed text separately even if generic. A feedback-only observation cannot establish the write. Inspect `readback.write_result` for acceptance, sent, delivered and feedback. Preserve page and response facts together on disagreement.
 
-For a standalone approved write use `runChromeStep` even when the page assertion is omitted. Review `dispatch_count` and any `dispatch_outcome`. A blocked step has zero effects. Count a possible dispatch once and let only the existing observation finish. If the tool receipt or business result is uncertain, preserve the screenshot or reason and stop dependent steps without switching executor. For a later read-only feedback step, cite the original write receipt and independently inspect the current page. Never subscribe again to a prior step's response. Retry only publication with the identical sealed original.
+For a standalone approved write use `runChromeStep` with the reserved output directory, plan_sha256 and the unchanged sole step even when the page assertion is omitted. Never select a step from a batch with this helper. For any sequence or batch use `runChromeCase` in order. Dependent cases require the preceding serial batch handoffs from the same reservation. Both paths consume the same durable allowance for the approved object and action before dispatch. Missing reservations or a changed plan stop the write. Review `dispatch_count` and any `dispatch_outcome`. A blocked step has zero effects. Count a possible dispatch once and let only the existing observation finish. If the tool receipt or business result is uncertain, preserve the screenshot or reason and stop dependent steps without switching executor. For a later read-only feedback step, cite the original write receipt and independently inspect the current page. Never subscribe again to a prior step's response. Retry only publication with the identical sealed original.
 
 ## Review a single write after a query
 
@@ -144,3 +164,61 @@ Use `runChromeCase` for the reserved sequence. Keep the original query. If the a
 For a following feedback step use `action: "read"`, `risk_level: "r0-read-only"`, the immediately preceding write ID in `from_step`, a named snapshot target identifying the page, and only `verify.visible` on the same feedback selector. Omit action budgets and write observers. The feedback records its own page result. It cites the preceding tool receipt and original conclusion without upgrading it. An unknown write stops the attempt before this dependent step.
 
 From either start module open the unique stage report. Check the attempt and step IDs, original data, excluded candidates, child actions, binding and dispatch count. Use the final index to compare the plan, step evidence and original observations. Keep raw tool calls and response logs outside step prose.
+
+## Technical observations during a step
+
+Use the standard adapter for each dispatch. It listens on the bound tab for console messages and script exceptions. It retains channel, order, relative time and whether the approved object ID occurred. An explicit shared event identifier such as [event:27] can associate an exception with its console copy. Repeated exceptions remain separate. A page-level event does not establish which frame caused an error. Check the scope before attribution.
+
+Use verify.response for object-specific requests. Without it only scoped network failure categories and HTTP error status can be observed. A write records each attributable natural request, response status, transport outcome and approved boolean facts. Do not issue any request for verification. An HTTP status alone proves no business result. Distinguish a request made after action return from a reply to a prior step.
+
+When the approved response contract includes required booleans, add verify.write.required with the names attachments or audience, or both. For an expected rejection requiring an explicit no-write assertion, use the single field unchanged. Retain the original invalid input and verify unchanged is true. Do not infer absence of writes by counting requests. If those fields are unavailable, report the missing proof. Inspect the main acceptance independently. Preserve both sides of a conflict, the page failure and any unresolved write. Stop dependent actions and never retry a possible write.
+
+## Native dialogs
+
+Before binding, verify that **every** Playwright connection, including any launching context, observes dialogs passively. An unrelated context with default handling can close them. Use an isolated, exclusively controlled browser. If another client may act, stop before triggering. With chrome-devtools-mcp 1.15.0 start the authorized isolated host with `--experimentalStructuredContent` (disabled by default). Preserve the action receipt reference and forward `structuredContent.dialog` unchanged. The adapter also accepts this field as `dialog` for existing call adapters. If the host lacks structured results or `handle_dialog`, stop before the planned choice. A text-only result, conflicting fields or a missing browser event cannot authorize a choice. Never set an automatic dialog choice on the trigger.
+
+For a known main-document prompt, use the original reserved `runChromeCase` plan with one snapshot button click, `max_actions: 1` and a changing visible assertion. Use the exact object ID in the button name, visible baseline, expected text and dialog message. The browser supplies the message on beforeunload, which requires a real prior activation. Preserve actual prerequisites and verify the destination or the retained page. Require the same ID in any write receipt.
+
+```json
+{"native_dialog":{"type":"prompt","object":"T-02","message":"Review T-02","choice":"accept","prompt_text":"LOCAL"}}
+```
+
+Use the approved type (alert, confirm, prompt or beforeunload), exact message and explicit choice (observe, accept or dismiss). Include the approved prompt text only for prompt acceptance. The original plan and approval digest govern both the trigger and any choice. A web Modal remains a web feedback event. The [native observer](../scripts/native_dialog.cjs) compares browser events with MCP and uses only the official `handle_dialog` on the selected page. Playwright never accepts or dismisses. A choice consumes one allowance even if its result is lost. Verify the same object independently after closure. For each original step inspect the trigger sequence, receipt, frame, opening, closure, actor, effect, choice count and missing native image explanation. The [receipt checks](../scripts/native_dialog.py) reject mismatched authorization or sequence.
+
+An unexpected dialog, a missing capability or conflicting closure evidence stops the affected sequence. Preserve an open prompt without waiting for page responses, mark any possible write unknown and never trigger again. If an unapproved client acted, report a control failure. A viewport screenshot cannot prove a native prompt was visible. Use event evidence and note missing coverage when no opening was captured.
+
+## Consecutive approved writes
+
+For a fixed unique business object and separately approved snapshot buttons on one main document, pass the reserved output, plan_sha256 and (for a batch) caseIndex to runChromeCase. Use the same adapter for both entries. Never call runChromeStep on an individual guarded write. Each ordered click requires risk_level r2-ui-write-test, max_actions 1, a distinct button name, and the normal verify.write and verify.response checks. Keep the authorized endpoint in stopped_before. The final approved sent state needs its own matching visible result.
+
+Keep ordinary read-only arrival, progress and final verification steps in their original positions. For a display-only read mismatch to allow continuation, provide the case read_guard and mark only that read display_only. The guard checks the visible identity before and after each read. The next write must independently recheck its own prerequisites.
+
+Supply a write_guard on each write step. Each entry gives an approved visible selector and exact text. Keep object, content, audience and any necessary attachments unchanged. Use permission for the current operation's visible permission, and add after to state for the required new state. Each operation needs a distinct records field displaying its independent business record list, initially the specified empty marker, subsequently one exact object ID per record on a separate line. Require a reliable scoped list. A toast or a request count cannot substitute. Include display for a presentation-only assertion, such as the exact expected line breaks in a preview. Keep these approved fields local and redacted. Stop if their meaning, reliability or disclosure scope is unclear.
+
+Example for one transition, in addition to its target and verification
+
+```json
+{
+  "object": {"selector":"#task","text":"T-02"},
+  "content": {"selector":"#body","text":"A\\nB"},
+  "audience": {"selector":"#to","text":"Group A"},
+  "permission": {"selector":"#allowed","text":"May submit"},
+  "state": {"selector":"#state","text":"Draft","after":"Submitted"},
+  "records": {"selector":"#submissions","text":"None"},
+  "display": {"selector":"#preview","text":"A\\nB"}
+}
+```
+
+Recheck the reserved approval and original order, live fields and previous records immediately before acting. A reserved action is never automatically released, even after a refusal or loss of contact. Record the original readback, the current effect and its observed details separately. Presentation failures and unplanned messages do not invalidate independently verified business results. A missing or conflicting effect, recipient change, repeated or wrong-object record, missing authorization or rollback stops dependent actions. Preserve the original assertion and unexecuted suffix. Never reconstruct missing evidence by retrying.
+
+The [dispatch checks](../scripts/write_chain.cjs) and [publication checks](../scripts/write_chain.py) apply only to these approved steps. They cannot protect an unrelated client, a changed authorization identity, or a page transition between the final read and the browser command. If concurrent changes make the action unsafe, stop for review.
+
+## Coverage and recovery
+
+For an approved main-document snapshot read with read_guard, declare presentation.readable as true when complete readable text is required. Keep whitespace in verify.visible.text. Only when authorized, include presentation.stored with selector and exact value for a visible text input or textarea, and presentation.selection with selector, label and value for a single native selection. Treat the storage field as evidence of what that view shows, never as independent database proof. Approve display_only only where a display defect alone permits the next guarded read. A source or channel mismatch stops dependent work.
+
+The same-page reader measures non-space character rectangles, ancestor clipping, opacity and hit targets. Inspect the approved original for color, compositing, non-interactive overlays, canvas or other effects these samples cannot establish. Do not claim general visual compliance or turn an unavailable check into success. Missing optional images do not invalidate an independent value.
+
+Feedback covers the declared channels in the bound document during the recorded interval. Record unbound frames, canvas, popups and document interruptions. Rebind before entering another surface. Require feedback.expectation no-error where missing coverage matters. An image request and return inside one observed event give a candidate contemporaneous image. Verify its actual pixels. Later images never replace it. Compare each independent sample timeline after execution, splitting untriggered, outside-window, uncovered and in-window missed events. Record each known miss as failed monitoring, never as detection or invented business evidence.
+
+For a bounded two-step read-only navigation use runChromeCase with the reserved original. Both separately approved snapshot button clicks need risk_level r0-read-only, max_actions 1 and the same changing verify.visible field with require_change true and distinct before_text values. The second button has a distinct name and navigation_recovery containing from_step and object (selector and text). Its before_text must match the specific first failure. Preserve both checks even after success. Stop if the document, original object, authorization or outcome is uncertain. No refresh, changed input or write retry is allowed.

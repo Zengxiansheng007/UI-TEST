@@ -21,7 +21,7 @@ The [daily image resolver](scripts/daily_images.py) reuses durable originals in 
 
 ## Validation
 
-Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. Return those three artifacts and finish.
+Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. On Chrome, read each feedback window and its findings alongside the business result. A later screenshot does not prove an earlier transient message. A pending review or failed expectation prevents a final pass. Return those three artifacts and finish.
 
 ## Safety and escalation
 
@@ -35,6 +35,10 @@ For missing, ambiguous or conflicting inputs, return the diagnostic and request 
 
 确认模块后执行 `python ui_test_suite.py --suite <ui-test> execution-report --stage-record <原运行目录/stage.json> --start-module 消息管理`。按[归属核验](scripts/module_report.py)检查阶段、摘要、图片及正文，成功后切换原记录、刷新项目目录并为旧链接保留跳转。切换中断可重发同一更正命令。正文或图片冲突先核实原件。历史同名报告、缺件及脚本通过原登记或已配置的历史目录查询，保持原位。显式离线重建和历史诊断输出不增项目登记。
 
+## 核对人工复核
+
+Chrome 探索在原阶段通过 $review 记录答复。复核后从同一日常链接核对原始回读、步骤的原判与当前判断、历次答复、整例结果和有效统计。按 stage.json 的 anomaly_review.revision、summary 与 execution-summary.json 对照。状态未同步时回到原运行复核入口，不把旧快照当成当前结论。已有便携副本保持原时点，不通过改写 observations.json 更新结论。单独离线重建仅使用提交给它的原件。
+
 ## 跨模块批次
 
 在获准清单中逐例核对业务起步模块。按用例和分支提供归属，例如 `{"cases":[{"case_id":"A","branch_id":"main","start_module":"消息管理"},{"case_id":"B","branch_id":"main","start_module":"公告管理"}]}`。先完成的用例和失败顺序均不改变首例归属。首例待归类期间，仍可从其他已确认模块打开报告。
@@ -46,3 +50,7 @@ For missing, ambiguous or conflicting inputs, return the diagnostic and request 
 仅在用户明确要求携带一份报告时，按日常链接与项目登记的 `report_ref` 核定唯一原阶段。无法确定时先请用户选定。使用所选主套件的脚本运行 `python ui_test_suite.py --suite <ui-test> execution-report --stage-record <原阶段/stage.json> --portable <项目外已有目录/审阅.html>`。目标使用新的本地 HTML 文件，同内容可重复导出，异名阶段或内容有变时另选文件名。核对返回的 `missing` 和 HTML 中每一处缺图，再交付单文件链接。额外材料仅按点名和授权另行处理。
 
 [导出器](scripts/portable_report.py)只读当前登记的日常正文、图片索引和阶段内审阅图。正文、索引或身份冲突时保留原件，先核对登记。执行时缺图、导出时丢图或内容不符时交付标有“证据不全”的副本，保留原结果和各次尝试。单文件可在空目录离线展开普通图、核对关键图及索引图，放大后按 Esc 返回。单文件不替代正式归档、原图和日常登记，不触发业务操作。
+
+### 混批首版与原步骤
+
+首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。 交付中断时仅核对本批原件后重发，禁止重新派发。

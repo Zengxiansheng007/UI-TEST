@@ -16,6 +16,12 @@ Select the UI-Test installation and resolve artifact-governance. Run the selecte
 4. Only on authorization to release the same approved paths, run release. It rechecks current protection, consumers, verified archives and the per-file journal. Report retained paths and reasons.
 5. Use restore with the stage ID and an independent destination outside project and archive. Open the recovered index, the historical script and report. For a module report, follow each original report/<module>/*.html entry inside the restored directory to that same index, including any former pending entry. Never republish originals into the working paths. Resolve conflicts by choosing a fresh restore directory. Compare the project catalog and archived_runs while media is offline, then confirm stage, case and attempt counts after restoration. Query assets separately for the currently effective revision.
 
+## Chrome 归档复核
+
+从已批准的隔离盘点核对本批观察、计划、步骤证据、原图与缺因。已复核时须另核对答复日志、阶段记录和执行摘要。若工作路径变化，只能在已核对的隔离副本中以治理设置 original_project_root 映射原项目根，按同一运行目录和摘要查证。不得重写观察、使用便携报告替代原件，或放宽活动批次的读取范围。
+
+通过 verify-archive 核对 manifest.json 的 verification.review 与恢复后的 index.html。通过恢复目录里的模块入口或 index.html 阅读。objects 中的原始 HTML 供下载核对，原样保留的相对引用仅适用于原目录。按归档时点查看原判组数、发生次数、历次答复和有效结论，按步骤核实原图或缺因。报告不授予业务操作、补探或追加答复权限。材料缺失、冲突或旧版本未记录时，列出可证范围及受影响的依据，不能断言没有异常。对外转述前脱敏。
+
 ## Validation
 
-Run the entry regressions in tests/test_governance_entry.py, tests/test_report_retention.py and tests/test_offline_archive.py. For stage ownership, integrity checks and resumable jobs also exercise the suite's inventory, preview, archive, release and history regressions.
+Run the entry regressions in tests/test_governance_entry.py, tests/test_report_retention.py, tests/test_offline_archive.py and tests/test_archive_review.py. For stage ownership, integrity checks and resumable jobs also exercise the suite's inventory, preview, archive, release and history regressions.

@@ -2,6 +2,36 @@
 
 ## Latest Changes
 
+- [CR-20261213-420 · 核实预留后受阻的写入是否已派发](entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
+
+- [CR-20261213-419 · 复核登录、批内前置与已证实未派发的写入](entries/2026/2026-12/CR-20261213-419-review-followup.md)
+
+- [CR-20261213-418 · 写入防重与交接核验](entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
+- [CR-20261213-417 · 连续写入中的同名行按钮](entries/2026/2026-12/CR-20261213-417-batch-handoff.md) · 连续写入的行按钮必须明定对象编号和操作前状态，并与前序详情、当前行和自然回执对象一致。核对正文、受众、历史及授权后再查行归属。行变化或归属不明时停止。发布核对同一行及按钮快照和派发前复查。
+
+- [CR-20261213-415 · P1 获准抵达、异常证据和防重提，含纯读样本复核](entries/2026/2026-12/CR-20261213-415-approved-p1.md)
+
+- [CR-20261213-413 · 拒绝交还过期的已复核报告](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+- [CR-20261213-414 · P1 引用原判和复核历史](entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
+- [CR-20261213-410 · 批次统计兼容验证](entries/2026/2026-12/CR-20261213-410-mixed-batch.md) · 核对执行摘要的完整、通过、中断、未启动、待审组、发生数、已确认额外缺陷和写入未知。保持封存原件和正式执行条件不变。
+
+- [CR-20261213-406 · Coverage and recovery](entries/2026/2026-12/CR-20261213-406-coverage-recovery.md) · Separate visible content, monitoring limits and original evidence.
+
+- [CR-20261213-405 · Native dialogs](entries/2026/2026-12/CR-20261213-405-native-dialog.md) · Bind each choice to the reserved original step.
+
+- [CR-20261213-407 · Verified writes](entries/2026/2026-12/CR-20261213-407-verified-write.md) · Recheck each approved effect and retain independent display failures.
+
+- [CR-20261212-404 · Technical impact](entries/2026/2026-12/CR-20261212-404-technical-impact.md) · Distinguish script and console observations, required detail results, missing proof and conflicting writes.
+
+- [CR-20261212-403 · Chrome transient feedback](entries/2026/2026-12/CR-20261212-403-transient-feedback.md) · Observe transient web feedback and classify independently of the business status.
+
+- [CR-20261212-102 · 未启动例与核对后零派发](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 发布拒绝缺少核对依据的占位行，保留已核实的空候选、能力缺口和零派发回执。
+
+- [CR-20261212-101 · Guarded read-only checks](entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md) · 以末个获准回读判断完整和通过，批准范围外的步骤仍未执行，正式推进仍受限。
+
 - [CR-20261212-312 · Stage evidence review](entries/2026/2026-12/CR-20261212-312-evidence-review.md)
 
 - [CR-20261212-113 · Linked feedback](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)

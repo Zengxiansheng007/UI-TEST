@@ -6,6 +6,17 @@ Track offline report selection instructions.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 混批首版与原步骤 | validated |
+
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | core-skill-md | changed | 按明确的用户答复记录裁决与改判，核对当前结论。 | validated |
+| 2026-12-12 | CR-20261212-101 | Chrome progress and failed expectations | changed | Show completion independently of final passes and preserve each attempt and difference in the offline report. | applied |
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
@@ -17,6 +28,46 @@ Track offline report selection instructions.
 The formal stage reader accepts the original journal path and batch ID.
 
 ## Detailed Records
+
+### CR-20261213-410 - 混批首版与原步骤
+
+- Section changed: core-skill-md
+- Before: 首版缺少待审与风险汇总。
+- After: 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
+
+### CR-20261213-411 - 更新原阶段报告的复核结论
+
+- Section changed: core-skill-md
+- Before: 仅可读取额外异常的初判。
+- After: 按明确的用户答复记录裁决与改判，核对当前结论。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: core-skill-md
+- Before: The final page state alone could mask an earlier visible error.
+- After: Show the original Chrome feedback window, status and each occurrence in the daily report.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
+
+### CR-20261212-101 - Chrome progress and failed expectations
+
+- Section changed · core-skill-md
+- Before · A failed intermediate expectation prevented delivery of later checks.
+- After · Show completion independently of final passes and preserve each attempt and difference in the offline report.
+- Why · UI-TEST #114 T01 requires independent progress and result evidence.
+- Impact · The Chrome case maintains its existing formal review boundary.
+- Validation · Controlled adapter, publication and report regressions.
+- Detail record · [Chrome progress and failed expectations](../entries/2026/2026-12/CR-20261212-101-chrome-read-progress.md)
 
 - [CR-20261127-079 · Offline batch report](../entries/2026/2026-11/CR-20261127-079-batch-reader.md)
 

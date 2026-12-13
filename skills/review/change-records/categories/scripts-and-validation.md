@@ -6,6 +6,26 @@ Record changes to scripts-and-validation.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-420 | scripts-and-validation | fixed | 向 Chrome 补探核对传入本次批准 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | scripts-and-validation | fixed | 核验原件版本与引用 | validated |
+
+
+- 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
+
+- 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-416 | scripts-and-validation | changed | 按归档时点重算历史答复 | applied |
+| 2026-12-13 | CR-20261213-413 | scripts-and-validation | changed | 答复后更新登记并核对恢复来源 | validated |
+| 2026-12-13 | CR-20261213-410 | scripts-and-validation | changed | 按获准目标判定写入未知 | validated |
+
 - [CR-20261212-113 · Row evidence review](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
 
 - 2026-12-12 · CR-20261212-103 · P1 approved actions · applied
@@ -14,9 +34,77 @@ Record changes to scripts-and-validation.
 
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | scripts-and-validation | changed | 按原件摘要、批次与已展示成员重算，并对照四例和拆例受控样本。 | validated |
+| 2026-12-13 | CR-20261213-409 | scripts-and-validation | changed | 按原件、发生标识和来源分组，保留每次提示及相关渠道的原始指针。 | applied |
+| 2026-12-12 | CR-20261212-102 | 含未启动例的失败复核 | fixed | 复核沿用证据核查，不能以无依据的受阻行代替实际尝试。 | applied |
+
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-420 - 向 Chrome 补探核对传入本次批准
+
+- Section changed: scripts-and-validation
+- Before: 补探提议检查缺少本次批准引用，不能区分原授权与新批准。
+- After: 沿用提议现有批准引用，交由同一 Chrome 检查器对照原授权和派发证据。原授权次数及原始证据不变。
+- Why: #114 终评复审发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: 420-p1-green.log、420-original-readonly.log，详见详情。
+- Detail record: [CR-20261213-420](../entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
+
+
+### CR-20261213-418 - 核验原件版本与引用
+
+- Section changed: scripts-and-validation
+- Before: 评审沿用摘要，无法验证原计划中声明的用例版本。
+- After: 重读原计划并核对所选成员版本及摘要。无声明的旧交接仍可通过原件摘要查读。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: version-green.log、transfer-contract.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
+
+### CR-20261213-410 - 按获准目标判定写入未知
+
+- Section changed: scripts-and-validation
+- Before: 首版缺少待审与风险汇总。
+- After: 独立核实发送或送达后，不因上一层受理未核单独新增写入未知。显式未知、必验项未知及同层冲突继续阻止通过。不要据此推定其他层成功。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
+
+### CR-20261213-411 - 按组答复并保留改判历史
+
+- Section changed: scripts-and-validation
+- Before: 仅可读取额外异常的初判。
+- After: 按原件摘要、批次与已展示成员重算，并对照四例和拆例受控样本。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 显式批次、展示范围、所选成员及版本共同绑定答复，重读不重复计数。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
+
+### CR-20261213-409 - 按批次复核 Chrome 待确认异常
+
+- Section changed: scripts-and-validation
+- Before: 失败归因会略过业务成功的步骤，不能集中查看额外异常。
+- After: 按原件、发生标识和来源分组，保留每次提示及相关渠道的原始指针。
+- Why: UI-TEST #114 T09
+- Impact: 只读异常复核与下游成员范围。
+- Validation: 真实 Chrome 原件离线查回和隔离样本测试。
+- Detail record: [变更与核验](../entries/2026/2026-12/CR-20261213-409-anomaly-groups.md)
+
+### CR-20261212-102 - 含未启动例的失败复核
+
+- Section changed: scripts-and-validation
+- Before: 一条例外会使同批失败无法复核。
+- After: 原件与索引走同一证据核对。旧索引仍逐字段比对原件摘要及全部原步骤。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
 
 - [CR-20261209-927 · Validate Chrome proposals before the attempt claim](../entries/2026/2026-12/CR-20261209-927-validate-chrome-review-plan.md)
 
@@ -65,3 +153,43 @@ Record changes to scripts-and-validation.
 - Impact: Old indexes retain the original verification path.
 - Validation: Review entry tests and rejection of a changed row order.
 - Detail record: [Review](../entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+### CR-20261213-414 - P1 引用原判和复核历史
+
+- Section changed: scripts-and-validation，P1 证据比对与复核。
+- Before: 整步状态会遮蔽已核实的结果，原裁决未随引用交付。
+- After: 按业务对象与断言核对，连带原失败、待审、缺证和历次改判。
+- Why: 将已审核事实与审核过程判据分开。
+- Impact: review 只读原件，保持身份和逐项批准范围。
+- Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
+- Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
+### CR-20261213-413 - 答复后更新登记并核对恢复来源
+
+- Section changed: scripts-and-validation
+- Before: 项目查询缺少异常复核版本，重发或登记中断可能留下旧统计。
+- After: 复用同一套裁决与身份核验。对照阶段、原件摘要、日常报告、跨模块链接和执行摘要。登记中断保留答复并提示未同步。
+- Why: UI-TEST #114 T13，N11、N12、N14、N17。
+- Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
+- Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
+- Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261213-416 - 按归档时点重算历史答复
+
+- Section changed: scripts-and-validation
+- Before: 已裁决的 Chrome 批次在离线环境缺少复核核验。
+- After: 归档复用现有原判分组、答复顺序与裁决计数。仅使用已核对的观察及索引，不写回答复。
+- Why: UI-TEST #114 T16，N12、N14、N17。
+- Impact: 仅隔离归档核验，沿用原判及操作授权。
+- Validation: 本机 T16 隔离归档恢复和离线回归，见详情。
+- Detail record: [CR-20261213-416](../entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
+### CR-20261213-415 - P1 获准抵达、异常证据和防重提
+
+- Section changed: scripts-and-validation，补探、交接及新提议。
+- Before: 改名后可能再次准备原提交，评审新提议另有派发路径。
+- After: 核对原动作和已保留计划，带回抵达用途与本轮异常。
+- Why: 区分继续探索、逐项许可与历史写入。
+- Impact: review 保留原尝试和正式阶段权限边界。
+- Validation: T15 定向受控回归，双入口隔离核对。
+- Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)

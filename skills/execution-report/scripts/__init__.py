@@ -2,6 +2,7 @@
 from pathlib import Path
 from .generate_report import scan_sensitive
 from .module_report import correct_module
+from .review_report import refresh_review
 from .portable_report import export_portable
 from .observations import deliver_observations, observation_cases
 from .stage_report import publish_stage_report

@@ -138,3 +138,146 @@ for (const method of ['explore-chrome','midscene']) {
     });
   }
 }
+
+for (const method of ['explore-chrome','midscene']) {
+  test(method+' separates a verified status from failure, pending feedback and missing monitoring',async t=>{
+    const {dir,draft,p0,archive,actual,run}=sample(t);
+    const file=path.join(dir,'chrome-plan.json'),plan=read(file);
+    const [source]=plan.steps,[target]=draft.steps;
+    const visible={selector:'#status',text:'Approved'};
+    const intent='Check audit', expected_result='Approved';
+    p0.steps=[{step_id:source.step_id,action:intent,expected_result,condition:target.condition,business_object:'#review'}];
+    Object.assign(source,{intent,expected_result,action:'click',condition:target.condition,
+      business_object:'#review',verify:{visible}});
+    delete source.value;
+    save(file,plan);
+    archive.plan_sha256=sha(file);
+    Object.assign(target,{action:intent,expected_result,operation:'aiTap',business_object:'#review',observe:{visible}});
+    for (const key of ['value','expect','field_identity']) delete target[key];
+    Object.assign(actual,{action:intent,expected_result,operation:'click',action_tool:'click',status:'failed',
+      page_result:{selector:'#status',status:'passed',actual:'Approved'},
+      feedback:{coverage:{gap:'listener stopped'}},findings:[
+        {occurrence_id:'fail',status:'failed',impact:'wrong flash'},
+        {occurrence_id:'later',status:'pending',impact:'unexpected toast',image_missing_reason:'toast disappeared'}]});
+    actual.locator.selector='#review';
+    const handoff=await run(method,'only');
+    const reviewed=await reviewP1(handoff);
+    assert.equal(reviewed.next_action,'deliver');
+    const [entry]=reviewed.entries;
+    assert.equal(entry.classification,'reference');
+    assert.equal(entry.p0_ref.scope.source_status,'failed');
+    assert.equal(entry.p0_ref.scope.business_object,'#review');
+    assert.equal(entry.p0_ref.scope.expected_result,'Approved');
+    assert.deepEqual(entry.p0_ref.scope.findings.map(f=>f.status),['failed','pending']);
+    assert.equal(entry.p0_ref.scope.monitoring_gap,'listener stopped');
+    assert.equal(entry.p0_ref.scope.findings[1].image_missing_reason,'toast disappeared');
+    assert.deepEqual((await reviewP1(handoff)).entries,reviewed.entries);
+    assert.equal(fs.existsSync(path.join(dir,'运行')),false);
+    draft.steps.push({...target,step_id:'process',evidence_required:'error-free-process'});
+    const mixed=await reviewP1(await run(method,'mixed-review',false,true));
+    assert.deepEqual(mixed.entries.map(e=>e.classification),['reference','insufficient-evidence']);
+    assert.equal(mixed.unresolved[0].reason,'process-monitoring-gap');
+    assert.equal(mixed.entries[1].p0_ref,null);
+    actual.page_result.actual='Rejected';
+    assert.equal((await run(method,'conflict',true)).entries[0].classification,'insufficient-evidence');
+  });
+}
+
+for(const method of ['explore-chrome','midscene']) {
+  test(method+' legacy values do not prove no-error monitoring or survive conflicting histories',async t=>{
+    const {dir,draft,actual,run,p0}=sample(t);
+    const [value]=draft.steps;
+    const feedback={expectation:'no-error',channels:[{kind:'toast',selector:'.err',severity:'error'}]};
+    draft.steps.push({...value,step_id:'check',feedback});
+    const result=await run(method,'legacy',true);
+    assert.equal(result.entries[0].classification,'reference');
+    assert.equal(result.entries[1].reason,'process-monitoring-gap');
+    assert.equal(result.entries[0].p0_ref.scope.monitoring_gap,'monitoring-not-recorded');
+    const handoff=await run(method,'frozen',false,true);
+    await reviewP1(handoff);
+    save(path.join(dir,'anomaly-decisions.json'),[{run_id:'unrelated'}]);
+    assert.equal((await run(method,'broken',true)).entries[0].reason,'review-history-unverified');
+    await assert.rejects(reviewP1(handoff),/Evidence/);
+    assert.equal(sha(p0.observations),p0.observations_sha256);
+    assert.equal(actual.status,'blocked');
+  });
+}
+
+
+for(const method of ['explore-chrome','midscene']) {
+  test(method+' reuses only an explicitly monitored error-free step, bound to the same document and channels',async t=>{
+    const {dir,draft,actual,run,archive}=sample(t);
+    const file=path.join(dir,'chrome-plan.json'),plan=read(file);
+    const [target]=draft.steps;
+    const channels=[{kind:'toast',selector:'.err',severity:'error'}];
+    plan.steps[0].feedback=target.feedback={expectation:'no-error',channels};
+    save(file,plan);
+    archive.plan_sha256=sha(file);
+    actual.status='passed';
+    actual.findings=[];
+    const binding=archive.cases[0].browser_binding;
+    actual.feedback={step_id:'original',expectation:'no-error',channels,binding,frame:null,baseline:[],events:[],
+      document:{url:binding.url,timeOrigin:binding.timeOrigin},actions:[{tool:'fill',at_ms:23}],
+      coverage:{started_ms:12,ended_ms:32,termination:'complete'}};
+    assert.equal((await run(method,'exact',true)).entries[0].classification,'reference');
+    actual.feedback.document.timeOrigin=29;
+    assert.equal((await run(method,'other-document',true)).entries[0].reason,'process-not-proven');
+    actual.feedback.document.timeOrigin=binding.timeOrigin;
+    target.feedback={expectation:'no-error',channels:[{...channels[0],selector:'.extra'}]};
+    assert.equal((await run(method,'other-channel',true)).entries[0].reason,'process-not-proven');
+    target.feedback=plan.steps[0].feedback;
+    actual.feedback.events=[{visible:true,text:'Unexpected error',at_ms:27,channel:0}];
+    assert.equal((await run(method,'unexpected',true)).entries[0].reason,'process-not-proven');
+  });
+}
+
+for (const method of ['explore-chrome','midscene']) {
+  test(method+' binds legacy approval evidence to the task in the original guard and response',async t=>{
+    const {dir,draft,p0,actual,run,archive}=sample(t);
+    const file=path.join(dir,'chrome-plan.json'),plan=read(file);
+    const visible={selector:'#status',text:'A-17 Approved'};
+    const prior={step_id:'original',action:'Approve A-17',condition:plan.target_url,
+      expected_result:visible.text,business_object:'#approve',object_id:'A-17'};
+    p0.steps=[prior];
+    const target={strategy:'snapshot',selector:'#approve',role:'button',name:'Approve'};
+    plan.steps=[{step_id:'original',intent:prior.action,action:'click',expected_result:visible.text,target,
+      write_guard:{object:{text:'A-17'}},verify:{visible,response:{object:{value:'A-17'}}}}];
+    save(file,plan);
+    archive.plan_sha256=sha(file);
+    Object.assign(actual,{action:prior.action,operation:'click',action_tool:'click',status:'passed',
+      expected_result:visible.text,actual_result:visible.text,page_result:{status:'passed',actual:visible.text,selector:visible.selector},
+      locator:{pageId:1,uid:'1_2',snapshot_excerpt:'uid=1_2 button "Approve"',snapshot_receipt_ref:'snap',selector:'#approve'},
+      interface_result:{status:'passed',matches:1,object:{value:'A-17'},response_object:'A-17'},
+      write_result:{object_id:'A-17',acceptance:'accepted'}});
+    const approved={...prior,step_id:'approved',operation:'aiTap',target:'Approve',phase:'test',observe:{visible}};
+    draft.steps=[approved,{...approved,step_id:'other',object_id:'A-18'},{...approved,step_id:'missing',object_id:undefined}];
+    const {entries}=await run(method,'matches',true);
+    assert.equal(entries[0].p0_ref.scope.object_id,'A-17');
+    assert.deepEqual(entries.slice(1).map(e=>e.reason),['business-object-mismatch','business-object-mismatch']);
+    actual.interface_result.response_object='A-18';
+    assert.equal((await run(method,'wrong-receipt',true)).entries[0].reason,'business-object-mismatch');
+    actual.interface_result.response_object='A-17';
+    actual.locator.snapshot_excerpt='uid=1_2 button "Another object"';
+    assert.equal((await run(method,'different-name',true)).entries[0].classification,'insufficient-evidence');
+  });
+}
+
+for (const method of ['explore-chrome','midscene']) {
+  test(method+' checks and carries a known case version from the selected batch member',async t=>{
+    const {dir,run,p0,archive}=sample(t);
+    const file=path.join(dir,'chrome-plan.json');
+    const selected={...read(file),case_version:'v1'};
+    save(file,{run_id:'p0',cases:[{...selected,case_id:'other',case_version:'v7'},selected]});
+    archive.plan_sha256=sha(file);
+    p0.version='v1';
+    const valid=await run(method,'same-version');
+    const [entry]=(await reviewP1(valid)).entries;
+    assert.equal(entry.p0_ref?.case_version,'v1');
+    assert.equal(entry.p0_ref.plan_sha256,archive.plan_sha256);
+    p0.version='v2';
+    assert.equal((await run(method,'other-version',true)).entries[0].reason,'case-version-mismatch');
+    delete p0.version;
+    archive.cases[0].case_version='v3';
+    assert.equal((await run(method,'conflict',true)).entries[0].reason,'case-version-mismatch');
+  });
+}

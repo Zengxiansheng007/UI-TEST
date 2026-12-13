@@ -47,6 +47,12 @@ def observation_cases(batch, output):
     if scan_sensitive(batch):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     source = output / "observations.json"
+    if stage == "explore-chrome":
+        from ui_test_core.suite import selected_suite
+        evidence = selected_suite().load_package("evidence")
+        cases = [case if evidence.chrome_case_attempted(case, f"/cases/{i}/steps")
+                 else dict(case, status="not_executed", attempt_progress="not_started")
+                 for i, case in enumerate(cases)]
     identities = set()
     legacy_owners = Counter((case["case_id"], case["attempt_ref"]) for case in cases)
     for case in cases:
@@ -70,8 +76,9 @@ def observation_cases(batch, output):
         project_orders(cases, output)
     for case in cases:
         case.update(execution_source=str(source), evidence_source=str(source))
+        ref_key = "planned_attempt_ref" if case.get("attempt_progress") == "not_started" else "attempt_ref"
         case["evidence_index"] = {"source": str(source), "case_id": case["case_id"],
-                                  "branch_id": case.get("branch_id", case["case_id"]), "attempt_ref": case["attempt_ref"]}
+                                  "branch_id": case.get("branch_id", case["case_id"]), ref_key: case["attempt_ref"]}
     return cases
 
 
@@ -114,11 +121,26 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
             from .chrome_order import add_order_evidence
             add_order_evidence(index, cases)
         publish(steps, index)
-    delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"))
+    view = None
+    if stage == "explore-chrome" and all("attempt_progress" in c for c in batch["cases"]):
+        from .review_report import project_review
+        view = suite.load_package("review").review_anomalies(source)
+        if view.get("sync_required"):
+            raise ValueError("E_REVIEW_SYNC_REQUIRED")
+        if view["history"]:
+            from ui_test_core.strict_json import load_strict_json
+            # A retry must preserve the verified same-batch registration in both outputs.
+            view["registration"] = load_strict_json(output / "stage.json")["anomaly_review"]
+        project_review(cases, view)
+    delivery = publish_stage_report(stage, run_id, cases, output, started_at=batch.get("started_at"),
+                                    anomaly_review=view)
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 
-        status = "blocked" if any(case["status"] == "blocked" for case in cases) else "observed"
+        if view and view.get("registration"):
+            delivery["anomaly_review"] = view["registration"]
+        stopped = {"blocked", "not_executed", "not-executed"} if stage == "explore-chrome" else {"blocked"}
+        status = "blocked" if any(case["status"] in stopped for case in cases) else "observed"
         catalog_delivery(output.parent.parent, run_id, stage, cases, delivery,
                          started_at=batch.get("started_at"), ended_at=batch.get("ended_at"), status=status)
         record = output / "stage.json"

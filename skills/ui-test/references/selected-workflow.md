@@ -43,6 +43,14 @@ For a workflow request, read `exploration_handoff` when the reason is `E_WORKFLO
 
 Keep each Chrome step's native operation within its Packet action and risk. Copy the Packet intent and business postcondition when supplied. A structured JSON postcondition binds the corresponding `verify` object. When a legacy step omits its postcondition, the expectation and checks in the approved Chrome plan apply. The approved workflow input digest binds that plan along with the concrete locator fields and native input values.
 
+### One Chrome run with several cases
+
+For an approved batch set `plan.kind` to `packets` and bind both files in `explore.files`. The source is an ordered JSON array. Each member has its original v3 `packet`, `case_version`, `attempt_ref`, `target_url`, `approval_ref`, `depends_on` (earlier packet IDs), and `session_guard` with a visible selector and exact approved, non-sensitive identity text. Copy these fields except `packet` to the corresponding Chrome plan case with its `packet_id`, `case_id`, `branch_id`, and steps. Keep any `stopped_before` on both entries. Use one project-scoped approval reference for this entire list. Bind `scope.writes` to the number of explicitly authorized business writes including dependent steps. Each such step needs its original write verb and a verified business object. Changing a run, window or attempt never renews a spent authorization.
+
+Use the selected handoff's `batch_entry` once in the current host. Invoke `runChromeBatch({handoff,browser,call,tools,official_guides})` with the CDP-connected browser and the official MCP adapter described by the child. The main workflow loads the reserved plans, passes each eligible case to the selected Chrome executor in order, and returns one `chrome-receipt.json` in the reserved output. Each `transfer-N.json` retains the session check, observed window and target identities, order or specific stop. Preserve blocked windows. When independent continuation is possible the host opens only a blank top-level window. MCP selects the identified page by ID and navigates. If the host cannot verify a distinct window, the earlier target or the new session, leave the case unstarted.
+
+Publish the single receipt through the selected Chrome child and read the returned delivery with the original workflow. Preserve the original files on interruption. Inspect an unknown write without resubmitting. Reopening the delivery does not authorize dispatch.
+
 ## Review a delivered P1 round
 
 Use the selected main entry to open a delivered P1 handoff, including reference-only delivery.

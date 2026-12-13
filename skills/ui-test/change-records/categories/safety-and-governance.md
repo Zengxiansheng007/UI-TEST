@@ -8,6 +8,21 @@
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-418 | safety-and-governance | fixed | 跨例依赖与受阻现场 | validated |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 批内原生确认 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 批末复核交接 | validated |
+
+- [CR-20261212-408 · 受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
 - 2026-12-12 · CR-20261212-096 · Native selection by heading · applied
 
 - CR-20261207-104 · Web exploration routing
@@ -21,6 +36,37 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261213-418 - 跨例依赖与受阻现场
+
+- Section changed: safety-and-governance
+- Before: 末步回执成功可能掩盖写后核验失效。
+- After: 核对实际停点和原计划，保护受阻窗口。保留展示异常下的合法接续，记录共享登录失效。
+- Why: #114 终评发现。
+- Impact: 仅限既有入口，保留原始记录。
+- Validation: batch-green.log，详见详情。
+- Detail record: [CR-20261213-418](../entries/2026/2026-12/CR-20261213-418-review-fixes.md)
+
+
+### CR-20261213-417 - 批内原生确认
+
+- Section changed: safety-and-governance
+- Before: 弹框打开时重复读取文档，导致匹配的确认也无法处理。
+- After: 原生弹框期间保留已批准计划、页面编号、浏览器目标、地址与窗口校验。只由 Chrome 执行器在原触发步骤核对弹框类型、消息和处理许可后处理一次。弹框关闭后重新读取同页状态。
+- Why: 同批计划需贯通确认及换序后的授权操作。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
+
+### CR-20261213-410 - 批末复核交接
+
+- Section changed: safety-and-governance
+- Before: 首版缺少待审与风险汇总。
+- After: Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
 
 - [CR-20261209-928 · Bind legacy Chrome expectations to the approved plan hash](../entries/2026/2026-12/CR-20261209-928-bind-chrome-packet-steps.md)
 
@@ -65,3 +111,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: Both Chrome entries use one approved plan per actual run. Existing fill plans keep their original checks.
 - Validation: Local synthetic checks and separate browser verification recorded by the integration owner.
 - Detail record: [CR-20261212-096](../entries/2026/2026-12/CR-20261212-096-native-selection.md)
+
+### CR-20261212-408 - 受阻保留与独立换窗
+
+- Section changed: safety-and-governance
+- Before: 主入口只核对单例，未关联受阻现场。
+- After: 按项目保留批准引用，阻止换批或换尝试增加授权。
+- Why: #114 T08 需要逐例保留原授权并允许独立接续。
+- Impact: 保留默认路线和正式阶段停点。
+- Validation: 逐例清单、受限宿主及本机合成页验证见明细。
+- Detail record: [受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)

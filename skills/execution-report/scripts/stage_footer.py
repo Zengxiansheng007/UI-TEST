@@ -51,7 +51,13 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
             status = "独立执行" if origin.get("kind") == "independent" else "来源未知"
             parts.append('<p>' + status + (' · ' + link(start, "阶段来源记录") if start and start.is_file() else '') + '</p>')
     for case in cases:
-        identity = " / ".join(str(case[key]) for key in ("case_id","branch_id","node_id","attempt_ref") if case.get(key))
+        fields = ("case_id", "branch_id", "node_id")
+        reserved = stage == "explore-chrome" and case.get("attempt_progress") == "not_started"
+        if not reserved:
+            fields += ("attempt_ref",)
+        identity = " / ".join(str(case[key]) for key in fields if case.get(key))
+        if reserved:
+            identity += " · 未启动 · 计划引用 " + str(case["attempt_ref"])
         binding = case.get("binding") or {}
         parts.append('<h3>' + escape(identity) + '</h3>')
         if binding:

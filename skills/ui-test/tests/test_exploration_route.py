@@ -78,6 +78,8 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
     else:
         assert steps == []
         assert "未执行" in html
+        assert record["cases"][0]["attempts"] == []
+        assert result["exploration_blockers"][0]["reason"] == payload["reason"]
     assert len(list(tmp_path.glob("report/*/*.html"))) == 1
 
 

@@ -30,7 +30,7 @@ def test_reconstruct_row_order_only_from_attributed_snapshots(tmp_path):
                                        attempts=[dict(rows=rows)]))
     read = dict(step_id="notice", operation="read", status="passed", action="回读", action_tool="take_snapshot")
     case = dict(run_id="batch", case_id="Q", branch_id="primary", attempt_ref="1", status="observed",
-                browser_binding=dict(pageId=2, url=url), steps=[query, action, read])
+                browser_binding=dict(pageId=2, targetId="synthetic-records", url=url), steps=[query, action, read])
     batch = dict(stage="explore-chrome", run_id="batch", cases=[case])
     original = json.dumps(batch)
 

@@ -24,34 +24,75 @@ function evidence(ref){
 }
 const allowedPaths=['control.label','control.name','control.id','readback.actual','page_result.actual'];
 // Re-open the original bound plan. A blocked step may prove a particular value only.
-function checkReference(h,step,entry,source,producer){
+function checkReference(h,step,entry,source,producer,context){
   const ref=entry.p0_ref;
   if (!ref?.stage) return false; // Older handoffs keep whole-step review.
   const {archive,row,actual}=source;
   const chrome=archive.stage===CHROME;
-  const version=row.version??row.binding?.version??'sha256:'+(chrome?archive.plan_sha256:row.binding?.sha256);
   const dir=path.dirname(ref.observations);
   const planHash=chrome?archive.plan_sha256:row.binding?.sha256;
-  if (archive.stage!==ref.stage || !ref.observations_sha256 || version!==ref.case_version ||
+  if (archive.stage!==ref.stage || !ref.observations_sha256 ||
       planHash!==ref.plan_sha256 || !/^[a-f0-9]{64}$/.test(planHash)) fail('Evidence version mismatch');
   const file=chrome?path.join(dir,'chrome-plan.json'):path.resolve(dir,'../../版本',planHash.slice(0,32)+'.json');
   if(fs.realpathSync(file)!==file || digest(fs.readFileSync(file))!==planHash) fail('Evidence plan changed');
-  if(!ref.fact) return false;
   const plan=read(file);
   const cases=chrome?(plan.cases??[plan]).filter(c=>['case_id','branch_id','attempt_ref'].every(k=>c[k]===row[k])):[];
-  const steps=chrome?(cases.length===1 && cases[0].steps):plan.page_steps;
+  const member=chrome?cases[0]:plan;
+  const versions=[member?.case_version,row.case_version,row.version,row.binding?.version]
+    .filter(value=>value!==undefined);
+  const fallback='sha256:'+planHash;
+  const version=versions.length?versions[0]:fallback;
+  // Older handoffs recorded only the verified digest. Keep them readable
+  // without treating that digest as a declared business version.
+  const legacy=ref.case_version===fallback && h.p0.version===undefined && h.p0.case_version===undefined;
+  if ((chrome && (cases.length!==1 || plan.run_id!==row.run_id)) || !nonempty(version) ||
+      versions.some(value=>value!==version) || !legacy && ref.case_version!==version ||
+      [h.p0.version,h.p0.case_version].some(value=>value!==undefined && value!==version))
+    fail('Evidence version mismatch');
+  if(!ref.fact && !ref.scope) return false;
+  const steps=chrome?member.steps:plan.page_steps;
   const selected=steps && steps.filter(x=>x.step_id===ref.step_id);
   const prior=h.p0.steps?.find(s=>s.step_id===ref.step_id);
-  const {controlFact}=require(path.resolve(producer,'scripts/p1_facts.cjs'));
-  if(!prior || selected?.length!==1 || entry.classification!=='reference' ||
-      !equal(ref.fact,controlFact(step,prior,selected[0],actual,row,chrome))) fail('Evidence fact mismatch');
-  return true;
+  const {controlFact,evidenceScope,verifiedResult,objectMatches}=require(path.resolve(producer,'scripts/p1_facts.cjs'));
+  if(!prior || selected?.length!==1 || entry.classification!=='reference') fail('Evidence fact mismatch');
+  if(ref.scope){
+    Object.assign(context,{row,observations:ref.observations,observations_sha256:ref.observations_sha256,route:ref.stage});
+    if(!objectMatches(step,prior,selected[0],actual) ||
+        !equal(ref.scope,evidenceScope(selected[0],actual,context,step))) fail('Evidence scope or review history changed');
+  }
+  if(ref.fact){
+    if(!equal(ref.fact,controlFact(step,prior,selected[0],actual,row,chrome))) fail('Evidence fact mismatch');
+    return true;
+  }
+  return chrome && actual.status==='failed' && verifiedResult(step,actual);
 }
+// Business success is independent of the verdict for newly observed anomalies.
+// Rebuild this list from the original on re-entry, including older journals.
+function currentIssues(h) {
+  const issues=[];
+  for(const entry of h.entries){
+    if(!entry.current_ref) continue;
+    const ref=entry.current_ref, {archive,actual}=evidence(ref);
+    if(archive.stage!==CHROME) continue;
+    if(ref.plan_sha256 && ref.plan_sha256!==archive.plan_sha256) fail('P1 plan changed');
+    const finding=actual.findings?.find(f=>f.status==='failed') ??
+      actual.findings?.find(f=>f.status!=='note');
+    const unknown=actual.write_state==='write_outcome_unknown';
+    if((finding || unknown) && actual.status==='passed' && actual.interface_result?.status!=='insufficient')
+      issues.push({step_id:entry.step_id,status:unknown?'outcome-unknown':finding.status,
+        reason:unknown?'Write outcome unknown':finding.impact || 'Unresolved Chrome anomaly',
+        ref,current_anomaly:true});
+  }
+  return issues;
+}
+
 function revise(h,edits,reviewId,producer){
   const draft=structuredClone(h.draft), revisions=[],conflicts=[],unresolved=[];
-  const facts=new Map();
+  const facts=new Map(),context={};
   for(const s of draft.steps){
     const entry=h.entries.find(e=>e.step_id===s.step_id) || fail('Missing handoff entry');
+    if(entry.current_ref && entry.p0_ref?.scope)
+      checkReference(h,s,entry,evidence(entry.p0_ref),producer,context);
     const ref=entry.current_ref || entry.p0_ref;
     if(!ref){
       unresolved.push({step_id:s.step_id,reason:entry.reason || 'No executed step evidence',classification:entry.classification,status:'not-executed',ref:null});
@@ -62,7 +103,7 @@ function revise(h,edits,reviewId,producer){
       !entry.p0_step_ids.includes(ref.step_id))) fail('Reference outside handoff scope');
     const source=evidence(ref);
     const {actual,row}=source;
-    const scoped=!entry.current_ref && checkReference(h,s,entry,source,producer);
+    const scoped=!entry.current_ref && checkReference(h,s,entry,source,producer,context);
     facts.set(s.step_id,{ref,actual,row,scoped});
     if(scoped) continue;
     if(actual.status!=='passed' || actual.interface_result?.status==='insufficient')
@@ -148,7 +189,10 @@ async function ownReview(file,python='python'){
 }
 function acceptObservation(state, point, ref, actual){
   const unknown=actual.status==='unknown' || actual.write_state==='write_outcome_unknown';
-  Object.assign(point,{status:unknown?'outcome-unknown':actual.status,ref});
+  const anomaly=actual.findings?.find(f=>f.status==='failed') ?? actual.findings?.find(f=>f.status!=='note');
+  const status=actual.status==='passed' && anomaly ? (anomaly.status==='failed'?'failed':'blocked') : actual.status;
+  Object.assign(point,{status:unknown?'outcome-unknown':status,ref});
+  if(anomaly) point.findings=actual.findings;
   if(actual.reason) point.reason=actual.reason;
   if(point.status==='passed'){
     const added={...point.step,evidence_ref:ref};
@@ -256,12 +300,13 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
     let state;
     if(fs.existsSync(journal)){
       state=read(journal);
+      const context={};
       for(const entry of h.entries){
-        if(!entry.current_ref && entry.p0_ref?.stage)
+        if(entry.p0_ref?.stage && (!entry.current_ref || entry.p0_ref.scope))
           checkReference(h,h.draft.steps.find(s=>s.step_id===entry.step_id),entry,evidence(entry.p0_ref),
-            method===CHROME?chromeDir:exploreDir);
+            method===CHROME?chromeDir:exploreDir,context);
       }
-      if(state.source_sha256!==hash || edits!==undefined && !equal(edits,state.edits) ||
+      if(!equal(state.entries,h.entries) || state.source_sha256!==hash || edits!==undefined && !equal(edits,state.edits) ||
         points!==undefined && !equal(points,state.proposals)) fail('Review proposals and source handoff are frozen');
     }else{
       if(Object.keys(decisions).length) fail('Present the individual review questions before recording decisions');
@@ -270,6 +315,8 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       state={schema:'ui-test.p1-review.v1',source_sha256:hash,approval:h.approval,stop:h.stop,source_handoff:file,entries:h.entries,edits:edits??[],proposals:points??[],...revision,
         points:(points??[]).map(point=>({...point,status:'awaiting-decision',ref:null}))};
     }
+    if(method===CHROME)
+      state.unresolved=[...state.unresolved.filter(item=>!item.current_anomaly),...currentIssues(h)];
     state.execution_method=method===CHROME?CHROME:'explore-midscene';
     if(chrome_result!==undefined){
       if(method!==CHROME || !chrome_result || Object.keys(decisions).length) fail('Submit a Chrome result separately from new decisions');
@@ -291,6 +338,13 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       const runId='review-'+digest(JSON.stringify([reviewId,id,hash])).slice(0,32);
       if(method===CHROME){
         if(!nonempty(approval_ref)) fail('Supply the exact approval reference for this Chrome action');
+        const {checkProposal}=require(path.join(chromeDir,'scripts/p1_exploration.cjs'));
+        const stop=checkProposal(root,h.p0,p.step,p.target_url,approval_ref);
+        if(stop){
+          state.stop=stop;
+          Object.assign(p,{status:'blocked',reason:stop.reason});
+          break;
+        }
         exploration_handoff=openChromePoint(dir,journal,state,p,runId,approval_ref,root,validateChrome);
         break;
       }

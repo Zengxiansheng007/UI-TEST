@@ -2,11 +2,21 @@
 
 ## Latest Changes
 
+- [CR-20261213-416 · 按归档对象核对原图](entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
 - [CR-20261212-113 · Chrome response evidence](entries/2026/2026-12/CR-20261212-113-linked-feedback.md)
+
+- [CR-20261212-102 · 混批步骤证据与缺口](entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md) · 核查已绑定的步骤材料，缺少核对证据时指出原件内的具体缺口。
 
 - [CR-20261209-385 · Chrome step evidence](entries/2026/2026-12/CR-20261209-385-chrome-step-evidence.md)
 
 ## Category Index
+
+- [safety-and-governance](categories/safety-and-governance.md)
+
+- [core-skill-md](categories/core-skill-md.md)
+
+- [downstream-and-handoff](categories/downstream-and-handoff.md)
 
 [scripts-and-validation](categories/scripts-and-validation.md)
 

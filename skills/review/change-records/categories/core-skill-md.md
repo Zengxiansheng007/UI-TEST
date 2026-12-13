@@ -6,8 +6,69 @@ Record changes to core-skill-md.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-413 | core-skill-md | changed | 答复后更新登记并核对恢复来源 | validated |
+| 2026-12-13 | CR-20261213-410 | core-skill-md | changed | 按获准目标判定写入未知 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | core-skill-md | changed | 按明确的用户答复记录裁决与改判，核对当前结论。 | validated |
+| 2026-12-13 | CR-20261213-409 | core-skill-md | changed | 按复核意图选择异常分支，保留失败归因和 P1 独立入口。 | applied |
+| 2026-12-12 | CR-20261212-102 | 含未启动例的失败复核 | fixed | 复核沿用证据核查，不能以无依据的受阻行代替实际尝试。 | applied |
+
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
 
+### CR-20261213-410 - 按获准目标判定写入未知
+
+- Section changed: core-skill-md
+- Before: 首版缺少待审与风险汇总。
+- After: 独立核实发送或送达后，不因上一层受理未核单独新增写入未知。显式未知、必验项未知及同层冲突继续阻止通过。不要据此推定其他层成功。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
+
+### CR-20261213-411 - 按组答复并保留改判历史
+
+- Section changed: core-skill-md
+- Before: 仅可读取额外异常的初判。
+- After: 按明确的用户答复记录裁决与改判，核对当前结论。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 显式批次、展示范围、所选成员及版本共同绑定答复，重读不重复计数。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
+
+### CR-20261213-409 - 按批次复核 Chrome 待确认异常
+
+- Section changed: core-skill-md
+- Before: 失败归因会略过业务成功的步骤，不能集中查看额外异常。
+- After: 按复核意图选择异常分支，保留失败归因和 P1 独立入口。
+- Why: UI-TEST #114 T09
+- Impact: 只读异常复核与下游成员范围。
+- Validation: 真实 Chrome 原件离线查回和隔离样本测试。
+- Detail record: [变更与核验](../entries/2026/2026-12/CR-20261213-409-anomaly-groups.md)
+
+### CR-20261212-102 - 含未启动例的失败复核
+
+- Section changed: core-skill-md
+- Before: 一条例外会使同批失败无法复核。
+- After: 原件与索引走同一证据核对。旧索引仍逐字段比对原件摘要及全部原步骤。
+- Why: UI-TEST #114 T02
+- Impact: Chrome 探索混批的原件、报告、复核和实际尝试。
+- Validation: 跨入口受控回归，真实页面验收另记。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261212-102-chrome-empty-cases.md)
+
 - [CR-20261207-103](../entries/2026/2026-12/CR-20261207-103-web-exploration.md) · Use the selected P1 handoff and actual step evidence to revise wording, order or references. Keep conflicting expectations and unverified points visible. Record each reply and execute only an approved point.
+
+### CR-20261213-413 - 答复后更新登记并核对恢复来源
+
+- Section changed: core-skill-md
+- Before: 项目查询缺少异常复核版本，重发或登记中断可能留下旧统计。
+- After: 复用同一套裁决与身份核验。对照阶段、原件摘要、日常报告、跨模块链接和执行摘要。登记中断保留答复并提示未同步。
+- Why: UI-TEST #114 T13，N11、N12、N14、N17。
+- Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
+- Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
+- Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)

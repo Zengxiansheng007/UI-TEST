@@ -6,6 +6,25 @@ Record changes to safety-and-governance.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 复核后区分当前裁决与原始建议 | validated |
+
+- 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-413 | safety-and-governance | changed | 重发保留复核登记 | validated |
+| 2026-12-13 | CR-20261213-410 | safety-and-governance | changed | 混批首版与原步骤 | validated |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-411 | safety-and-governance | changed | 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。 | validated |
+
+- 2026-12-12 · CR-20261212-404 · Technical impact · changed · applied
+
+- 2026-12-12 · CR-20261212-403 · Chrome transient feedback · changed · applied
+
 - [CR-20261212-108 · Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
 
 - [CR-20261212-107 · Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
@@ -17,6 +36,46 @@ Record changes to safety-and-governance.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261213-417 - 复核后区分当前裁决与原始建议
+
+- Section changed: safety-and-governance
+- Before: 当前裁决已生效，标题下仍直接显示原始待审建议。
+- After: 标题使用当前复核结论，步骤保留明确标注的原始建议。其他未决事项、独立失败与历史答复继续按原范围呈现。
+- Why: 同批计划需贯通执行、交付及复核。
+- Impact: 仅 Chrome 探索，既有正式执行条件不变。
+- Validation: T17 本机实跑与受控回归，详见详情。
+- Detail record: [CR-20261213-417](../entries/2026/2026-12/CR-20261213-417-batch-handoff.md)
+
+### CR-20261213-410 - 混批首版与原步骤
+
+- Section changed: safety-and-governance
+- Before: 首版缺少待审与风险汇总。
+- After: 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。
+- Why: 同一批次需要区分实际进度和最终通过。
+- Impact: Chrome 探索首版及其复核交接。
+- Validation: 受控混批及主入口回归，详见记录。
+- Detail record: [CR-20261213-410](../entries/2026/2026-12/CR-20261213-410-mixed-batch.md)
+
+### CR-20261213-411 - 更新原阶段报告的复核结论
+
+- Section changed: safety-and-governance
+- Before: 仅可读取额外异常的初判。
+- After: 只处理独立的额外异常，禁止扩权、擅改原判或派发业务操作。
+- Why: UI-TEST #114 T11 及 Q008。
+- Impact: 从封存原件和本批有效答复呈现整例、步骤和历次答复，更新日常正文、执行摘要与当次登记。
+- Validation: 对照隔离四例、二十加一、T03 路径重定位衍生样本及双包测试。
+- Detail record: [变更及验证](../entries/2026/2026-12/CR-20261213-411-review-decisions.md)
+
+### CR-20261212-403 - Chrome transient feedback
+
+- Section changed: safety-and-governance
+- Before: The final page state alone could mask an earlier visible error.
+- After: Show the original Chrome feedback window, status and each occurrence in the daily report.
+- Why: UI-TEST #114 T03
+- Impact: Local Chrome exploration and offline reporting
+- Validation: Controlled step, publication and report tests
+- Detail record: [CR-20261212-403](../entries/2026/2026-12/CR-20261212-403-transient-feedback.md)
 
 - [CR-20261207-101](../entries/2026/2026-12/CR-20261207-101-web-exploration.md) · Display each actor, first blockage, takeover and subsequent read in the existing offline stage report.
 
@@ -59,3 +118,33 @@ Record changes to safety-and-governance.
 - Impact: Each stage retains one body, identity and evidence set.
 - Validation: See the shared-report regression and offline receipts.
 - Detail record: [Shared reports](../entries/2026/2026-12/CR-20261212-107-shared-reports.md)
+
+### CR-20261212-404 - technical impact
+
+- Section changed: safety-and-governance
+- Before: A single receipt summary could hide contradictory replies and related failures.
+- After: Show request timing, transport, receipt values and required checks on the original step.
+- Why: Preserve observed evidence independently of approval and write success.
+- Impact: Chrome observation, delivery and review.
+- Validation: T04 controlled write cases, HTML publication and package checks.
+- Detail record: [Technical impact](../entries/2026/2026-12/CR-20261212-404-technical-impact.md)
+
+### CR-20261213-406 - Coverage and recovery
+
+- Section changed: safety-and-governance
+- Before: Readback text could conceal clipping or an unavailable observer.
+- After: Separate presentation, value, coverage, image timing and read-only recovery.
+- Why: A recovered result cannot replace the first check.
+- Impact: Scoped Chrome plans and offline daily reports.
+- Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
+- Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)
+
+### CR-20261213-413 - 重发保留复核登记
+
+- Section changed: safety-and-governance
+- Before: 项目查询缺少异常复核版本，重发或登记中断可能留下旧统计。
+- After: 日常报告重发时，在摘要和阶段登记保留与答复一致的版次、来源、历史摘要及统计。
+- Why: UI-TEST #114 T13，N11、N12、N14、N17。
+- Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
+- Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
+- Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
