@@ -18,7 +18,7 @@ function step(name,i){
       response:{origin:binding.url.slice(0,-1),method:'POST',pathname:'/write/'+i,timeoutMs:500,
         object:{source:'json',key:'id',value:id},business:{key:'accepted',value:true}}}};
 }
-async function sample(mode='valid',reserved){
+async function sample(mode='valid',reserved,exercise){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'chain-'));
   const output=reserved??path.join(root,'run');
   try {
@@ -149,6 +149,7 @@ async function sample(mode='valid',reserved){
     }
     if(mode.startsWith('link')){
       options.caseIndex=mode==='link-direct'?2:1;
+      if (exercise) return await exercise({plan,options,values,clicks,approval,root});
       return {plan,result:await runChromeCase(options),clicks};
     }
     if(mode==='single-unbound')
