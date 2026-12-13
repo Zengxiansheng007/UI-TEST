@@ -1,4 +1,5 @@
 'use strict';
+const {png,dimensions,reviewPage}=require('../skills/explore-chrome/tests/page_sample.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -15,7 +16,8 @@ function sample(t, route) {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'approval-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const calls = [];
-  const page = {context:()=>({}),isClosed:()=>true,locator:target=>({
+  const page = {context:()=>({}),frames:()=>[],screenshot:async()=>png,
+    mainFrame:()=>({evaluate:async()=>dimensions}),locator:target=>({
     click: async()=>calls.push(target),count:async()=>1,isVisible:async()=>true,innerText:async()=>'ready'})};
   const target_url = 'http://127.0.0.1:8080/';
   const step = (id,requires=[]) => {
@@ -27,7 +29,7 @@ function sample(t, route) {
   const p0 = {id:'P0',steps:[step('first')],observations:null};
   async function run(run_id, approved_step_ids) {
     const approval_ref = 'local-approved';
-    if (route==='midscene') return runP1Exploration({outputRoot:root,runId:run_id,page,draft,p0,approval_ref,approved_step_ids});
+    if (route==='midscene') return runP1Exploration({reviewPage,outputRoot:root,runId:run_id,page,draft,p0,approval_ref,approved_step_ids});
     const file = path.join(root,run_id+'.json');
     save(file,{draft,p0,run_id,branch_id:'main',attempt_ref:'1',approval_ref,target_url,approved_step_ids});
     return chrome.prepare(root,file,sha(file));

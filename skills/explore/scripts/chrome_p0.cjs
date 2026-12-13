@@ -6,7 +6,7 @@ const {isDeepStrictEqual: equal} = require('node:util');
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const text = value => typeof value === 'string' && value.trim().length > 0;
-const operations = {aiInput: 'fill', aiTap: 'click', click: 'click', aiQuery: 'read'};
+const operations = {read:'read', aiInput: 'fill', aiTap: 'click', click: 'click', aiQuery: 'read'};
 const assertedFields = (spec, fields) => fields.filter(key => Object.hasOwn(spec, key));
 
 function readChromeCase(observations, archive, row) {
