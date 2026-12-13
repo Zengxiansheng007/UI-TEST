@@ -81,8 +81,8 @@ def checked_ref(root, ref):
     return ref
 
 
-def chrome_bindings(root, stage):
-    """Recover plan identities for Chrome originals predating script bindings."""
+def chrome_bindings(root, stage, *, batch=None):
+    """Match the approved file before initial publication or from sealed observations on replay."""
     if stage["stage_type"] != "explore-chrome":
         return {}
     folder = ProjectLayout(root).run_dir("explore-chrome", stage["stage_id"])
@@ -90,7 +90,8 @@ def chrome_bindings(root, stage):
     for path in (observation, plan):
         validate_existing_path_containment(root, path)
     try:
-        batch = json.loads(observation.read_bytes())
+        if batch is None:
+            batch = json.loads(observation.read_bytes())
         raw = plan.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         if (not isinstance(batch, dict) or batch.get("stage") != "explore-chrome"
@@ -112,6 +113,7 @@ def chrome_plan_bindings(stage, batch, approved, digest, observation):
     def identities(rows):
         keys = ("case_id", "branch_id", "attempt_ref")
         return Counter(tuple(row[k] for k in keys) for row in rows if isinstance(row, dict)
+                       and row.get("run_id", stage["stage_id"]) == stage["stage_id"]
                        and all(isinstance(row.get(k), str) and row[k] for k in keys))
 
     cases = approved.get("cases", [approved])
@@ -126,9 +128,9 @@ def chrome_plan_bindings(stage, batch, approved, digest, observation):
             for key, count in identities(cases).items() if count == 1 and seen[key] == 1}
 
 
-def insert_stage(db, root, stage, zone):
+def insert_stage(db, root, stage, zone, *, archived=False):
     stage_id = stage["stage_id"]
-    plans = chrome_bindings(root, stage)
+    plans = {} if archived else chrome_bindings(root, stage)
     started = instant(stage.get("started_at"))
     instant(stage.get("ended_at"))
     day = started.astimezone(zone).date().isoformat() if started else None
@@ -141,10 +143,13 @@ def insert_stage(db, root, stage, zone):
         for attempt in case["attempts"]:
             binding = attempt.get("binding")
             version = attempt.get("version")
-            if not binding and plans:
-                binding = plans.get((*owner[1:], attempt["attempt_ref"], attempt.get("execution_ref")))
-                if binding:
-                    version = version or binding["version"]
+            if stage["stage_type"] == "explore-chrome" and not archived:
+                plan = plans.get((*owner[1:], attempt["attempt_ref"], attempt.get("execution_ref")))
+                if plan and (not binding or binding == plan) and version in (None, plan["version"]):
+                    binding, version = plan, plan["version"]
+                elif plan or (binding and binding.get("source") == "chrome-plan.json"):
+                    # A conflicting or unverifiable plan must not be replaced by another run's snapshot.
+                    binding, version = None, None
             if binding:
                 for dep in binding["dependencies"]:
                     checked_ref(root, dep["entry"])
@@ -238,7 +243,7 @@ def rebuild_database(root, db, zone):
                 raise ValueError("E_CATALOG_STAGE_IDENTITY")
             stages.append(stage)
         for stage in stages:
-            insert_stage(db, root, stage, zone)
+            insert_stage(db, root, stage, zone, archived=stage["stage_id"] in archived)
             if stage["stage_id"] not in archived:
                 review_catalog.insert_review(db, root, stage)
             origin = stage.get("origin") or {}

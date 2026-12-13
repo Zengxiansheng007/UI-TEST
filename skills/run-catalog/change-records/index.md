@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-511 · 首次交付绑定原尝试版本](entries/2026/2026-12/CR-20261213-511-first-delivery.md)
+
 - [CR-20261213-416 · 复用 Chrome 计划与尝试绑定](entries/2026/2026-12/CR-20261213-416-archive-review.md)
 
 - [CR-20261213-413 · 按项目、模块与待审状态查回本批](entries/2026/2026-12/CR-20261213-413-review-catalog.md)

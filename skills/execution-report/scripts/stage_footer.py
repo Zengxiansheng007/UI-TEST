@@ -60,16 +60,15 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
             identity += " · 未启动 · 计划引用 " + str(case["attempt_ref"])
         binding = case.get("binding") or {}
         parts.append('<h3>' + escape(identity) + '</h3>')
+        if stage == "explore-chrome":
+            run_folder = original_folder or stage_folder
+            if run_folder:
+                parts.append('<p>' + link(run_folder / "step-evidence.json", "本轮步骤证据") + '</p>')
         if binding:
             parts.append('<p>实际版本 <code>' + escape(binding["version"]) + '</code> · ' + link(binding["entry"], "执行时入口")
                          + ' · SHA-256 ' + escape(binding["sha256"]) + '</p>')
             for dep in binding["dependencies"]:
                 parts.append('<p>项目依赖 ' + link(dep["entry"], dep["source"]) + ' · ' + escape(dep["sha256"]) + '</p>')
-        elif stage == "explore-chrome":
-            run_folder = original_folder or stage_folder
-            if run_folder:
-                parts.append('<p>' + link(run_folder / "step-evidence.json", "本轮步骤证据") + '</p>')
-            parts.append('<p>' + link(run_folder / "chrome-plan.json" if run_folder else None, "本轮确认的 Chrome 计划") + '</p>')
         else:
             parts.append('<p>' + ("未执行，无实际版本" if case.get("status") in {"not_executed","not-executed"} else "缺少执行时版本绑定") + '</p>')
         original = link(case.get("execution_source"), "执行原件")
