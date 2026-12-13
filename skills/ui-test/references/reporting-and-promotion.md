@@ -72,7 +72,7 @@ Codex 调度由最外层批次负责发布，同一批次的所有子会话汇�
 
 项目运行时在现有动作和断言的边界调用 `ui_test_core.stage_capture.capture_step(page, step, context=context, run_root=run_root, point=..., object_ref=..., observation=...)`。传入本次执行上下文字典和当前 V5 步骤。核对输入后用 `pre_submit`，观察到明确业务回执时用 `receipt`，结果断言后用 `final`，等待终止时用 `timeout`。同步返回最终结果的页面可只记录一次实际结果。查询使用 `query`；额外核对使用 `author` 并传入 `reason`。同一步可多次调用，finalizer 将步骤及相对 evidence_refs 原样绑定本次 V5。
 
-通过 `mask_selectors` 传入页面内需要遮挡的敏感字段、文本及图片选择器。默认遮挡密码、带 data-ui-sensitive 标记的区域、支付卡号及一次性验证码字段。对象标识、观察及理由使用已脱敏摘要。完整视口为默认，明确跨屏核对时传 `full_page=True`。
+通过 `mask_selectors` 传入页面内需要遮挡的敏感字段、文本及图片选择器。默认遮挡密码、带 data-ui-sensitive 标记的区域、支付卡号及一次性验证码字段。对象标识、观察及理由使用已脱敏摘要。每个已执行步骤和每次尝试在页面仍可核实时调用采集，默认保存整页。只读、失败、受阻和未知也保留结果或停点。显式 full_page=False 仅作辅助视口。内层列表先保留原画面，仅在已确认可以安全滚动时追加一次 reveal=本页唯一目标定位器 的采集，核对真实整页里的对象和上下文。未执行部分保留原因。
 
 同一尝试中的截图以对象、观察时点和业务状态归组。同一动作留下多图时，显式传入相同的 `object_ref`、`point`、`state_ref`（默认用 `observation`）；区分同类事件的多次发生时传 `moment_ref`。作者实际核对画面后可用 `preferred` 指定本组代表图。能读出对象与状态的图标 `support="direct"`（默认）；只提供上下文的图标 `support="context"`，保留在索引。只有回执本身满足用例目标且画面足以证明时，才给该图填写 `final_goal`，记录具体目标。后续状态变化另行记录。
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .daily_images import DailyImages
+from .page_proof import page_proof
 from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
@@ -44,7 +45,7 @@ def check_image_identity(stage, case, step):
     for image in step_images(step):
         if any(field in image and image[field] != expected for field, expected in owner.items()):
             raise ValueError("E_STAGE_IMAGE_IDENTITY")
-        if step.get("status") in {"not_executed", "not-executed"}:
+        if not recorded_action(step):
             raise ValueError("E_STAGE_UNEXECUTED_IMAGE")
 
 
@@ -81,6 +82,9 @@ def case_pictures(stage, case, anchor, images):
             if ("moment_ref" in image and not isinstance(group[2], str)
                     or not all(isinstance(field, str) and field.strip() for field in (group[0], group[1], group[3]))):
                 group = ref
+            if image.get("captured_at"):
+                kind = "整页" if image.get("full_page") else "辅助视口"
+                caption = f'{caption} · {kind} · {image["captured_at"]}'
             resolved = images.resolve(case, step, image, ref)
             # Bind the enclosing identity even if the raw image carried no metadata.
             owner = {key: case[key] for key in ("case_id", "branch_id", "attempt_ref", "run_id",
@@ -417,6 +421,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
                         gaps.append(f'<li><a href="#{anchor}-step-{position}">{label} · {escaped(step["step_id"])}</a>'
                                     f' · 网页提示 · {duration} · {escaped(detail["impact"])} · '
                                     f'{escaped(detail["recommendation"])}</li>')
+            if stage == "playwright":
+                row = row.replace("</dl>", "</dl>" + page_proof(step, entries[position]), 1)
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
