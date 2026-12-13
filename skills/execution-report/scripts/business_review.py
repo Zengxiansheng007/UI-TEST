@@ -145,6 +145,8 @@ def snapshot(delivery):
     for n, image in enumerate(index["images"], 1):
         row = rows[image["anchor"].rsplit("-image-", 1)[0]]
         picture = fields(image, "captured_at", "full_page")
+        if image.get("revisit_of"):
+            picture["revisit"] = fields(image["revisit"], "object_ref", "version", "result")
         if image.get("point") in ("before", "after", "pre_submit", "receipt", "final", "query"):
             picture["point"] = image["point"]
         row["images"].append(picture)

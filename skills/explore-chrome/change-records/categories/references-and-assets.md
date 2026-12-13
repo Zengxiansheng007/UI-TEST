@@ -8,6 +8,11 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-515 | references-and-assets | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-514 | references-and-assets | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
 
 
@@ -88,6 +93,17 @@ Track references and assets changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Runtime reference | changed | Document the local bridge API and eligible screenshot evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261213-515 - 在执行方只读重访稳定结果并独立统计整页缺口
+
+- Section changed: references-and-assets
+- Before: 离页前可保留稳定状态，但无法关联新图，唯一必验整页缺失时可能误计通过。
+- After: 在原许可下分路线验证标准来源、原页面、对象、版本与稳定结果，采集时重新核对，回执只追加。报告读取补拍原件，保留原缺口并分开列出业务和页面质量。
+- Why: Web 探索执行一致性与阶段报告 T15
+- Impact: 既有运行原件保留。本机候选。宿主负责核准当前身份、只读重访许可和实际画面。未执行外部模型或全局安装。
+- Validation: revisit.test.cjs、test_original_page.py、test_revisit.py 和本机隔离演练见 T15 验收。
+- Detail record: [CR-20261213-515](../entries/2026/2026-12/CR-20261213-515-web-consistency.md)
+
 
 ### CR-20261213-514 - 保留采集故障并在离开唯一现场前复查整页
 

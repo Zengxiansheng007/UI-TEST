@@ -55,9 +55,10 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
     };
     return collect({image,images:entry.images,reviewPage:hooks.reviewPage,repairPage:hooks.repairPage,
       readback:{...step.readback,model_observation:step.model_observation},protect,
-      rule:step.status==='passed'?moment.revisit:undefined,readFields,
+      rule:step.status==='passed' && !moment.originalOnly && !step.readback?.frame ? moment.revisit:undefined,readFields,
+      url:expected?.url,masks:[...caseMasks,...maskSelectors],reveal:moment.reveal,
       take:(entry,review)=>savePage(page,output,entry,{check,missingReason,reveal:moment.reveal,
-        review,requireReview:protect || !!entry.repair_of,
+        review,requireReview:moment.originalOnly || protect || !!entry.repair_of,
         masks:[...caseMasks,...maskSelectors]})});
   };
 }

@@ -42,7 +42,10 @@ def check_image_identity(stage, case, step):
     """Optional legacy metadata must agree with the enclosing, stage-verified record."""
     owner = {field: case.get(field) for field in ("run_id", "case_id", "branch_id", "attempt_ref", "node_id", "session_id")}
     owner.update(stage=stage, step_id=step.get("step_id"))
+    from .revisit_evidence import Revisit
     for image in step_images(step):
+        if ("revisit_of" in image or "revisit" in image) and not isinstance(image, Revisit):
+            raise ValueError("E_REVISIT_UNVERIFIED")
         if any(field in image and image[field] != expected for field, expected in owner.items()):
             raise ValueError("E_STAGE_IMAGE_IDENTITY")
         if not recorded_action(step):
@@ -464,6 +467,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     from .timeline import render_timeline, filters
     from .acceptance import acceptance
     contents, sections, diagnostics, labels, bodies = [], [], [], [], []
+    gaps = {}
     ordered = bool(cases) and all("chronology" in c for c in cases)
     for index, case in enumerate(cases, 1):
         label = escaped(case.get("case_id") or case["node_id"])
@@ -475,7 +479,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         for position, step in enumerate(case["steps"], 1):
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
                                                 chrome=stage == "explore-chrome", review=anomaly_review)
-            proof = page_proof(step, entries[position]) + onsite_history(entries[position])
+            owner = (case.get("case_id") or case.get("node_id"), case.get("branch_id"))
+            proof = page_proof(step, entries[position], gaps=gaps.setdefault(owner, [])) + onsite_history(entries[position])
             # Keep proof visible even when successful Chrome diagnostics are collapsed.
             marker = "</dl></details>" if '<summary>执行、回读与监测详情</summary>' in row else "</dl>"
             row = row.replace(marker, marker + proof, 1)
@@ -531,6 +536,18 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             count_label = "原件判定 · " + count_label
         count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
     from .coverage_view import coverage_overview
+    missing_cases = sum(bool(steps) for steps in gaps.values())
+    missing_steps = sum(map(len, gaps.values()))
+    quality = dict(missing_cases=missing_cases, missing_steps=missing_steps,
+                   status="incomplete" if missing_cases else "pending")
+    business = ""
+    if summary:
+        quality["business_passed"] = summary["passed"]
+        business = f'业务通过 {summary["passed"]} · '
+    if images is not None:
+        images.page_quality = quality
+    quality_label = (f'<p class="evidence-limit" id="page-quality">{business}截图待补 {missing_cases} 例 · '
+                     f'{"报告质量未通过" if missing_cases else "报告质量待校验"}</p>')
     limits = coverage_overview(cases) if stage == "explore-chrome" or stage == "midscene" and summary else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     from .review_report import review_section
@@ -542,7 +559,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         f'</header><nav class="quick" aria-label="报告导航"><a href="#acceptance">验收概览</a>'
         f'<a href="#contents">用例目录</a><a href="#{"timeline" if ordered else "case-1"}">步骤记录</a>'
         f'<a href="#agent">原件与版本</a></nav>{acceptance(stage, cases, anomaly_review)}'
-        f'{limits}{review_section(anomaly_review, cases)}'
+        f'{quality_label}{limits}{review_section(anomaly_review, cases)}'
         f'<nav id="contents" aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol>{switch}</nav>'
         f'{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
         f'</details>{footer}</main><script>{script}</script></body></html>')
@@ -603,6 +620,7 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             if anomaly_review and anomaly_review.get("registration"):
                 payload["anomaly_review"] = anomaly_review["registration"]
         if path == summary:
+            payload["page_quality"] = images.page_quality
             summary_payload = payload
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.

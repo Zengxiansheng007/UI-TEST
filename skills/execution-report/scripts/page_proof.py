@@ -10,6 +10,11 @@ def onsite_history(entries):
               "retake": "原地修复", "missing": "保留缺口"}
     for _, _, image, _, _, _ in entries:
         event = image.get("onsite") or {}
+        if image.get("revisit_of"):
+            data = image["revisit"]
+            records.append(" · ".join(("只读补拍", image["captured_at"], "仅补足稳定状态", data["object_ref"],
+                                       data["version"], data["result"], "原请求 " + image["revisit_of"],
+                                       data["repaired_at"], data["repair"])))
         if image.get("repair_of"):
             records.append("原地补拍 " + str(image.get("captured_at") or image.get("requested_at")))
         if event.get("decision") in labels:
@@ -19,7 +24,7 @@ def onsite_history(entries):
     return "".join('<p class="capture-history">' + escape(text) + '</p>' for text in records)
 
 
-def page_proof(step, entries):
+def page_proof(step, entries, *, gaps=None):
     """Inspect claims separately from V5. Visual suitability still needs review."""
     if step.get("recorded") is False or step.get("status") in {"not-executed", "not_executed", "skipped"}:
         return ""
@@ -41,6 +46,18 @@ def page_proof(step, entries):
             else:
                 missing.add(moment)
             continue
+        if image.get("revisit_of"):
+            ref = image["revisit_of"]
+            first_moment, first = faults.get(ref, (None, {}))
+            if first_moment != moment or first.get("onsite", {}).get("decision") != "revisit":
+                continue
+            del faults[ref]
+            # An unsuccessful in-place repair may precede the verified revisit.
+            parent = first.get("repair_of")
+            if parent and parent in faults:
+                prior_moment, prior = faults[parent]
+                if prior_moment == moment and prior.get("onsite", {}).get("decision") == "retake":
+                    del faults[parent]
         ref = image.get("repair_of")
         if ref:
             original_moment, original = faults.get(ref, (None, {}))
@@ -70,4 +87,6 @@ def page_proof(step, entries):
         reason = "部分时点缺图"
     else:
         return f'<p data-page-proof="present">已留整页 {len(usable)} 张 · 内容待核对</p>'
+    if gaps is not None:
+        gaps.append(step.get("step_id"))
     return f'<p class="evidence-limit" data-page-proof="missing">整页待补 · {reason} · 报告质量未通过</p>'

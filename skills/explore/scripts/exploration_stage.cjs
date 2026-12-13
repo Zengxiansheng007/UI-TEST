@@ -57,6 +57,9 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
     if (item.run !== undefined || item.plannedSteps !== undefined || item.usesStagePage !== true)
       throw Error('Page steps require one plan and the authorized stage page');
     const steps = structuredClone(item.steps); // Freeze the selected intent before the first action.
+    for (const [index,s] of steps.entries()) {
+      if (item.original_case?.steps?.[index]?.evidence_required==='original-page') s.evidence_required='original-page';
+    }
     validateSteps(steps);
     if (steps.some(s => s.operation.startsWith('ai')) && typeof PlaywrightAgent !== 'function')
       throw Error('Supply the installed Midscene PlaywrightAgent constructor');
@@ -316,4 +319,12 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
   return delivery;
 }
 
-module.exports = { runExplorationStage, ...require('./p1_exploration.cjs') };
+async function revisitStable(options) {
+  const bridge = path.join(__dirname, 'publish_observations.py');
+  const selected=spawnSync(options.python || 'python',['-X','utf8',bridge,'--prepare-monitor'],
+    {input:'[]',encoding:'utf8',windowsHide:true});
+  if (selected.status!==0) throw Error('E_REVISIT_SUITE');
+  return require(path.join(JSON.parse(selected.stdout),'revisit.cjs')).revisitStable('midscene',options);
+}
+
+module.exports = { revisitStable, runExplorationStage, ...require('./p1_exploration.cjs') };

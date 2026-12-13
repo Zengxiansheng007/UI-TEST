@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-515 · 在执行方只读重访稳定结果并独立统计整页缺口](entries/2026/2026-12/CR-20261213-515-web-consistency.md)
+
 - [CR-20261213-514 · 保留采集故障并在离开唯一现场前复查整页](entries/2026/2026-12/CR-20261213-514-web-consistency.md)
 
 - [CR-20261213-508 · Midscene 关联审核、原对象重核和中断接续](entries/2026/2026-12/CR-20261213-508-web-consistency.md)
