@@ -8,6 +8,11 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-505 | safety-and-governance | changed | 查回关联用例实际观察到的迟到回执 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-420 | safety-and-governance | fixed | 向 Chrome 补探核对传入本次批准 | validated |
 
 
@@ -40,6 +45,17 @@ Record changes to safety-and-governance.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261213-505 - 查回关联用例实际观察到的迟到回执
+
+- Section changed: safety-and-governance
+- Before: 按原用例查找观察步骤，使批末复核丢失另一用例的迟到响应。
+- After: 通过关联计划、双方 Packet、尝试身份和原动作回执核实真实观察位置与事件指针。冲突时不采用同名步骤。
+- Why: Web 探索执行一致性与阶段报告 T05
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_anomaly_review.py 及 T05 实际迟到拒绝的标准发布入口。
+- Detail record: [CR-20261213-505](../entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
 
 ### CR-20261213-420 - 向 Chrome 补探核对传入本次批准
 

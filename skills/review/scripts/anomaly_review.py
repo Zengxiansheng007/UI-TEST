@@ -58,6 +58,42 @@ def _basis(item, row, observed):
     return labels, basis
 
 
+def _linked_observer(document, records, row, item):
+    """Resolve the approved receiving Packet, even when both cases use the same step ID."""
+    def require(ok):
+        if not ok:
+            raise ValueError("E_REVIEW_OCCURRENCE_CONFLICT")
+
+    case = document["cases"][int(row["pointer"].split("/")[2])]
+    call = case.get("linked_call") or {}
+    index, links = call.get("index"), document.get("linked_calls", [])
+    require(type(index) is int and 0 <= index < len(links))
+    link = links[index]
+    source = link.get(call.get("role"))
+    owner = {k: row[k] for k in ("case_id", "branch_id", "attempt_ref")}
+    require(source == dict(owner, packet_id=item.get("source_packet_id")) and item["source"] == "迟到自然响应")
+    matches = [link[role] for role in ("caller", "callee")
+               if link[role]["packet_id"] == item.get("observed_packet_id")]
+    require(len(matches) == 1)
+    target = matches[0]
+    observed = records.get((row["run_id"], target["case_id"], target["branch_id"],
+                            target["attempt_ref"], item.get("observed_step_id")))
+    require(observed and observed["record"].get("sequence", 0) > row["record"].get("sequence", 0))
+    peer = document["cases"][int(observed["pointer"].split("/")[2])]
+    peer_link = peer.get("linked_call") or {}
+    require(peer_link.get("index") == index and link.get(peer_link.get("role")) == target)
+    ref = dict(source, run_id=row["run_id"], action_receipt_ref=row["record"].get("action_receipt_ref"))
+    events = observed["record"].get("technical", {}).get("late_responses", [])
+    indices = [i for i, event in enumerate(events)
+               if event.get("source_ref") == ref and event.get("source_step_id") == row["step_id"]
+               and event.get("request_index") == item.get("request_index")
+               and event.get("offset_ms") == item.get("offset_ms")]
+    require(ref["action_receipt_ref"] and len(indices) == 1)
+    return observed, dict(observed_packet_id=target["packet_id"], observed_case_id=target["case_id"],
+                          observed_branch_id=target["branch_id"], observed_attempt_ref=target["attempt_ref"],
+                          event_pointer=observed["pointer"] + f"/technical/late_responses/{indices[0]}")
+
+
 def _collect(document, index, evidence):
     records, gaps = {}, []
     for row in index["steps"]:
@@ -83,14 +119,20 @@ def _collect(document, index, evidence):
                 gaps.append(dict(pointer=ref, reason="missing-occurrence-id"))
                 continue
             occurrence = evidence.safe_identity(identity)
-            observed = records.get((*owner[:-1], item.get("observed_step_id", row["step_id"])))
+            extra = {}
+            if "observed_packet_id" in item or "source_packet_id" in item:
+                observed, extra = _linked_observer(document, records, row, item)
+            else:
+                observed = records.get((*owner[:-1], item.get("observed_step_id", row["step_id"])))
             if not observed or any(item.get(k, row[k]) != row[k] for k in evidence.IDENTITY):
                 raise ValueError("E_REVIEW_OCCURRENCE_CONFLICT")
             labels, basis = _basis(item, row, observed)
+            basis.update(extra)
             if occurrence in occurrences:
                 prior = occurrences[occurrence]
                 if (any(prior[k] != row[k] for k in evidence.IDENTITY)
-                        or prior["labels"] != labels or prior["observed_step_id"] != observed["step_id"]):
+                        or prior["labels"] != labels or prior["observed_step_id"] != observed["step_id"]
+                        or prior["evidence"][0]["observed_pointer"] != observed["pointer"]):
                     raise ValueError("E_REVIEW_OCCURRENCE_CONFLICT")
                 member = prior
             else:
