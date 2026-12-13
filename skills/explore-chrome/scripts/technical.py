@@ -60,7 +60,7 @@ def validate_events(spec, receipt, timing):
             for field in fields}
 
 
-def collect_technical(planned, rows, recorded, binding, identity, finding):
+def collect_technical(planned, rows, recorded, binding, identity, finding, *, linked_pair=False):
     """Preserve each channel and occurrence, without changing the business verdict."""
     prior = {}
     seen = set()
@@ -84,15 +84,20 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
         late = data.get("late_responses", [])
         require(isinstance(late, list))
         for index, event in enumerate(late):
-            require(isinstance(event, dict) and set(event) - {"accepted"} ==
+            # A linked response can refer to the other case, including a
+            # later manifest slot. Reconcile it after checking actual order.
+            optional = {"accepted", "source_ref"} if linked_pair else {"accepted"}
+            require(isinstance(event, dict) and set(event) - optional ==
                     {"source_step_id", "request_index", "http_status", "offset_ms"})
             key, position = event["source_step_id"], event["request_index"]
-            require(isinstance(key, str) and key in prior and type(position) is int and
+            require(isinstance(key, str) and (linked_pair or key in prior) and type(position) is int and
                     (key, position) not in seen and elapsed(event["offset_ms"]) and
                     event["offset_ms"] <= data["elapsed_ms"] and type(event["http_status"]) is int and
                     100 <= event["http_status"] <= 599 and
                     ("accepted" not in event or type(event["accepted"]) is bool and
                      (not event["accepted"] or 200 <= event["http_status"] < 300)))
+            if linked_pair:
+                continue
             owner, original = prior[key]
             events = owner["interface_result"]["events"]
             current = row.get("readback") or {}
@@ -169,3 +174,60 @@ def collect_technical(planned, rows, recorded, binding, identity, finding):
                         "核对必验结果", field=key)
         if occurrences:
             step.setdefault("findings", []).extend(occurrences)
+
+
+def linked_responses(batch, receipt, finding):
+    """Resolve a live request against one earlier attempt, never by step name alone."""
+    def mark(case, step, result):
+        step.setdefault("findings", []).append(result)
+        case["status"] = "blocked"
+        case.setdefault("reason", result["recommendation"])
+
+    for index, link in enumerate(batch["linked_calls"]):
+        cases = {c["linked_call"]["role"]: (c, row)
+                 for c, row in zip(batch["cases"], receipt["cases"], strict=True)
+                 if c.get("linked_call", {}).get("index") == index}
+        ordered = sorted(((s["sequence"], c, s, raw) for c, row in cases.values()
+                          for s, raw in zip(c["steps"], row["steps"], strict=True)), key=lambda x: x[0])
+        prior, seen = {}, set()
+        for _, case, step, raw in ordered:
+            owner = link[case["linked_call"]["role"]]
+            current = raw.get("readback") or {}
+            origin = step["monitoring"]["source"]
+            for i, event in enumerate(step.get("technical", {}).get("late_responses", [])):
+                key = event.get("source_ref")
+                position = event["request_index"]
+                ref = key.get("action_receipt_ref") if isinstance(key, dict) else None
+                previous = prior.get(ref) if isinstance(ref, str) else None
+                verified = False
+                if previous:
+                    source, original, read, expected = previous
+                    events = original["interface_result"]["events"]
+                    doc = read.get("document", {}).get("before")
+                    verified = (key == expected and event["source_step_id"] == original["step_id"]
+                                and origin == original["monitoring"]["source"] == "standard"
+                                and (ref, position) not in seen and 0 <= position < len(events)
+                                and events[position]["transport"] == "pending" and "response_ms" not in events[position]
+                                and read.get("frame") == current.get("frame") and doc
+                                and doc == current.get("document", {}).get("before"))
+                if not verified:
+                    mark(case, step, finding(case, step, f"late/unbound/{i}", "insufficient", "跨例来源待查",
+                                             "迟到回执未能唯一对应原请求", "保留原记录，仅只读核实，禁止重提"))
+                    continue
+                seen.add((ref, position))
+                outcome = {True: "受理", False: "拒绝"}.get(event.get("accepted"), "业务字段未核实")
+                where = f"{owner['packet_id']}/{step['step_id']}"
+                mark(source, original, finding(
+                    case, step, f"late/{i}", "pending", "迟到自然响应",
+                    f"来源 {key['packet_id']}/{original['step_id']}，在 {where} 观察到 HTTP {event['http_status']} · {outcome}",
+                    "保留原判，核对当前前提，禁止重提", source_step_id=original["step_id"],
+                    source_packet_id=key["packet_id"], observed_packet_id=owner["packet_id"],
+                    request_index=position, offset_ms=event["offset_ms"]))
+                coverage = original["monitoring"]["technical"]
+                if coverage["status"] == "clear":
+                    coverage["status"] = "detected"
+                # The event count belongs to the observing window only.
+            ref = raw.get("action_receipt_ref")
+            if "write_result" in step and ref and "technical" in raw:
+                expected = dict(owner, run_id=batch["run_id"], action_receipt_ref=ref)
+                prior[ref] = case, step, current, expected

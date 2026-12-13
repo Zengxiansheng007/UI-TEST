@@ -26,8 +26,13 @@ async function runChromeBatch(options) {
   await writeFile(join(output,'.batch-start.json'),JSON.stringify({run_id,plan_sha256}),{flag:'wx'});
   const receipt={run_id,plan_sha256,started_at:now(),official_guides,cases:[],transfers:[]};
   const complete=new Set(), expired=new Set(), protectedScenes=[];
+  // A called Packet occupies its original manifest slot exactly once. Its
+  // attempt belongs inside the caller's interval, never in a second window.
+  let called;
   for (const [index,item] of plan.cases.entries()) {
-    await check(handoff);
+    const parent=plan.cases[index-1];
+    const isCalled=!!parent?.linked_call && parent.linked_call.packet_id===item.packet_id;
+    if (!isCalled) await check(handoff);
     const current={target_url:plan.target_url,...item};
     const {packet_id,case_id,branch_id,attempt_ref,session_guard:guard}=current;
     const proof={packet_id,case_id,branch_id,attempt_ref,started_at:now()};
@@ -40,6 +45,27 @@ async function runChromeBatch(options) {
       await scene.bound.assertBefore({selector:guard.selector,before_text:guard.text});
     };
     try {
+      if (isCalled) {
+        if (!called) {
+          result.reason='未执行，调用者未抵达交接点';
+        } else {
+          Object.assign(result,called.result);
+          const {trace,outer}=called;
+          if (result.steps.length) {
+            const events=trace.timeline.filter(t=>t.packet_id===packet_id);
+            proof.started_at=proof.actions_started_at=events[0].started_at;
+            proof.ended_at=proof.actions_ended_at=events.at(-1).ended_at;
+            proof.current=outer.current;
+            proof.login_verified=true;
+            proof.login_retained=!!trace.returned && !trace.returned.changed.includes('session');
+            if (trace.returned?.changed.includes('session')) proof.session_invalid=true;
+            if (!result.reason && trace.returned?.authorized && !trace.returned.changed.length &&
+                outer.login_retained) complete.add(packet_id);
+          }
+        }
+        called=undefined;
+        continue;
+      }
       if (missing.length) {result.reason='未执行，依赖未满足 '+missing.join('、');continue;}
       if (expired.has(guard.text)) {result.reason='未执行，共享登录失效';continue;}
       if (current.stopped_before===current.steps[0].step_id) {
@@ -83,7 +109,12 @@ async function runChromeBatch(options) {
       const row=await runChromeCase({plan:current,bound:scene.bound,call:checkedCall,tools,
         output,plan_sha256,caseIndex:index+1,chooseTarget:options.chooseTarget,host:options.host,locateViewport:options.locateViewport});
       proof.actions_ended_at=now();
-      Object.assign(result,row);
+      if (row.linked) {
+        const {linked,...original}=row;
+        proof.linked_call=linked.trace;
+        called={...linked,outer:proof};
+        Object.assign(result,original);
+      } else Object.assign(result,row);
       try {await verifySession();proof.login_retained=true;}
       catch (err) {
         proof.login_retained=false;
@@ -98,7 +129,7 @@ async function runChromeBatch(options) {
       if (proof.original) proof.retained_after=await inspect(browser,protectedScenes.find(s=>
         s.bound.binding.targetId===proof.original.targetId));
     } finally {
-      proof.ended_at=now();
+      proof.ended_at??=now();
       await writeFile(join(output,'transfer-'+(index+1)+'.json'),JSON.stringify({proof,result}),{flag:'wx'});
     }
   }

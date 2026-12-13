@@ -206,7 +206,7 @@ async function bindChromePage(browser, selected, observeStep) {
         });
         return {
           markDispatched,
-          async finish(pendingWrites,step_id) {
+          async finish(pendingWrites,step_id,source_ref) {
             const returnedAt = performance.now();
             try {
               await assertCurrent({afterAction:allowNavigation});
@@ -220,7 +220,7 @@ async function bindChromePage(browser, selected, observeStep) {
             await assertCurrent();
             if (pendingWrites && step_id && spec.write) {
               for (const {req,request_index,started} of delayed)
-                pendingWrites.set(req,{source_step_id:step_id,request_index,started,
+                pendingWrites.set(req,{source_step_id:step_id,request_index,started,...(source_ref && {source_ref}),
                   document:before,object:spec.response.object});
             }
             return {...result,binding,document:{before,after:document},...(frame && {frame})};

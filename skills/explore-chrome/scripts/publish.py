@@ -19,6 +19,7 @@ feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
 native = runpy.run_path(str(Path(__file__).with_name("native_dialog.py")))
 
 audit_transfers = runpy.run_path(str(Path(__file__).with_name("batch_transfer.py")))["audit"]
+linked = runpy.run_path(str(Path(__file__).with_name("linked_case.py")))
 chain = runpy.run_path(str(Path(__file__).with_name("write_chain.py")))
 technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
 monitoring = runpy.run_path(str(Path(__file__).with_name("monitoring.py")))
@@ -278,7 +279,7 @@ def write_evidence(spec, row):
     return evidence
 
 
-def validate_case(plan, *, archived=False):
+def validate_case(plan, *, archived=False, linked_pair=False):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
             raise ValueError("E_CHROME_PLAN_IDENTITY: " + key)
@@ -386,7 +387,8 @@ def validate_case(plan, *, archived=False):
         navigation["validate"](steps)
     if any("write_guard" in step for step in steps) or (
             not archived and sum("write" in step["verify"] for step in steps) > 1):
-        chain["validate"](steps)
+        if not linked_pair:
+            chain["validate"](steps)
     if plan.get("stopped_before") is not None and plan["stopped_before"] not in ids:
         raise ValueError("E_CHROME_PLAN_STOP")
 
@@ -398,9 +400,13 @@ def validate_plan(raw, approved_sha256, *, archived=False):
     if not isinstance(plan, dict) or not valid_id(plan.get("run_id")) or not text(plan.get("approval_ref")):
         raise ValueError("E_CHROME_PLAN_IDENTITY")
     cases = case_plans(plan)
-    for case in cases:
-        validate_case(case, archived=archived)
+    paired = set()
+    for index, case in enumerate(cases):
+        if "linked_call" in case:
+            paired.update((index, index+1))
+        validate_case(case, archived=archived, linked_pair=index in paired)
         monitoring["required_steps"](case)
+    linked["layout"](plan, cases, chain["validate"])
     if len({case_identity(case) for case in cases}) != len(cases):
         raise ValueError("E_CHROME_PLAN_CASES")
     return plan
@@ -993,7 +999,7 @@ def guarded_reads(plan, rows, recorded):
     return bool(recorded and recorded[-1]["disposition"] == "finish")
 
 
-def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=False, historical=False, source=None, observation_key=None):
+def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=False, historical=False, source=None, observation_key=None, preceding=None):
     identity = {"run_id": run_id, **{key: plan[key] for key in CASE_KEYS}}
     planned = plan["steps"] if historical else monitoring["required_steps"](plan)
     source = source or monitoring["evidence_source"](receipt)
@@ -1037,7 +1043,7 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
     if observation_key and source == "standard":
         rows = monitoring["reconcile"](output, *observation_key, plan["steps"], rows, binding)
     if "read_guard" in plan:
-        validate_case(plan)
+        validate_case(plan, linked_pair=preceding is not None)
     recorded = [recorded_step(step, row, binding, output, identity, require_origin=require_origin)
                 for step, row in zip(planned, rows)]
     if recovery:
@@ -1080,11 +1086,13 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             item.setdefault("findings", []).append(feedback["finding"](
                 identity, item, "native/dialog", "note", "浏览器原生弹框", detail,
                 "回查原步骤的触发、授权和开闭记录", image_missing_reason=dialog["image_missing_reason"]))
-    technical["collect_technical"](planned, evidence, recorded, binding, identity, feedback["finding"])
+    technical["collect_technical"](planned, evidence, recorded, binding, identity, feedback["finding"],
+                                   linked_pair=preceding is not None)
     if not historical:
         monitoring["collect"](planned, rows, recorded, identity, source, feedback["finding"])
     if guarded_chain:
-        reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"], guarded_reads)
+        reached = chain["check"](plan, rows, recorded, binding, identity, feedback["finding"],
+                                 guarded_reads, preceding, cell_owner=cell_owner)
     passed = reached and all(map(findings_pass, recorded))
     reason = receipt.get("reason") or next((step["reason"] for step in recorded if step["reason"]), None)
     if not reason:
@@ -1125,17 +1133,22 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
         if "cases" in receipt:
             raise ValueError("E_CHROME_RECEIPT_CASES")
         rows = [receipt]
+    paired = linked["layout"](plan, cases, chain["validate"])
     batch = dict(stage=STAGE, run_id=plan["run_id"], execution_method=STAGE,
                 started_at=receipt["started_at"], ended_at=receipt["ended_at"], plan_sha256=plan_sha256,
                 official_guides=receipt.get("official_guides", []),
                 cases=[build_case(output, {**case, "approval_ref": plan.get("approval_ref")}, row,
                                   plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop,
                                   historical=historical, source=monitoring["evidence_source"](receipt, row),
+                                  preceding=paired.get(index-1),
                                   observation_key=(plan_sha256, index) if check_observations else None)
                        for index, (case, row) in enumerate(zip(cases, rows, strict=True), int("cases" in plan))])
     if check_observations:
         batch["observation_version"] = 1
     if "cases" in plan:
+        if paired:
+            linked["project"](batch, cases, receipt)
+            technical["linked_responses"](batch, receipt, feedback["finding"])
         audit_transfers(output, batch, cases, receipt, feedback["finding"])
     refs = set()
     groups = {}
