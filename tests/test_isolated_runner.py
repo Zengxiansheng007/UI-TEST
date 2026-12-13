@@ -58,6 +58,16 @@ def test_checked_selection():
         "cross-route": ("p1_facts.test.cjs", "p1_consistency.test.cjs"),
         "preservation": ("test_first_delivery.py", "test_v5_cli.py", "test_evidence_history.py"),
     }
+    # The three owners have colliding test file names. Check their full paths.
+    assert {
+        "skills/ui-test/tests/test_interactive.py",
+        "skills/ui-test/tests/interactive.test.cjs",
+        "skills/explore/tests/interactive.test.cjs",
+        "skills/explore-chrome/tests/interactive_actor.test.cjs",
+        "skills/explore-chrome/tests/interactive.test.cjs",
+        "skills/explore-chrome/tests/test_interactive.py",
+    } <= set(manifest["execution"])
+    assert "skills/ui-test/tests/test_interactive_publish.py" in manifest["report"]
     files = [file for group in manifest.values() for file in group]
     assert len(files) == len(set(files))
     for group, names in anchors.items():
@@ -71,4 +81,8 @@ def test_pull_request_runs_the_unfiltered_command():
     assert data["on"] == "pull_request"
     job = data["jobs"]["isolated"]
     assert "if" not in job and "continue-on-error" not in job
+    # UTC timestamps emitted by the actors use the ISO 8601 Z suffix.
+    versions = {step.get("uses", "").split("@")[0]: step.get("with", {}) for step in job["steps"]}
+    assert versions["actions/setup-python"]["python-version"] == "3.11"
+    assert versions["actions/setup-node"]["node-version"] == "24"
     assert job["steps"][-1] == {"run": "python tests/run_isolated.py"}
