@@ -60,7 +60,9 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
   if (plan.cases && current.depends_on?.length)
     await checkDependencies(output,plan,caseIndex,plan_sha256);
   const result = {binding:bound.binding,steps:[]};
-  checkPlan(current.steps);
+  if (plan.cases?.some(c=>c.linked_call && c.linked_call.packet_id===current.packet_id))
+    throw Error('E_CHROME_LINK_ORDER');
+  if (!current.linked_call) checkPlan(current.steps);
   const context = {
     history:[],pendingWrites:new WeakMap(),
     async authorized() {
@@ -80,11 +82,22 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
       return key;
     },
   };
+  if (current.linked_call) {
+    const {runLinked}=require('./linked_case.cjs');
+    return runLinked({plan,caseIndex,context,bound,result,run:async(item,steps,index,record)=>{
+      await runSegment({...item,steps},{...options,caseIndex:index},context,record,execute,runGuardedReads);
+    }});
+  }
   if (current.read_guard && !singleStep && current.steps.every(s=>s.action==='read'))
     return runGuardedReads({...options,readContext:context,
       plan:{...current,target_url:current.target_url??plan.target_url}});
   if (current.steps.some(step=>Object.hasOwn(step,'navigation_recovery')))
     return navigate(current,options,context,execute,result);
+  return runSegment(current,options,context,result,execute,runGuardedReads);
+}
+
+async function runSegment(current,options,context,result,execute,runGuardedReads) {
+  const {bound}=options;
   for (const step of current.steps) {
     if (step.step_id===current.stopped_before) {
       if (!result.steps.length) delete result.binding;

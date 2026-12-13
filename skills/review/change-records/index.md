@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-505 · 查回关联用例实际观察到的迟到回执](entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
 - [CR-20261213-420 · 向 Chrome 补探核对传入本次批准](entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
 
 - [CR-20261213-418 · 核验原件版本与引用](entries/2026/2026-12/CR-20261213-418-review-fixes.md)

@@ -11,6 +11,7 @@ function beginSignals(page,scope,spec,pendingWrites,document) {
         at>0 && at<source.started) return;
     const {source_step_id,request_index,object}=source;
     const event={source_step_id,request_index,http_status:res.status(),offset_ms:performance.now()-started};
+    if (source.source_ref) event.source_ref=source.source_ref;
     late.push(event);
     try {
       const body=await res.json();

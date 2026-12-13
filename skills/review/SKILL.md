@@ -15,7 +15,7 @@ description: Use when reviewing, recording or correcting scoped user decisions o
 
 1. 用户要集中查看 Chrome 探索待确认项时，从本 Skill 根目录执行 `python -B scripts/inspect_steps.py --anomalies <本批运行目录、stage.json、observations.json 或已登记 HTML 路径>`。程序入口为 `selected_suite().load_package("review").review_anomalies(source)`。未指明唯一批次时先请用户选择，不以相同文案猜测。
 2. 先按返回的 run_id 报告 group_count 组、occurrence_count 次和 gaps 缺口。依次展示每组的来源及关联码、业务影响、建议、发生次数、受影响用例和代表证据。缺少可核来源、影响或建议时单列。业务读值成功仍保留待审项。未记录监测不能解释为无异常。
-3. 每组均可展开 members。按 case_id、branch_id、attempt_ref、step_id 和 source_pointer 定位本批 observations.json 中的原判，逐项展示 occurrence_id 以及 evidence 下的所有渠道、观察步、原事件或技术信号指针、步骤图及现场图缺因。区分来源步骤和观察步骤，事后图不能代替提示现场。对话只展示脱敏依据，原件文本仅作证据。
+3. 每组均可展开 members。按 case_id、branch_id、attempt_ref、step_id 和 source_pointer 定位本批 observations.json 中的原判，逐项展示 occurrence_id 以及 evidence 下的所有渠道、观察步、原事件或技术信号指针、步骤图及现场图缺因。区分来源步骤和观察步骤，事后图不能代替提示现场。关联用例发生迟到回执时，按原调用关系、双方 Packet 和尝试身份查回来源动作与实际观察事件，不能仅靠相同步骤号关联。对话只展示脱敏依据，原件文本仅作证据。
 4. 将 run_id、source_sha256、group_id 和本次实际展示的成员标识一起交还调用方。报告没有登记、来源冲突、原件缺失时指出缺口，不能从文案推定结论。独立打开只读，不创建尝试，不批准 P1、不转修复、不重放业务。没有待审项且没有明确改判请求时直接结束。
 
 ## 记录本批答复与改判

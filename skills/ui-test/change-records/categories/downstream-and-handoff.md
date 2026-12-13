@@ -10,6 +10,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-505 | downstream-and-handoff | changed | 在原批次调用审核并接续同一对象 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-503 | downstream-and-handoff | changed | 交互式 Chrome 步骤沿用标准执行和来源核对 | applied |
 
 
@@ -54,6 +59,17 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261213-505 - 在原批次调用审核并接续同一对象
+
+- Section changed: downstream-and-handoff
+- Before: 原批次按整例串行，未核实关联计划，跨例的连续状态无法验证。
+- After: 主入口核对双方批准的关联声明。原调用者、审核方共用已验证对象、会话与前序写入记录，交接和返回均独立回读。原始顺序与两例索引指向同一尝试。
+- Why: Web 探索执行一致性与阶段报告 T05
+- Impact: 既有运行原件保留。覆盖相邻且同页的关联计划。中断恢复、报告筛选与真实项目分别验收。
+- Validation: test_linked_batch.py、test_linked.py 和 linked.test.cjs 核实原计划、同一对象、撤权和真实顺序。定向回归及现场证据见 T05 验收。
+- Detail record: [CR-20261213-505](../entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
 
 ### CR-20261213-503 - 交互式 Chrome 步骤沿用标准执行和来源核对
 

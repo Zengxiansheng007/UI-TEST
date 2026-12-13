@@ -94,7 +94,17 @@ def audit(output, batch, plans, receipt, finding):
                 issues.append("批次或用例交接身份缺失或不符")
             if reserved and not _matches(output / f"transfer-{i+1}.json", dict(proof=proof, result=row)):
                 issues.append("逐例交接原件缺失或与回执不符")
-            finished = _ordered(proof, previous, end, attempted)
+            parent = plans[i-1] if i else {}
+            nested = attempted and bool(parent.get("linked_call")) and parent["linked_call"]["packet_id"] == packet
+            if nested:
+                outer = proofs[i-1]
+                begin = datetime.fromisoformat(outer["actions_started_at"])
+                limit = datetime.fromisoformat(outer["actions_ended_at"])
+                if not _ordered(proof, begin, limit, True) or proof.get("current") != outer.get("current"):
+                    issues.append("关联动作超出调用时段或原窗口")
+                finished = previous
+            else:
+                finished = _ordered(proof, previous, end, attempted)
             if finished:
                 previous = finished
             else:
@@ -108,7 +118,7 @@ def audit(output, batch, plans, receipt, finding):
                 if (not isinstance(current, dict) or type(current.get("windowId")) is not int
                         or current != dict(case["browser_binding"], windowId=current["windowId"])):
                     issues.append("窗口与同页回读不符")
-                if protected and not _new_window(protected[-1], proof, protected):
+                if protected and not nested and not _new_window(protected[-1], proof, protected):
                     issues.append("原现场保留或独立换窗未证实")
                 retained = proof.get("login_retained") is True
             elif any(k in proof for k in ("actions_started_at", "actions_ended_at", "login_retained")):
@@ -122,5 +132,5 @@ def audit(output, batch, plans, receipt, finding):
         if attempted and not issues and retained and _usable(plan, row, case):
             if packet:
                 usable.add(packet)
-        elif managed and (attempted or proof.get("login_verified") is False):
+        elif managed and not nested and (attempted or proof.get("login_verified") is False):
             protected.append(current if isinstance(current, dict) else None)

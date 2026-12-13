@@ -228,6 +228,7 @@ def confirm_chrome_batch(chrome, plan, entries, scope, run_id):
                 or not chrome.text(case["case_version"])
                 or any(case[key] != entry[key] for key in ("case_version", "attempt_ref", "target_url",
                                                             "approval_ref", "depends_on", "session_guard"))
+                or case.get("linked_call") != entry.get("linked_call")
                 or case.get("stopped_before") != entry.get("stopped_before")
                 or [s["step_id"] for s in case["steps"]] != [s["step_id"] for s in packet["steps"]]):
             raise ValueError("E_WORKFLOW_CHROME_PLAN_IDENTITY")
