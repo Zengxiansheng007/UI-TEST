@@ -12,6 +12,7 @@ import pytest
 
 fixtures = runpy.run_path(str(Path(__file__).with_name("test_interactive.py")))
 example, execute = fixtures["example"], fixtures["execute"]
+WRITE_START_MS = {"chrome": 400, "midscene": 353}
 
 
 def stamp(n):
@@ -112,10 +113,9 @@ def synthetic_png():
     return subprocess.check_output(["node", "-e", "process.stdout.write(require(process.argv[1]).png)", str(picture)])
 
 
-def complete(root, executor, *, unknown=False, login=False, mandatory=False, write_plan=None, navigate=False):
+def complete(root, executor, *, unknown=False, **scenario):
     import uuid
-    items, folder = sample(root, executor, stop=2 if unknown else None, login=login, mandatory=mandatory, write_plan=write_plan,
-                           navigate=navigate)
+    items, folder = sample(root, executor, stop=2 if unknown else None, **scenario)
     end = load(folder / "interactive-end.json")
     number = 0
     writes = sdk = 0
@@ -132,7 +132,7 @@ def complete(root, executor, *, unknown=False, login=False, mandatory=False, wri
             row["signals"]["feedback"][0]["actions"].append(dict(tool=action["kind"], at_ms=ms-base))
             interval = dict(started_at=stamp(ms), ended_at=stamp(ms+100))
             name = f"tool-{number}.json"
-            if executor == "chrome" or login and key == "read":
+            if executor == "chrome" or original[key].get("credential_entry"):
                 for offset, label in [(10, "selection"), (20, "snapshot"), (50, "tool")]:
                     file = f"{label}-{number}.json"
                     emit(folder, file, dict(run_id=row["run_id"], tool=action["kind"] if label == "tool" else "take_snapshot",
@@ -375,23 +375,98 @@ def test_mandatory_monitor_gap_does_not_pass_even_with_matching_business_read(tm
     assert result["deliveries"]["explore"]["summary"]["passed"] == 1
 
 
-def test_no_matching_identity_means_no_spurious_write_or_return(tmp_path):
-    items, folder = complete(tmp_path, "chrome", unknown=True)
+def test_snapshot_requests_and_delayed_success_do_not_override_non_dispatch(tmp_path):
+    items = example(tmp_path)
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    observed = json.loads(subprocess.check_output(["node", str(host), str(folder)], timeout=20))
     row = load(folder / "interactive-02.json")
-    row["actions"][-1].update(dispatched=False, disposition="not-dispatched")
-    row["write"].update(outcome="not-dispatched", traffic=[])
-    row["signals"]["traffic"] = []
-    raw = load(folder / "interactive-result-01.json")
-    emit(folder, "interactive-result-01.json", dict(raw, outcome="not-dispatched"))
-    raw = load(folder / "tool-2.json")
-    emit(folder, "tool-2.json", dict(raw, outcome="not-dispatched"))
+    assert row["actions"][-1]["disposition"] == "not-dispatched", row["stop"]
+    first, second = row["write"]["traffic"]
+    assert first["accepted"] is True and second["transport"] == "pending"
+    assert observed == dict(stop="E_CHROME_INTERACTIVE_NOT_DISPATCHED", clicks=2, snapshots=4)
+    assert row["write"]["outcome"] == load(folder / "interactive-result-01.json")["outcome"] == "not-dispatched"
+    result = execute(tmp_path, items)
+    assert result.get("reason") == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    assert not (folder / "interactive-write-02.json").exists()
+    assert load(folder / "observations.json")["cases"][1]["attempt_progress"] == "not_started"
+
+
+def test_blind_review_separates_matching_traffic_from_the_undispatched_write(tmp_path):
+    items, folder = non_dispatch(tmp_path, [350, 410])
+    result = execute(tmp_path, items)
+    assert result.get("reason") == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    from ui_test_core.suite import selected_suite
+
+    engine = selected_suite().load_package("execution-report")
+    delivery = engine.review_delivery(folder / "stage.json")
+    first = engine.prepare_business_review(delivery, tmp_path.with_name(tmp_path.name + "-blind"))
+    fact = next(item for item in load(first["blind"])["steps"] if item["step_id"] == "create")
+    assert engine.review_delivery(folder / "stage.json") == delivery
+    assert "response" not in fact
+    assert fact["tool_dispatch"] == "not-dispatched"
+    assert [(e["index"], e["accepted"]) for e in fact["unattributed_requests"]] == [(1, True), (2, True)]
+    assert "MCP did not dispatch" not in str(fact) and "status" not in fact
+
+
+@pytest.mark.parametrize("fault", ["no-proof", "lost-request", "pre-claim", "missing-write", "changed-tool"])
+def test_unproven_non_dispatch_or_lost_match_cannot_be_registered(tmp_path, fault):
+    items, folder = non_dispatch(tmp_path, [300 if fault == "pre-claim" else 350])
+    row = load(folder / "interactive-02.json")
+    if fault == "no-proof":
+        row["actions"][-1]["evidence"] = None
+    elif fault == "lost-request":
+        row["write"]["traffic"].clear()
+    elif fault == "missing-write":
+        row["write"] = None
+    elif fault == "changed-tool":
+        emit(folder, "tool-2.json", dict(load(folder / "tool-2.json"), outcome="dispatched"))
     replace_row(folder, 2, row)
     result = execute(tmp_path, items)
-    assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW"
-    assert result["deliveries"]["explore"]["summary"]["unknown_writes"] == 0
-    case = load(folder / "observations.json")["cases"][0]
-    assert case["steps"][-1]["dispatch_count"] == 1
-    assert not case["steps"][-1].get("write_result")
+    assert result["status"] == "stopped" and "explore" not in result["deliveries"]
+    assert not (folder / "stage.json").exists()
+
+
+def non_dispatch(root, offsets):
+    items, folder = complete(root, "chrome", unknown=True)
+    row = load(folder / "interactive-02.json")
+    row["actions"][-1].update(dispatched=False, disposition="not-dispatched")
+    for key in ("signals", "write"):
+        event, = row[key]["traffic"]
+        row[key]["traffic"] = [dict(event, index=i, started_at=stamp(2000 + ms), accepted=True)
+                               for i, ms in enumerate(offsets, 1)]
+    row["write"].update(outcome="not-dispatched", actual="MCP did not dispatch")
+    row["checks"] = row["checks"][:1]
+    row["images"] = [im for im in row["images"] if im["point"] != "receipt"]
+    row["stop"] = "E_CHROME_INTERACTIVE_NOT_DISPATCHED"
+    end = load(folder / "interactive-end.json")
+    emit(folder, "interactive-end.json", dict(end, stop=row["stop"]))
+    for filename in ("interactive-result-01.json", "tool-2.json"):
+        emit(folder, filename, dict(load(folder / filename), outcome="not-dispatched"))
+    replace_row(folder, 2, row)
+    return items, folder
+
+
+@pytest.mark.parametrize("offsets", [[], [350], [350, 400, 450]])
+def test_no_matching_identity_means_no_spurious_write_or_return(tmp_path, offsets):
+    items, folder = non_dispatch(tmp_path, offsets)
+    result = execute(tmp_path, items)
+    assert result.get("reason") == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    delivery = result["deliveries"]["explore"]
+    assert delivery["summary"]["unknown_writes"] == delivery["summary"]["passed"] == 0
+    caller, review = load(folder / "observations.json")["cases"]
+    assert review["attempt_progress"] == "not_started" and not review["steps"]
+    assert not (folder / "interactive-write-02.json").exists()
+    step = caller["steps"][-1]
+    assert step["status"] == "blocked" and step["write_state"] == "not-dispatched"
+    assert [r["started_at"] for r in step["write"]["traffic"]] == [stamp(2000 + ms) for ms in offsets]
+    assert not load(folder / "step-evidence.json")["steps"][1]["network"]
+    html = Path(delivery["report"]).read_text(encoding="utf8")
+    assert "E_CHROME_INTERACTIVE_NOT_DISPATCHED" in html
+    assert ("请求归属冲突" in html) == bool(offsets)
+    assert execute(tmp_path, items)["deliveries"]["explore"]["observations_sha256"] == delivery["observations_sha256"]
+    assert step["dispatch_count"] == 1
+    assert not step.get("write_result")
 
 
 @pytest.mark.parametrize("fault", ["no-actor", "no-frame-identity", "no-before-shot", "wrong-overlap", "wrong-step-order"])
@@ -543,7 +618,7 @@ def test_write_request_cannot_predate_dispatch(tmp_path, executor, claim_at, off
     items, folder = complete(tmp_path, executor)
     claim = load(folder / "interactive-write-01.json")
     emit(folder, "interactive-write-01.json", dict(claim, at=stamp(2000 + claim_at)))
-    start = 400 if executor == "chrome" else 353
+    start = WRITE_START_MS[executor]
     set_first_request_time(folder, {"before-call": start - 1, "at-call": start}.get(offset, offset))
     result = execute(tmp_path, items)
     if error:
@@ -569,8 +644,7 @@ def test_negative_branch_needs_both_checks_and_no_conflict(tmp_path, fault, exec
     emit(folder, "interactive-result-02.json", dict(final, outcome="rejected"))
     for traffic in (row["write"]["traffic"], row["signals"]["traffic"]):
         traffic[0].update(http_status=409, accepted=fault == "conflict")
-        start = 400 if executor == "chrome" else 353
-        traffic[0]["started_at"] = stamp(4000 + (350 if fault == "early-request" else start))
+        traffic[0]["started_at"] = stamp(4000 + (350 if fault == "early-request" else WRITE_START_MS[executor]))
     flash(row, status="note")
     event = row["signals"]["feedback"][0]["events"][0]
     event.update(text="Ready", source="other" if fault == "unrelated" else row["write"]["action_id"])

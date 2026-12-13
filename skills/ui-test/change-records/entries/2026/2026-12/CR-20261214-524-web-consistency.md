@@ -29,6 +29,7 @@
 | scripts/interactive.cjs、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_projection.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive_publish.py | #117 三次集成复审 T03、T07 | 按实际动作核对同页回读时点，写前基线对应当次写入，结果须在末次动作结束后读取，纯读仅按观察窗核对。 |
 | scripts/interactive.cjs、scripts/ui_test_core/interactive_projection.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive_publish.py | #117 四次集成复审 T03、T07 | 按两路线的动作开始时刻核对写请求，观察收尾后才可登记写入结论。 |
 | scripts/interactive.cjs、scripts/ui_test_core/interactive_projection.py、references/interactive-exploration.md、tests/interactive.test.cjs、tests/test_interactive_publish.py | #117 五次集成复审 T03、T07 | 以实际 MCP 工具调用或 Midscene 定位后的动作起点核验写请求，保留冲突流量并停步。 |
+| scripts/interactive.cjs、scripts/ui_test_core/interactive_projection.py、tests/interactive_non_dispatch.cjs、tests/test_interactive_publish.py、references/interactive-exploration.md | #117 六次集成复审 T03、T07 | 保留 MCP 未派发回执和匹配但归属冲突的请求，登记停点且不重试。 |
 
 ## Decision And Alternatives
 
@@ -48,6 +49,8 @@
 
 五次集成复审基线 `35f60ff55439d854cfcb8b50299bfb5f11109bfa`。以实际 MCP 工具调用或 Midscene 定位后的动作起点核验写请求，保留冲突流量并停步。 采集初判、同一步后续动作及收尾重新核对，发布与只读复核读取已验证的回执原件。同毫秒有效，原件和历史投影格式不变。
 
+六次集成复审基线 `3d6dc06b2a27f71556ac0b1ad6ce1ce1dd78ae6a`。刷新快照时可能已有匹配请求。按原件核对调用时点、未派发回执和领取后两份流量的一致性。多请求与延迟返回不改变未派发的事实。关联用例保持未启动，盲审分列见 CR-20261213-517。
+
 ## Impact Analysis
 
 旧批次依赖固定对象和多个页面同时可见的字段，不能核验在创建步骤生成并跨模块流转的业务对象。 现通过上述入口统一处理，历史交付保留。
@@ -63,6 +66,7 @@
 | 三次集成复审 | test_interactive_publish.py、interactive.test.cjs | 两路线合成样本 | 见本地 #117 集成复审 4c47f208 实施日志，实际业务运行另验。 |
 | 四次集成复审 | test_interactive_publish.py、interactive.test.cjs | 两路线合成样本 | 见本地 #117 集成复审 12e4922b 实施日志，含红测、时序及停止对照、结构与敏感扫描，实际业务运行另验。 |
 | 五次集成复审 | test_interactive_publish.py、interactive.test.cjs | 双路线离线合成样本 | 见本地 #117 集成复审 35f60ff5 实施日志。覆盖定位期间请求、动作同毫秒、拒绝和未知停步，真实业务另验。 |
+| 六次集成复审 | test_interactive_publish.py、test_business_review.py、interactive.test.cjs | 离线合成样本 | 见本地 #117 集成复审 3d6dc06b 实施日志、结构与记录检查及敏感扫描。实际业务与独立复判另验。 |
 
 ## Safety And Privacy
 

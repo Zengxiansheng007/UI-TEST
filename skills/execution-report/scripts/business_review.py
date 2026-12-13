@@ -98,10 +98,21 @@ def interactive_facts(fact, step, references):
         # Legacy write receipts may lack both a signals array and request indices.
         index = row.get("index")
         requests.setdefault(index if type(index) is int else ("write", position), row)
+    # A verified non-dispatch can coexist with matches from the snapshot
+    # refresh. Keep their timestamps and source indices outside direct proof.
+    actions = step.get("subactions") or []
+    terminal = actions[-1] if actions else {}
+    if (writes and step.get("write_state") == "not-dispatched"
+            and terminal.get("dispatch_outcome") == "not-dispatched"
+            and terminal.get("action_receipt_ref") and terminal.get("actor") == "chrome-devtools-mcp"):
+        fact["tool_dispatch"] = "not-dispatched"
     for row in requests.values():
         event = fields(row, "index", "method", "started_at", "response_at", "ended_at", "transport",
                        "http_status", "accepted")
-        fact.setdefault("response", {}).setdefault("events", []).append(event)
+        if fact.get("tool_dispatch") == "not-dispatched" and row.get("index") in write_indices:
+            fact.setdefault("unattributed_requests", []).append(event)
+        else:
+            fact.setdefault("response", {}).setdefault("events", []).append(event)
     for row in signals.get("late_responses", []):
         event = fields(row, "source_step_id", "request_index", "response_at", "ended_at", "http_status", "accepted", "transport")
         fact.setdefault("late_responses", []).append(event)
