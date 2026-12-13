@@ -62,7 +62,7 @@ def typed_reads(fact, step):
             fact["control_readback"] = values
 
 
-def interactive_facts(fact, step):
+def interactive_facts(fact, step, references):
     """Only observed scalars, never the write proof, conclusions or raw body."""
     signals = step.get("signals") or {}
     if (step.get("monitoring") or {}).get("source") == "conflict":
@@ -85,18 +85,36 @@ def interactive_facts(fact, step):
                             ("pageerror", "error", "log", "info", "warning", "debug", "failed", "cancelled", "http")]
         item["offsets_ms"] = [v for v in signal.get("offsets_ms", []) if type(v) in (float, int)]
         fact.setdefault("technical_signals", []).append(item)
-    for row in (step.get("write") or {}).get("traffic", []):
+    # Only the approved writes and requests actually referenced by a later
+    # event are needed. Preserve source order and do not duplicate a write.
+    requests = {}
+    writes = (step.get("write") or {}).get("traffic", [])
+    write_indices = {row["index"] for row in writes if type(row.get("index")) is int}
+    for row in signals.get("traffic", []):
+        index = row.get("index")
+        if type(index) is int and (index in write_indices or (step.get("step_id"), index) in references):
+            requests.setdefault(index, row)
+    for position, row in enumerate(writes):
+        # Legacy write receipts may lack both a signals array and request indices.
+        index = row.get("index")
+        requests.setdefault(index if type(index) is int else ("write", position), row)
+    for row in requests.values():
         event = fields(row, "index", "method", "started_at", "response_at", "ended_at", "transport",
                        "http_status", "accepted")
         fact.setdefault("response", {}).setdefault("events", []).append(event)
     for row in signals.get("late_responses", []):
-        event = fields(row, "source_step_id", "request_index", "response_at", "http_status", "accepted", "transport")
+        event = fields(row, "source_step_id", "request_index", "response_at", "ended_at", "http_status", "accepted", "transport")
         fact.setdefault("late_responses", []).append(event)
 
 
 def review_material(cases):
     """Whitelist raw facts only. Keep the verdicts on the coordinator's side."""
     owners, steps, original = [], [], []
+    references = {(r["source_step_id"], r["request_index"])
+                  for case in cases for step in case["steps"]
+                  if (step.get("monitoring") or {}).get("source") != "conflict"
+                  for r in (step.get("signals") or {}).get("late_responses", [])
+                  if isinstance(r.get("source_step_id"), str) and type(r.get("request_index")) is int}
     for i, case in enumerate(cases, 1):
         anchor = f"case-{i}"
         owner = fields(case, "case_id", "branch_id", "attempt_ref")
@@ -155,7 +173,7 @@ def review_material(cases):
             if late and not (step.get("signals") or {}).get("late_responses"):
                 fact["late_responses"] = [fields(r, "source_step_id", "http_status", "accepted",
                                                  "object_id", "response_object") for r in late]
-            interactive_facts(fact, step)
+            interactive_facts(fact, step, references)
             steps.append(fact)
             original.append(dict(anchor=ref, **fields(step, "status")))
     steps.sort(key=lambda r: r.get("sequence", float("inf")))

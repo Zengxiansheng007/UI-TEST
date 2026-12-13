@@ -36,3 +36,11 @@ Use one nonempty authorized version across both cases. The ordered after-check I
 Only for an explicitly approved negative test, set `expected_rejection` on the write step to an object whose `rejected` and `unchanged` values name two distinct after-checks. Require both, a matching refusal and no contradictory request. Only an alert carrying this action ID and the exact non-private refusal readback can be treated as the expected message. Keep unrelated observations separate. An unexpected write stops the negative branch.
 
 Use error components for error severity. Ordinary confirmation dialogs have no error severity. Mixed messages remain pending for review. Link each finding to its original frame and event before publishing. Keep the same passive listener for this run. A late response retains the original request identity and the actual arrival window. An unresolved write cannot authorize another action. If a verified transition permits a read while transport is pending, stop dependent actions on a denial or an unconfirmed response. Never amend the earlier assertion or send again.
+
+### Observation boundaries
+
+For each document, keep a finite, increasing start and end and ordered in-window marks for observation and each actual action. A read-only step needs no click. Preserve missing intervals and interrupted frames as gaps, even when another frame is complete. A required gap prevents a clean verdict. Keep the evidence and continue only while the remaining preconditions hold.
+
+A native dialog blocks the page. Keep its type and time for review and do not answer it. Only annotate a known success component after the action, complete independent same-page checks, confirmed effect on the same object for a write, and no conflicting findings. Message text alone cannot establish success.
+
+A request stays bound to its original step and one-based index until transport ends. Record `response_at` on receipt of headers and `ended_at` on completion, failure or cancellation. A later window may have only the terminal event. Keep previous snapshots immutable and do not invent a response for a cancelled request. Earlier same-window statuses may lack an arrival timestamp. Read historical reports in place. Never infer a missing terminal time from a legacy response time when validating new evidence.

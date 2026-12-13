@@ -76,7 +76,8 @@ def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, wri
                                  feedback=channel.copy(), technical=channel.copy())
         row["signals"] = dict(started_at=stamp(base), ended_at=stamp(base+990),
                               termination="cancelled" if row["stop"] else "complete", traffic=[],
-                              feedback=[dict(binding=binding, step_id=key, coverage=dict(started_ms=1, ended_ms=500), events=[])],
+                              feedback=[dict(binding=binding, step_id=key, coverage=dict(started_ms=1, ended_ms=990),
+                                             actions=[dict(tool="observe", at_ms=2)], events=[])],
                               technical=dict(coverage=dict(script="page", network="status-only"), signals=[], elapsed_ms=980))
         row["checks"].append(dict(id="seen", label="Review queue", kind="text", phase="after", actor="playwright",
                                   at=stamp(base+800), private=False, actual="Ready", expected="Ready", passed=True))
@@ -124,6 +125,7 @@ def complete(root, executor, *, unknown=False, login=False, mandatory=False, wri
         for i, action in enumerate(original[key]["actions"]):
             number += 1
             ms = base + (50, 350, 550)[i]
+            row["signals"]["feedback"][0]["actions"].append(dict(tool=action["kind"], at_ms=ms-base))
             interval = dict(started_at=stamp(ms), ended_at=stamp(ms+100))
             name = f"tool-{number}.json"
             if executor == "chrome" or login and key == "read":
@@ -468,7 +470,6 @@ def test_focused_return_needs_the_preceding_input_in_this_same_step(changed):
 def flash(row, kind="error", status="pending"):
     view = row["signals"]["feedback"][0]
     view.update(channels=[dict(kind=kind, severity="error" if kind == "error" else "unknown")],
-                actions=[dict(tool="observe", at_ms=2)],
                 events=[dict(channel=0, visible=True, text="（受控内容）", node=2, at_ms=20, change="added"),
                         dict(channel=0, visible=False, text="", node=2, at_ms=22, change="removed")])
     row["monitoring"]["feedback"].update(events=2, status="detected")
@@ -557,7 +558,7 @@ def test_late_denial_cannot_be_lost_or_allow_a_dependent_write(tmp_path, fault):
     row = load(folder / "interactive-05.json")
     row["signals"]["late_responses"] = [dict(source_step_id="read" if fault == "wrong-step" else "confirm",
                                              request_index=1, http_status=409, accepted=False, transport="finished",
-                                             response_at=stamp(4120 if fault == "wrong-time" else 5020))]
+                                             response_at=stamp(4120 if fault == "wrong-time" else 5020), ended_at=stamp(5030))]
     row["monitoring"]["technical"].update(events=1, status="detected")
     if fault != "missing":
         row["findings"].append(dict(source="迟到响应", source_step_id="confirm", request_index=1,
@@ -587,3 +588,208 @@ def test_pending_redacted_feedback_retains_its_real_frame_through_review(tmp_pat
     assert result["deliveries"]["explore"]["summary"]["pending_occurrences"] == 1
     event = load(folder / "observations.json")["cases"][0]["steps"][1]["findings"][0]
     assert event["frame_index"] == 0 and event["frame_event_index"] == 0
+
+
+@pytest.mark.parametrize("fault", ["end", "reverse", "zero", "missing", "wrong", "order", "outside", "extra-frame"])
+def test_incomplete_action_window_cannot_be_clear(tmp_path, fault):
+    items, folder = complete(tmp_path, "midscene", login=True, mandatory=True)
+    row = load(folder / "interactive-01.json")
+    row["monitoring"].update(required=True, basis="feedback.expectation = no-error")
+    view = row["signals"]["feedback"][0]
+    marks = view["actions"]
+    if fault in {"end", "reverse", "zero"}:
+        view["coverage"]["ended_ms"] = {"end": None, "reverse": 0, "zero": 1}[fault]
+    elif fault == "missing":
+        marks.pop()
+    elif fault == "wrong":
+        marks[-1]["tool"] = "hover"
+    elif fault == "order":
+        marks[-1]["at_ms"] = 100
+    elif fault == "outside":
+        marks[-1]["at_ms"] = 1000
+    else:
+        row["signals"]["feedback"].append(dict(view, actions=[]))
+    replace_row(folder, 1, row)
+    assert execute(tmp_path, items)["reason"] == "E_INTERACTIVE_COVERAGE"
+    assert not (folder / "stage.json").exists()
+
+
+def test_partial_window_keeps_the_safe_continuation(tmp_path):
+    items, folder = complete(tmp_path, "midscene", login=True, mandatory=True)
+    row = load(folder / "interactive-01.json")
+    row["signals"]["feedback"][0]["coverage"]["ended_ms"] = None
+    row["monitoring"].update(required=True, basis="feedback.expectation = no-error", verdict="insufficient",
+                             feedback=dict(status="partial", events=0, reason="document changed"))
+    row["findings"] = [dict(source="监测覆盖", impact="Gap", status="insufficient",
+                            occurrence_id="limited", recommendation="Inspect")]
+    replace_row(folder, 1, row)
+    result = execute(tmp_path, items)
+    assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW"
+    assert result["deliveries"]["explore"]["summary"]["passed"] == 1
+    assert load(folder / "observations.json")["timeline"][-1]["step_id"] == "resume"
+
+
+def test_native_confirm_is_pending_even_when_errors_are_forbidden(tmp_path):
+    items, folder = sample(tmp_path, mandatory=True)
+    row = load(folder / "interactive-01.json")
+    row["signals"]["native"] = dict(type="confirm", at=stamp(1300))
+    row["signals"]["feedback"][0]["coverage"].update(gap="interrupted", ended_ms=None)
+    partial = dict(status="partial", events=0, reason="interrupted")
+    row["monitoring"].update(required=True, basis="feedback.expectation = no-error", verdict="insufficient",
+                             feedback=partial, technical=partial)
+    row["findings"] = [dict(source=kind, impact="Interrupted", recommendation="Inspect", status=status,
+                            occurrence_id=status) for kind, status in [("原生弹框", "pending"), ("监测覆盖", "insufficient")]]
+    replace_row(folder, 1, row)
+    result = execute(tmp_path, items)
+    assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW"
+    step = load(folder / "observations.json")["cases"][0]["steps"][0]
+    assert step["status"] == "blocked" and step["findings"][0]["status"] == "pending"
+
+
+@cache
+def passive_windows():
+    # The real listener and feedback adapter run against a synthetic Page, without opening a browser.
+    program = r"""
+const {EventEmitter}=require('node:events');
+const {join}=require('node:path');
+const {beginWindow,observeTraffic}=require(join(process.argv[1],'interactive_monitor.cjs'));
+const page=new EventEmitter(), clock=Date;
+let now=0;
+global.Date=class extends clock {constructor(){super(1735689600000+now);}};
+const frame={isDetached:()=>false,page:()=>page,evaluate:async()=>1,evaluateHandle:async()=>({
+  evaluate:async fn=>fn({started_ms:1,baseline:[],read:async()=>({closed:true,events:[]}),
+    mark:()=>now%1000,stop:()=>({ended_ms:990,limits:[]})}),dispose:async()=>{}})};
+Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+const traffic=observeTraffic(page);
+const h={observer:join(process.argv[1],'../../explore-chrome/scripts'),required_steps:{}};
+const requests=['redirect','target','cancel'].map(id=>({frame:()=>frame,method:()=> 'GET',
+  failure:()=>({errorText:id==='cancel'?'ABORTED':'closed'})}));
+const response=(i,status)=>page.emit('response',{request:()=>requests[i],status:()=>status});
+async function run(){
+  const rows=[];
+  for (const [i,step_id] of ['read','create','check'].entries()){
+    const base=now=(i+1)*1000;
+    const step={step_id,actions:i===1?[{kind:'click'},{kind:'click'}]:[]};
+    const window=await beginWindow(h,page,{pageId:13,targetId:'A'},step,{},traffic);
+    now+=2;
+    await window.mark('observe');
+    if (!i){
+      for (const req of requests) page.emit('request',req);
+      now+=20;
+      response(0,302);
+    } else if (i===1){
+      now+=18;
+      page.emit('requestfinished',requests[0]);
+      response(1,200);
+      page.emit('requestfailed',requests[2]);
+      for (const delta of [50,350]) { now=base+delta;await window.mark('click'); }
+    } else {
+      now+=28;
+      page.emit('requestfailed',requests[1]);
+    }
+    now=base+990;
+    rows.push(await window.finish(false));
+  }
+  traffic.stop();
+  console.log(JSON.stringify(rows));
+}
+run();
+"""
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    return subprocess.check_output(["node", "-e", program, str(scripts)], timeout=20)
+
+
+@pytest.mark.parametrize("fault", [None, "early", "previous", "duplicate", "changed", "unobserved", "end", "cancel"])
+def test_passive_traffic_survives_three_steps(tmp_path, fault):
+    items, folder = complete(tmp_path, "chrome")
+    rows = json.loads(passive_windows())
+    source, middle, last = [r["signals"] for r in rows]
+    if fault == "early":
+        source["traffic"][0]["response_at"] = stamp(1001)
+    if fault == "previous":
+        last["late_responses"][0]["ended_at"] = stamp(2150)
+    if fault == "duplicate":
+        last["late_responses"][0]["response_at"] = stamp(3010)
+    if fault == "changed":
+        last["late_responses"][0]["http_status"] = 503
+    if fault == "unobserved":
+        last["late_responses"][0]["request_index"] = 4
+    if fault == "end":
+        del last["late_responses"][0]["ended_at"]
+    if fault == "cancel":
+        middle["late_responses"][2]["response_at"] = stamp(2010)
+    for n, window in enumerate(rows, 1):
+        row = load(folder / f"interactive-{n:02}.json")
+        window["signals"]["traffic"].extend(row["signals"]["traffic"])
+        replace_row(folder, n, dict(row, **window))
+    result = execute(tmp_path, items)
+    if fault:
+        assert not (folder / "stage.json").exists(), result
+        return
+    assert result["status"] == "completed", result
+    batch = load(folder / "observations.json")
+    original, observed = batch["cases"][0]["steps"][:2]
+    assert original["signals"]["traffic"][1]["http_status"] is None
+    assert observed["technical"]["late_responses"][1]["response_at"] == stamp(2020)
+    final, = batch["cases"][1]["steps"][0]["technical"]["late_responses"]
+    assert final["ended_at"] == stamp(3030) and final["offset_ms"] == 30
+    assert final["transport"] == "failed" and "response_at" not in final
+    assert final["source_step_id"] == "read" and final["request_index"] == 2
+    assert len(original["findings"]) == 4
+
+
+@pytest.mark.parametrize("fault", [None, "message", "pre-action", "failed-check", "conflicting", "wrong-selector"])
+def test_success_component_needs_independent_same_object_effect(tmp_path, fault):
+    items, folder = complete(tmp_path, "chrome")
+    row = load(folder / "interactive-02.json")
+    flash(row, kind="message" if fault == "message" else "success", status="note")
+    if not fault:
+        row["monitoring"]["feedback"]["status"] = "clear"
+    frame = row["signals"]["feedback"][0]
+    frame["channels"][0]["selector"] = ".next-message-success,.el-message--success,.ant-message-success"
+    frame["events"][0].update(text="成功", at_ms=20 if fault == "pre-action" else 520)
+    frame["events"][1].update(at_ms=530)
+    if fault == "wrong-selector":
+        frame["channels"][0]["selector"] = ".message"
+    if fault == "failed-check":
+        row["checks"][-1].update(expected="Another", passed=False)
+    if fault == "conflicting":
+        row["signals"]["technical"]["signals"].append(dict(channels=["pageerror"], offsets_ms=[700]))
+        row["monitoring"]["technical"].update(status="detected", events=1)
+        row["findings"].append(dict(source="技术异常", occurrence_id="fault", status="pending",
+                                    impact="signal", recommendation="Check"))
+    replace_row(folder, 2, row)
+    result = execute(tmp_path, items)
+    if fault:
+        assert result["reason"] == "E_INTERACTIVE_FEEDBACK", result
+    else:
+        assert result["status"] == "completed", result
+        item = load(folder / "observations.json")["cases"][0]["steps"][1]
+        assert item["findings"][0]["status"] == "note"
+        assert item["monitoring"]["feedback"] == dict(status="clear", events=2, reason="")
+        html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
+        assert "网页反馈 · 已监测未发现 5 · 已监测有异常 0" in html
+        assert "已监测未发现 · 事件 2" in html
+        assert item["signals"]["feedback"][0]["events"][0]["text"] == "成功"
+
+
+@pytest.mark.parametrize("mandatory", [False, True])
+def test_login_window_does_not_join_marks_across_documents(tmp_path, mandatory):
+    items, folder = complete(tmp_path, "midscene", login=True, mandatory=mandatory)
+    row = load(folder / "interactive-01.json")
+    frames = row["signals"]["feedback"]
+    frames[0]["coverage"].update(ended_ms=None, gap="document left")
+    frames.append(dict(frames[0], actions=[], coverage=dict(started_ms=10, ended_ms=50, limits=["canvas"])))
+    row["monitoring"].update(feedback=dict(status="partial", events=0, reason="document changed, canvas"),
+                             verdict="insufficient" if mandatory else "note")
+    if mandatory:
+        row["monitoring"].update(required=True, basis="feedback.expectation = no-error")
+        row["findings"].append(dict(source="监测覆盖", status="insufficient", occurrence_id="window",
+                                    impact="gap", recommendation="Inspect"))
+    replace_row(folder, 1, row)
+    result = execute(tmp_path, items)
+    assert result["deliveries"]["explore"]["summary"]["passed"] == (1 if mandatory else 2)
+    batch = load(folder / "observations.json")
+    login = batch["cases"][0]["steps"][0]
+    assert login["monitoring"]["feedback"]["status"] == "partial"
+    assert login["signals"]["feedback"] == frames and batch["timeline"][-1]["step_id"] == "resume"

@@ -304,3 +304,33 @@ def test_blind_interactive_facts_preserve_nested_technical_evidence_only(tmp_pat
     assert fact["late_responses"] == [dict(source_step_id="prior", request_index=1, http_status=409)]
     assert fact["technical_signals"] == [dict(channels=["pageerror"], offsets_ms=[8])]
     assert all(s not in text for s in ('"status"', "prior opinion", "passed", "failed", "hidden", "excluded", "outcome"))
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_blind_material_can_trace_late_reads_and_writes_without_payloads(tmp_path, stage):
+    engine = selected_suite().load_package("execution-report")
+    read = dict(index=2, method="GET", transport="pending", http_status=None, started_at="start",
+                url="private-url", body="private-body")
+    write = dict(index=3, method="POST", transport="pending", write="private-label")
+    first_write = dict(write, index=1)
+    traffic = [first_write, read, write, dict(read, index=4)]
+    source = dict(step_id="from", action="观察", status="passed", signals=dict(traffic=traffic),
+                  write=dict(traffic=[first_write, write], actual="private-summary"))
+    response = dict(source_step_id="from", request_index=2, http_status=200, response_at="received",
+                    transport="pending", raw="private-body")
+    final = dict(source_step_id="from", request_index=2, http_status=200, ended_at="end", transport="failed")
+    case = dict(case_id="Case", attempt_ref="one", status="observed", steps=[source,
+        dict(step_id="next", action="读值", status="passed", signals=dict(late_responses=[
+            response, dict(response, request_index=3)])),
+        dict(step_id="last", action="核对", status="passed", signals=dict(late_responses=[final]))])
+    delivery = engine.publish_stage_report(stage, "r", [case], tmp_path / "source")
+    path = Path(engine.prepare_business_review(delivery, tmp_path / "blind")["blind"])
+    raw = path.read_text("utf8")
+    first, second, last = json.loads(raw)["steps"]
+    assert first["response"]["events"] == [
+        dict(index=1, method="POST", transport="pending"),
+        dict(index=2, method="GET", transport="pending", started_at="start"),
+        dict(index=3, method="POST", transport="pending")]
+    assert second["late_responses"][0]["response_at"] == "received"
+    assert last["late_responses"] == [final]
+    assert "private-" not in raw

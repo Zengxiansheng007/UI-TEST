@@ -198,3 +198,107 @@ test('a contradictory natural response received during capture prevents continua
   assert.equal(settleWrite([response],checks,{...proof,outcome:'rejected'}),'unknown');
   assert.equal(settleWrite([{...response,accepted:false}],checks,proof),'unknown');
 });
+
+test('actual feedback adapter keeps missing ends and native confirmations separate from failures',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for (const mode of ['normal','missing-end','confirm','missing-mark']) {
+    const page=new EventEmitter();
+    let tick=2;
+    const monitor={started_ms:1,baseline:[],read:async()=>({closed:true,events:[]}),
+      mark:()=>mode==='missing-mark'?null:tick++,stop:()=>({ended_ms:mode==='missing-end'?null:20,limits:[]})};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>({
+      evaluate:async fn=>fn(monitor),dispose:async()=>{}})};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const step={step_id:'one',actions:[{kind:'click'}]};
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{one:'strict'}};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    await window.mark('observe');
+    await window.mark('click');
+    if (mode==='confirm') page.emit('dialog',{type:()=>mode});
+    const row=await window.finish(window.blocked());
+    assert.equal(row.monitoring.feedback.status,mode==='normal'?'clear':'partial',mode);
+    if (mode!=='normal') assert.equal(row.monitoring.verdict,'insufficient');
+    if (mode==='confirm') {
+      assert.equal(row.findings[0].status,'pending');
+      assert.equal(row.signals.native.type,mode);
+      assert.equal(window.blocked(),true);
+      page.emit('close');
+    }
+    traffic.stop();
+  }
+});
+
+test('same-page redirects and response/terminal timestamps survive three windows without replay',()=>{
+  const page=new EventEmitter(),other=new EventEmitter(),traffic=observeTraffic(page);
+  function request(owner=page) {
+    return {frame:()=>({page:()=>owner}),method:()=> 'GET',failure:()=>({errorText:'ABORTED'})};
+  }
+  const first=request(),next=request(),none=request(),foreign=request(other);
+  next.redirectedFrom=()=>first;
+  const respond=(req,status)=>page.emit('response',{request:()=>req,status:()=>status});
+  traffic.open('A');
+  for (const req of [first,foreign,next,none]) page.emit('request',req);
+  respond(first,302);
+  const sealed=traffic.end();
+  assert.equal(sealed.length,3);
+  assert.equal(typeof sealed[0].response_at,'string');
+  traffic.open('B');
+  page.emit('requestfinished',first);
+  respond(foreign,200);
+  respond(next,200);
+  page.emit('requestfailed',none);
+  const late=traffic.late();
+  assert.deepEqual(late.map(x=>[x.request_index,x.http_status,x.transport,!!x.response_at,!!x.ended_at]),[
+    [1,302,'finished',false,true],[2,200,'pending',true,false],[3,null,'cancelled',false,true]]);
+  assert.deepEqual(traffic.end(),[]);
+  traffic.open('C');
+  next.failure=()=>({errorText:'Connection closed'});
+  page.emit('requestfailed',next);
+  const [terminal]=traffic.late();
+  assert.deepEqual([terminal.source_step_id,terminal.request_index,terminal.http_status,terminal.transport],
+    ['A',2,200,'failed']);
+  assert.equal(typeof terminal.ended_at,'string');
+  assert.equal(terminal.response_at,undefined);
+  assert.equal(late[1].transport,'pending');
+  assert.equal(sealed[1].http_status,null);
+  traffic.end();
+  traffic.stop();
+});
+
+test('a typed success is only a note after same-object verification and never proves an action',async()=>{
+  const {beginWindow,reviewSuccess}=require('../scripts/interactive_monitor.cjs');
+  const page=new EventEmitter(),traffic=observeTraffic(page);
+  let tick=1;
+  const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async(_,rules)=>{
+    const channel=rules.findIndex(rule=>rule.kind==='success');
+    assert.ok(channel>=0);
+    const monitor={started_ms:0,baseline:[],read:async()=>({closed:true,
+      events:[{node:1,text:'Notice',visible:true,at_ms:5,channel}]}),
+      mark:()=>tick++,stop:()=>({ended_ms:20,limits:[]})};
+    return {evaluate:async fn=>fn(monitor),dispose:async()=>{}};
+  }};
+  Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+  const step={step_id:'one',actions:[{kind:'click'}]};
+  const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+  const window=await beginWindow(h,page,{},step,{},traffic);
+  await window.mark('observe');
+  await window.mark('click');
+  const raw=await window.finish(false);
+  traffic.stop();
+  assert.equal(raw.findings[0]?.status,'pending');
+  for (const fault of ['unknown','object','read','stop','before','mixed',null]) {
+    const row={...structuredClone(raw),object_ref:'Item',actions:[{dispatched:true,write:'approve'}],
+      checks:[{actor:'playwright',phase:'after',passed:true}],write:{outcome:'accepted',subject:'Item'}};
+    if (fault==='unknown') row.write.outcome='unknown';
+    if (fault==='object') row.write.subject='other';
+    if (fault==='read') row.checks[0].passed=false;
+    if (fault==='stop') row.stop='stopped';
+    if (fault==='before') row.signals.feedback[0].events[0].at_ms=1;
+    if (fault==='mixed') row.findings.push({source:'技术异常',status:'pending'});
+    reviewSuccess(row);
+    assert.equal(row.findings[0].status,fault?'pending':'note',fault);
+    assert.equal(row.monitoring.feedback.status,fault?'detected':'clear',fault);
+    assert.equal(row.monitoring.feedback.events,1);
+  }
+});
