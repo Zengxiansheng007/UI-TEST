@@ -8,6 +8,12 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-521 | downstream-and-handoff | changed | 补充所选包的真实导入与关联身份绑定边界 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-521 | downstream-and-handoff | changed | 从三个入口核对动态目标、交互选择与关联用例的适用能力 | applied |
 | 2026-12-13 | CR-20261213-510 | downstream-and-handoff | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
 
 
@@ -66,6 +72,26 @@ Track downstream-and-handoff decisions for exploration.
 
 ## Detailed Records
 
+### CR-20261214-521 - 补充所选包的真实导入与关联身份绑定边界
+
+- Section changed: downstream-and-handoff
+- Before: 首轮独立咨询未能直接从 Chrome 参考找到批次入口，也需要核查代码才能分清动态查行与已批准写入对象。
+- After: 在三个原参考中列明模块、导出和使用方式，明确完整名称的冻结条件、同页只读消歧与唯一标识提交后方可获知的停点。执行协议不变。
+- Why: Web 探索执行一致性与阶段报告 T21
+- Impact: 既有运行原件保留。接续 CR-20261213-521。只核实所选包和合成计划，未接入真实页面或模型，新对话与集成验收另核。
+- Validation: test_exploration_navigation.py 四项通过，所选套件五模块真实导入，关联计划三个隔离对照。详见 T21 第二轮实现与回归。
+- Detail record: [CR-20261214-521](../entries/2026/2026-12/CR-20261214-521-web-consistency.md)
+
+
+### CR-20261213-521 - 从三个入口核对动态目标、交互选择与关联用例的适用能力
+
+- Section changed: downstream-and-handoff
+- Before: 套件目录没有列出三类触发条件。原执行器已支持对应处理，使用者缺少按当前动作判断覆盖与停点的共同入口。
+- After: 通过所选套件目录及各包入口导航到原执行器，动作前逐项核对监测、写入保护、同页核验和登记。区分辅助缺口、安全后续、必验不足与不派发条件。保留独立交付边界。
+- Why: Web 探索执行一致性与阶段报告 T21
+- Impact: 既有运行原件保留。合成页适配器，不接触真实业务或模型。新对话发现与集成复核另验。
+- Validation: 隔离阶段 scope21 两例只读，普通附注继续，必验无报错缺证。pytest test_exploration_navigation.py 及双路线回归见 T21 实现与回归。
+- Detail record: [CR-20261213-521](../entries/2026/2026-12/CR-20261213-521-web-consistency.md)
 ### CR-20261213-510 - 按原始事实引用双路线 P0 并限定 P1 补探
 
 - Section changed: downstream-and-handoff

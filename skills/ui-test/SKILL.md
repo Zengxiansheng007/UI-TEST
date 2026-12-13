@@ -1,9 +1,11 @@
 ---
 name: ui-test
-description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 核对页面自然请求的证据, or 沉淀回归脚本.
+description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 核对页面自然请求的证据, or 沉淀回归脚本. 主流程按本轮路线核对动态目标、交互式选择和关联用例。
 ---
 
 # UI Test
+
+本轮遇到[动态目标、交互式选择或关联用例](references/selected-workflow.md#special-exploration-paths)，先按该说明核对适用能力和停点。
 
 真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。
 
