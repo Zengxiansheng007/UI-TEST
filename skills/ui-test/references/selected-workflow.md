@@ -1,5 +1,30 @@
 # Running an approved multi-stage request
 
+## Special exploration paths
+
+**从所选套件加载。** 下列路径首段是包名。用 `python scripts/ui_test_suite.py resolve <包名>` 返回的绝对 `skill` 替换首段，再由获准的 Node runner 用 `require` 加载。仅查入口时不调用执行函数。
+
+- Midscene 的 `explore/scripts/exploration_stage.cjs` 导出 `runExplorationStage`。工作流提供 `require(process.env.UI_TEST_EXPLORE_ENTRY)`。
+- Chrome 批次的 `ui-test/scripts/chrome_batch.cjs` 导出 `runChromeBatch` 和封存后只读的 `inspectChromeBatch`。用 `require(exploration_handoff.batch_entry)` 加载，沿用原交接。内部由 `explore-chrome/scripts/chrome_step.cjs` 的 `runChromeCase` 办理，`explore-chrome/scripts/chrome_page.cjs` 的 `bindChromePage` 配合 `explore/scripts/step_observation.cjs` 的 `observeStep` 核验。单例不假定有批次入口。
+
+**计划能否成立。** 批准前可按本轮规则生成完整名称，核对业务日期、唯一性和预期后冻结具体值。绑定同页后才读到的编号、状态或其他字段可在原许可内只读消歧，不改变批准对象。两条路线的关联写入都要求事先固定 `linked_call.object`，各步 `write_guard.object.text` 必须与自然请求及响应中计划核验的对象值一致。名称只有满足这一条件并可由页面与写入记录独立核实，才可承担该身份。
+
+若唯一可用的写入标识在提交后才生成，当前入口不能把它回填到封存计划。整条关联计划依赖它时，在首次写入前停下。已独立获准且完成的创建只读核对原件，保留已用次数并交回剩余范围与缺口。不能猜编号试点、重新创建或补做未知写入。
+
+开始探索或换编排前，从所选套件运行 `python scripts/ui_test_suite.py resolve explore`，本轮明确选择 Chrome 时改为 `resolve explore-chrome`。打开返回目录的 SKILL.md 及对应场景说明。向用户说明本轮执行方、用例版本、数据规则和授权停点。咨询时 `$ask-test` 只按目录推荐，不预留运行或派发操作。
+
+| 业务情形 | 在原工作流内交接 |
+| --- | --- |
+| 动态目标，例如在结果中找刚创建的一行 | 传本次对象来源、唯一身份、当前状态与批准动作。Midscene 用所选页的步骤和可核对的目标，Chrome 按 [当前候选](#chrome-exploration-handoff) 或行归属规则核实。 |
+| 交互式选择，例如观察候选后才确定按钮 | 批准的原步骤仍在默认 Midscene 的 `runExplorationStage` 或本轮 Chrome 的 `runChromeCase` / `runChromeBatch` 中。仅让 `chooseTarget` 选候选，禁止在回调中操作或自报成功。 |
+| 关联用例，例如创建后调用审核再返回 | 在同一批次交接 `linked_call`、接续点、原件、已用次数与剩余权限。按所选子入口核对调用与返回，同次审核在清单中只引用。Chrome 见 [批次交接](#one-chrome-run-with-several-cases)。 |
+
+**派发前核对本次实际能力。** 检查能否在动作前开启网页反馈和技术异常监测，能否按对象、操作和剩余授权防止重复写入，能否由 Playwright 在同一页、文档与框架独立核验，能否按本轮身份登记原始步骤、证据与阶段报告。交互、复用和获准补探同样检查。P1 全覆盖只交回原件引用。
+
+- 仅缺辅助观察时，列明受影响的步骤、通道、时段和缺口原因。必验充分且前提安全时带附注继续。必验缺证不能判通过，保留独立、安全且已获准的后续。
+- 当前对象、必要授权、写入防重或关键前提无法核实，停在相关动作前。结果未知时不重发，停止依赖项。缺同页核验或登记能力时明确受影响范围和停点，不把临时脚本或事后整理的成功文字当作标准回执。
+- 仍用原 `workflow` 请求接收该阶段。按运行、用例、尝试和原步骤核对实际操作者、双通道覆盖、同页回读、缺口、未执行原因、登记及报告链接，再决定下一阶段。单独点名的子入口交付即返回。
+
 From the selected main Skill run `python scripts/ui_test_suite.py workflow REQUEST.json`. The returned request_sha256 identifies the exact request bytes. Without a matching approval argument the command returns before dispatch. Obtain the user's approval for the actual project, installed suite version, current Packet, URL, data, executable files, stage permissions, model exposure and budgets. A request hash binds that decision to the input. Computing a hash does not grant permission. For the approved request invoke:
 
 ```text
