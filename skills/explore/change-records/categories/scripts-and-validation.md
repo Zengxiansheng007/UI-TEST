@@ -13,6 +13,11 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-537 | scripts-and-validation | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-533 | scripts-and-validation | changed | 逐次核对模型接收组合与恢复尝试 | applied |
 
 
@@ -102,6 +107,17 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 既有运行原件保留。仅本地受控测试。真实项目、独立宿主控制及安装另验。
 - Validation: linked_stage.test.cjs、interactive.test.cjs、test_interactive.py 与本机受控页面，对照 T30 验收及运行验证日志。
 - Detail record: [CR-20261214-530](../entries/2026/2026-12/CR-20261214-530-web-consistency.md)
+
+
+### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
+
+- Section changed: scripts-and-validation
+- Before: 标准入口拒绝获准的测试项目，批次遗漏嵌套范围，页面遮罩和提示截断导致人员及反馈原件不完整。
+- After: 核对逐票项目、原批准与当前业务画面。标准及交互采集保留业务原值和长提示，视口、整页、只读补图和缺口单列。发现凭据或项目变化即停。
+- Why: Web 探索执行一致性与阶段报告 T37
+- Impact: 既有运行原件保留。项目适配器仍负责认证隔离与视觉核查。测试仅用本机样本、官方浏览器工具与受控模型替身。独立双审、真实业务、全局安装另验。
+- Validation: test_standard_originals.py、feedback.test.cjs 与 test_feedback.py 覆盖授权、采集和反馈。隔离双路线各 7 步含预设失败。T37 验收与受控原始日志分列。
+- Detail record: [CR-20261214-537](../entries/2026/2026-12/CR-20261214-537-web-consistency.md)
 
 
 ### CR-20261214-533 - 逐次核对模型接收组合与恢复尝试

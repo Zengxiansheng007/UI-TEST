@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-537 · 两条探索路线逐时点保留已确认 POC 的业务原件](entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
 - [CR-20261214-520 · 同一运行的日常重建、离线复核与原件查回](entries/2026/2026-12/CR-20261214-520-web-consistency.md)
 
 - [CR-20261213-514 · 保留封存的截图故障和未进入的关联用例](entries/2026/2026-12/CR-20261213-514-web-consistency.md)

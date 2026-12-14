@@ -6,12 +6,16 @@ const {isDeepStrictEqual:equal}=require('node:util');
 // Never move credentials to a page script to check for their presence.
 function businessSurface() {
   const controls=[...document.querySelectorAll('input,textarea')].filter(el=>el.getClientRects().length);
-  if (controls.some(el=>el.matches('input[type=password],[autocomplete=one-time-code],[autocomplete=current-password],[autocomplete=new-password]')))
+  if (controls.some(el=>el.matches('[data-ui-credential],input[type=password],[autocomplete=one-time-code],[autocomplete=current-password],[autocomplete=new-password]')))
     return null;
   return [document.body.innerText,...controls.map(el=>el.value)];
 }
 
 function pocBoundary(host,page,poc) {
+  if (poc?.source!=='confirmed-test-data' || poc.environment!=='test' ||
+      !['project_group','product','system'].every(k=>typeof poc[k]==='string' && poc[k].trim()))
+    throw Error('E_INTERACTIVE_POC_SCOPE');
+  poc=structuredClone(poc);
   let stop;
   const deny=code=>{
     stop??='E_INTERACTIVE_POC_'+code;
@@ -36,6 +40,6 @@ function pocBoundary(host,page,poc) {
       await clean(visible);
     }
   }
-  return {inspect,clean,deny,stopped:()=>stop};
+  return {scope:Object.freeze(poc),inspect,clean,deny,stopped:()=>stop};
 }
 module.exports={pocBoundary};

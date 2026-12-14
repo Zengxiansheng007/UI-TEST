@@ -86,19 +86,25 @@ async function bindChromePage(browser, selected, observeStep) {
   }
   return verifier({scope:page});
 
-  function verifier({scope,frame}) {
+  function verifier({scope,frame},poc) {
     const assertCurrent = async options => {
       await checkPage(frame ? {} : options);
+      if (poc) await poc.inspect();
       if (frame && (await childDocument(page,frame)).scope !== scope) throw new Error('E_CHROME_FRAME_IDENTITY');
     };
     return {
-      binding,frame,forFrame,assertCurrent,
+      binding,frame,assertCurrent,poc,
+      forFrame:async spec=>poc?verifier(await childDocument(page,spec),poc):forFrame(spec),
+      withPoc(host,scopeIdentity) {
+        const {pocBoundary}=require('../../ui-test/scripts/poc_boundary.cjs');
+        return verifier({scope,frame},pocBoundary(host,page,scopeIdentity));
+      },
       capturePage:(output,image,options)=>require('./page_evidence.cjs').savePage(
-        page,output,image,{...options,check:assertCurrent}),
+        page,output,image,{...options,originalBusiness:!!poc,check:assertCurrent}),
       watchDialogs:supportsEvents && page.on
         ? step=>watchDialogs(page,binding,step) : undefined,
       beginSignals:(step,pendingWrites)=>beginSignals(page,scope,step.verify,pendingWrites,document),
-      watchFeedback:step=>watchFeedback(scope,binding,document,frame,step,page),
+      watchFeedback:step=>watchFeedback(scope,binding,document,frame,step,page,!!poc),
       async presentation(visible,request) {
         await assertCurrent();
         const observation=await scope.evaluate(inspectPresentation,{visible,request});
@@ -225,6 +231,7 @@ async function bindChromePage(browser, selected, observeStep) {
                 pendingWrites.set(req,{source_step_id:step_id,request_index,started,...(source_ref && {source_ref}),
                   document:before,object:spec.response.object});
             }
+            if (poc) await poc.clean(result);
             return {...result,binding,document:{before,after:document},...(frame && {frame})};
           },
           async cancel() {

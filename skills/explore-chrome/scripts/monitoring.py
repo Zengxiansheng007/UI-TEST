@@ -77,7 +77,8 @@ def required_steps(plan):
 
 def capture_stop(step, row):
     """Called only after the original plan, binding and full row have been reconciled."""
-    if (not step.get("verify", {}).get("write") or evidence_source(row) != "standard"
+    boundary = row.get("poc_stop") in ("E_INTERACTIVE_POC_SCOPE", "E_INTERACTIVE_POC_CREDENTIALS")
+    if (not (boundary or step.get("verify", {}).get("write")) or evidence_source(row) != "standard"
             or row.get("status") != "blocked" or row.get("dispatch_count") != 0
             or any(row.get(key) is not None for key in
                    ("action_tool", "action_receipt_ref", "claim", "readback", "dispatch_outcome"))):
@@ -85,8 +86,10 @@ def capture_stop(step, row):
     stops = []
     for image in row.get("pages") or []:
         event = image.get("onsite") or {}
-        if (image.get("point") == "pre_submit" and image.get("full_page") is True
-                and event.get("decision") == "pause" and image.get("missing_reason")
+        protected = (image.get("point") == "pre_submit" and event.get("decision") == "pause"
+                     or boundary and image.get("point") == "blocked" and image.get("poc")
+                     and event.get("decision") in ("missing", "pause") and not image.get("path"))
+        if (protected and image.get("full_page") is True and image.get("missing_reason")
                 and event.get("reason") == image["missing_reason"] and event.get("at")
                 and image.get("requested_at") and image.get("object_ref")
                 and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", str(image.get("request_id")))):

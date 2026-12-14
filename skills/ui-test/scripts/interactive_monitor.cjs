@@ -168,7 +168,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
         if (old?.origin===origin || disposed || frame.isDetached()) return;
         const owner=frame===page.mainFrame()?null:{title:'frame',timeOrigin:origin};
         const view=await watchFeedback(frame,binding,{timeOrigin:origin},owner,
-          {step_id:step.step_id,verify:{},feedback:{channels,onChange:()=>changed?.()}},page);
+          {step_id:step.step_id,verify:{},feedback:{channels,onChange:()=>changed?.()}},page,!!poc && !step.credential_entry);
         records.push(view);
         if (old) gap=true;
         marks.set(frame,{origin,view});

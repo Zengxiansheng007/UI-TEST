@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-537 · 两条探索路线逐时点保留已确认 POC 的业务原件](entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
 - [CR-20261214-535 · 已确认测试 POC 留存业务原文并隔离认证画面](entries/2026/2026-12/CR-20261214-535-web-consistency.md)
 
 - [CR-20261214-713 · 单列未归属的短暂提示原图](entries/2026/2026-12/CR-20261214-713-web-consistency.md)

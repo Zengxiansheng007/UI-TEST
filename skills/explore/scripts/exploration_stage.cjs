@@ -34,7 +34,7 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ consent, modelService, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
+async function runExplorationStage({ poc, currentPoc, credentialFree, consent, modelService, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
@@ -42,6 +42,9 @@ async function runExplorationStage({ consent, modelService, runId, outputRoot, c
     const expected = JSON.parse(fs.readFileSync(handoff,'utf8'));
     if (expected.runId !== runId || path.resolve(expected.outputRoot) !== path.resolve(outputRoot) ||
         !require('node:util').isDeepStrictEqual(expected.cases, cases)) throw Error('E_CONSENT_CHANGED');
+    if (poc !== undefined && !require('node:util').isDeepStrictEqual(poc,expected.poc))
+      throw Error('E_MIDSCENE_POC_SCOPE');
+    poc = expected.poc;
     consent = expected.consent;
   }
   let decision;
@@ -57,6 +60,24 @@ async function runExplorationStage({ consent, modelService, runId, outputRoot, c
           throw Error('E_CONSENT_ENTRY');
       }
     }
+  }
+  if (poc && (!decision || !page || cases.some(item=>!item.steps || !item.usesStagePage)))
+    throw Error('E_MIDSCENE_POC_SCOPE');
+  const boundaries=new WeakMap();
+  function boundaryFor(target) {
+    if (!poc) return;
+    if (!boundaries.has(target)) {
+      const {pocBoundary}=require('../../ui-test/scripts/poc_boundary.cjs');
+      boundaries.set(target,pocBoundary({currentPoc,credentialFree},target,poc));
+    }
+    return boundaries.get(target);
+  }
+  if (poc) {
+    const initial=boundaryFor(page);
+    await initial.clean(cases);
+    for (const item of cases) for (const step of item.steps)
+      if (step.permission.project!==poc.product || step.permission.environment!==poc.environment)
+        initial.deny('SCOPE');
   }
   const linked = cases.some(c=>c.linked_call !== undefined);
   if (linked && (!cases[0]?.linked_call?.packet_id || !cases[1]?.packet_id ||
@@ -87,7 +108,7 @@ async function runExplorationStage({ consent, modelService, runId, outputRoot, c
     if (agentOptions?.screenshotShrinkFactor !== undefined && agentOptions.screenshotShrinkFactor !== 1)
       throw Error('Scaled model screenshots are not supported');
     return {...item, steps, original_case:structuredClone(item.original_case), plannedSteps:steps.map(({step_id,action,expected_result}) => ({step_id,action,expected_result})),
-      run:(record,stop,capture,page) => runPageSteps({modelService,decision,outputRoot,steps,record,stop,capture,page,PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
+      run:(record,stop,capture,page) => runPageSteps({modelService,decision,outputRoot,steps,record,stop,capture,page,poc:boundaryFor(page),PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
   });
   const ids = cases.map(item => JSON.stringify([item.id, item.branch_id ?? item.id, item.attempt ?? '1']));
   if (!cases.length || new Set(ids).size !== ids.length || cases.some(item =>
@@ -159,7 +180,7 @@ async function runExplorationStage({ consent, modelService, runId, outputRoot, c
   if (linked) {
     bind(cases,rows);
     const outcome=await pair.runPair({modelService,decision,outputRoot,cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
-      signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage});
+      signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage,poc:boundaryFor(page)});
     if (outcome.paused) return outcome;
     trace=outcome.trace;
     for (const row of rows.slice(0,2)) if (row.status!=='observed') {
@@ -254,7 +275,7 @@ async function runExplorationStage({ consent, modelService, runId, outputRoot, c
       attemptStarted = true;
       const activePage = freshPage || page;
       let evidencePage = item.usesStagePage ? activePage : undefined; // Legacy callers identify their authorized page on the first explicit capture.
-      const captureEvidence = caseCapture(row, output, item.maskSelectors, shared, {reviewPage,repairPage});
+      const captureEvidence = caseCapture(row, output, item.maskSelectors, shared, {reviewPage,repairPage,poc:boundaryFor(activePage)});
       async function scopedCapture(target, step, moment) {
         const excluded = item.captureUnknown === false && (moment.point === 'unknown' || unknownWrites.has(step.write_state));
         const missingReason = step.native_dialog ? 'Native dialog interrupts page capture' : excluded ? 'Unknown-scene screenshot excluded by the case capture scope'
@@ -324,7 +345,7 @@ async function runExplorationStage({ consent, modelService, runId, outputRoot, c
     }
     if (row.status === 'blocked') break;
   }
-  if (nativeReplay && fs.existsSync(nativeReplay) && fs.statSync(nativeReplay).isFile()) {
+  if (!poc && nativeReplay && fs.existsSync(nativeReplay) && fs.statSync(nativeReplay).isFile()) {
     rows[0].native_replay_url = pathToFileURL(path.resolve(nativeReplay)).href;
   }
   const batch = { stage: 'midscene', run_id: runId, started_at, ended_at: new Date().toISOString(), cases: rows };

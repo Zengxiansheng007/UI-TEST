@@ -2,7 +2,9 @@
 
 // Keep the observer in a private JSHandle in the bound document. Never modify
 // the page, install a global callback, inspect network traffic or drive a UI.
-function monitor(channels) {
+function monitor(options) {
+  const originalBusiness=!Array.isArray(options) && options.originalBusiness===true;
+  const channels=originalBusiness?options.channels:options;
   const modal=channels.find(rule=>rule.track_dialog)?.selector;
   const started_ms=performance.now();
   let next=0, previous=new Map(), closed=false, wake;
@@ -30,7 +32,7 @@ function monitor(channels) {
           !node.closest('[hidden]') && node.getClientRects().length>0;
         const source=node.getAttribute('data-action-id');
         const record={node:ids.get(node),channel,visible,
-          text:visible ? node.innerText.trim().slice(0,512) : '',
+          text:visible ? (originalBusiness ? node.innerText : node.innerText.trim().slice(0,512)) : '',
           source:visible && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(source||'') ? source : null};
         // Channel precedence must not hide a dialog containing the notice.
         if (modal) record.in_dialog=!!node.closest(modal);
@@ -93,7 +95,7 @@ const defaults=[
   ['notification','.notification,[role="status"]'],['modal','dialog,[role="dialog"],[role="alertdialog"]']
 ].map(([kind,selector])=>({kind,selector,severity:'unknown'}));
 
-async function watchFeedback(scope,binding,document,frame,step,page) {
+async function watchFeedback(scope,binding,document,frame,step,page,originalBusiness=false) {
   const channels=step.feedback?.channels ?? defaults;
   const data={binding,document,frame:frame??null,step_id:step.step_id,channels,baseline:[],events:[],actions:[],
     coverage:{started_ms:null,ended_ms:null}};
@@ -118,7 +120,8 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
   try {
     const interactive=typeof step.feedback?.onChange==='function';
     const rules=interactive?channels.map(rule=>rule.kind==='modal'?{...rule,track_dialog:true}:rule):channels;
-    handle=await scope.evaluateHandle(monitor,rules);
+    // Keep the historical channel-array contract unless live POC checks opted in.
+    handle=await scope.evaluateHandle(monitor,originalBusiness?{channels:rules,originalBusiness}:rules);
     const start=await handle.evaluate(m=>({started_ms:m.started_ms,baseline:m.baseline}));
     data.baseline=start.baseline;
     coverage.started_ms=start.started_ms;

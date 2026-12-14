@@ -10,7 +10,7 @@ const {inspect}=require('./onsite.cjs');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const now=()=>new Date().toISOString();
 
-async function revisitStable(stage,{output,grant,openReadOnly,reviewPage,repair,python='python'}) {
+async function revisitStable(stage,{output,grant,openReadOnly,reviewPage,currentPoc,credentialFree,repair,python='python'}) {
   grant=structuredClone(grant);
   if (grant?.stage!==stage || grant.role!=='executor' || !/^[0-9a-f-]{36}$/.test(grant.request_id) ||
       typeof repair!=='string' || !repair.trim() || repair.length>512 ||
@@ -28,15 +28,19 @@ async function revisitStable(stage,{output,grant,openReadOnly,reviewPage,repair,
 
   const repaired_at=now();
   const page=await openReadOnly(Object.freeze({...owner,url:grant.url,permission_ref:proof.permission_ref}));
+  const poc=original.poc && require('../../ui-test/scripts/poc_boundary.cjs')
+    .pocBoundary({currentPoc,credentialFree},page,original.poc);
   const origin=async()=> (await page.evaluate(()=>({origin:performance.timeOrigin}))).origin;
   const document=await origin();
   if (!Number.isFinite(document) || document===original.document_time_origin) throw Error('E_REVISIT_DOCUMENT');
   const check=async()=>{
+    if (poc) await poc.inspect();
     if (page.url()!==grant.url || await origin()!==document) throw Error('E_REVISIT_DOCUMENT');
   };
   async function verify() {
     await check();
     const values=await page.evaluate(require('./write_chain.cjs').inspectFields,proof.selectors);
+    if (poc) await poc.clean(values);
     if (values.object!==proof.object_ref || values.version!==proof.version || values.result!==proof.result)
       throw Error('E_REVISIT_CHANGED');
     await check();
@@ -49,7 +53,7 @@ async function revisitStable(stage,{output,grant,openReadOnly,reviewPage,repair,
   const image={...owner,request_id:randomUUID(),revisit_of:original.request_id,revisit,
     point:original.point,moment_ref:original.moment_ref,object_ref,full_page:true,support:'direct',
     role:'key',observation:result,caption:'只读补拍 · '+object_ref+' · '+version+' · '+result};
-  await savePage(page,root,image,{check,reveal:proof.reveal,masks:proof.masks,requireReview:true,
+  await savePage(page,root,image,{check,originalBusiness:!!poc,reveal:proof.reveal,masks:proof.masks,requireReview:true,
     review:async(record,bytes)=>{
       record.revisit.after=await verify();
       return inspect(reviewPage,record,bytes,{before,after:record.revisit.after});
