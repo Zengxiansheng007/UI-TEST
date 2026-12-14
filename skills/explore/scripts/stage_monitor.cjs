@@ -59,16 +59,33 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
         target:{role:s.interactive?.role??'button',strategy:'snapshot'}}))) throw Error('Invalid write plan');
     if (revoked) throw Error('Write precondition revoked');
-    const document=page.evaluate?await documentIdentity(page):null;
+    const protectedNavigation=step.navigation_unverified===true;
+    let permissionError,aborted=false;
+    function authorize() {
+      if (permissionError) throw permissionError;
+      try {
+        if (protectedNavigation && !step.navigation_unverified) checkLanding(s);
+        else checkCurrent?.(s);
+      } catch (error) {
+        permissionError=error;
+        throw error;
+      }
+    }
+    function identity() {
+      authorize();
+      return documentIdentity(page);
+    }
+    const document=page.evaluate?await identity():null;
     if (prior && !equal(document,prior)) throw Error('page changed');
     if (document && (!Number.isFinite(document.timeOrigin) || typeof document.url!=='string')) throw Error('page changed');
     if (document) binding??={...document,page_ref:randomUUID()};
     const {scope,frame}=verify.frame?await childDocument(page,verify.frame):{scope:page};
     let activeDocument=document;
     const check=async()=>{
+      authorize();
       if (poc) await inspectSource();
       if (frame && (await childDocument(page,frame)).scope!==scope ||
-          activeDocument && !equal(activeDocument,await documentIdentity(page))) throw Error('page changed');
+          activeDocument && !equal(activeDocument,await identity())) throw Error('page changed');
     };
     if (s.interactive) {
       step.choice=await choose(scope,s,binding,frame,chooseTarget);
@@ -76,7 +93,6 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
       await check();
     }
     const plan={...s,verify};
-    const protectedNavigation=step.navigation_unverified===true;
     step.action_target=step.choice?.name??s.target;
     let monitor,finish,dialogs,markDispatched,immediate,termination='cancelled';
     const started_at=new Date().toISOString();
@@ -89,7 +105,8 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
         // capture and authorized disclosure. Never stitch disjoint intervals.
         if (!activate) {
           if (page.context?.().newCDPSession) dialogs=await watchDialogs(page,binding,plan);
-          monitor=await watchFeedback(scope,binding,document,frame,plan,page,!!poc,protectedNavigation);
+          monitor=await watchFeedback(scope,binding,document,frame,plan,page,!!poc,protectedNavigation,
+            checkCurrent?authorize:undefined);
         }
         if (dialogs?.record) throw Error('native dialog');
         await monitor.mark(tool);
@@ -145,6 +162,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
         if (dialogs?.record) throw Error('native dialog');
         delete step.navigation_unverified;
         await monitor?.resume();
+        authorize();
       }
       if (!activate || result) step.dispatch_outcome='returned';
       if (linked && s.rebind_to) activeDocument=await linked.rebind(step,s.rebind_to);
@@ -158,7 +176,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
         await check();
       }
       if (s.observe) {
-        const observed=await observeStep(page,verify,dispatch,{scope,onArmed:mark=>{markDispatched=mark;},
+        const observed=await observeStep(page,verify,dispatch,{scope,authorize:checkCurrent?authorize:undefined,onArmed:mark=>{markDispatched=mark;},
           onPending:(req,request_index,started)=>{
             if (document && verify.write) pendingWrites.set(req,{source_step_id:s.step_id,request_index,started,
               ...(linked && {source_ref:{...linked.linkedOwner,action_receipt_ref:step.action_receipt_ref}}),
@@ -184,7 +202,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
         }
       }
       if (s.operation!=='goto') await check();
-      prior=document?await documentIdentity(page):null;
+      prior=document?await identity():null;
       const timedOut=['visible','control'].some(key=>{
         const r=step[key==='visible'?'page_result':'control_result'];
         return verify[key] && r?.status==='failed' &&
@@ -192,6 +210,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
       });
       termination=timedOut?'timeout':'complete';
     } catch (err) {
+      aborted=true;
       if (/timeout|timed out/i.test(err.message)) termination='timeout';
       if (verify.write && step.dispatch_count) step.write_state='write_outcome_unknown';
       throw err;
@@ -203,26 +222,28 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
       }
       if (dialogs?.record) step.native_dialog=dialogs.record;
       await dialogs?.close();
-      let landingFailure;
-      if (protectedNavigation && !step.navigation_unverified) {
-        // Readback may have outlived the grant. Check before the final scan,
-        // and still release all observers if the landing is no longer valid.
-        try { checkLanding(s); }
-        catch (error) {
-          landingFailure=error;
-          step.navigation_unverified=true;
-          termination='cancelled';
-        }
+      // Cleanup is unconditional. A failed grant disables the last scan
+      // and identity read, including a rejection from the background drain.
+      try { authorize(); } catch { /* rethrow after releasing the handle */ }
+      if (monitor) {
+        step.feedback=dialogs?.record?monitor.interrupt(dialogs.completed):
+          await monitor.close(!permissionError && !step.navigation_unverified);
+      }
+      if (permissionError) {
+        if (protectedNavigation) step.navigation_unverified=true;
+        termination='cancelled';
       }
       if (monitor) {
-        step.feedback=dialogs?.record?monitor.interrupt(dialogs.completed):await monitor.close(!step.navigation_unverified);
         if (protectedNavigation) step.feedback.coverage.gap??='导航核验期间未读取网页提示，不能证明全程无错';
         step.feedback.coverage.termination=termination;
         if (termination!=='complete' && step.technical) step.technical_termination=termination;
       }
       step.interval={started_at,ended_at:new Date().toISOString(),termination};
       if (document) {
-        const after=dialogs?.record || step.navigation_unverified?null:await documentIdentity(page).catch(()=>null);
+        let after=null;
+        if (!dialogs?.record && !permissionError && !step.navigation_unverified) {
+          try { after=await identity(); } catch { /* unavailable or no longer permitted */ }
+        }
         step.readback={...step.readback,binding,document:{before:document,after},...(frame&&{frame}),
           ...(step.verification_actor==='playwright' && {verification_actor:'playwright',status:step.status})};
         if (step.first_attempt) {
@@ -235,7 +256,9 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
           cov.limits=[...new Set([...(cov.limits??[]),'document'])];
         }
       }
-      if (landingFailure) throw landingFailure;
+      // Preserve the original failure (including an unconfirmed write)
+      // when revocation is first detected during cleanup.
+      if (permissionError && !aborted) throw permissionError;
     }
   };
 }

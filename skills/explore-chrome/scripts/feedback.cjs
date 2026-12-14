@@ -57,7 +57,15 @@ function monitor(options) {
   }
   scan(true);
   paused=options.pauseAfterBaseline===true;
-  const refresh=()=>scan();
+  // The renderer cannot check the local grant. A guarded callback may
+  // wake the pending wait, but only the host can request a fresh scan.
+  let dirty=false;
+  const refresh=()=>{
+    if (!options.guarded) return scan();
+    if (paused || closed) return;
+    dirty=true;
+    wake?.();
+  };
   const observer=new MutationObserver(refresh);
   const transitions=['transitionstart','transitionend','animationstart','animationend'];
   observer.observe(document,{childList:true,subtree:true,attributes:true,characterData:true});
@@ -65,8 +73,13 @@ function monitor(options) {
   return {
     started_ms,baseline,
     async read() {
-      if (!closed && !events.length) await new Promise(resolve=>{wake=resolve;});
-      return {closed,events:events.splice(0)};
+      if (!closed && !dirty && !events.length) await new Promise(resolve=>{wake=resolve;});
+      return {closed,events:events.splice(0),dirty:dirty && !closed};
+    },
+    collect() {
+      dirty=false;
+      scan();
+      return events.splice(0);
     },
     mark() { if (!paused) scan(); return performance.now(); },
     resume() {
@@ -105,7 +118,7 @@ const defaults=[
   ['notification','.notification,[role="status"]'],['modal','dialog,[role="dialog"],[role="alertdialog"]']
 ].map(([kind,selector])=>({kind,selector,severity:'unknown'}));
 
-async function watchFeedback(scope,binding,document,frame,step,page,originalBusiness=false,pauseAfterBaseline=false) {
+async function watchFeedback(scope,binding,document,frame,step,page,originalBusiness=false,pauseAfterBaseline=false,authorize) {
   const channels=step.feedback?.channels ?? defaults;
   const data={binding,document,frame:frame??null,step_id:step.step_id,channels,baseline:[],events:[],actions:[],
     coverage:{started_ms:null,ended_ms:null}};
@@ -127,18 +140,35 @@ async function watchFeedback(scope,binding,document,frame,step,page,originalBusi
     if (limits.size) coverage.limits=[...limits];
   };
   let handle,drain;
+  const allowed=()=>{
+    try { authorize?.(); return true; }
+    catch {
+      coverage.gap='当前许可或入口失效，停止网页提示读取，未采用未核实的在途值';
+      return false;
+    }
+  };
   try {
     const interactive=typeof step.feedback?.onChange==='function';
     const rules=interactive?channels.map(rule=>rule.kind==='modal'?{...rule,track_dialog:true}:rule):channels;
-    const options=originalBusiness || pauseAfterBaseline ? {channels:rules,originalBusiness,pauseAfterBaseline} : rules;
+    const options=originalBusiness || pauseAfterBaseline || authorize
+      ? {channels:rules,originalBusiness,pauseAfterBaseline,guarded:!!authorize} : rules;
+    authorize?.();
     handle=await scope.evaluateHandle(monitor,options);
+    authorize?.();
     const start=await handle.evaluate(m=>({started_ms:m.started_ms,baseline:m.baseline}));
+    authorize?.();
     data.baseline=start.baseline;
     coverage.started_ms=start.started_ms;
     // Stream mutations as they arrive so a later navigation cannot erase them.
     drain=(async()=>{
-      for (;;) {
+      while (allowed()) {
         const part=await handle.evaluate(m=>m.read());
+        if (!allowed()) return;
+        if (part.dirty) {
+          const fresh=await handle.evaluate(m=>m.collect());
+          if (!allowed()) return;
+          part.events.push(...fresh);
+        }
         // Preserve the strict standard feedback schema outside interactive capture.
         const changed=step.feedback?.onChange;
         if (typeof changed!=='function') for (const event of part.events) delete event.wall_ms;
@@ -153,7 +183,7 @@ async function watchFeedback(scope,binding,document,frame,step,page,originalBusi
     // Public records still pass through the caller's normal redaction.
     current:()=>data,
     async mark(tool) {
-      if (coverage.gap) return;
+      if (coverage.gap || !allowed()) return;
       try {
         const at_ms=await handle.evaluate(m=>m.mark());
         if (tool==='take_screenshot') data.image_ms=at_ms;
@@ -163,7 +193,7 @@ async function watchFeedback(scope,binding,document,frame,step,page,originalBusi
       } catch { gap(); }
     },
     async resume() {
-      if (!pauseAfterBaseline || !handle || coverage.gap) return;
+      if (!pauseAfterBaseline || !handle || coverage.gap || !allowed()) return;
       try { await handle.evaluate(m=>m.resume()); }
       catch { gap(); } // A replaced document cannot supply the original handle.
     },
@@ -179,12 +209,15 @@ async function watchFeedback(scope,binding,document,frame,step,page,originalBusi
     async close(finalScan=true) {
       if (handle) {
         try {
+          finalScan=finalScan && allowed();
           const end=await handle.evaluate((m,arg)=>m.stop(arg.selector,arg.finalScan),
-            {selector:step.verify.visible?.selector,finalScan});
+            {selector:finalScan?step.verify.visible?.selector:undefined,finalScan});
           coverage.ended_ms=end.ended_ms;
           for (const limit of end.limits) limits.add(limit);
-          if (end.status_target) data.status_target=end.status_target;
-          if (end.alert_target) data.alert_target=end.alert_target;
+          if (finalScan && allowed()) {
+            if (end.status_target) data.status_target=end.status_target;
+            if (end.alert_target) data.alert_target=end.alert_target;
+          }
           await drain;
         }
         catch { gap(); }

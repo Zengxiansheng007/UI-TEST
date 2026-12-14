@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261215-716 · 撤销后停止页面提示与回读请求](entries/2026/2026-12/CR-20261215-716-web-consistency.md)
+
 - [CR-20261215-715 · 导航落地核验期间暂停网页提示取值](entries/2026/2026-12/CR-20261215-715-web-consistency.md)
 
 - [CR-20261215-714 · 核实导航落点、当例前提和标准恢复证据](entries/2026/2026-12/CR-20261215-714-web-consistency.md)

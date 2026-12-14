@@ -638,13 +638,14 @@ test('a failed ordinary POC navigation cannot become a later source, even on the
   }
 });
 
-for (const mode of ['revoked','timeout','approved','withdraw-after-read']) test('protected same-document navigation: '+mode,async t=>{
+for (const mode of ['revoked','timeout','approved','withdraw-after-read','withdraw-before-retry','withdraw-before-mark']) test('protected same-document navigation: '+mode,async t=>{
   const {runPageSteps}=require('../scripts/page_actions.cjs');
   const {EventEmitter}=require('node:events');
   const page=new EventEmitter(),watchers=new Set(),listeners=new Set(),queries=[];
   const entry='https://sample.invalid/#detail',scope={entry,effect:'read'};
   const grant={step_id:'open',scope,allowed:true};
-  let url='https://sample.invalid/#list',text='list',row,disposed=0;
+  let url='https://sample.invalid/#list',text='list',row,disposed=0,lateIdentity=0;
+  let lateReads=0,lateHandleCalls=0;
   const notice={get innerText(){return text;},checkVisibility:()=>true,closest:()=>null,
     getClientRects:()=>[{}],getAttribute:key=>key==='role'?'status':null};
   global.document={
@@ -660,16 +661,30 @@ for (const mode of ['revoked','timeout','approved','withdraw-after-read']) test(
     disconnect(){watchers.delete(this.callback);}
   };
   t.after(()=>{delete global.document;delete global.MutationObserver;});
-  Object.assign(page,{url:()=>url,evaluate:async()=>({url,timeOrigin:7}),
+  Object.assign(page,{url:()=>url,evaluate:async()=>{
+    if (!grant.allowed) lateIdentity++;
+    return {url,timeOrigin:7};
+  },
     async evaluateHandle(fn,arg){
       const observer=fn(arg);
-      return {evaluate:async(f,param)=>f(observer,param),dispose:async()=>{disposed++;}};
+      return {evaluate:async(f,param)=>{
+        // Cleanup may disconnect the original listener. No new wait, mark
+        // or DOM scan is authorized after this grant has been withdrawn.
+        if (!grant.allowed && param?.finalScan!==false) lateHandleCalls++;
+        const result=f(observer,param);
+        if (mode==='withdraw-before-mark' && result?.baseline) {
+          Object.assign(grant,{allowed:false,revoked_by:'user'});
+        }
+        return result;
+      },dispose:async()=>{disposed++;}};
     },
     locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{
+      if (!grant.allowed) lateReads++;
       const value=text;
-      if(mode==='withdraw-after-read') {
+      if(mode.startsWith('withdraw-')) {
         Object.assign(grant,{allowed:false,revoked_by:'user'});
         text='withdrawn';
+        queueMicrotask(()=>{for(const callback of watchers) callback();});
       }
       return value;
     }}),
@@ -679,18 +694,30 @@ for (const mode of ['revoked','timeout','approved','withdraw-after-read']) test(
       for(const callback of watchers) callback();
       if(mode==='timeout') throw Error('navigation timeout');
       if(mode==='revoked') Object.assign(grant,{allowed:false,revoked_by:'user'});
-      if(mode==='approved'||mode==='withdraw-after-read') text='confirmed';
+      if(mode==='approved'||mode==='withdraw-after-read'||mode==='withdraw-before-retry') text='confirmed';
     }
   });
   const step={step_id:'open',phase:'preparation',operation:'goto',target:entry,permission:scope,
-    observe:{visible:{selector:'#result',text:'confirmed'}}};
+    observe:{visible:{selector:'#result',text:mode==='withdraw-before-retry'?'published':'confirmed',timeoutMs:200}}};
   await runPageSteps({page,decision:{decisions:[grant]},steps:[step],capture:()=>{},record:s=>row=s,stop:()=>{}});
   const feedback=row.feedback;
+  assert.equal(lateReads,0,'revoked visible read');
+  assert.equal(lateHandleCalls,0,'new feedback call after withdrawal');
+  if(mode==='withdraw-before-mark'){
+    assert.equal(feedback.actions.length,0,'revoked mark');
+    assert.equal(row.dispatched,undefined);
+    assert.equal(row.status,'blocked');
+    assert.equal(lateIdentity,0);
+    assert.equal(disposed,1);
+    assert.equal(watchers.size+listeners.size+page.eventNames().length,0);
+    return;
+  }
   assert.equal(row.dispatched,true);
   assert.equal(row.dispatch_outcome,mode==='timeout'?'unconfirmed':'returned');
   assert.equal(feedback.baseline[0].text,'list');
   assert.equal(feedback.actions[0].tool,'goto');
   assert.equal(queries.length,0,'unverified DOM access');
+  assert.equal(lateIdentity,0,'late identity read');
   assert.ok(feedback.coverage.gap);
   assert.equal(disposed,1);
   assert.equal(watchers.size+listeners.size+page.eventNames().length,0);
@@ -702,7 +729,34 @@ for (const mode of ['revoked','timeout','approved','withdraw-after-read']) test(
     assert.equal(row.status,'blocked');
     assert.equal(row.navigation_unverified,true);
     assert.match(row.reason,mode==='timeout'?/timeout/:/E_CONSENT_REVOKED/);
-    assert.deepEqual(feedback.events.map(e=>e.text),mode==='withdraw-after-read'?['confirmed']:[]);
+    assert.deepEqual(feedback.events.map(e=>e.text),mode==='withdraw-after-read'||mode==='withdraw-before-retry'?['confirmed']:[]);
     assert.equal(feedback.status_target,undefined);
   }
+});
+
+test('a revoked monitored read cannot start evidence capture through a stage wrapper',async t=>{
+  const {runPageSteps}=require('../scripts/page_actions.cjs');
+  const {caseCapture}=require('../scripts/stage_capture.cjs');
+  const output=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'revoked-read-'));
+  t.after(()=>fs.rmSync(output,{recursive:true,force:true}));
+  const scope={entry:'https://sample.invalid/',effect:'read'};
+  const grant={step_id:'check',allowed:true,scope};
+  const step={step_id:'check',phase:'test',operation:'read',action:'Check',target:'notice',
+    permission:scope,expect:{selector:'#notice',text:'confirmed'}};
+  let probes=0,result;
+  const page={isClosed:()=>{probes++;return false;},locator:()=>({
+    count:()=>1,isVisible:()=>true,innerText:()=>{
+      Object.assign(grant,{allowed:false,revoked_by:'user'});
+      return 'confirmed';
+    }
+  })};
+  const row={run_id:'isolated',attempt_ref:'read',case_id:'notice',branch_id:'example',steps:[]};
+  const capture=caseCapture(row,output);
+  await runPageSteps({page,steps:[step],decision:{decisions:[grant]},record:s=>result=s,stop:()=>{},
+    capture:(target,item,moment)=>capture(target,item,moment)});
+  assert.equal(result.status,'blocked');
+  assert.match(result.reason,/E_CONSENT_REVOKED/);
+  assert.equal(result.readback.actual,'confirmed');
+  assert.equal(probes,0,'no page access for a revoked capture');
+  assert.match(row.steps[0].images[0].missing_reason,/许可/);
 });

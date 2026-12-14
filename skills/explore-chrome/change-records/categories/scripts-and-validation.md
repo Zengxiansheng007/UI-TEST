@@ -8,6 +8,11 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-716 | scripts-and-validation | changed | 撤销后停止页面提示与回读请求 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-715 | scripts-and-validation | changed | 导航落地核验期间暂停网页提示取值 | applied |
 
 
@@ -161,6 +166,17 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261215-716 - 撤销后停止页面提示与回读请求
+
+- Section changed: scripts-and-validation
+- Before: 回读结束时撤销许可，原观察器仍能读到变化后的提示。宿主也会发出下一次队列读取、身份查询或回读重试，普通截图包装可能漏传停点。
+- After: 有许可约束的标准步骤在页面变化时只通知宿主。每次收取、复扫或回读前核实许可，未确认的异步结果不交付。收尾释放句柄，保留原派发与在途写入未知。普通和关联阶段使用同一停点信息跳过失效截图。未接入该许可的 Chrome 入口保留原行为。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。本机离线浏览器和合成许可，短于主机复核往返的瞬时提示可能不可见。不验证客户场景、外部模型、独立宿主或 PR。
+- Validation: CR-20261215-716。linked_stage.test.cjs 覆盖异步变化、重试、派发前撤销和截图包装。aff32c69 复审的 capture-browser.log、capture-dialog.log、capture-poc.log 与 capture-withdraw.log 核对真实同文档回调、弹窗和跨入口撤销。
+- Detail record: [CR-20261215-716](../entries/2026/2026-12/CR-20261215-716-web-consistency.md)
+
 
 ### CR-20261215-715 - 导航落地核验期间暂停网页提示取值
 
