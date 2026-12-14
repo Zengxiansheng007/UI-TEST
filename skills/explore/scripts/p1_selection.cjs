@@ -71,7 +71,7 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
   const plans=new Map();
   let stop;
   const authorized=userTurn(instruction) && text(task_id) && [undefined,'explore'].includes(instruction.mode);
-  const project=authorized && instruction.mode==='explore' ? require('./project_consent.cjs').projectConsent(outputRoot) : null;
+  const project=authorized && instruction.mode==='explore' ? require('./project_consent.cjs').projectConsent(outputRoot,task_id) : null;
   const requested=Object.create(null);
   const scope=authorized?requirements([{steps}]):[];
   const recorded=authorized?recordedAnswer(consent,outputRoot,runId):[];

@@ -36,7 +36,7 @@ function planDependencies(item, root) {
 
 const {reviewKey}=require('./p1_selection.cjs');
 async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, credentialFree, consent, modelService, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
-  if (!process.env.UI_TEST_CONSENT_FILE && consent?.instruction?.mode === 'inspect') {
+  if (!process.env.UI_TEST_CONSENT_FILE && ['inspect','change'].includes(consent?.instruction?.mode)) {
     const view = require('./first_consent.cjs').checkConsent({consent,outputRoot});
     return {status:view.status,consent:view};
   }
@@ -353,7 +353,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
       blocked = true;
       row.status = 'blocked';
       row.reason = pause?.message || (error instanceof ExplorationStop ? error.message : 'Executor interrupted; see last recorded observation');
-      if (pause) {
+      if (pause || error instanceof ExplorationStop && /E_(?:CONSENT|MIDSCENE_MODEL)_REVOKED/.test(row.reason)) {
         waiting.add(item.id);
         continue;
       }

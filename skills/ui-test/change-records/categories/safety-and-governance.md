@@ -10,6 +10,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-528 | safety-and-governance | changed | Midscene 分项授权、撤销和派发前复查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-532 | safety-and-governance | changed | P1 原目标只读补查与新增目标集中选择 | applied |
 
 
@@ -136,6 +141,17 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261215-528 - Midscene 分项授权、撤销和派发前复查
+
+- Section changed: safety-and-governance
+- Before: 项目许可只支持整组匹配，任务启动后未回读最新决定。
+- After: 两个入口按单个组合列出差异，保留长期和仅本次决定。查看及变更不启动业务。恢复、写入和各次模型传输核对有效范围，保留已用次数和未知结果。
+- Why: Web 探索执行一致性与阶段报告 T28
+- Impact: 既有运行原件保留。本地项目、受控模型和页面替身。真实项目、独立宿主约束及安装另验。
+- Validation: test_first_consent.py、model_destination.test.cjs 和 T28 本地证据
+- Detail record: [CR-20261215-528](../entries/2026/2026-12/CR-20261215-528-web-consistency.md)
+
 
 ### CR-20261215-532 - P1 原目标只读补查与新增目标集中选择
 

@@ -109,9 +109,12 @@ function requestBudget(history,...limits) {
 function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const {task_id,instruction,answer,events=[]} = consent || {};
   if (instruction?.mode !== undefined && instruction.mode !== 'explore') {
-    const inspect = instruction.mode === 'inspect' && userTurn(instruction);
-    return {allowed:false,question:null,decisions:[],status:inspect ? 'inspection' : 'no-task',
-      grants:inspect ? require('./project_consent.cjs').projectConsent(outputRoot).rows : []};
+    const result={allowed:false,question:null,decisions:[],status:'no-task',grants:[]};
+    if (!userTurn(instruction) || !['inspect','change'].includes(instruction.mode)) return result;
+    const {projectConsent}=require('./project_consent.cjs');
+    if (instruction.mode==='change') projectConsent(outputRoot,task_id).change(instruction);
+    const {rows,changes}=projectConsent(outputRoot,task_id);
+    return {...result,status:instruction.mode==='change'?'changed':'inspection',grants:rows,changes};
   }
   if (!present(runId)) throw Error('E_CONSENT_TASK');
   if (!present(task_id) || !userTurn(instruction)) {
@@ -119,7 +122,8 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     return {allowed:false,run_id:runId,materials:[{missing:[missing]}],question:null,
       stopped_before:cases.map(c=>c.steps[0].step_id),decisions:[]};
   }
-  const project = instruction.mode === 'explore' ? require('./project_consent.cjs').projectConsent(outputRoot) : null;
+  const project = instruction.mode === 'explore' ? require('./project_consent.cjs').projectConsent(outputRoot,task_id) : null;
+  if (project && ![undefined,'task','project'].includes(instruction.duration)) throw Error('E_CONSENT_DURATION');
   const items = requirements(cases);
   if (!items.length) throw Error('E_CONSENT_PLAN');
   const log = audit(outputRoot,task_id,runId);
@@ -133,23 +137,36 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     const given = instruction.decisions?.[step_id];
     const requested = instruction.requested?.[step_id];
     const inTask = !project || Object.entries(scope).every(([key,value]) => requested?.[key] === value);
-    const prior = inTask && project?.find(scope);
+    const prior = inTask && project?.baseline(scope);
     if (!inTask) {
       decisions.push({step_id,scope,sources,missing:[],absent,excluded:true});
+      continue;
+    }
+    const revoked=project?.withdrawn(scope);
+    if (revoked && (!Object.entries(scope).every(([key,value])=>given?.[key]===value) ||
+        Object.values(revoked.before.sources).includes(instruction.ref) ||
+        log.history.some(item=>item.instruction_ref===instruction.ref))) {
+      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:revoked.ref});
       continue;
     }
     const missing = [];
     for (const [key,value] of Object.entries(scope)) {
       if (absent.includes(key)) continue;
       if (given?.[key] === value) sources[key] = consent[p1Sources]?.[step_id]?.[key] ?? instruction.ref;
-      else if (prior && !Object.hasOwn(given ?? {},key)) sources[key] = prior.sources[key];
+      else if (prior?.scope[key]===value && !Object.hasOwn(given ?? {},key)) sources[key] = prior.sources[key];
       else missing.push(key);
     }
-    if (missing.length) pending.push({step_id,scope,missing:[...missing],purpose,duration:project && [undefined,'project'].includes(instruction.duration) ? 'project' : task_id});
-    decisions.push({step_id,scope,sources,missing,absent,project_ref:prior?.id});
+    if (missing.length) {
+      const delta=prior ? Object.fromEntries(missing.map(k=>[k,scope[k]])) : scope;
+      pending.push({step_id,scope:delta,missing:[...missing],purpose,
+        ...(prior && {base_ref:prior.id}),duration:project && [undefined,'project'].includes(instruction.duration) ? 'project' : task_id});
+    }
+    decisions.push({step_id,scope,sources,missing,absent,project_ref:project?.find(scope)?.id});
   }
-  const ref = hash(JSON.stringify([task_id,instruction?.ref,pending]));
-  const prompt = {ref,kind:'business',reason:'首次探索授权缺项',items:pending};
+  // Bind the response to the full plan even when only the differences
+  // are displayed. Partial choices must not trigger another question.
+  const ref = hash(JSON.stringify([task_id,instruction?.ref,project ? items : pending]));
+  const prompt = {ref,kind:'business',reason:pending.some(i=>i.base_ref)?'项目许可变更':'首次探索授权缺项',items:pending};
   const question = pending.length && log.record(prompt) ? prompt : null;
   const reply = !question && pending.length && answer?.question_ref === ref && userTurn(answer);
   const timedOut = answer?.source==='system' && answer.status==='timeout' && answer.question_ref===ref;
@@ -157,21 +174,23 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const stopped_before = [];
   for (const d of decisions) {
     const denied = d.missing.length && reply && answer.status==='deny';
+    const temporary=new Set();
     const timeout = d.missing.length && timedOut;
     if (reply && !denied) {
       d.missing = d.missing.filter(key=>{
-        if (answer.decisions?.[d.step_id]?.[key] !== d.scope[key]) return true;
+        const choice=answer.choices?.[d.step_id]?.[key] ?? answer.duration ?? 'project';
+        if (!['project','task'].includes(choice) || answer.decisions?.[d.step_id]?.[key] !== d.scope[key]) return true;
+        if (choice==='task' || answer.duration==='task') temporary.add(key);
         d.sources[key] = answer.ref;
         return false;
       });
     }
-    d.status = d.excluded ? 'outside-task' : held ? 'interrupted' : d.absent.length ? 'materials' : denied ? 'deny' : timeout ? 'timeout'
+    d.status = d.revoked_by ? 'revoked' : d.excluded ? 'outside-task' : held ? 'interrupted' : d.absent.length ? 'materials' : denied ? 'deny' : timeout ? 'timeout'
       : d.missing.length ? (reply ? 'partial' : 'pending') : 'approved';
     d.allowed = d.status==='approved';
     if (!d.allowed) stopped_before.push(d.step_id);
-    else if (project && !d.project_ref && [instruction.duration,reply ? answer.duration : undefined].every(term => term === undefined || term === 'project')) {
-      d.project_ref = project.grant(d,task_id,runId).id;
-    }
+    if (project && !d.revoked_by && !d.project_ref && !held && !d.excluded && !d.absent.length)
+      project.record(d,task_id,runId,instruction.duration,temporary);
   }
   // An unanswered combination only pauses its own case and dependent ones.
   // Linked pairs cannot be split. A later case must explicitly declare independence.
@@ -191,11 +210,32 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     interruptions:log.interruptions,journal:log.file,blocked_cases,allowed:eligible_cases.length>0};
   if (model_calls!==undefined) result.model_calls=model_calls;
   log.append({model_calls,instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
-    requested:instruction.requested,decisions,materials,stopped_before,held});
+    requested:instruction.requested,choices:reply?answer.choices:undefined,decisions,materials,stopped_before,held});
   return result;
 }
 
-module.exports = {checkConsent,requestBudget,requirements,userTurn,audit,p1Sources};
+// Receipt identity is immutable. Re-read the local authority at each exit,
+// including the recovery path. Legacy single-use packets have no project grant.
+function assertCurrent(decision,step_id,phase='action') {
+  if (!decision) return;
+  const d=decision.decisions.find(item=>item.step_id===step_id);
+  if (d && !d.project_ref && !d.revoked_by) return;
+  if (!d?.allowed) throw Error('E_CONSENT_REVOKED');
+  const {journal,task_id,run_id}=decision;
+  const root=path.resolve(path.dirname(journal),'../../..');
+  let project;
+  try {project=require('./project_consent.cjs').projectConsent(root,task_id);}
+  catch {throw Error('E_CONSENT_REVOKED');}
+  const current=project.find(d.scope);
+  if (current?.id===d.project_ref) return current;
+  const change=project.changes.findLast(row=>row.action!=='limit' && row.before.id===d.project_ref);
+  const stopped={consent_event:'revoked',task_id,run_id,step_id,phase,project_ref:d.project_ref,
+    change_ref:change?.ref,at:new Date().toISOString()};
+  fs.appendFileSync(journal,JSON.stringify(stopped)+'\n',{flush:true});
+  throw Error('E_CONSENT_REVOKED');
+}
+
+module.exports = {checkConsent,requestBudget,assertCurrent,requirements,userTurn,audit,p1Sources};
 if (require.main === module) {
   const summary = process.argv[2] === '--check';
   const input = JSON.parse(fs.readFileSync(summary ? process.argv[3] : 0,'utf8'));

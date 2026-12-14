@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261215-528 · Midscene 分项授权、撤销和派发前复查](entries/2026/2026-12/CR-20261215-528-web-consistency.md)
+
 - [CR-20261215-532 · P1 原目标只读补查与新增目标集中选择](entries/2026/2026-12/CR-20261215-532-web-consistency.md)
 
 - [CR-20261214-527 · 跨对话复用同一项目的 Midscene 许可](entries/2026/2026-12/CR-20261214-527-web-consistency.md)

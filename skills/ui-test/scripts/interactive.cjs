@@ -354,6 +354,10 @@ async function runInteractive(host) {
       if (point!=='notice')
         requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
+    function checkPermission() {
+      if (!chrome && h.model_decision)
+        require(join(h.child_skill,'scripts','first_consent.cjs')).assertCurrent(h.model_decision,key);
+    }
     const writeIndex=step.actions.findIndex(a=>a.write);
     const guarding=action=>effects && writeIndex>=0 && step.actions.findIndex(a=>a.id===action.id)<=writeIndex;
     let proof;
@@ -375,6 +379,7 @@ async function runInteractive(host) {
       if (action.write) {
         await session.flush();
         requireFact(session.safe(),'LATE_RESPONSE');
+        checkPermission();
         if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,key);
         claimWrite(h,action,row.object_ref,proof);
         effects?.claim(action.write);
@@ -385,6 +390,7 @@ async function runInteractive(host) {
       requireFact(!ended,'STOPPED');
       requireFact(session.safe(),'LATE_RESPONSE');
       if (poc) await validate(login);
+      checkPermission();
       armed=true;
       // A dialog or page loss during the tool call must never appear as a proven non-dispatch.
       row.actions.at(-1).disposition='unknown';

@@ -48,6 +48,7 @@ function createInteractiveAgent({page,midsceneRoot,modelService,decision,outputR
   }
   const logging=prepared.get(entry);
   const state={quiet:run=>logging.runWithConsoleLogHandler(()=>{},run),
+    checkPermission:step=>require('./first_consent.cjs').assertCurrent(decision,step),
     poc,sequence:0,busy:false,closed:false,attempted:new Set()};
   state.model=require('./model_destination.cjs').connection({
     modelService,decision,outputRoot,page,midsceneRoot,requestLimit,validateModelPage,poc});
@@ -193,7 +194,7 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       let returned=false;
       let hit;
       let checked=false;
-      state.check=async(name,param)=>{
+      const checkTarget=async(name,param)=>{
         ready();
         if (name!==operation || checked) reject('HIT');
         checked=true;
@@ -229,6 +230,10 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
             await verifyHit(action,{x,y})!==true) reject('HIT');
         ready();
         hit.approved=true;
+      };
+      state.check=async(name,param)=>{
+        await checkTarget(name,param);
+        state.checkPermission(step_id);
       };
       state.attempted.add(action_id);
       try {
