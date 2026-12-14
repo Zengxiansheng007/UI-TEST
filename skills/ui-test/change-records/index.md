@@ -8,6 +8,8 @@
 
 - [CR-20261214-527 · 跨对话复用同一项目的 Midscene 许可](entries/2026/2026-12/CR-20261214-527-web-consistency.md)
 
+- [CR-20261214-538 · 正式 Playwright 保留获准 POC 原图并隔离凭据](entries/2026/2026-12/CR-20261214-538-web-consistency.md)
+
 - [CR-20261214-526 · Midscene 首次业务许可集中核对](entries/2026/2026-12/CR-20261214-526-web-consistency.md)
 
 - [CR-20261214-535 · 已确认测试 POC 留存业务原文并隔离认证画面](entries/2026/2026-12/CR-20261214-535-web-consistency.md)
