@@ -45,10 +45,10 @@ async function readExpected(page, expected) {
   return {status: actual === expected[key] ? 'passed':'failed',actual,key};
 }
 
-async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop, agentOptions = {}, chooseTarget, midsceneRoot, linked,
+async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture, stop, agentOptions = {}, chooseTarget, midsceneRoot, linked,
     shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
-  const observe=monitorCase(page,shared,linked);
+  const observe=monitorCase(page,shared,linked,poc);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
   let agent;
   for (const [index,s] of steps.entries()) {
@@ -57,7 +57,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       verification_actor:'none', expected_result:s.expected_result || JSON.stringify(s.expect || s.observe),
       status:'blocked'};
     const {probe} = require('./step_takeover.cjs');
-    const baseline = await probe(page,s); // Bind the closed control before Midscene attempts the action.
+    let baseline; // Bind the closed control before Midscene attempts the action.
     let point = 'blocked';
     const protect=!!linked || steps.slice(index+1).some(next=>!['aiQuery','read'].includes(next.operation));
     const snapshot=(point,observation,extra={})=>capture(page,step,{
@@ -66,7 +66,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra});
     const atAction=async (when,document)=>{
       if (when==='before' && s.capture_viewport===true && s.operation.startsWith('ai'))
-        await snapshot('ordinary','动作前本地脱敏视口，不代表实际模型输入',
+        await snapshot('ordinary',poc?'动作前本地业务视口，不代表实际模型输入':'动作前本地脱敏视口，不代表实际模型输入',
           {fullPage:false,support:'context',moment_ref:'locator',document});
       if (s.observe?.write && (when!=='before' || !s.confirmation || step.dispatch_count===1)) {
         const image=await snapshot(when==='before'?'pre_submit':'receipt',when==='before'?'提交前':'动作返回时画面，回执内容待核对',{document});
@@ -77,6 +77,10 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       }
     };
     async function act(target,scope) {
+      if (poc) {
+        await poc.inspect();
+        await poc.clean(target);
+      }
       if (actors[s.operation] === 'midscene') {
         agent ??= new PlaywrightAgent(page, {...agentOptions,screenshotShrinkFactor:1});
         if (typeof agent[s.operation] !== 'function') throw Error('SDK method unavailable');
@@ -152,7 +156,10 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
       }
     }
     try {
+      if (poc) await poc.inspect();
+      baseline = await probe(page,s);
       await observe(s,step,chooseTarget,act,async scope=>{
+        if (poc) await poc.inspect();
         step.verification_actor = 'playwright';
         step.readback = await readExpected(scope,s.expect);
         if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
@@ -166,7 +173,23 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
         step.status='blocked';
       } else describeFailure(error);
     }
-    if (linked) await linked.after(step);
+    if (poc) {
+      try {
+        await poc.inspect();
+        await poc.clean(step);
+      } catch {
+        const write=!!(s.observe?.write && step.dispatch_count);
+        for (const key of Object.keys(step)) {
+          if (!['step_id','action','phase','operation','action_actor','action_tool','action_receipt_ref',
+                'dispatch_count','dispatch_outcome','expected_result','interval'].includes(key)) delete step[key];
+        }
+        if (write) step.write_state='write_outcome_unknown';
+        step.status=point='blocked';
+        step.verification_actor='none';
+        step.reason=step.actual_result='测试项目或认证边界无法确认，停止采集和后续操作';
+      }
+    }
+    if (linked && !poc?.stopped()) await linked.after(step);
     if (step.interval?.termination==='timeout') point='timeout';
     if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
     if (point==='ordinary' && s.observe?.write) point='final';

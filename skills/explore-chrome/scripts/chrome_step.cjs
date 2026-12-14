@@ -130,7 +130,30 @@ async function runChromeStep(options) {
 }
 
 async function execute(options,context) {
-  const {step,call}=options;
+  const {step,output,plan_sha256}=options;
+  if (output && plan_sha256) {
+    const {readFileSync,existsSync}=require('node:fs');
+    const file=resolve(output,'.chrome-plan-approval.json');
+    const approval=existsSync(file) && JSON.parse(readFileSync(file));
+    if (approval && Object.hasOwn(approval,'poc')) {
+      const raw=readFileSync(resolve(output,'chrome-plan.json'));
+      const plan=JSON.parse(raw);
+      const item=plan.cases?plan.cases[options.caseIndex-1]:plan;
+      if (approval.plan_sha256!==plan_sha256 || createHash('sha256').update(raw).digest('hex')!==plan_sha256 ||
+          approval.run_id!==plan.run_id || approval.approval_ref!==plan.approval_ref ||
+          (item.target_url??plan.target_url)!==options.bound.binding.url || !item.steps.some(s=>equal(s,step)))
+        throw Error('E_CHROME_PLAN_APPROVAL');
+      options={...options,bound:options.bound.withPoc(options,approval.poc)};
+    }
+  }
+  const {poc}=options.bound;
+  const call=!poc?options.call:async(tool,args)=>{
+    await options.bound.assertCurrent();
+    await poc.clean(args);
+    const result=await options.call(tool,args);
+    if (tool==='take_snapshot') await poc.clean(result.text);
+    return result;
+  };
   const pages=require('./chrome_pages.cjs').pageCollector(options);
   let monitor,row,dialogs,endSignals,stopped=false,sequence=0;
   const state={get stopped(){return stopped;}};
@@ -172,6 +195,14 @@ async function execute(options,context) {
     return result;
   };
   try {
+    if (poc) {
+      try {await options.bound.assertCurrent();await poc.clean(step);}
+      catch {
+        row={step_id:step.step_id,status:'blocked',dispatch_count:0,
+          reason:'未能核实测试项目或隔离认证画面，未派发',image_missing_reason:'未核实业务画面'};
+        return row;
+      }
+    }
     if (step.capture_viewport===true) await pages?.viewport();
     if (step.verify?.write && await pages?.before()===false) {
       row={step_id:step.step_id,status:'blocked',dispatch_count:0,
@@ -206,6 +237,18 @@ async function execute(options,context) {
         });
         feedback.coverage.termination=!read?'cancelled':timeout?'timeout':'complete';
         row.feedback=feedback;
+      }
+    }
+    if (poc && row) {
+      try {
+        await poc.inspect();
+        await poc.clean(row);
+      } catch {
+        const dispatched=!!(step.verify.write && row.dispatch_count);
+        for (const key of ['feedback','readback','native_dialog','candidates','locator','target_evidence'])
+          delete row[key];
+        row.status=dispatched?'unknown':'blocked';
+        row.reason='测试项目或凭据边界无法确认，停止后续操作';
       }
     }
     if (row) await pages?.finish(row,stopped);

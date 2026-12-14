@@ -6,6 +6,8 @@ const {bindChromePage}=require('../scripts/chrome_page.cjs');
 const {runChromeStep}=require('../scripts/chrome_step.cjs');
 const {observeStep}=require('../../explore/scripts/step_observation.cjs');
 
+const longMessage='预览通过 · '+'每条记录都需核实'.repeat(80)+'原文结尾 037';
+const poc={project_group:'demo',product:'sample',system:'review',environment:'test',source:'confirmed-test-data'};
 async function sample(variant='observe',output,plan_sha256){
   const selected={pageId:7,timeOrigin:123,url:'http://127.0.0.1:8890/'};
   const watchers=new Set(),nodes=[];
@@ -29,6 +31,7 @@ async function sample(variant='observe',output,plan_sha256){
   const doc={querySelectorAll:s=>s==='.toast'?nodes:s==='#result'&&success?[result]:
       s.includes('[role="status"]')?notices:[],addEventListener(){},removeEventListener(){}};
   const page={
+    frames:()=>[{evaluate:async()=>['T-02 completed']}],
     url:()=>selected.url,isClosed:()=>false,context:()=>({newCDPSession:async()=>({
       send:async()=>({targetInfo:{url:selected.url,type:'page',targetId:'one'}}),async detach(){}})}),
     evaluate:async()=>({url:selected.url,timeOrigin:123}),
@@ -72,7 +75,7 @@ async function sample(variant='observe',output,plan_sha256){
       done=true;
       return {ref:'once'};
     }
-    old.innerText='flash';change();change();
+    old.innerText=variant==='long'?longMessage:'flash';change();change();
     if(variant!=='persistent'){old.isConnected=false;nodes.shift();change();}
     if(variant==='cancel')return {ref:'cancelled',error:true};
     if(variant==='exception')throw new Error('transport lost');
@@ -86,7 +89,8 @@ async function sample(variant='observe',output,plan_sha256){
     disconnect(){watchers.delete(this.fn);}
   };
   try{
-    const row=await runChromeStep({bound,step,call,output,plan_sha256,chooseTarget,tools:['click','take_snapshot']});
+    const currentPoc=()=>({poc,surface:'business'});
+    const row=await runChromeStep({bound,step,call,currentPoc,credentialFree:()=>true,output,plan_sha256,chooseTarget,tools:['click','take_snapshot']});
     assert.equal(watchers.size,0);
     return {row,step,binding:bound.binding};
   }finally{delete global.document;delete global.MutationObserver;}
@@ -122,4 +126,19 @@ if(process.env.NODE_TEST_CONTEXT)test('missing auxiliary listeners cannot suppre
   assert.equal(row.action_receipt_ref,'once');
   assert.equal(row.feedback.events[0].text,'flash');
   assert.deepEqual(row.technical.coverage,{script:'unavailable',network:'unavailable'});
+});
+
+if(process.env.NODE_TEST_CONTEXT)test('confirmed POC retains feedback beyond the summary in its original time window',async t=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const output=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'notice-'));
+  t.after(()=>fs.rmSync(output,{recursive:true,force:true}));
+  const {step,binding}=await sample();
+  const approval_ref='local',run_id='local';
+  const plan={approval_ref,run_id,target_url:binding.url,case_id:'one',attempt_ref:'a',branch_id:'b',steps:[step]};
+  const bytes=JSON.stringify(plan),digest=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  fs.writeFileSync(path.join(output,'chrome-plan.json'),bytes);
+  fs.writeFileSync(path.join(output,'.chrome-plan-approval.json'),JSON.stringify({approval_ref,run_id,plan_sha256:digest,poc}));
+  const {row}=await sample('long',output,digest);
+  assert.equal(row.feedback.events[0].text,longMessage);
+  assert.equal(row.feedback.events[1].change,'removed');
 });

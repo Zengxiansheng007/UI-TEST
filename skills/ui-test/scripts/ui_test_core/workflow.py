@@ -330,9 +330,15 @@ def workflow(suite, request_path, approved_sha256):
             packet = source
         else:
             raise ValueError("E_WORKFLOW_PLAN_KIND")
-        if "poc" in request["scope"] or any(isinstance(p, dict) and isinstance(p.get("scope"), dict)
-                                          and "poc" in p["scope"] for p in (packet if batch or consent_batch else [packet])):
-            raise ValueError("E_WORKFLOW_POC_INTERACTIVE_REQUIRED")
+        packets = [item["packet"] for item in packet] if batch else packet if consent_batch else [packet]
+        poc = request["scope"].get("poc")
+        if "poc" in request["scope"] or any("poc" in item["scope"] for item in packets):
+            from .poc_evidence import confirmed_poc, original_policy
+            if not packets or any(not confirmed_poc(poc, item["scope"]) or poc != item["scope"].get("poc")
+                                  or not original_policy(item["evidence_policy"]) for item in packets):
+                raise ValueError("E_WORKFLOW_POC_SCOPE")
+            if method != "explore-chrome" and not exp.get("steps"):
+                raise ValueError("E_WORKFLOW_POC_STEPS_REQUIRED")
         for current in (packet if consent_batch else [] if batch else [packet]):
             choice = select_packet(current, exploration_executor=executor)
             if not choice["ok"] or choice["route"] != "explore" or current["state"] in {"blocked", "done"}:
@@ -346,6 +352,8 @@ def workflow(suite, request_path, approved_sha256):
             verify_files(project, exp["files"], [exp["steps"]])
             cases = json.loads(path_in(project, exp["steps"]).read_bytes())
             consent_data = initial_consent(suite, project, request, result, packet if consent_batch else [packet], cases)
+            if poc:
+                consent_data["poc"] = poc
             if not result["consent"]["allowed"]:
                 return dict(result, reason="E_MIDSCENE_CONSENT")
         stage = "midscene"
@@ -387,7 +395,7 @@ def workflow(suite, request_path, approved_sha256):
             publish(trace / "explore-authorization.json", {"request_sha256": fingerprint, "binding_sha256": binding})
             publish(trace / "packet.json", packet)
             if chrome_plan:
-                handoff = chrome.prepare(suite, project, chrome_plan, chrome_sha)
+                handoff = chrome.prepare(suite, project, chrome_plan, chrome_sha, poc=poc)
                 if batch:
                     handoff.update(batch_entry=str(suite.root / "scripts/chrome_batch.cjs"),
                                    observation_skill=str(suite.skill_path("explore")),

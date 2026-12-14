@@ -53,7 +53,7 @@ def verify_events(data):
             require(isinstance(item, dict) and set(item) == keys
                     and type(item["channel"]) is int and 0 <= item["channel"] < len(channels)
                     and type(item["node"]) is int and item["node"] > 0
-                    and isinstance(item["text"], str) and len(item["text"]) <= 512
+                    and isinstance(item["text"], str)
                     and (item["source"] is None or code(item["source"]))
                     and type(item["visible"]) is bool
                     and (item["visible"] or not item["text"] and not item["source"]))
