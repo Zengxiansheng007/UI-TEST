@@ -39,7 +39,7 @@ test('a linked pair and an independent case stop separately before dispatch',asy
     const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'linked-consent-'));
     t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
     const cases=fixture();
-    const c={...cases[1],id:'C',packet_id:'P-C',steps:[{...cases[0].steps[1],
+    const c={...cases[1],id:'C',packet_id:'P-C',target_url:'http://127.0.0.1/independent',steps:[{...cases[0].steps[1],
       step_id:'C01',expect:{selector:'#state',text:'draft'}}]};
     cases.push(c);
     const decisions={};
@@ -56,17 +56,30 @@ test('a linked pair and an independent case stop separately before dispatch',asy
     const decision=require('../scripts/first_consent.cjs').checkConsent(input);
     assert.equal(decision.allowed,true,missing);
     assert.deepEqual(decision.blocked_cases.map(c=>c.index),missing==='C01'?[2]:[0,1]);
-    if(missing!=='B02') continue;
+    if(missing==='C01') continue;
     const runner=path.join(root,'read.cjs');
+    input.sameWindow=missing==='A09';
     fs.writeFileSync(path.join(root,'input.json'),JSON.stringify(input));
     fs.writeFileSync(runner,`
       const fs=require('node:fs');
       const {runExplorationStage}=require(${JSON.stringify(require.resolve('../scripts/exploration_stage.cjs'))});
       const {png,dimensions,reviewPage}=require(${JSON.stringify(require.resolve('../../explore-chrome/tests/page_sample.cjs'))});
       const input=require('./input.json');
-      const page={context:()=>({}),frames:()=>[],url:()=>input.cases[2].target_url,
+      let url='about:blank';
+      const page={context:()=>context,frames:()=>[],url:()=>input.cases[0].target_url,
         screenshot:async()=>png,mainFrame:()=>({evaluate:async()=>dimensions}),
-        locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls','read');return 'draft';}})};
+        locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls','wrong');return 'other';}})};
+      const fresh={...page,url:()=>url,goto:async to=>{url=to;fs.appendFileSync('calls',to);},close:async()=>{},
+        locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls',' read');return 'draft';}})};
+      const context={
+        newCDPSession:async target=>({detach:async()=>{},send:async()=>({
+          targetInfo:{targetId:target===page?'first':'next',browserContextId:'same'}})}),
+        browser:()=>({newBrowserCDPSession:async()=>({detach:async()=>{},send:async(command,args)=>{
+          if(command==='Target.createTarget' && args.newWindow) return {targetId:'next'};
+          return {windowId:input.sameWindow || args.targetId==='first'?1:2};
+        }})}),
+        waitForEvent:async(_,opts)=>{if(await opts.predicate(fresh)) return fresh;throw Error('wrong target');}
+      };
       class Agent {async aiTap(){fs.appendFileSync('calls','write');}}
       runExplorationStage({...input,PlaywrightAgent:Agent,page,reviewPage})
         .then(result=>fs.writeFileSync('result.json',JSON.stringify(result)));
@@ -76,9 +89,16 @@ test('a linked pair and an independent case stop separately before dispatch',asy
     const receipt=JSON.parse(fs.readFileSync(path.join(root,'result.json')));
     assert.ok(receipt.observations,receipt.reason);
     const rows=JSON.parse(fs.readFileSync(receipt.observations)).cases;
+    if(input.sameWindow) {
+      assert.deepEqual(rows.map(r=>r.steps.length),[0,0,0]);
+      assert.match(rows[2].reason,/separate browser window/);
+      assert.equal(fs.existsSync(path.join(root,'calls')),false);
+      continue;
+    }
     assert.deepEqual(rows.map(r=>r.steps.length),[0,0,1]);
+    assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),'http://127.0.0.1/independent read');
+    assert.deepEqual(rows[2].browser_window,{original_window_id:1,window_id:2});
     assert.equal(rows[2].steps[0].status,'passed');
-    assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),'read');
   }
 });
 
@@ -154,6 +174,8 @@ async function execute(t,variant,existing){
       fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'sample');
     }
     cases[0].steps.push({...cases[0].steps[1],step_id:'A13',expect:{selector:'#state',text:'sent'}});
+    if(variant==='reconcile-tail') cases.push({...cases[1],id:'C',packet_id:'P-C',
+      steps:[{...cases[0].steps[1],step_id:'C01'}]});
     for(const item of cases) for(const s of item.steps) {
       const effect=({A09:'create',B02:'approve',A12:'send'})[s.step_id]??'read';
       permissions[s.step_id]=s.permission={project:'sample',entry:item.target_url,environment:'test',
@@ -230,7 +252,24 @@ async function execute(t,variant,existing){
       run_id:'run',dispatch_ref,object:'T-02',account:'owner',recipients:'team'}};
     const reenter=runId=>runExplorationStage({consent,outputRoot:root,runId,page,
       authorize:async request=>request.operation==='read' && request.object==='T-02'});
-    if(variant==='reconcile-unknown') values['#rec2']='none';
+    if(variant.startsWith('reconcile-missing-')) {
+      const task=path.dirname(decision.attempt.snapshot), project=path.dirname(task);
+      for (const [folder,prefix] of [[task,'write-'],[project,'effect-']]) {
+        if (variant.endsWith('task') && folder===project || variant.endsWith('project') && folder===task) continue;
+        const file=fs.readdirSync(folder).find(name=>name.startsWith(prefix) &&
+          JSON.parse(fs.readFileSync(path.join(folder,name))).step_id==='A12');
+        fs.renameSync(path.join(folder,file),path.join(folder,'lost-'+file));
+      }
+      values['#state']='approved';
+      values['#rec2']='none';
+      let reads=0;
+      page.evaluate=async()=>{reads++;throw Error('missing original');};
+      await assert.rejects(reenter('incomplete'),/E_RECONCILE_CLAIM/);
+      assert.equal(reads,0);
+      assert.deepEqual(logs,[0,1,2]);
+      return;
+    }
+    if(variant==='reconcile-unknown' || variant==='reconcile-tail') values['#rec2']='none';
     if(variant==='reconcile-rollback') values['#state']='pending';
     if(variant==='reconcile-audience') values['#who']='other';
     if(variant==='reconcile-object') values['#id']='T-03';
@@ -259,6 +298,14 @@ async function execute(t,variant,existing){
       assert.equal(c.effects[1].dispatch_ref,dispatch_ref);
     }
     if(!ok) assert.match(result.not_executed.find(s=>s.step_id==='A13').reason,/未知/);
+    if(variant==='reconcile-tail') {
+      assert.deepEqual(result.not_executed.map(s=>s.step_id),['A13','C01']);
+      // Simulate the standard stage's terminal journal after independent continuation.
+      fs.appendFileSync(decision.journal,JSON.stringify({task_id:'original',run_id:runId,
+        attempt_ref:dispatch_ref,outcomes:[{case_id:'C',status:'observed',steps:[{step_id:'C01',status:'passed'}]}]})+'\n');
+      const terminal=await reenter('after-independent');
+      assert.deepEqual(terminal.not_executed.map(s=>s.step_id),['A13']);
+    }
     assert.deepEqual(rows,before);
     assert.deepEqual(clicks,['Create','Approve','Confirm','Send']);
     if(ok || variant==='reconcile-unknown') {
@@ -420,5 +467,8 @@ test('automatic saving on input or blur cannot precede the approved write guard'
   }
 });
 
-for (const kind of ['sent','unknown','rollback','audience','object','account','approval','revoked'])
+for (const side of ['task','project','both'])
+  test('missing send reservation must stop before read: '+side,t=>execute(t,'reconcile-missing-'+side));
+
+for (const kind of ['sent','unknown','tail','rollback','audience','object','account','approval','revoked'])
   test('read-only reentry after send: '+kind,t=>execute(t,'reconcile-'+kind));

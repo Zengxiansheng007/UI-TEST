@@ -12,12 +12,15 @@ async function reconcile({consent,outputRoot,runId,page,authorize,poc}) {
   const {instruction:i,task_id} = consent;
   if (i.source!=='user' || ![task_id,i.ref,i.text,i.run_id,i.dispatch_ref,i.object,i.account,i.recipients].every(text)
       || typeof authorize!=='function' || !page || i.run_id===runId) throw Error('E_RECONCILE_INPUT');
-  const {attempt,journal,effects,ordered} = originalEffects(outputRoot,task_id,i.run_id,i.dispatch_ref);
+  const {attempt,journal,effects,ordered,observed} = originalEffects(outputRoot,task_id,i.run_id,i.dispatch_ref,i.object);
+  // Old standalone receipts did not distinguish a missing POC from a non-POC attempt.
+  if (attempt.mode==='standalone' && !Object.hasOwn(attempt.scope??{},'poc') ||
+      !equal(attempt.scope?.poc??null,poc?.scope??null)) throw Error('E_RECONCILE_SCOPE');
   const claimed = effects.filter(e=>e.claim);
   const latest = claimed.at(-1);
   const source = {task_id,run_id:i.run_id,dispatch_ref:i.dispatch_ref};
   if (!latest || claimed.some(({claim})=>claim.object!==i.object || claim.scope.recipients!==i.recipients ||
-      claim.scope.account!==i.account) || (attempt.scope?.poc && !poc)) throw Error('E_RECONCILE_SCOPE');
+      claim.scope.account!==i.account)) throw Error('E_RECONCILE_SCOPE');
   const result = {original:source,run_id:runId,instruction_ref:i.ref,at:new Date().toISOString(),
     status:'unknown',cases:[],not_executed:[]};
   const decision = {...attempt,journal};
@@ -75,7 +78,7 @@ async function reconcile({consent,outputRoot,runId,page,authorize,poc}) {
   }
   if (result.cases.length && result.cases.every(row=>row.verified)) result.status='reconciled';
   const reason = result.status==='unknown' ? '原写入结果未知，停止依赖步骤，禁止重复提交' : '本次仅对账，未启动后续操作';
-  const pending = ordered.slice(ordered.indexOf(latest.step)+1);
+  const pending = ordered.slice(ordered.indexOf(latest.step)+1).filter(step=>!observed.has(step.step_id));
   result.not_executed = pending.map(step=>({step_id:step.step_id,reason}));
   fs.appendFileSync(journal,JSON.stringify({task_id,run_id:runId,reconciliation:result})+'\n',{flush:true});
   return result;
