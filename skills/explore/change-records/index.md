@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261215-719 · 在模型切换被拒后保留首个撤销停点](entries/2026/2026-12/CR-20261215-719-web-consistency.md)
+
 - [CR-20261215-717 · 收证前复查当步许可并保留撤销停点](entries/2026/2026-12/CR-20261215-717-web-consistency.md)
 
 - [CR-20261215-716 · 撤销后停止页面提示与回读请求](entries/2026/2026-12/CR-20261215-716-web-consistency.md)

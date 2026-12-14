@@ -8,6 +8,11 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-719 | references-and-assets | changed | 在模型切换被拒后保留首个撤销停点 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-717 | references-and-assets | changed | 收证前复查当步许可并保留撤销停点 | applied |
 
 
@@ -165,6 +170,17 @@ Track references-and-assets decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261215-719 - 在模型切换被拒后保留首个撤销停点
+
+- Section changed: references-and-assets
+- Before: 模型传输已记切换撤销，步骤收尾未共享该拒绝，又用默认 action 重复记录。实际主请求返回 503，备用和页面业务均未发生。
+- After: 步骤只复用当前模型出口已经确认的撤销拒绝，停止采集，保留已派发的 SDK 调用、主请求结果与独立恢复检查。未拒绝的步骤继续复核实时许可，其他模型错误不代表撤销。
+- Why: Web 探索执行一致性与阶段报告 #139 / #145 / #151
+- Impact: 既有运行原件保留。离线合成页面和 SDK，接收端为本机回环。完整统一命令、实际 PR、独立宿主、真实项目和模型另验。
+- Validation: node --test --test-concurrency=1，model_destination、model_viewport、capture_page、page_actions、stage_monitor、linked_stage 六文件逐一执行 94 项通过。回环切换拒绝时主请求 1、备用和写入 0，保留缺图原因，无新增业务回读、截图或重试。正常切换主备各 1、写入 1。
+- Detail record: [CR-20261215-719](../entries/2026/2026-12/CR-20261215-719-web-consistency.md)
+
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
 
