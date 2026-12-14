@@ -197,6 +197,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
     const {page,python,PlaywrightAgent,agentOptions,nativeReplay,maskSelectors,captureUnknown}=stage;
     try {
       delivery=await require('./exploration_stage.cjs').runExplorationStage({outputRoot,runId,page,python,
+        modelService:stage.modelService,consent:stage.consent,
         PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,reviewPage:stage.reviewPage,repairPage:stage.repairPage,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,maskSelectors,captureUnknown,
           steps:selectedSteps}]});
     } catch (error) {

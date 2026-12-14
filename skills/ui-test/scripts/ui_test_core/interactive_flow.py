@@ -81,8 +81,9 @@ def authorized(plan, packets, scope, executor, run):
     require(plan["run_id"] == run and plan["approval_ref"] == scope["approval_ref"] and plan["executor"] == executor)
     require(scope["environment"] == "test" and all(present(scope[k]) for k in ("approval_ref", "target_ref", "disclosure")))
     require("credential_entry" not in scope or scope["credential_entry"] == plan["order"][0], "LOGIN")
-    require(type(scope["model_calls"]) is int and
-            (scope["model_calls"] == 0 if executor == "chrome" else scope["model_calls"] > 0))
+    if executor == "chrome" or "model_calls" in scope:
+        require(type(scope.get("model_calls")) is int and
+                (scope["model_calls"] == 0 if executor == "chrome" else scope["model_calls"] > 0))
     require(isinstance(cases, list) and isinstance(packets, list) and len(cases) == len(packets) in (1, 2))
     steps, actions, entries, writes, owners = {}, set(), set(), [], set()
     for case, packet in zip(cases, packets):
@@ -132,7 +133,7 @@ def authorized(plan, packets, scope, executor, run):
         require(len(current) <= 1, "WRITE")
         writes.extend(current)
     require(scope["writes"] == writes and len(writes) == len(set(writes)), "WRITE")
-    if executor == "midscene":
+    if executor == "midscene" and "model_calls" in scope:
         require(sum(1 for _, s in steps.values() if not s.get("credential_entry")
                     for action in s["actions"] if not action.get("focused")) <= scope["model_calls"], "MODEL_BUDGET")
     return steps
@@ -177,6 +178,8 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
                    suite=str(suite.root), child_skill=str(suite.skill_path(child)), scope=scope,
                    observer=str(observer), required_steps=required, request=str(request_path.resolve()),
                    entry=str(suite.root / "scripts/interactive.cjs"), files=files)
+    if executor == "midscene" and result.get("consent"):
+        command["model_decision"] = {k: result["consent"][k] for k in ("task_id", "run_id", "decisions", "journal")}
     if new:
         output = layout.reserve_run(stage, run)
         with target.open("xb") as writer:

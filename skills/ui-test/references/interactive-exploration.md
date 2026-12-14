@@ -6,7 +6,7 @@ Use this path for a single test-environment case or one caller with one linked c
 
 1. Resolve the selected suite and the round's exploration child. Check the real actor, page ownership, guards, observations, full-page review, controlled inputs, raw model visibility where applicable and the report entry. Consult [the traffic boundary](browser-traffic.md). Keep the ordinary read-only reference path for zero-action reviews.
 2. Use the [workflow request](selected-workflow.md). Keep the original packets in the approved `plan.file` array with `kind: packets`. Set `explore.mode` to `interactive`, specify `executor` for this round, and bind the step plan, actual Node runner, packets and all project adapters by SHA-256 in `explore.files`. Keep credential values out of every file. Use a unique approval reference per authorized attempt.
-3. Bind `scope.environment` to `test`, `target_ref` to the approved project entry, `case_version`, `disclosure`, the ordered `writes` identifiers and the approved number of `model_calls` (zero for Chrome). Only an explicitly authorized first-step `credential_entry` can use the controlled Chrome login in either route. Use two local credential references and a login click. Report that step's actual actor. Do not expose login images or credentials to a model.
+3. Bind `scope.environment` to `test`, `target_ref` to the approved project entry, `case_version`, `disclosure`, the ordered `writes` identifiers and any explicit model request ceiling in `model_calls` (zero for Chrome, omit for unlimited Midscene). Only an explicitly authorized first-step `credential_entry` can use the controlled Chrome login in either route. Use two local credential references and a login click. Report that step's actual actor. Do not expose login images or credentials to a model.
 
 ## Steps and ownership
 
@@ -87,3 +87,7 @@ business-only checks and labels. The approved POC ignores legacy business masks
 and private read flags. If the binding or isolation is lost, keep the stopped
 attempt and the missing-evidence reason. Reconfirm the boundary before any
 new attempt. Do not retry an unknown write.
+
+## Midscene model destination
+
+在交互宿主的 modelService 中按所选 explore 包 references/first-consent.md 提供显式主备组合与内存凭据解析。省略 model_calls 时没有总请求次数上限。progress 的 modelActions 是业务动作计数。以本轮 consent.journal 按 request_id 统计主、备及重试的实际尝试，分别核对结果与用量。未核实的角色、组合和页面先停。只就差异补问，不能重复原写入。
