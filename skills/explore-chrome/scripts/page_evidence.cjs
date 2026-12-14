@@ -1,5 +1,5 @@
 'use strict';
-// Local, masked evidence. This module has no browser action or model adapter.
+// Local page evidence. This module has no browser action or model adapter.
 const fs=require('node:fs');
 const path=require('node:path');
 const {randomUUID,createHash}=require('node:crypto');
@@ -40,7 +40,7 @@ function problem(bytes,image,extent) {
   return '整页无可辨内容';
 }
 
-async function savePage(page,output,image,{masks=[],missingReason,check,reveal,review,requireReview,sample}={}) {
+async function savePage(page,output,image,{masks=[],missingReason,check,reveal,review,requireReview,sample,originalBusiness=false}={}) {
   image.requested_at=new Date().toISOString();
   const missing=reason=>Object.assign(image,{missing_reason:reason});
   if (missingReason) return missing(missingReason);
@@ -79,7 +79,8 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal,r
     operation='prepare the configured local screenshot masks';
     // Full-page rasterization can reflow a centered field when a native
     // scrollbar disappears. Hide its contents in addition to the overlay.
-    const selectors=[standardMask,...masks];
+    if (originalBusiness && typeof check!=='function') return missing('未能确认项目或认证隔离');
+    const selectors=originalBusiness?[]:[standardMask,...masks];
     if (selectors.some(s=>typeof s!=='string' || !s.trim() || /[{}@;]/.test(s))) return missing('遮罩范围无法核实');
     const mask=page.frames().flatMap(frame=>selectors.map(s=>frame.locator(s)));
     const style=selectors.map(s=>s+' { visibility:hidden !important }').join('\n');
@@ -112,6 +113,8 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal,r
     fs.writeFileSync(path.join(directory,id+'.json'),JSON.stringify(receipt),{flag:'wx'});
     return Object.assign(image,receipt);
   } catch (error) {
+    if (originalBusiness && error.message?.startsWith('E_INTERACTIVE_POC_'))
+      return missing('未能确认测试项目或隔离认证画面，未保存或传输，缺少本步原图');
     if (error.code==='E_CAPTURE_ESCAPE') return missing('截图目录与当前运行不符');
     return missing(page.isClosed?.()?'Business page closed during screenshot capture':
       error.name==='TimeoutError'?'Playwright timed out while capturing the business page':

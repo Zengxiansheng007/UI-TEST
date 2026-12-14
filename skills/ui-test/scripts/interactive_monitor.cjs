@@ -144,7 +144,7 @@ function completeFrame(view,tools) {
 
 const markedActions=actions=>actions.filter(a=>a.evidence || !['skipped','not-dispatched'].includes(a.disposition));
 
-async function beginWindow(h,page,binding,step,host,traffic) {
+async function beginWindow(h,page,binding,step,host,traffic,poc) {
   const {watchFeedback}=require(join(h.observer,'feedback.cjs'));
   const {beginSignals}=require(join(h.observer,'technical.cjs'));
   traffic.open(step.step_id);
@@ -287,7 +287,14 @@ async function beginWindow(h,page,binding,step,host,traffic) {
         event.receipt_origin=!event.source?'unbound':event.source===write.id?'action':'other';
       for (const ev of [...view.baseline,...view.events]) {
         if (!refusal || ev.source!==refusal.action) delete ev.source;
-        if (ev.text) {
+        if (ev.text && poc) {
+          // Login and recovery never contribute business feedback text.
+          if (step.credential_entry || poc.stopped() || cancelled) ev.text='（认证或停点画面未收录）';
+          else {
+            try {await poc.clean(ev.text);}
+            catch {ev.text='（认证内容未收录）';}
+          }
+        } else if (ev.text) {
           const clean=host.describeFeedback?.(ev.text);
           ev.text=typeof clean==='string' && clean.trim()?clean.slice(0,180):'（受控内容）';
         }

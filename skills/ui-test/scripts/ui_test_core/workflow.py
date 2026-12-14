@@ -330,6 +330,9 @@ def workflow(suite, request_path, approved_sha256):
             packet = source
         else:
             raise ValueError("E_WORKFLOW_PLAN_KIND")
+        if "poc" in request["scope"] or any(isinstance(p, dict) and isinstance(p.get("scope"), dict)
+                                          and "poc" in p["scope"] for p in (packet if batch or consent_batch else [packet])):
+            raise ValueError("E_WORKFLOW_POC_INTERACTIVE_REQUIRED")
         for current in (packet if consent_batch else [] if batch else [packet]):
             choice = select_packet(current, exploration_executor=executor)
             if not choice["ok"] or choice["route"] != "explore" or current["state"] in {"blocked", "done"}:

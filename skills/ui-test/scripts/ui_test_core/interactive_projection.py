@@ -619,6 +619,8 @@ def project(folder, row, spec, step, scope, basis, state, read):
     children, write_start = actions(row, step, state, read)
     monitor(row, basis, step, write_start)
     late_responses(row, state)
+    if scope.get("poc"):
+        require(all(c["private"] is False for c in row["checks"]), "POC_ORIGINAL")
     failed, values = checks(row, step)
     verify_write(row, step, state, scope, read, write_start)
     receipt = pages(folder, row, state, write_start)
