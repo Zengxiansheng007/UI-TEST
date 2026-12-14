@@ -24,6 +24,7 @@
 | File | Section | Change Summary |
 |---|---|---|
 | references/interactive-exploration.md、scripts/effect_guard.cjs、scripts/interactive.cjs、scripts/ui_test_core/interactive_flow.py、tests/interactive.test.cjs、tests/test_interactive.py | T30 | 按同一任务核对送审、审批和发送 |
+| tests/test_attempt_binding.py | T30 | 改包必须保留原业务前提、自动保存与仅展示断言的判定范围，变更不当作定位修复 |
 
 ## Decision And Alternatives
 
@@ -31,7 +32,7 @@
 
 ## Detailed Change
 
-核对授权对象、账号、接收范围、业务状态和剩余次数。保留同页读值、审批双动作和自然回执。审批结果已核实且仅有展示差异时保留原判继续，结果未知或身份变化立即停止。
+核对授权对象、账号、接收范围、业务状态和剩余次数。保留同页读值、审批双动作和自然回执。审批结果已核实且仅有展示差异时保留原判继续，结果未知或身份变化立即停止。先核对业务字段来源，再保留证据，拒绝项不得留入停点。
 
 ## Impact Analysis
 
@@ -41,7 +42,7 @@
 
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
-| 行为 | 本地隔离回归 | 见分票验收 | linked_stage.test.cjs、interactive.test.cjs、test_interactive.py 与本机受控页面，对照 T30 验收及运行验证日志。 |
+| 行为 | 本地隔离回归 | 见分票验收 | linked_stage.test.cjs、interactive.test.cjs、test_interactive.py、test_attempt_binding.py 与本机受控页面，对照 T30 验收及运行验证日志。 |
 | 结构与记录 | validate_create_skill.py skills/ui-test --require-change-records | 见分票验收 | T30 结构验证日志 |
 
 ## Safety And Privacy

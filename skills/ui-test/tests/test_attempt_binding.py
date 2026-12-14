@@ -211,3 +211,16 @@ def test_repaired_read_uses_checked_files_and_actual_executor(tmp_path):
     stopped, events = start(tmp_path, request, "workflow")
     assert stopped["reason"] == "E_ATTEMPT_INPUT"
     assert events == ["read"]
+
+
+def test_precondition_change_is_not_a_locator_repair(tmp_path):
+    req, plan, packets = interactive(tmp_path)
+    submit = plan["cases"][0]["steps"][1]
+    submit["effect_guard"] = {"state": "draft"}
+    first = prepare_attempt(tmp_path, req, plan, packets, "one")
+    assert first["reason"] == "E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED"
+    submit["effect_guard"]["state"] = "already submitted"
+    req["explore"]["technical"] = {"locator": "updated form"}
+    stopped = prepare_attempt(tmp_path, req, plan, packets, "different")
+    assert stopped["reason"] == "E_ATTEMPT_INPUT"
+    assert "exploration_handoff" not in stopped

@@ -61,8 +61,8 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
         id==='state' && ['enabled','selected','editable','checked'].includes(field.kind) && field.expected===true,'FIELD');
       const count=await field.locator.count();
       const proof={count,source:field.source,ref:field.ref};
-      snapshot.fields[id]=proof;
       if (poc) await poc.clean(proof);
+      snapshot.fields[id]=proof;
       requireFact(count===1,'AMBIGUOUS');
       const [value]=await readChecks(page,[{...field,id,label:id,private:!poc && field.private===true}],phase);
       if (poc) await poc.clean(value);

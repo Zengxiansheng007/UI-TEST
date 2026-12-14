@@ -536,3 +536,19 @@ test('link recipient proof by full subject and application time, never by a simi
     assert.equal(claims,variant==='ok'?3:variant==='rollback'?2:['delete','recipients'].includes(variant)?0:1,variant);
   }
 });
+
+test('refused POC field provenance never enters a partially recorded write check',async()=>{
+  const {effectGuard}=require('../scripts/effect_guard.cjs');
+  const page={url:()=> 'https://example.invalid/'},step_id='draft',subject='Task';
+  const scope={entry:page.url(),effect:'edit',count:1,environment:'test',object:'ref',account:'writer'};
+  const decision={allowed:true,scope,step_id};
+  const handoff={model_decision:{decisions:[decision]},scope:{environment:'test',writes:['edit']}};
+  const action={id:'input',kind:'fill',write:'edit'};
+  const row={object_ref:subject};
+  const host={subject:()=>subject,effectFields:async()=>({object:{locator:{page:()=>page,count:async()=>1},
+    ref:'ref',kind:'text',expected:subject,source:'private-fixture'}})};
+  const poc={async clean(value){if(JSON.stringify(value).includes('private-fixture'))throw Error('E_PROTECTED');}};
+  const guard=effectGuard({handoff,host,page,plan:{},readChecks,poc,validate:async()=>{}});
+  await assert.rejects(guard.verify(row,{step_id,permission:scope,actions:[action]},action,'before'),/E_PROTECTED/);
+  assert.equal(JSON.stringify(row).includes('private-fixture'),false);
+});

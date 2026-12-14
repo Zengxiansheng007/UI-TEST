@@ -24,6 +24,7 @@
 | File | Section | Change Summary |
 |---|---|---|
 | references/first-consent.md、scripts/linked_stage.cjs、scripts/page_actions.cjs、tests/linked_stage.test.cjs | T30 | 按同一任务核对送审、审批和发送 |
+| scripts/attempt_binding.cjs | T30 | 改包必须保留原业务前提、自动保存与仅展示断言的判定范围，变更不当作定位修复 |
 
 ## Decision And Alternatives
 
@@ -41,7 +42,7 @@
 
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
-| 行为 | 本地隔离回归 | 见分票验收 | linked_stage.test.cjs、interactive.test.cjs、test_interactive.py 与本机受控页面，对照 T30 验收及运行验证日志。 |
+| 行为 | 本地隔离回归 | 见分票验收 | linked_stage.test.cjs、interactive.test.cjs、test_interactive.py、test_attempt_binding.py 与本机受控页面，对照 T30 验收及运行验证日志。 |
 | 结构与记录 | validate_create_skill.py skills/explore --require-change-records | 见分票验收 | T30 结构验证日志 |
 
 ## Safety And Privacy
