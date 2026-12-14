@@ -208,9 +208,11 @@ Before declaring success, confirm:
 
 ## Escalation
 
-Ask before private-page model export, any R2 write, global Skill installation, dependency installation, production access, or destructive migration. Block R3, API business creation, credential persistence, unapproved external disclosure, and any run whose project config, approval record, path plan, or sensitive scan is invalid. 2.2及更早配置不可用于新正式执行；未指定用例或缺少 `transaction-v1` 能力必须在 BrowserContext 前失败。
+For confirmed Midscene POCs, verify prior approval for private-page model export and every R2 write. Outside this scope, ask before either action. Ask before global Skill installation, dependency installation, production access, or destructive migration. Block R3, API business creation, credential persistence, unapproved external disclosure, and any run whose project config, approval record, path plan, or sensitive scan is invalid. 2.2及更早配置不可用于新正式执行；未指定用例或缺少 `transaction-v1` 能力必须在 BrowserContext 前失败。
 
 ## Complete UI workflow
+
+本轮选择 Midscene 时，先遵循[主入口首次授权](references/selected-workflow.md#midscene-first-consent)。原始指令已明确覆盖的业务许可直接核实。生效规则另有审批要求时，遵守并记录真实中断。
 
 For a multi-stage task, use the [workflow request and approval contract](references/selected-workflow.md) and run the main suite's `workflow` command. Check each returned delivery and stop reason. An explicit child task returns after that child's delivery. Continue to use the documented compatibility entry for any owner awaiting migration.
 

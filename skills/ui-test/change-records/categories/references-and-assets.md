@@ -8,6 +8,11 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-526 | references-and-assets | changed | Midscene 首次业务许可集中核对 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-613 | references-and-assets | changed | 按对话框归属和写入时段核对即时提示 | applied |
 
 
@@ -66,6 +71,17 @@ Changes affecting references-and-assets.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261214-526 - Midscene 首次业务许可集中核对
+
+- Section changed: references-and-assets
+- Before: 旧入口检查任务包，缺单次任务的分项询问与重入记录。
+- After: 主入口按实际步骤与 Packet 核对，独立入口在阶段前复核。合并缺项、分列资料与人工中断，未准组合和依赖不派发。
+- Why: Web 探索执行一致性与阶段报告 T26
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_first_consent.py、test_interactive.py、node --check 和 T26 验收日志
+- Detail record: [CR-20261214-526](../entries/2026/2026-12/CR-20261214-526-web-consistency.md)
+
 
 ### CR-20261214-613 - 按对话框归属和写入时段核对即时提示
 

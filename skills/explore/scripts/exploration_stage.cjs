@@ -34,9 +34,30 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
+async function runExplorationStage({ consent, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
+  const handoff = process.env.UI_TEST_CONSENT_FILE;
+  if (handoff) {
+    const expected = JSON.parse(fs.readFileSync(handoff,'utf8'));
+    if (expected.runId !== runId || path.resolve(expected.outputRoot) !== path.resolve(outputRoot) ||
+        !require('node:util').isDeepStrictEqual(expected.cases, cases)) throw Error('E_CONSENT_CHANGED');
+    consent = expected.consent;
+  }
+  let decision;
+  if (consent !== undefined || cases.some(c=>c.steps?.some(s=>s.permission !== undefined))) {
+    decision = require('./first_consent.cjs').checkConsent({consent,cases,runId,outputRoot});
+    if (!decision.allowed) return {status:'stopped',reason:'E_MIDSCENE_CONSENT',consent:decision};
+    cases = structuredClone(cases);
+    for (const [index,item] of cases.entries()) {
+      if (decision.blocked_cases.some(c=>c.index===index)) continue;
+      for (const step of item.steps) {
+        const actual = item.target_url || page?.url?.();
+        if (!actual || new URL(actual).origin !== new URL(step.permission.entry).origin)
+          throw Error('E_CONSENT_ENTRY');
+      }
+    }
+  }
   const linked = cases.some(c=>c.linked_call !== undefined);
   if (linked && (!cases[0]?.linked_call?.packet_id || !cases[1]?.packet_id ||
       cases[0].linked_call.packet_id !== cases[1].packet_id || cases.slice(1).some(c=>c.linked_call !== undefined)))
@@ -149,6 +170,13 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
   for (const [index, item] of cases.entries()) {
     if (linked && index<2) continue; // The listed callee already owns its one actual attempt.
     const row = rows[index];
+    const withheld = decision?.blocked_cases.find(c=>c.index===index);
+    if (withheld) {
+      row.reason = withheld.reason;
+      row.stopped_before = withheld.step_id;
+      blocked = true;
+      continue;
+    }
     if (waiting.size) {
       const dependencies = (item.dependsOn || []).filter(id => waiting.has(id));
       if (waiting.has(item.id)) dependencies.push(item.id);
@@ -316,6 +344,14 @@ async function runExplorationStage({ runId, outputRoot, cases, page, PlaywrightA
   delivery.next_action=blocked || delivery.review_required || delivery.summary && delivery.summary.passed<delivery.summary.total?'review':'verify';
   console.log('Midscene exploration report ' + delivery.report_url);
   if (failure) throw Object.assign(new Error('Exploration executor interrupted', failure), { delivery });
+  if (decision) {
+    fs.appendFileSync(decision.journal, JSON.stringify({task_id:decision.task_id,run_id:runId,
+      at:new Date().toISOString(),stage_record:delivery.stage_record,
+      outcomes:rows.map(row=>({case_id:row.case_id,status:row.status,stopped_before:row.stopped_before,
+        steps:row.steps.map(({step_id,status,action_actor,write_state})=>({step_id,status,action_actor,write_state}))}))
+    })+'\n');
+    delivery.consent = decision;
+  }
   return delivery;
 }
 

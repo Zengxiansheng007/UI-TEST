@@ -150,6 +150,12 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     source = path_in(project, exp["steps"])
     plan = load_strict_json(source)
     steps = authorized(plan, packets, scope, executor, run)
+    if executor == "midscene" and ("midscene_consent" in request or
+                                    any("permission" in s for case in plan["cases"] for s in case["steps"])):
+        from .workflow import initial_consent
+        initial_consent(suite, project, request, result, packets, plan["cases"], interactive=True)
+        if result["consent"]["stopped_before"]:
+            return dict(result, reason="E_MIDSCENE_CONSENT")
     trace = project / "临时" / "workflow" / run
     validate_existing_path_containment(project, trace)
     trace.mkdir(parents=True, exist_ok=True)
