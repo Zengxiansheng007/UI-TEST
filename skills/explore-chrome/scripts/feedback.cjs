@@ -3,7 +3,8 @@
 // Keep the observer in a private JSHandle in the bound document. Never modify
 // the page, install a global callback, inspect network traffic or drive a UI.
 function monitor(options) {
-  const {channels,originalBusiness}=options;
+  const originalBusiness=!Array.isArray(options) && options.originalBusiness===true;
+  const channels=originalBusiness?options.channels:options;
   const modal=channels.find(rule=>rule.track_dialog)?.selector;
   const started_ms=performance.now();
   let next=0, previous=new Map(), closed=false, wake;
@@ -119,7 +120,8 @@ async function watchFeedback(scope,binding,document,frame,step,page,originalBusi
   try {
     const interactive=typeof step.feedback?.onChange==='function';
     const rules=interactive?channels.map(rule=>rule.kind==='modal'?{...rule,track_dialog:true}:rule):channels;
-    handle=await scope.evaluateHandle(monitor,{channels:rules,originalBusiness});
+    // Keep the historical channel-array contract unless live POC checks opted in.
+    handle=await scope.evaluateHandle(monitor,originalBusiness?{channels:rules,originalBusiness}:rules);
     const start=await handle.evaluate(m=>({started_ms:m.started_ms,baseline:m.baseline}));
     data.baseline=start.baseline;
     coverage.started_ms=start.started_ms;
