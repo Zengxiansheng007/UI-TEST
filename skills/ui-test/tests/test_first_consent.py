@@ -682,3 +682,69 @@ def test_exact_navigation_and_original_page_are_guarded(tmp_path):
     assert events == ["read", "read"]
     assert (tmp_path/"windows.txt").read_text().splitlines() == [
         "open 2 about:blank","go 2 https://sample.invalid/navigation","close 2"]
+
+
+def test_ambiguous_target_blocks_only_its_dependents(tmp_path):
+    req = sample(tmp_path)
+    primary = req["fixture_steps"][0]
+    send, check = primary["steps"]
+    send["interactive"] = dict(selector="section", role="button", name_prefix="Send")
+    grants = req["midscene_consent"]["instruction"]["decisions"]
+    grants["send"] = SCOPE
+    for key, deps in [("waiting", [primary["id"]]), ("independent", [])]:
+        grants[key] = check["permission"]
+        req["fixture_steps"].append(dict(id=key, usesStagePage=True, dependsOn=deps, steps=[
+            dict(check,step_id=key,expect=dict(selector="#status",text="ready"))]))
+    script = tmp_path/"explore.cjs"
+    script.write_text(RUNNER.replace("runExplorationStage({page,", """
+const original=page.locator;
+const pair={count:()=>2,nth:()=>({isVisible:()=>true,ariaSnapshot:()=>'- button "Send"'})};
+page.getByRole=()=>pair;
+page.locator=selector=>selector==='section'?{count:()=>1,isVisible:()=>true,
+  and:()=>({or:()=>pair}),getByRole:()=>pair}:original(selector);
+runExplorationStage({page,chooseTarget:({candidates})=>({...candidates[0],basis:'same label'}),
+"""),encoding="utf8")
+    req["explore"]["files"]["explore.cjs"] = sha(script)
+    result, events = start(tmp_path,req,"standalone")
+    original, dependent, independent = json.loads(Path(result["observations"]).read_bytes())["cases"]
+    assert "ambiguous target" in original["reason"] and original["steps"][0]["images"]
+    assert independent["status"] == "observed"
+    assert dependent["status"] == "not-executed" and primary["id"] in dependent["reason"]
+    assert independent["browser_window"]["window_id"] == 2
+    assert events == ["read"]
+
+
+def test_only_fresh_poc_window_can_bootstrap_its_first_navigation(tmp_path):
+    req = sample(tmp_path)
+    check = req["fixture_steps"][0]["steps"][1]
+    grants = req["midscene_consent"]["instruction"]["decisions"]
+    for name in ("credentials","other","redirect","business"):
+        url = SCOPE["entry"]+name
+        scope = grants[name] = dict(check["permission"],entry=url)
+        step = dict(check,step_id=name,permission=scope,phase="preparation",operation="goto",target=url,
+                    expect=dict(selector="#status",text="ready"))
+        req["fixture_steps"].append(dict(id=name,usesStagePage=True,dependsOn=[],target_url=url,steps=[step]))
+    script = tmp_path/"explore.cjs"
+    runner = RUNNER.replace("url=to;trace", """url=to.endsWith('redirect')?to+'-wrong':to;trace""").replace(
+        "other={...page,", "other={...page,screenshot:async()=>{event('screen '+url);return png},").replace(
+        "runExplorationStage({page,", """
+const poc={source:'confirmed-test-data',product:'sample',environment:'test',project_group:'sample',system:'sample'};
+runExplorationStage({page,poc,credentialFree:()=>true,currentPoc:p=>{
+  const url=p.url();
+  if(p===page) trace('source');
+  if(url==='about:blank' || url.endsWith('other')) return null;
+  return {poc,surface:url.endsWith('credentials')?'credentials':'business'};
+},
+""")
+    script.write_text(runner,encoding="utf8")
+    req["explore"]["files"]["explore.cjs"] = sha(script)
+    result, events = start(tmp_path,req,"standalone")
+    rows = json.loads(Path(result["observations"]).read_bytes())["cases"]
+    assert rows[-1]["status"] == "observed"
+    assert rows[-1]["steps"][0]["dispatch_count"] == 1
+    assert [r["status"] for r in rows[1:-1]] == ["blocked"]*3
+    assert events == ["read","screen https://sample.invalid/business"]
+    trace = (tmp_path/"windows.txt").read_text().splitlines()
+    assert "source" in trace[:trace.index("open 2 about:blank")]
+    assert [s for s in trace if s.startswith("go ")] == [
+        "go "+str(i)+" "+SCOPE["entry"]+key for i,key in enumerate(("credentials","other","redirect","business"),2)]

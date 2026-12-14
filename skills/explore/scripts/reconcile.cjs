@@ -78,8 +78,12 @@ async function reconcile({consent,outputRoot,runId,page,authorize,poc}) {
   }
   if (result.cases.length && result.cases.every(row=>row.verified)) result.status='reconciled';
   const reason = result.status==='unknown' ? '原写入结果未知，停止依赖步骤，禁止重复提交' : '本次仅对账，未启动后续操作';
-  const pending = ordered.slice(ordered.indexOf(latest.step)+1).filter(step=>!observed.has(step.step_id));
-  result.not_executed = pending.map(step=>({step_id:step.step_id,reason}));
+  result.unconfirmed_steps = [];
+  for (const {step_id} of ordered.slice(ordered.indexOf(latest.step)+1)) {
+    const dispatch=observed.get(step_id);
+    if (!dispatch) result.not_executed.push({step_id,reason});
+    else if (dispatch!=='observed') result.unconfirmed_steps.push({step_id,dispatch});
+  }
   fs.appendFileSync(journal,JSON.stringify({task_id,run_id:runId,reconciliation:result})+'\n',{flush:true});
   return result;
 }

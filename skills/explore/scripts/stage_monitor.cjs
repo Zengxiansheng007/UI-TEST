@@ -54,7 +54,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
   const {watchDialogs}=require(join(shared,'native_dialog.cjs'));
   const pendingWrites=linked?.pendingWrites??new Map();
   let binding=linked?.binding,prior,revoked;
-  return async function observe(s,step,chooseTarget,act,read,recover,atAction) {
+  return async function observe(s,step,chooseTarget,act,read,recover,atAction,inspectSource=poc?.inspect) {
     const verify=s.observe??{};
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
         target:{role:s.interactive?.role??'button',strategy:'snapshot'}}))) throw Error('Invalid write plan');
@@ -66,7 +66,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
     const {scope,frame}=verify.frame?await childDocument(page,verify.frame):{scope:page};
     let activeDocument=document;
     const check=async()=>{
-      if (poc) await poc.inspect();
+      if (poc) await inspectSource();
       if (frame && (await childDocument(page,frame)).scope!==scope ||
           activeDocument && !equal(activeDocument,await documentIdentity(page))) throw Error('page changed');
     };

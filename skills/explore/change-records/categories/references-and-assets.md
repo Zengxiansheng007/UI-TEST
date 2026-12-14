@@ -8,6 +8,11 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-713 | references-and-assets | changed | 区分独立例停点、实际派发和对账缺证 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-712 | references-and-assets | changed | 独立窗口按有效许可导航，按逐步原件只读对账 | applied |
 
 
@@ -140,6 +145,17 @@ Track references-and-assets decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261215-713 - 区分独立例停点、实际派发和对账缺证
+
+- Section changed: references-and-assets
+- Before: 同名目标会误停整批，新开窗口的显式首步可能误用空白页核验。导航失联和回执缺失时，恢复可能把已派发步骤列为未执行。
+- After: 按已声明依赖继续，核对新窗口来源、落地及许可。按工具调用和原始回执区分返回、效果未知和未执行。标准及交互终态和逐步原件冲突时，暂停只读对账。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。合成项目和受控执行器，未运行真实浏览器、模型、客户业务或宿主安装。旧证据按原字段核对，不补写。
+- Validation: CR-20261215-713。test_first_consent.py 核对歧义与新窗，test_attempt_binding.py 核对断线、重定向和终态冲突，linked_stage.test.cjs 与 stage_monitor.test.cjs 核对相邻停点。详见本轮本地检查日志。
+- Detail record: [CR-20261215-713](../entries/2026/2026-12/CR-20261215-713-web-consistency.md)
+
 
 ### CR-20261215-712 - 独立窗口按有效许可导航，按逐步原件只读对账
 
