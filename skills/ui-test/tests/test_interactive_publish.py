@@ -1082,3 +1082,32 @@ def test_write_feedback_before_later_navigation(tmp_path, executor, mode):
     assert published["findings"][0]["status"] == ("note" if mode == "linked" else "pending")
     if mode == "legacy":
         assert execute(tmp_path, items)["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW"
+
+
+def test_transient_notice_keeps_its_own_image_without_stealing_a_later_receipt(tmp_path):
+    items = example(tmp_path)
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    result = json.loads(subprocess.check_output(["node", str(host), str(folder), "flash"], timeout=30))
+    assert result == dict(stop=None, clicks=4, snapshots=8)
+    row = load(folder / "interactive-02.json")
+    pictures = [item for item in row["images"] if item["full_page"]]
+    assert [im["point"] for im in pictures] == ["pre_submit", "notice", "receipt", "final"]
+    _, notice, receipt, _ = pictures
+    assert notice["feedback_ref"] == {"frame_index": 0, "event_index": 0}
+    assert receipt["feedback_ref"] == {"frame_index": 0, "event_index": 2}
+    assert notice["completed_at"] <= receipt["captured_at"] < notice["visual_review"]["at"]
+    assert "未归属" in notice["caption"]
+    assert any(item["status"] == "pending" for item in row["findings"])
+    other = load(folder / "interactive-04.json")
+    assert [im["point"] for im in other["images"] if im["full_page"]] == [
+        "pre_submit", "notice", "receipt", "final"]
+    assert next(im for im in other["images"] if im["point"] == "receipt")["feedback_ref"] is None
+    delivered = execute(tmp_path, items)
+    # Both writes finished. Unattributed notices must still go to anomaly review.
+    assert delivered["status"] == "stopped" and delivered["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", delivered
+    report = Path(delivered["deliveries"]["explore"]["report"]).read_text("utf8")
+    assert "未归属" in report
+    batch = load(folder / "observations.json")
+    assert [step["receipt_evidence"] for case in batch["cases"] for step in case["steps"]
+            if step["write"]] == ["observed", "gap"]

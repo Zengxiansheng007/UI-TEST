@@ -264,11 +264,11 @@ async function runInteractive(host) {
       return results;
     }
     let invoked;
-    async function picture(point,observation,signal) {
+    async function picture(point,observation,signal,reviewPage=host.reviewPage) {
       const object_ref=subject()||row.object_ref;
       const masks=window.blocked()?[]:await host.masks?.(key,point)??[];
       const image={...ids,point,object_ref,full_page:point!=='locator',moment_ref:point,observation,
-        ...(point==='receipt' && {moment_ref:point+':'+key+':'+claimed.id,feedback_ref:null}),
+        ...(['receipt','notice'].includes(point) && {moment_ref:point+':'+key+':'+claimed.id,feedback_ref:null}),
         support:point==='locator'?'context':'direct',role:['locator','ordinary'].includes(point)?'ordinary':'key',
         caption:[object_ref,point,observation].join(' · ')};
       const missing=window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
@@ -276,18 +276,20 @@ async function runInteractive(host) {
       // Bracket capture itself, not the potentially lengthy human review.
       let visible=false;
       async function sample(phase) {
-        if (phase==='start') visible=await window.visibleReceipt(signal,phase);
-        else if (visible && await window.visibleReceipt(signal,phase)) {
+        if (phase==='start') visible=await window.visibleReceipt(signal,phase,point);
+        else if (visible && await window.visibleReceipt(signal,phase,point)) {
           image.feedback_ref=signal;
-          image.observation='写操作后新增提示时段的页面，内容与业务结果另行核对';
+          image.observation=point==='notice'?'未归属提示的现场补充图，不作为写入回执':
+            '写操作后新增提示时段的页面，内容与业务结果另行核对';
           image.caption=[object_ref,point,image.observation].join(' · ');
         }
       }
-      const result=await collect({image,images:row.images,reviewPage:host.reviewPage,repairPage:host.repairPage,
+      const result=await collect({image,images:row.images,reviewPage,repairPage:host.repairPage,
         readback:row.checks,protect:true,masks,take:(item,review)=>savePage(page,output,item,{
           masks,check:validate,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
       if (!missing) await window.mark('image_received');
-      requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
+      if (point!=='notice')
+        requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
     async function guard(action) {
       await validate();
@@ -361,9 +363,25 @@ async function runInteractive(host) {
       }
       if (action.write) {
         invoked=writeInvocation(record.evidence,h);
-        const signal=await window.waitReceipt(action.id,invoked);
-        requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
-        await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+        // Capture immediately. Serialise visual reviews only after taking the primary
+        // receipt, so a slow reviewer cannot cause a second, stronger notice to vanish.
+        let release,extra;
+        const ready=new Promise(resolve=>{release=resolve;});
+        const supplement=ref=>{
+          extra=picture('notice','未归属提示在取图期间无法确认，仅保留当时页面',ref,async input=>{
+            await ready;
+            if (!ended && !window.blocked()) return host.reviewPage?.(input);
+          }).catch(error=>error);
+        };
+        try {
+          const signal=await window.waitReceipt(action.id,invoked,4000,supplement);
+          requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
+          await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+        } finally {
+          release();
+          const error=await extra;
+          if (error) throw error;
+        }
       }
       await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
     }
