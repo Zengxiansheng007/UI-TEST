@@ -40,30 +40,37 @@ function problem(bytes,image,extent) {
   return '整页无可辨内容';
 }
 
-async function savePage(page,output,image,{masks=[],missingReason,check,reveal,review,requireReview,sample,originalBusiness=false}={}) {
+async function savePage(page,output,image,{masks=[],missingReason,check,authorize,reveal,review,requireReview,sample,originalBusiness=false}={}) {
   image.requested_at=new Date().toISOString();
   const missing=reason=>Object.assign(image,{missing_reason:reason});
   if (missingReason) return missing(missingReason);
-  if (!page || page.isClosed?.()) return missing('Business page was already closed before screenshot capture');
-  const directory=path.join(output,'images');
+  // Check synchronously at dispatch. A prior asynchronous document check
+  // cannot authorize the next operation, even on the very same page.
+  const dispatch=(call,...args)=>{
+    authorize?.();
+    return call(...args);
+  };
   let operation='confirm the same business document';
   try {
-    await check?.();
+    if (!page || dispatch(()=>page.isClosed?.())) return missing('Business page was already closed before screenshot capture');
+    const directory=path.join(output,'images');
+    if (check) await dispatch(check);
     if (reveal) {
-      const target=page.locator(reveal);
-      if (await target.count()!==1 || !await target.isVisible()) return missing('无法确认唯一滚动目标');
-      await target.scrollIntoViewIfNeeded({timeout:2500});
-      if (!await target.evaluate(node=>new Promise(resolve=>{
+      const target=dispatch(()=>page.locator(reveal));
+      if (await dispatch(()=>target.count())!==1 || !await dispatch(()=>target.isVisible()))
+        return missing('无法确认唯一滚动目标');
+      await dispatch(()=>target.scrollIntoViewIfNeeded({timeout:2500}));
+      if (!await dispatch(()=>target.evaluate(node=>new Promise(resolve=>{
         const observer=new IntersectionObserver(([item])=>{
           observer.disconnect();
           resolve(item.isIntersecting && item.intersectionRatio>0);
         });
         observer.observe(node);
-      }),undefined,{timeout:2500})) return missing('目标仍被滚动容器裁切');
+      }),undefined,{timeout:2500}))) return missing('目标仍被滚动容器裁切');
       image.revealed=true;
-      await check?.();
+      if (check) await dispatch(check);
     }
-    const documentScope=page.mainFrame?.()??page;
+    const documentScope=dispatch(()=>page.mainFrame?.()??page);
     const measure=()=>documentScope.evaluate?.(()=>({
       // Scroll dimensions cover the overflowing body but exclude browser
       // scrollbar chrome. Zoom and display scaling both affect PNG pixels.
@@ -72,7 +79,8 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal,r
       dpr:devicePixelRatio,viewport:innerWidth,
       origin:performance.timeOrigin
     }));
-    const extent=await measure();
+    const extent=await dispatch(measure);
+    authorize?.();
     if (Number.isFinite(extent?.origin)) Object.assign(image,{document_time_origin:extent.origin,
       document_extent:{width:extent.width,height:extent.height,dpr:extent.dpr,viewport:extent.viewport}});
     if (image.repair_of && image.original_origin!==extent?.origin) return missing('原始现场文档已变化');
@@ -82,21 +90,25 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal,r
     if (originalBusiness && typeof check!=='function') return missing('未能确认项目或认证隔离');
     const selectors=originalBusiness?[]:[standardMask,...masks];
     if (selectors.some(s=>typeof s!=='string' || !s.trim() || /[{}@;]/.test(s))) return missing('遮罩范围无法核实');
-    const mask=page.frames().flatMap(frame=>selectors.map(s=>frame.locator(s)));
+    const mask=dispatch(()=>page.frames().flatMap(frame=>selectors.map(s=>frame.locator(s))));
     const style=selectors.map(s=>s+' { visibility:hidden !important }').join('\n');
     operation='capture the current business page';
-    if (sample) await sample('start');
-    image.captured_at=new Date().toISOString();
-    const bytes=await page.screenshot({fullPage:image.full_page,style,mask,maskColor:'#000000',type:'png',timeout:10000});
+    if (sample) await dispatch(sample,'start');
+    const bytes=await dispatch(()=>{
+      image.captured_at=new Date().toISOString();
+      return page.screenshot({fullPage:image.full_page,style,mask,maskColor:'#000000',type:'png',timeout:10000});
+    });
     image.completed_at=new Date().toISOString();
-    if (sample) await sample('end');
-    await check?.();
-    if (extent?.origin!==(await measure())?.origin) return missing('截图前后文档变化');
+    if (sample) await dispatch(sample,'end');
+    if (check) await dispatch(check);
+    if (extent?.origin!==(await dispatch(measure))?.origin) return missing('截图前后文档变化');
+    authorize?.();
     if (!Buffer.isBuffer(bytes) || bytes.length<24) return missing('无有效 PNG 画面');
     const size={width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)};
     const issue=problem(bytes,{...image,...size},extent);
     if (issue) missing(issue);
     operation='write the local image and its capture receipt';
+    authorize?.();
     fs.mkdirSync(directory,{recursive:true});
     if (fs.realpathSync(directory)!==path.join(fs.realpathSync(output),'images'))
       throw Object.assign(Error('Invalid capture directory'),{code:'E_CAPTURE_ESCAPE'});
@@ -105,14 +117,16 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal,r
     fs.writeFileSync(file,bytes,{flag:'wx'});
     if (!fs.readFileSync(file).equals(bytes)) return missing('整页写入后复读不一致');
     if (!issue && image.full_page) {
-      const reason=review ? await review(receipt,bytes) : requireReview?'未核对唯一现场的原图与对象':null;
+      const reason=review ? await dispatch(review,receipt,bytes) : requireReview?'未核对唯一现场的原图与对象':null;
       if (reason) receipt.missing_reason=reason;
-      await check?.();
+      if (check) await dispatch(check);
+      authorize?.();
       if (!fs.readFileSync(file).equals(bytes)) return missing('核查期间原图被替换');
     }
     fs.writeFileSync(path.join(directory,id+'.json'),JSON.stringify(receipt),{flag:'wx'});
     return Object.assign(image,receipt);
   } catch (error) {
+    try { authorize?.(); } catch { return missing('许可失效，未继续采集页面'); }
     if (originalBusiness && error.message?.startsWith('E_INTERACTIVE_POC_'))
       return missing('未能确认测试项目或隔离认证画面，未保存或传输，缺少本步原图');
     if (error.code==='E_CAPTURE_ESCAPE') return missing('截图目录与当前运行不符');

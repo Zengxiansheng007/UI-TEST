@@ -26,14 +26,17 @@ function pocBoundary(host,page,poc) {
     try { if (await host.credentialFree(value)===true) return; } catch { /* No exception text. */ }
     deny('CREDENTIALS');
   }
-  async function inspect(credentials=false) {
+  async function inspect(credentials=false,permit) {
     if (stop) throw Error(stop);
     let state;
     try {state=await host.currentPoc(page);} catch {deny('SCOPE');}
     if (!equal(state?.poc,poc)) deny('SCOPE');
     if (credentials && state.surface==='credentials') return;
     if (credentials || state.surface!=='business') deny('CREDENTIALS');
+    // A capture grant can expire while the host identifies the project.
+    if (permit && !permit()) return;
     for (const frame of page.frames()) {
+      if (permit && !permit()) return;
       let visible;
       try {visible=await frame.evaluate(businessSurface);} catch {deny('CREDENTIALS');}
       if (!Array.isArray(visible)) deny('CREDENTIALS');

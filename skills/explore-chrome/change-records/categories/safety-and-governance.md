@@ -8,6 +8,11 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-717 | safety-and-governance | changed | 收证前复查当步许可并保留撤销停点 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-716 | safety-and-governance | changed | 撤销后停止页面提示与回读请求 | applied |
 
 
@@ -149,6 +154,17 @@ Track safety and governance changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
 ## Detailed Records
+
+### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
+
+- Section changed: safety-and-governance
+- Before: 普通步骤可在最后身份读取返回时撤销许可，原先仅检查已有错误，收证仍可能继续查询、截图、复核或补拍。
+- After: 普通及关联步骤把实时许可检查交给收证器。异步检查后的每次取图、复核、修复和重访字段读取均按当前范围判定。项目来源判定完成后复核再读各框架。异常停点和未知结果也核对当步许可。拒绝时保留已获回执并记录缺图。未绑定许可的其他入口沿用原流程。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。本机离线浏览器与合成许可，未验真实项目、外部模型、独立宿主或实际 PR。
+- Validation: CR-20261215-717。capture_page.test.cjs 核对授权撤销和正常回退，21364ab1 复审的 candidate-browser.log 记录本机 Chromium 同页读取、关联与补图对照。另见 POC 来源、关联回归及各包结构检查。
+- Detail record: [CR-20261215-717](../entries/2026/2026-12/CR-20261215-717-web-consistency.md)
+
 
 ### CR-20261215-716 - 撤销后停止页面提示与回读请求
 
