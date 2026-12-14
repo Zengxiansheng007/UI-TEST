@@ -1,17 +1,34 @@
-"""Capture masked pixels from the live Playwright page at a case-owned assertion."""
+"""Capture business evidence from the live Playwright page at a case-owned assertion."""
 import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 POINTS = {"pre_submit", "receipt", "final", "timeout", "failure", "blocked", "unknown", "query", "author", "ordinary"}
+CREDENTIAL_MASK = ('input[type=password], [data-ui-credential], [autocomplete~=one-time-code], '
+                   '[autocomplete~=current-password], [autocomplete~=new-password]')
 STANDARD_MASK = 'input[type=password], [data-ui-sensitive], [autocomplete=cc-number], [autocomplete=one-time-code]'
+
+
+def _original_business_page(context):
+    scope = context.get("scope")
+    policy = context.get("evidence_policy")
+    original = (isinstance(scope, dict) and "poc" in scope
+                or isinstance(policy, dict) and ("business_values" in policy or "credential_isolation" in policy)
+                or "credential_isolated" in context)
+    if original:
+        from .poc_evidence import confirmed_poc, original_policy
+        if (not original_policy(policy) or not isinstance(scope, dict)
+                or not confirmed_poc(scope.get("poc"), scope) or context.get("environment") != scope["environment"]):
+            raise ValueError("E_FORMAL_POC_SCOPE")
+    return original
 
 
 def capture_step(page, step, *, context, run_root, point, object_ref, observation, reason=None,
                  full_page=True, mask_selectors=(), reveal=None, ref=None, preferred=False, support="direct",
                  state_ref=None, moment_ref=None, final_goal=None):
     """Append evidence without changing the action, issuing requests or granting a verdict."""
+    original = _original_business_page(context)
     fields = [object_ref, observation, step["step_id"]]
     if point == "author":
         fields.append(reason)
@@ -21,6 +38,17 @@ def capture_step(page, step, *, context, run_root, point, object_ref, observatio
             or support not in ("direct", "context") or (final_goal is not None and (point != "receipt" or support != "direct"))
             or not all(isinstance(s, str) and s.strip() for s in fields)):
         raise ValueError("Invalid capture point, object or observation")
+    image = {key: context[key] for key in ("run_id", "case_id", "attempt_ref")}
+    image.update(stage="playwright", step_id=step["step_id"], point=point, full_page=full_page,
+                 role="ordinary" if point == "ordinary" else "key",
+                 capture_id=uuid4().hex, requested_at=datetime.now(timezone.utc).isoformat())
+    if original:
+        # Check business text before adding it to a step destined for V5.
+        from .stage_delivery import report_engine
+        if context.get("credential_isolated") is not True or report_engine()[0].scan_sensitive([fields, reason, str(ref)]):
+            image["missing_reason"] = "Credential isolation unverified"
+            step.setdefault("images", []).append(image)
+            return image
     root = Path(run_root).resolve()
     relative = Path(ref or f"images/{uuid4().hex}.png")
     target = (root / relative).resolve()
@@ -29,12 +57,8 @@ def capture_step(page, step, *, context, run_root, point, object_ref, observatio
     if root.parent.parent.name == "运行":
         from .artifact_layout import checked_path
         checked_path(target)
-    image = {key: context[key] for key in ("run_id", "case_id", "attempt_ref")}
-    image.update(stage="playwright", step_id=step["step_id"], point=point, object_ref=object_ref,
-                 observation=observation, caption=" · ".join((object_ref, point, observation)),
-                 role="ordinary" if point == "ordinary" else "key", full_page=full_page)
-    image.update(preferred=preferred, support=support, capture_id=uuid4().hex,
-                 requested_at=datetime.now(timezone.utc).isoformat())
+    image.update(object_ref=object_ref, observation=observation, caption=" · ".join((object_ref, point, observation)),
+                 preferred=preferred, support=support)
     image.update({key: value for key, value in qualifiers.items() if value is not None})
     if reason:
         step["key_reason"] = image["reason"] = reason
@@ -58,7 +82,8 @@ def capture_step(page, step, *, context, run_root, point, object_ref, observatio
                 image["missing_reason"] = "Scroll target still clipped"
                 return image
             image["revealed"] = True
-        masks = [frame.locator(selector) for frame in page.frames for selector in (STANDARD_MASK, *mask_selectors)]
+        selectors = (CREDENTIAL_MASK,) if original else (STANDARD_MASK, *mask_selectors)
+        masks = [frame.locator(selector) for frame in page.frames for selector in selectors]
         image["captured_at"] = datetime.now(timezone.utc).isoformat()
         pixels = page.screenshot(type="png", full_page=full_page, mask=masks, mask_color="#000000")
         image["completed_at"] = datetime.now(timezone.utc).isoformat()
