@@ -45,11 +45,13 @@ async function readExpected(page, expected) {
   return {status: actual === expected[key] ? 'passed':'failed',actual,key};
 }
 
-async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture, stop, agentOptions = {}, chooseTarget, midsceneRoot, linked,
+async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture, stop, modelService, decision, outputRoot, agentOptions = {}, chooseTarget, midsceneRoot, linked,
     shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
   const observe=monitorCase(page,shared,linked,poc);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
+  const model=modelService || actor==='midscene'
+    ? require('./model_destination.cjs').connection({modelService,decision,outputRoot,page,midsceneRoot}) : null;
   let agent;
   for (const [index,s] of steps.entries()) {
     const next = steps[index+1]?.step_id;
@@ -82,10 +84,14 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         await poc.clean(target);
       }
       if (actors[s.operation] === 'midscene') {
-        agent ??= new PlaywrightAgent(page, {...agentOptions,screenshotShrinkFactor:1});
+        agent ??= new PlaywrightAgent(page, {...agentOptions,...model?.options,screenshotShrinkFactor:1});
         if (typeof agent[s.operation] !== 'function') throw Error('SDK method unavailable');
       }
       step.action_actor = actors[s.operation]==='midscene' ? actor : actors[s.operation]; // Attribute the attempted call, even if the SDK subsequently throws.
+      if (model && actors[s.operation]==='midscene') return model.run(s,()=>invoke(target,scope));
+      return invoke(target,scope);
+    }
+    async function invoke(target,scope) {
       if (s.operation === 'aiTap') await agent.aiTap(target);
       else if (s.operation === 'aiInput') await agent.aiInput(s.target,{value:s.value});
       else if (s.operation === 'aiQuery') {
@@ -97,7 +103,8 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     function describeFailure(error) {
       // Keep errors local and bounded; SDK exceptions can include full prompts and request data.
       const message = typeof error?.message === 'string' ? error.message.slice(0,2048) : '';
-      const category = error?.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message) ? 'timeout' :
+      const category = /^E_MIDSCENE_MODEL_[A-Z_]+$/.test(message) ? message :
+        error?.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message) ? 'timeout' :
         /page changed|E_CHROME_FRAME_IDENTITY/i.test(message) ? 'page changed' :
         /native dialog/i.test(message) ? 'native dialog' :
         /Write precondition revoked/i.test(message) ? 'write precondition revoked' :
@@ -111,7 +118,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       step.status = 'blocked';
     }
     async function recover(error,dispatch) {
-      if (step.action_actor!==actor || step.write_state || s.observe) return false;
+      if (model?.stopped || step.action_actor!==actor || step.write_state || s.observe) return false;
       if (error) describeFailure(error);
       else point='failure';
       if (point==='timeout' || !(await probe(page,s,baseline))) return false;

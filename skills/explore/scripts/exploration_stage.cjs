@@ -34,7 +34,7 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ poc, currentPoc, credentialFree, consent, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
+async function runExplorationStage({ poc, currentPoc, credentialFree, consent, modelService, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
@@ -108,7 +108,7 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, r
     if (agentOptions?.screenshotShrinkFactor !== undefined && agentOptions.screenshotShrinkFactor !== 1)
       throw Error('Scaled model screenshots are not supported');
     return {...item, steps, original_case:structuredClone(item.original_case), plannedSteps:steps.map(({step_id,action,expected_result}) => ({step_id,action,expected_result})),
-      run:(record,stop,capture,page) => runPageSteps({steps,record,stop,capture,page,poc:boundaryFor(page),PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
+      run:(record,stop,capture,page) => runPageSteps({modelService,decision,outputRoot,steps,record,stop,capture,page,poc:boundaryFor(page),PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
   });
   const ids = cases.map(item => JSON.stringify([item.id, item.branch_id ?? item.id, item.attempt ?? '1']));
   if (!cases.length || new Set(ids).size !== ids.length || cases.some(item =>
@@ -179,7 +179,7 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, r
   let trace;
   if (linked) {
     bind(cases,rows);
-    const outcome=await pair.runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
+    const outcome=await pair.runPair({modelService,decision,outputRoot,cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
       signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage,poc:boundaryFor(page)});
     if (outcome.paused) return outcome;
     trace=outcome.trace;

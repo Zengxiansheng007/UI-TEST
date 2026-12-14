@@ -22,3 +22,12 @@
 2. 原指令不变，将用户答复单独放在 answer 中，含对应 question_ref、source、ref、text 和逐步 decisions。拒绝用 status 为 deny，超时用 source 为 system 和 status 为 timeout。未明确同意的项目不执行。只继续已获准且独立的内容。保留已发生的事实，重新运行前先按原任务核实已产生的效果，未知写入不重试。
 3. 将真实发生的额外中断作为 events 传入，每项含原始消息 ref、原因 reason 和 kind。业务追加批准为 business，宿主为 host，系统权限为 system，验证码为 captcha，异常裁决为 adjudication。未解除时标 pending 为 true，解除后以原 ref 与原因回填 pending 为 false。返回的 question 已按引用统计一次，不重复录入。自动检查、进度提示和应用内普通确认不计。对照真实对话逐条核实，不以脚本零次推断宿主无中断。
 4. 从返回的 journal 查看本机任务的逐次判定、停点与运行号。该记录仅供对照，没有授权效力。核对阶段报告和原始动作回执，独立调用交付后返回。
+
+## Midscene 逐次模型请求
+
+执行前将核对过的非秘密配置作为 modelService 交给 runExplorationStage，交互执行交给 host.modelService。独立交互使用 createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot})，decision 来自本次真实计划的 checkConsent。主流程交互使用已校验的预留信息。提供所用 Midscene 1.17.7 的项目根 midsceneRoot。旧脚本不能借此保留未核实的环境默认值。自定义替身没有真实 SDK 身份，不能用来证明真实模型请求。
+
+- routes.default 是一次完整选择，含 provider、model、destination 和 proxy。destination 填不含查询、认证信息或尾斜杠的 HTTPS API 基址。proxy 填 direct 或明确代理源地址。仅可复位的本机合成测试可用 127.0.0.1 的 HTTP 服务。外部 HTTPS 凭据只由宿主 resolveKey(route) 针对获准服务在内存中提供，禁止将值写入包或回执。
+- 可单列 routes.planning、routes.locate 和 routes.insight。省略时取显式默认值，各槽仍逐次校验。所有槽共用已经核对的 family 和 protocol，缺省为 gpt-6、openai-responses，使用非流式请求。切换保留相同协议和输入格式。模型名不从环境继承。permission.model 为单个模型名或含 default 和分角色模型名的 JSON 文本，某个角色明确为 null 则不允许该角色继承默认配置，服务商、接收方与代理仍须相同。
+- modelService.fallback 是完整备用选择。permission.fallback 为 none、相同接收组合的备用模型名或包含完整备用组合的 JSON 文本。permission.recovery 写明 retry、switch、retry-and-switch 或 none，禁止把未知说明当作允许重试。每个失败请求至多作一次已准恢复。重定向、页面变化、无进展或无法核实去向时停下，未准的差异仅核对停点所列字段。不得借恢复改走另一条操作路线或重复页面写入。
+- 在 consent.journal 按 task_id、run_id、step_id 和 action_id 回看。model_event 为 action 的是业务调用。attempt 是实际模型发送尝试，含角色及默认来源、主备接收方、代理、实际请求摘要、切换原因。逐个 request_id 核对 result 与 stop，回传用量、估算和可查结算分别记录，未回传为 unknown。没有接收端记录不能仅凭尝试推断已收到画面。日志不得保留图文、认证头或服务原始错误。模型故障不会重放网页请求。

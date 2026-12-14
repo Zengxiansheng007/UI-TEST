@@ -231,6 +231,7 @@ def test_midscene_interactive_cannot_skip_consent(tmp_path,mismatch):
 
     suite = selected_suite()
     plan, packets, scope = example(tmp_path, "midscene")
+    scope.pop("model_calls")  # No total request cap was specified.
     for packet in packets:
         packet["scope"].update(product="sample",module_path=["notices"])
     grants = {}
@@ -270,6 +271,7 @@ def test_midscene_interactive_cannot_skip_consent(tmp_path,mismatch):
         return
     assert granted["reason"] == "E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED", granted
     assert granted["consent"]["counts"]["business"] == 1
+    assert granted["exploration_handoff"]["model_decision"]["decisions"] == granted["consent"]["decisions"]
 
 
 def test_actual_runner_cannot_swap_a_bound_target(tmp_path):

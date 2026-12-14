@@ -98,7 +98,7 @@ async function confirmTarget(page,target,shared) {
 }
 
 async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
-    signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage,poc}) {
+    signal,resume,modelService,decision,outputRoot,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage,poc}) {
   const {runLinked}=require(join(shared,'linked_case.cjs'));
   const {reserveEffect,latest}=require(join(shared,'linked_recovery.cjs'));
   const {checkFields,inspectFields,reason}=require(join(shared,'write_chain.cjs'));
@@ -218,7 +218,7 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
       context.active=s;
       const original=selected.steps.find(original=>original.step_id===s.step_id);
       const capture=caseCapture({...row,steps:record.steps},output,selected.maskSelectors,shared,{reviewPage,repairPage,poc});
-      await runPageSteps({page,poc,PlaywrightAgent,steps:[original],agentOptions,chooseTarget,midsceneRoot,
+      await runPageSteps({modelService,decision,outputRoot,page,poc,PlaywrightAgent,steps:[original],agentOptions,chooseTarget,midsceneRoot,
         shared,linked:context,stop:why=>{record.reason=why;},
         capture:(target,step,moment)=>capture(target,step,moment,step.native_dialog?'原生弹窗阻塞截图':
           selected.captureUnknown===false && moment.point==='unknown'?'未知现场不在取图范围':undefined),

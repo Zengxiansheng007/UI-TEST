@@ -1,0 +1,198 @@
+'use strict';
+// The SDK client is scoped to one stage. Browser traffic is never intercepted.
+const {createRequire}=require('node:module');
+const {resolve}=require('node:path');
+const {createHash,randomUUID}=require('node:crypto');
+const fs=require('node:fs');
+const fields=['provider','model','destination','proxy'];
+const digest=value=>createHash('sha256').update(value).digest('hex');
+const stop=reason=>{throw Error('E_MIDSCENE_MODEL_'+reason);};
+
+function routeOf(input) {
+  if (!input || fields.some(k=>typeof input[k]!=='string' || !input[k].trim())) stop('ROUTE');
+  return Object.fromEntries(fields.map(k=>[k,input[k]]));
+}
+function approved(scope,role,backup) {
+  const primary=routeOf(scope);
+  if (primary.model.startsWith('{')) {
+    const names=JSON.parse(primary.model);
+    primary.model=Object.hasOwn(names,role)?names[role]:names.default;
+  }
+  if (!backup) return primary;
+  if (!scope.fallback || scope.fallback==='none') return {};
+  if (scope.fallback.startsWith('{')) return routeOf(JSON.parse(scope.fallback));
+  return {...primary,model:scope.fallback};
+}
+function address(value,proxy=false) {
+  let u;
+  try {u=new URL(value);} catch {stop('ROUTE');}
+  if (u.username || u.password || u.search || u.hash ||
+      (proxy ? u.origin!==value : u.href!==value || value.endsWith('/')) ||
+      !(u.protocol==='https:' || u.protocol==='http:' && u.hostname==='127.0.0.1')) stop('ROUTE');
+  return u;
+}
+function differences(scope,role,route,backup) {
+  const expected=approved(scope,role,backup);
+  const changed=fields.filter(k=>route[k]!==expected[k]);
+  return backup && changed.length?['fallback']:changed;
+}
+function reportUsage(reply) {
+  const keys=['prompt_tokens','completion_tokens','input_tokens','output_tokens','total_tokens'];
+  const usage=Object.fromEntries(keys.filter(k=>Number.isSafeInteger(reply?.usage?.[k]) &&
+    reply.usage[k]>=0).map(k=>[k,reply.usage[k]]));
+  return Object.keys(usage).length?usage:'unknown';
+}
+function amount(item) {
+  if (!Number.isFinite(item?.amount) || item.amount<0 || !/^[A-Z]{3}$/.test(item.currency)) return 'unknown';
+  return {amount:item.amount,currency:item.currency};
+}
+
+async function transport(route,midsceneRoot) {
+  if (route.destination.startsWith('http:') && route.proxy==='direct' && !midsceneRoot)
+    return {post:(url,options)=>fetch(url,options)};
+  if (!midsceneRoot) stop('TRANSPORT');
+  // Resolve the same dispatcher implementation as this specific SDK.
+  const web=createRequire(resolve(midsceneRoot,'package.json')).resolve('@midscene/web/playwright');
+  const core=createRequire(web).resolve('@midscene/core');
+  const {Agent,ProxyAgent,fetch:post}=createRequire(core)('undici');
+  const dispatcher=route.proxy==='direct'?new Agent():new ProxyAgent({uri:route.proxy});
+  return {post:(url,options)=>post(url,{...options,dispatcher}),close:()=>dispatcher.close()};
+}
+
+function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage}) {
+  let current,stopped;
+  const routes=structuredClone(service?.routes || {});
+  const fallback=service?.fallback && structuredClone(service.fallback);
+  const modelConfig={},slots=new Map();
+  // Explicit isolated SDK slots prevent an ambient default or telemetry endpoint
+  // from receiving the request. Only the scoped transport resolves the marker.
+  for (const role of ['default','locate','planning','insight']) {
+    const prefix=role==='default'?'MIDSCENE_MODEL_':'MIDSCENE_'+role.toUpperCase()+'_MODEL_';
+    const route=routes[role]??routes.default;
+    const base='https://'+role+'.invalid/v1';
+    slots.set(base,role);
+    modelConfig[prefix+'BASE_URL']=base;
+    modelConfig[prefix+'NAME']=route?.model || 'disabled';
+    modelConfig[prefix+'FAMILY']=service?.family || 'gpt-6';
+    modelConfig[prefix+'API_KEY']='local-dispatch-only';
+    modelConfig[prefix+'RETRY_COUNT']='0';
+    modelConfig[prefix+'PROTOCOL']=service?.protocol || 'openai-responses';
+    modelConfig[prefix+'STREAM_MODE']='non-stream';
+  }
+  function emit(owner,model_event,data) {
+    const {task_id,run_id}=decision;
+    const row={task_id,run_id,step_id:owner.step.step_id,action_id:owner.id,at:new Date().toISOString(),model_event,...data};
+    fs.appendFileSync(decision.journal,JSON.stringify(row)+'\n',{flush:true});
+  }
+  function deny(owner,reason,data={}) {
+    owner.stopped=stopped=reason;
+    emit(owner,'stop',{reason,last_status:owner.status??'unknown',...data});
+    stop(reason);
+  }
+  async function createOpenAIClient(client,{baseURL}) {
+    const role=slots.get(baseURL);
+    if (!role || !current) stop('CLIENT');
+    const owner=current;
+    return client.withOptions({maxRetries:0,fetch:async(url,init)=>{
+      if (current!==owner || owner.stopped) stop('CLIENT');
+      if (init.method!=='POST' || !['/chat/completions','/responses'].some(s=>String(url)===baseURL+s))
+        deny(owner,'CLIENT');
+      try {
+        const body=JSON.parse(init.body);
+        const primary=routeOf(routes[role]??routes.default);
+        if (body.model!==primary.model) deny(owner,'SCOPE',{missing:['model']});
+        return await send(owner,role,primary,String(url).slice(baseURL.length),body,init.signal);
+      } catch (error) {
+        if (owner.stopped) throw error;
+        deny(owner,error?.message==='E_MIDSCENE_MODEL_ROUTE'?'ROUTE':'UNVERIFIED',{role});
+      }
+    }});
+  }
+  async function run(step,fn) {
+    stopped=undefined;
+    const granted=decision?.decisions.find(d=>d.step_id===step.step_id && d.allowed);
+    if (!granted || current || !service) {
+      stopped='SCOPE';
+      stop(stopped);
+    }
+    const owner=current={step,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
+    emit(owner,'action',{});
+    try {return await fn();}
+    finally {
+      current=null;
+      if (owner.stopped) stop(owner.stopped);
+    }
+  }
+  async function send(owner,role,primary,suffix,input,signal) {
+    const {scope}=owner;
+    const recover=['retry','retry-and-switch','switch'].includes(scope.recovery);
+    const choices=[primary];
+    if (recover && fallback && scope.recovery!=='retry') choices.push(fallback);
+    else if (recover && scope.recovery!=='switch') choices.push(primary);
+    let reason;
+    for (const selected of choices) {
+      const route=routeOf(selected);
+      const backup=selected!==primary;
+      const missing=differences(scope,role,route,backup);
+      if (missing.length) deny(owner,'SCOPE',{role,missing});
+      address(route.destination);
+      if (route.proxy!=='direct') address(route.proxy,true);
+      if (new URL(page.url()).origin!==new URL(scope.entry).origin || page.isClosed?.()) deny(owner,'PAGE');
+      if (input.stream) deny(owner,'STREAM');
+      const body={...input,model:route.model};
+      const key=route.destination.startsWith('https:') && await service.resolveKey?.({...route});
+      if (route.destination.startsWith('https:') && !key) deny(owner,'KEY');
+      const channel=await transport(route,midsceneRoot);
+      const headers={'content-type':'application/json'};
+      if (key) headers.authorization='Bearer '+key;
+      const bytes=JSON.stringify(body);
+      const request_id=randomUUID();
+      const kind=backup?'switch':reason?'retry':owner.attempts?'additional':'initial';
+      try {
+        await validateModelPage?.();
+        signal?.throwIfAborted();
+        if (current!==owner || new URL(page.url()).origin!==new URL(scope.entry).origin) deny(owner,'PAGE');
+        if (requestLimit!==undefined) {
+          const history=fs.readFileSync(decision.journal,'utf8').trim().split('\n').map(JSON.parse);
+          if (!Number.isSafeInteger(requestLimit) || history.filter(r=>r.model_event==='attempt').length>=requestLimit)
+            deny(owner,'REQUEST_LIMIT');
+        }
+        emit(owner,'attempt',{request_id,role,slot:routes[role]?role:'default',kind,reason,route,
+          attempt:++owner.attempts,body_sha256:digest(bytes),endpoint:suffix});
+        let response,text,reply;
+        try {
+          response=await channel.post(route.destination+suffix,{method:'POST',redirect:'manual',
+            signal,headers,body:bytes});
+          text=await response.text();
+          try {reply=JSON.parse(text);} catch { /* Missing usage is unknown. */ }
+        } catch { /* Preserve the failed attempt without request or error content. */ }
+        const status=owner.status=response?.status??'unknown';
+        const result={request_id,status,usage:reportUsage(reply),estimate:amount(reply?.estimate),
+          settled:amount(reply?.settled)};
+        emit(owner,'result',result);
+        if (status>=300 && status<400) deny(owner,'REDIRECT');
+        if (response?.ok && reply)
+          return new Response(text,{status,headers:{'content-type':'application/json'}});
+        if (signal?.aborted) deny(owner,'ABORTED');
+        if (status>=400 && status<500 && ![408,429].includes(status)) deny(owner,'REJECTED');
+        reason=!response?'transport':response.ok?'parse':'HTTP '+status;
+      } finally {await channel.close?.();}
+    }
+    deny(owner,'NO_PROGRESS',{cause:reason});
+  }
+  return {run,active:!!service,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
+}
+module.exports={connection};
+
+// Dry-run one planned role before opening a page. This checks configuration,
+// never grants permission, and does not count as evidence of delivery.
+if (require.main===module && process.argv[2]==='--check') {
+  const {scope,role,route,backup=false}=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
+  if (!['default','locate','planning','insight'].includes(role) || typeof backup!=='boolean') stop('ROUTE');
+  const missing=differences(scope,role,routeOf(route),backup);
+  if (!missing.length) {
+    address(route.destination);
+    if (route.proxy!=='direct') address(route.proxy,true);
+  }
+  console.log(JSON.stringify({role,missing}));
+}
