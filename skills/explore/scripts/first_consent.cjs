@@ -48,6 +48,17 @@ function requirements(cases) {
 const p1Sources = Symbol('verified P1 field sources');
 const userTurn = turn => turn?.source === 'user' && present(turn.ref) && present(turn.text);
 
+// An explicit mismatch overrides an older field value. Only a verified
+// answer on the current request may supply a replacement.
+function fieldSource(given,key,value,ref,prior) {
+  if (given?.[key]===value) return ref;
+  if (!Object.hasOwn(given??{},key) && prior?.scope[key]===value) return prior.sources[key];
+}
+function fieldDuration(answer,step_id,key) {
+  const choice=answer.choices?.[step_id]?.[key] ?? answer.duration ?? 'project';
+  if (['project','task'].includes(choice)) return answer.duration==='task'?'task':choice;
+}
+
 function audit(outputRoot, task_id, run_id) {
   const root = fs.realpathSync(outputRoot);
   let dir = root;
@@ -60,6 +71,11 @@ function audit(outputRoot, task_id, run_id) {
   const file = path.join(dir,hash(task_id)+'.jsonl');
   if (fs.existsSync(file) && !fs.lstatSync(file).isFile()) throw Error('E_CONSENT_PATH');
   const history = fs.existsSync(file) ? fs.readFileSync(file,'utf8').trim().split('\n').map(line=>JSON.parse(line)) : [];
+  // A later entry must not turn a lost task ledger into a fresh budget.
+  if (history.some(row=>row.task_id!==task_id) ||
+      !history.some(row=>row.instruction_ref) &&
+      ['.attempts','.inputs','.request-lock'].some(suffix=>fs.existsSync(file+suffix)))
+    throw Error('E_CONSENT_JOURNAL');
   const counts = {host:0,system:0,captcha:0,adjudication:0,business:0};
   const interruptions = [];
   const waiting = new Set();
@@ -161,8 +177,8 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     const missing = [];
     for (const [key,value] of Object.entries(scope)) {
       if (absent.includes(key)) continue;
-      if (given?.[key] === value) sources[key] = consent[p1Sources]?.[step_id]?.[key] ?? instruction.ref;
-      else if (prior?.scope[key]===value && !Object.hasOwn(given ?? {},key)) sources[key] = prior.sources[key];
+      const ref=fieldSource(given,key,value,consent[p1Sources]?.sources[step_id]?.[key] ?? instruction.ref,prior);
+      if (ref) sources[key]=ref;
       else missing.push(key);
     }
     if (missing.length) {
@@ -184,13 +200,13 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const stopped_before = [];
   for (const d of decisions) {
     const denied = d.missing.length && reply && answer.status==='deny';
-    const temporary=new Set();
+    const temporary=new Set(consent[p1Sources]?.temporary[d.step_id]);
     const timeout = d.missing.length && timedOut;
     if (reply && !denied) {
       d.missing = d.missing.filter(key=>{
-        const choice=answer.choices?.[d.step_id]?.[key] ?? answer.duration ?? 'project';
-        if (!['project','task'].includes(choice) || answer.decisions?.[d.step_id]?.[key] !== d.scope[key]) return true;
-        if (choice==='task' || answer.duration==='task') temporary.add(key);
+        const choice=fieldDuration(answer,d.step_id,key);
+        if (!choice || answer.decisions?.[d.step_id]?.[key] !== d.scope[key]) return true;
+        if (choice==='task') temporary.add(key);
         d.sources[key] = answer.ref;
         return false;
       });
@@ -205,10 +221,11 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   // An unanswered combination only pauses its own case and dependent ones.
   // Linked pairs cannot be split. A later case must explicitly declare independence.
   const eligible_cases = [], blocked_cases = [];
-  const linked = cases.some(c=>c.linked_call !== undefined);
+  const pairBlocked = cases[0].linked_call && cases.slice(0,2).some(c=>
+    c.steps.some(s=>stopped_before.includes(s.step_id)));
   for (const [i,item] of cases.entries()) {
     const stop = item.steps.find(s=>stopped_before.includes(s.step_id));
-    if (stop || linked && stopped_before.length ||
+    if (stop || i<2 && pairBlocked ||
         blocked_cases.length && (!Array.isArray(item.dependsOn) ||
           item.dependsOn.some(id=>!eligible_cases.includes(id)))) {
       blocked_cases.push({index:i,step_id:stop?.step_id || item.steps[0].step_id,
@@ -229,6 +246,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
 function assertCurrent(decision,step_id,phase='action') {
   if (!decision) return;
   const d=decision.decisions.find(item=>item.step_id===step_id);
+  if (decision.journal && !fs.existsSync(decision.journal)) throw Error('E_CONSENT_JOURNAL');
   if (d && !d.project_ref && !d.revoked_by) return;
   if (!d?.allowed) throw Error('E_CONSENT_REVOKED');
   const {journal,task_id,run_id}=decision;
@@ -245,7 +263,7 @@ function assertCurrent(decision,step_id,phase='action') {
   throw Error('E_CONSENT_REVOKED');
 }
 
-module.exports = {checkConsent,requestBudget,assertCurrent,requirements,userTurn,audit,p1Sources};
+module.exports = {checkConsent,requestBudget,assertCurrent,requirements,userTurn,audit,p1Sources,fieldSource,fieldDuration};
 if (require.main === module) {
   const summary = process.argv[2] === '--check';
   const input = JSON.parse(fs.readFileSync(summary ? process.argv[3] : 0,'utf8'));

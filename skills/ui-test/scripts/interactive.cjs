@@ -98,6 +98,11 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const trace=join(project,'临时','workflow');
   requireFact(equal(read(join(trace,run_id,'explore-claim.json')),claim) &&
     equal(read(join(trace,'interactive-'+sha(h.dispatch_ref ?? h.scope.approval_ref)+'.json')),claim),'CLAIM');
+  if (!chrome && h.scope.poc)
+    requireFact(source.midscene_consent && h.model_decision &&
+      h.model_decision.task_id===source.midscene_consent.task_id &&
+      equal(h.model_decision.decisions,h.attempt?.decisions) &&
+      h.model_decision.decisions.every(d=>d.allowed===true),'CONSENT');
   if (!chrome && source.midscene_consent) {
     const attempt=h.attempt;
     requireFact(text(h.dispatch_ref) && attempt?.dispatch_ref===h.dispatch_ref &&
@@ -189,7 +194,7 @@ async function pageBinding(page,pageId) {
 }
 
 function code(error) {
-  return /^E_(?:INTERACTIVE|MIDSCENE|CHROME_INTERACTIVE)_[A-Z_]{1,65}$/.test(error?.message)?
+  return /^E_(?:INTERACTIVE|MIDSCENE|CHROME_INTERACTIVE|CONSENT)_[A-Z_]{1,65}$/.test(error?.message)?
     error.message:'E_INTERACTIVE_UNCONFIRMED';
 }
 
@@ -300,7 +305,9 @@ async function runInteractive(host) {
     const row={...ids,plan_sha256,request_sha256,sequence:index+1,started_at:now(),binding,
       actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
     const login=!!step.credential_entry;
-    const window=await beginWindow(h,page,binding,step,host,session,poc);
+    let denied;
+    try { checkPermission(); } catch (error) { denied=error; }
+    const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
     let active=null,claimed=null,armed=false,ended=false;
@@ -308,9 +315,17 @@ async function runInteractive(host) {
       const object=host.subject?.();
       return text(object)?object:null;
     }
+    // A newly requested read needs current consent. Already dispatched
+    // actions still require their own same-object result reconciliation.
+    function checkRead() {
+      if (!row.actions.some(a=>a.dispatched || a.disposition==='unknown')) checkPermission();
+    }
     async function checks(phase) {
+      checkRead();
       await validate();
+      checkRead();
       const items=await host.read(key,phase);
+      checkRead();
       const results=await readChecks(page,poc?items.map(item=>({...item,private:false})):items,phase);
       if (poc) await poc.clean(results);
       // Check the baseline before dispatch and the final reads before using
@@ -324,13 +339,14 @@ async function runInteractive(host) {
     }
     let invoked;
     async function picture(point,observation,signal,reviewPage=host.reviewPage) {
-      const object_ref=subject()||row.object_ref;
-      const masks=poc || window.blocked()?[]:await host.masks?.(key,point)??[];
+      if (!denied) checkRead();
+      const object_ref=denied?row.object_ref:subject()||row.object_ref;
+      const masks=denied || poc || window.blocked()?[]:await host.masks?.(key,point)??[];
       const image={...ids,point,object_ref,full_page:point!=='locator',moment_ref:point,observation,
         ...(['receipt','notice'].includes(point) && {moment_ref:point+':'+key+':'+claimed.id,feedback_ref:null}),
         support:point==='locator'?'context':'direct',role:['locator','ordinary'].includes(point)?'ordinary':'key',
         caption:[object_ref,point,observation].join(' · ')};
-      const missing=poc?.stopped()?'未能核实测试项目或隔离认证画面，未保存或传输，缺少本步原图':
+      const missing=denied?'本步许可已失效，未取图':poc?.stopped()?'未能核实测试项目或隔离认证画面，未保存或传输，缺少本步原图':
         window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
       if (!missing) await window.mark('take_screenshot');
       // Bracket capture itself, not the potentially lengthy human review.
@@ -349,15 +365,17 @@ async function runInteractive(host) {
           return host.repairPage(input);
         }:host.repairPage,
         readback:row.checks,protect:true,masks,take:(item,review)=>savePage(page,output,item,{
-          masks,check:validate,originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
+          masks,check:async()=>{await validate();checkRead();},originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
       if (!missing) await window.mark('image_received');
       if (poc?.stopped()) throw Error(poc.stopped());
       if (point!=='notice')
         requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
     function checkPermission() {
-      if (!chrome && h.model_decision)
-        require(join(h.child_skill,'scripts','first_consent.cjs')).assertCurrent(h.model_decision,key);
+      if (!chrome && h.model_decision) {
+        try { require(join(h.child_skill,'scripts','first_consent.cjs')).assertCurrent(h.model_decision,key); }
+        catch (error) { denied=error;throw error; }
+      }
     }
     const writeIndex=step.actions.findIndex(a=>a.write);
     const guarding=action=>effects && writeIndex>=0 && step.actions.findIndex(a=>a.id===action.id)<=writeIndex;
@@ -399,6 +417,7 @@ async function runInteractive(host) {
     }};
 
     async function dispatch(planned) {
+      checkPermission();
       // A follow-up navigation in this step must not erase a conflicting write scene.
       if (claimed) requireFact(writeTimesMatch(window.traffic.writes(claimed.write),writeAction().evidence,h),
         'WRITE_UNKNOWN');
@@ -475,9 +494,12 @@ async function runInteractive(host) {
     }
     try {
       await window.guard(async()=>{
+        if (denied) throw denied;
         await validate(login);
         await window.mark('observe');
+        checkPermission();
         await host.prepareStep?.(key);
+        checkPermission();
         if (poc) await validate(login);
         row.object_ref=subject()||step.intent;
         if (step.actions.length && !step.credential_entry)

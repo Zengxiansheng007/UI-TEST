@@ -400,7 +400,7 @@ test('receipt-window reacts to fresh visible feedback, never to old, expired or 
 
 test('receipt selection distinguishes modal membership and background status from write feedback',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
-  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast']) {
+  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast','simultaneous','component','rejected','unsafe','login']) {
     const page=new EventEmitter(),nodes=[];
     let refresh;
     const query=selector=>nodes.filter(n=>n.matches(selector));
@@ -414,7 +414,11 @@ test('receipt selection distinguishes modal membership and background status fro
     const traffic=observeTraffic(page);
     const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
     const step={step_id:'one',actions:[{id:'approve',kind:'click',write:'save'}]};
-    const window=await beginWindow(h,page,{},step,{},traffic);
+    const raw='Business refusal '+'.'.repeat(250);
+    const cancelled=['rejected','unsafe','login'].includes(mode);
+    const poc=cancelled?{stopped:()=>mode==='unsafe',clean:async()=>{}}:undefined;
+    if (mode==='login') step.credential_entry=true;
+    const window=await beginWindow(h,page,{},step,{},traffic,poc);
     const dialog={matches:s=>s.includes('[role="dialog"]')};
     function add(selector,text,source=null,parent=null) {
       const element={innerText:text,checkVisibility:()=>true,getClientRects:()=>[{}],
@@ -435,16 +439,24 @@ test('receipt selection distinguishes modal membership and background status fro
       }
       if (mode==='busy') add('[role="status"]','Working');
       if (mode==='generic' || mode==='unbound-toast') add('.toast','Transient');
-      if (mode==='bound') add('.message','Reply','approve');
+      if (['simultaneous','component'].includes(mode)) add('.toast','Transient');
+      if (mode==='bound' || mode==='simultaneous') add('.message','Reply','approve');
+      if (mode==='component') add('.next-message-success','Received');
       if (mode==='error') add('.next-message-error','Problem');
+      if (cancelled) add('.next-message-error',raw);
       const candidates=[];
       const pending=window.waitReceipt('approve',invoked,mode==='unbound-toast'?120:1500,ref=>candidates.push(ref));
       await new Promise(resolve=>setImmediate(resolve));
       if (['dialog','nested','busy','generic'].includes(mode)) add('.next-message-success','Received');
       const ref=await pending;
-      const row=await window.finish(false);
+      const row=await window.finish(cancelled);
       const events=row.signals.feedback[0].events;
-      assert.deepEqual(candidates,['generic','unbound-toast'].includes(mode)
+      if (cancelled) {
+        assert.equal(row.signals.termination,'cancelled');
+        if (mode==='rejected') assert.equal(events[0].text,raw);
+        else assert.ok(!JSON.stringify(events).includes('Business refusal'));
+      }
+      assert.deepEqual(candidates,['generic','unbound-toast','simultaneous','component'].includes(mode)
         ?[{frame_index:0,event_index:0}]:[],mode);
       if (mode==='unbound-toast') assert.equal(ref,null);
       else assert.deepEqual(ref,{frame_index:0,event_index:events.length-1},mode);
@@ -495,14 +507,15 @@ test('a consent-bound automatic save cannot claim a write without fresh independ
   assert.deepEqual(require('node:fs').readdirSync(output),[]);
 });
 
-test('link recipient proof by full subject and application time, never by a similar name',async()=>{
+test('link recipient proof by current group or an independently verified recipient version',async()=>{
   const {effectGuard}=require('../scripts/effect_guard.cjs');
   const writes=['submit','approve','send'],subject='Task 007',url='https://example.invalid/';
   const page={url:()=>url},states=['draft','pending','approved'];
   const decisions=writes.map((effect,i)=>({step_id:'s'+i,allowed:true,scope:{effect,count:1,environment:'test',
     entry:url,object:'current-task',account:'operator',recipients:'recipient-ref',project:'sample'}}));
   const handoff={model_decision:{decisions},scope:{writes,environment:'test'}};
-  for (const variant of ['ok','time','account','recipients','duplicate','rollback','wrong-page','delete']) {
+  for (const variant of ['missing','ok','visible','accepted-version','unbound','version-changed','group-changed',
+    'time','account','recipients','duplicate','rollback','wrong-page','delete']) {
     const host={subject:()=>subject,effectFields:async({scope,phase})=>{
       const i=writes.indexOf(scope.effect);
       function field(id,expected,actual=expected){
@@ -514,7 +527,11 @@ test('link recipient proof by full subject and application time, never by a simi
       return {object:field('object',subject),account:field('account','Creator',i===1 && variant==='account'?'Other':'Creator'),
         identity:field('identity','10:02',i===1 && variant==='time'?'10:12':'10:02'),
         state:field('state',states[i],variant==='rollback' && i===2?'pending':states[i]),
-        ...(!i && {recipients:field('recipients','Group',variant==='recipients'?'Different':'Group')})};
+        ...((!i && (phase==='before' || variant==='accepted-version') || ['visible','group-changed'].includes(variant)) &&
+          {recipients:field('recipients','Group',variant==='recipients' || i && variant==='group-changed'?'Different':'Group')}),
+        ...((i || phase==='after' || !['accepted-version','unbound'].includes(variant)) &&
+          !['missing','visible'].includes(variant) && {recipient_version:{...field('recipient_version',
+            variant==='version-changed' && i===2?'revision-2':'revision-1'),ref:scope.recipients}})};
     }};
     const guard=effectGuard({handoff,host,page,readChecks,validate:async()=>{},plan:{linked_call:{}}});
     let claims=0;
@@ -523,7 +540,10 @@ test('link recipient proof by full subject and application time, never by a simi
         const row={object_ref:subject},action={id:'a'+i,write:variant==='delete' && !i?'delete':writes[i]};
         const step={step_id:decision.step_id,actions:[action],effect_guard:{state:states[i]},permission:decision.scope};
         const proof=await guard.verify(row,step,action,'before');
-        if(i) assert.equal(proof.recipients_from,'s0');
+        if(i && variant!=='visible') {
+          assert.equal(proof.recipients_from,'s0');
+          assert.equal(proof.fields.recipient_version.passed,true);
+        }
         assert.deepEqual(proof.remaining,writes.slice(i));
         guard.claim(action.write);
         claims++;
@@ -531,9 +551,10 @@ test('link recipient proof by full subject and application time, never by a simi
         if(!i) await guard.verify(row,step,action,'after');
       }
     }
-    if(variant==='ok') await run();
+    const success=['ok','visible','accepted-version'].includes(variant);
+    if(success) await run();
     else await assert.rejects(run(),/E_INTERACTIVE_EFFECT_/);
-    assert.equal(claims,variant==='ok'?3:variant==='rollback'?2:['delete','recipients'].includes(variant)?0:1,variant);
+    assert.equal(claims,success?3:['rollback','version-changed'].includes(variant)?2:['delete','recipients'].includes(variant)?0:1,variant);
   }
 });
 

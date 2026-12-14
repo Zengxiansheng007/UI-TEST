@@ -90,6 +90,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
   function emit(owner,model_event,data) {
     const {task_id,run_id}=decision;
     const row={task_id,run_id,step_id:owner.step.step_id,action_id:owner.id,at:new Date().toISOString(),model_event,...data};
+    if (!fs.existsSync(decision.journal)) stop('LEDGER');
     fs.appendFileSync(decision.journal,JSON.stringify(row)+'\n',{flush:true});
   }
   function deny(owner,reason,data={}) {

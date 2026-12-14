@@ -10,6 +10,8 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = ROOT / "skills/ui-test"
+# Per file. The enclosing job has a separate deadline for the complete selection.
+FILE_TIMEOUT_SECONDS = 2400
 
 
 def environment():
@@ -23,7 +25,8 @@ def environment():
 
 
 def run(group, file):
-    row = dict(group=group, file=file, passed=0, successes=[], failures=[], skipped=[])
+    row = dict(group=group, file=file, timeout_seconds=FILE_TIMEOUT_SECONDS, exit=None,
+               passed=0, successes=[], failures=[], skipped=[])
     with TemporaryDirectory() as tmp:
         report = Path(tmp) / "tests.xml"
         if file.endswith(".test.cjs"):
@@ -35,7 +38,7 @@ def run(group, file):
         else:
             return dict(row, error="unsupported file")
         try:
-            result = subprocess.run(command, cwd=ROOT, env=environment(), timeout=600,
+            result = subprocess.run(command, cwd=ROOT, env=environment(), timeout=FILE_TIMEOUT_SECONDS,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             row["exit"] = result.returncode
             cases = ElementTree.parse(report).findall(".//testcase")
@@ -66,7 +69,9 @@ def main():
     summary = dict(scope="isolated", manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
                    results=rows, passed=passed, failed=failed, skipped=skipped,
                    not_run=["tests outside isolated.json", "live Midscene and Chrome MCP",
-                            "customer workflows", "independent report review"])
+                            "customer workflows", "independent report review",
+                            "fresh desktop conversations and physical device changes",
+                            "browser pixel comparisons and live provider traffic"])
     print(json.dumps(summary, indent=2))
     return int(bool(failed or skipped or not passed))
 

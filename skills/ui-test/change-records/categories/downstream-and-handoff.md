@@ -15,6 +15,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-710 | downstream-and-handoff | changed | 复查任务授权、接收范围与现场提示 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-531 | downstream-and-handoff | changed | 发送断线后只读对账与独立新数据 | applied |
 
 
@@ -179,6 +184,17 @@
 - Impact: 既有运行原件保留。本机合成验证，受控模型回执。实际项目和同版双检单列，不作为独立强制边界。
 - Validation: interactive_name_id.test.cjs、local_enter.test.cjs、受影响的交互与模型入口回归，另见 T23 v11 隔离回环浏览器记录。
 - Detail record: [CR-20261215-523](../entries/2026/2026-12/CR-20261215-523-web-consistency.md)
+
+
+### CR-20261215-710 - 复查任务授权、接收范围与现场提示
+
+- Section changed: downstream-and-handoff
+- Before: 日志丢失、缺少许可、撤销和接收人变更可能未能及时停止。补探可能扩大期限，关联停点可能误挡独立例，部分业务提示丢失。
+- After: 使用原任务账本与逐步许可，保留补探字段的期限，按关联依赖分组。接收信息缺失时核对当页版本。保留安全业务反馈并分别捕获提示与回执。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。本机合成与受控替身。真实项目、真实模型、独立宿主强制与安装另验。
+- Validation: 集成复审 CR-20261215-710 受控替身红绿与相邻回归。授权、撤销、版本和原文均从现有入口检查。
+- Detail record: [CR-20261215-710](../entries/2026/2026-12/CR-20261215-710-web-consistency.md)
 
 
 ### CR-20261215-531 - 发送断线后只读对账与独立新数据
