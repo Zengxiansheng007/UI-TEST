@@ -33,15 +33,41 @@ test('a pure business read records no SDK action or fabricated dispatch', async(
   assert.equal(row.dispatch_count??0,0);
 });
 
+test('a planned navigation cannot request a different URL before or within a linked case',async()=>{
+  const {runPageSteps}=require('../scripts/page_actions.cjs');
+  const entry='https://sample.invalid/approved';
+  const step={step_id:'navigate',operation:'goto',phase:'preparation',action:'Open',
+    permission:{entry},target:entry+'-other',expect:{selector:'h1',visible:true}};
+  const calls=[];
+  const page={url:()=>entry,goto:async url=>calls.push(url),
+    locator:()=>({count:()=>1,isVisible:()=>true})};
+  const decision={decisions:[{step_id:step.step_id,allowed:true,scope:{entry}}]};
+  for (const linked of [undefined,{guard:async()=>{},after:async()=>{}}]) {
+    const rows=[];
+    await runPageSteps({page,steps:[step],decision,linked,record:s=>rows.push(s),capture:async()=>{},stop:()=>{}});
+    assert.deepEqual(calls,[]);
+    assert.equal(rows[0].status,'blocked');
+    assert.match(rows[0].reason,/E_CONSENT_ENTRY/);
+    assert.equal(rows[0].dispatch_count,undefined);
+  }
+});
+
 const shared=path.resolve(__dirname,'../../explore-chrome/scripts');
 test('a linked pair and an independent case stop separately before dispatch',async t=>{
-  for (const missing of ['A09','B02','C01']) {
+  for (const variant of ['A09','B02','C01','withdraw-opening','withdraw-before']) {
+    const revoke=variant.startsWith('withdraw');
+    const missing=revoke?'B02':variant;
     const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'linked-consent-'));
     t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
     const cases=fixture();
     const c={...cases[1],id:'C',packet_id:'P-C',target_url:'http://127.0.0.1/independent',steps:[{...cases[0].steps[1],
       step_id:'C01',expect:{selector:'#state',text:'draft'}}]};
     cases.push(c);
+    if (revoke) {
+      fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'sample');
+      cases.push({...c,id:'D',packet_id:'P-D',target_url:'http://127.0.0.1/later',
+        steps:[{...c.steps[0],step_id:'D01'}]});
+    }
     const decisions={};
     for(const item of cases) for (const s of item.steps){
       const effect=({A09:'create',B02:'approve',A12:'send'})[s.step_id]??'read';
@@ -52,6 +78,8 @@ test('a linked pair and an independent case stop separately before dispatch',asy
       if (s.step_id!==missing) decisions[s.step_id]=s.permission;
     }
     const consent={task_id:'one',instruction:{source:'user',ref:'example',text:'Only selected cases',decisions}};
+    if(revoke) Object.assign(consent.instruction,{mode:'explore',
+      requested:Object.fromEntries(cases.flatMap(c=>c.steps.map(s=>[s.step_id,s.permission])))});
     const input={consent,cases,runId:'sample',outputRoot:root};
     const decision=require('../scripts/first_consent.cjs').checkConsent(input);
     assert.equal(decision.allowed,true,missing);
@@ -59,13 +87,24 @@ test('a linked pair and an independent case stop separately before dispatch',asy
     if(missing==='C01') continue;
     const runner=path.join(root,'read.cjs');
     input.sameWindow=missing==='A09';
+    if(revoke) {
+      input.when=variant;
+      input.id=decision.decisions.find(d=>d.step_id==='C01').project_ref;
+      assert.ok(input.id);
+    }
     fs.writeFileSync(path.join(root,'input.json'),JSON.stringify(input));
     fs.writeFileSync(runner,`
       const fs=require('node:fs');
       const {runExplorationStage}=require(${JSON.stringify(require.resolve('../scripts/exploration_stage.cjs'))});
       const {png,dimensions,reviewPage}=require(${JSON.stringify(require.resolve('../../explore-chrome/tests/page_sample.cjs'))});
       const input=require('./input.json');
-      let url='about:blank';
+      async function revoke() {
+        input.when=null;
+        const result=await runExplorationStage({outputRoot:input.outputRoot,consent:{task_id:'change',
+          instruction:{mode:'change',source:'user',ref:'cancel',text:'Stop C',id:input.id,action:'revoke'}}});
+        if(result.status!=='changed') throw Error('expected withdrawal');
+      }
+      let url='about:blank',windows=0;
       const page={context:()=>context,frames:()=>[],url:()=>input.cases[0].target_url,
         screenshot:async()=>png,mainFrame:()=>({evaluate:async()=>dimensions}),
         locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls','wrong');return 'other';}})};
@@ -75,20 +114,35 @@ test('a linked pair and an independent case stop separately before dispatch',asy
         newCDPSession:async target=>({detach:async()=>{},send:async()=>({
           targetInfo:{targetId:target===page?'first':'next',browserContextId:'same'}})}),
         browser:()=>({newBrowserCDPSession:async()=>({detach:async()=>{},send:async(command,args)=>{
-          if(command==='Target.createTarget' && args.newWindow) return {targetId:'next'};
+          if(command==='Browser.getWindowForTarget' && args.targetId==='first' && !windows &&
+              input.when==='withdraw-before') await revoke();
+          if(command==='Target.createTarget' && args.newWindow) {
+            windows++;
+            if(input.when==='withdraw-opening' && windows===1) await revoke();
+            return {targetId:'next'};
+          }
           return {windowId:input.sameWindow || args.targetId==='first'?1:2};
         }})}),
         waitForEvent:async(_,opts)=>{if(await opts.predicate(fresh)) return fresh;throw Error('wrong target');}
       };
       class Agent {async aiTap(){fs.appendFileSync('calls','write');}}
       runExplorationStage({...input,PlaywrightAgent:Agent,page,reviewPage})
-        .then(result=>fs.writeFileSync('result.json',JSON.stringify(result)));
+        .then(result=>fs.writeFileSync('result.json',JSON.stringify({...result,windows})));
     `);
     const child=require('node:child_process').spawnSync(process.execPath,[runner],{cwd:root,encoding:'utf8',timeout:120000});
     assert.equal(child.status,0,child.stderr);
     const receipt=JSON.parse(fs.readFileSync(path.join(root,'result.json')));
     assert.ok(receipt.observations,receipt.reason);
     const rows=JSON.parse(fs.readFileSync(receipt.observations)).cases;
+    if(revoke) {
+      assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),'http://127.0.0.1/later read');
+      assert.equal(receipt.windows,variant==='withdraw-before'?1:2);
+      assert.deepEqual(rows.map(r=>r.steps.length),[0,0,0,1]);
+      assert.equal(rows[2].stopped_before,'C01');
+      assert.match(rows[2].reason,/E_CONSENT_REVOKED/);
+      assert.equal(rows[3].steps[0].status,'passed');
+      continue;
+    }
     if(input.sameWindow) {
       assert.deepEqual(rows.map(r=>r.steps.length),[0,0,0]);
       assert.match(rows[2].reason,/separate browser window/);
@@ -175,7 +229,7 @@ async function execute(t,variant,existing){
     }
     cases[0].steps.push({...cases[0].steps[1],step_id:'A13',expect:{selector:'#state',text:'sent'}});
     if(variant==='reconcile-tail') cases.push({...cases[1],id:'C',packet_id:'P-C',
-      steps:[{...cases[0].steps[1],step_id:'C01'}]});
+      steps:[{...cases[0].steps[1],step_id:'C01',expect:{selector:'#state',text:'sent'}}]});
     for(const item of cases) for(const s of item.steps) {
       const effect=({A09:'create',B02:'approve',A12:'send'})[s.step_id]??'read';
       permissions[s.step_id]=s.permission={project:'sample',entry:item.target_url,environment:'test',
@@ -300,9 +354,12 @@ async function execute(t,variant,existing){
     if(!ok) assert.match(result.not_executed.find(s=>s.step_id==='A13').reason,/未知/);
     if(variant==='reconcile-tail') {
       assert.deepEqual(result.not_executed.map(s=>s.step_id),['A13','C01']);
-      // Simulate the standard stage's terminal journal after independent continuation.
+      // A terminal summary alone cannot substitute for the current stage's readback.
       fs.appendFileSync(decision.journal,JSON.stringify({task_id:'original',run_id:runId,
         attempt_ref:dispatch_ref,outcomes:[{case_id:'C',status:'observed',steps:[{step_id:'C01',status:'passed'}]}]})+'\n');
+      assert.deepEqual((await reenter('summary-only')).not_executed.map(s=>s.step_id),['A13','C01']);
+      await require('../scripts/page_actions.cjs').runPageSteps({page,shared,decision,steps:cases[2].steps,
+        record:s=>assert.equal(s.status,'passed'),capture:async()=>{},stop:assert.fail});
       const terminal=await reenter('after-independent');
       assert.deepEqual(terminal.not_executed.map(s=>s.step_id),['A13']);
     }

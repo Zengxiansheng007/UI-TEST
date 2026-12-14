@@ -574,7 +574,10 @@ async function runInteractive(host) {
     row.ended_at=now();
     const file='interactive-'+number(index+1)+'.json';
     emit(join(output,file),row);
-    records.push({file,sha256:fileHash(join(output,file))});
+    const receipt={file,sha256:fileHash(join(output,file))};
+    if (!chrome && h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs'))
+      .recordStep(h.attempt,row,receipt);
+    records.push(receipt);
     await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelActions}));
   }
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};

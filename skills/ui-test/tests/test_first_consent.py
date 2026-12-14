@@ -23,6 +23,23 @@ const event=x=>fs.appendFileSync('events.txt',x+'\n');
 const page={url:()=> 'https://sample.invalid/',context:()=>({}),frames:()=>[],screenshot:async()=>png,
   mainFrame:()=>({evaluate:async()=>dimensions}),
   locator:()=>({count:async()=>1,isVisible:async()=>true,innerText:async()=>{event('read');return 'ready'}})};
+// Each continuation starts blank, even when its entry matches the original URL.
+let windowId=1, other;
+const trace=x=>fs.appendFileSync('windows.txt',x+'\n');
+const control={send:async(name,params)=>{
+  if(name==='Target.createTarget') {
+    let url=params.url;
+    const id=++windowId;
+    trace('open '+id+' '+url);
+    other={...page,url:()=>url,goto:async to=>{url=to;trace('go '+id+' '+to);},close:async()=>trace('close '+id)};
+    return {targetId:String(id)};
+  }
+  return {windowId:Number(params.targetId)};
+},detach:async()=>{}};
+page.context=()=>({browser:()=>({newBrowserCDPSession:async()=>control}),
+    newCDPSession:async target=>({send:async()=>({targetInfo:{browserContextId:'test',
+      targetId:target===page?'1':String(windowId)}}),detach:async()=>{}}),
+    waitForEvent:async(name,opts)=>await opts.predicate(other)?other:null});
 class Agent {async aiTap(target){event('model');event('write '+target)}}
 const cases=JSON.parse(fs.readFileSync(process.env.UI_TEST_EXPLORE_STEPS || 'steps.json'));
 const req=JSON.parse(fs.readFileSync('workflow-request.json'));
@@ -210,6 +227,27 @@ def test_only_explicitly_independent_approved_work_runs(tmp_path,entry):
     assert rows[0]["status"] == "not-executed" and rows[0]["stopped_before"] == "send"
     assert not rows[0]["steps"]
     assert rows[1]["status"] == "observed" and len(rows[1]["steps"]) == 1
+    assert rows[1]["browser_window"] == dict(original_window_id=1, window_id=2)
+    assert (tmp_path/"windows.txt").read_text().splitlines() == [
+        "open 2 about:blank", "go 2 https://sample.invalid/", "close 2"]
+
+
+def test_each_continuation_uses_its_own_page_and_entry(tmp_path):
+    req = sample(tmp_path)
+    check = req["fixture_steps"][0]["steps"][1]
+    for name in ["first", "second"]:
+        target = SCOPE["entry"] + name
+        grant = dict(check["permission"], entry=target)
+        read = dict(check, step_id=name, permission=grant, expect=dict(selector="#status", text="ready"))
+        req["fixture_steps"].append(dict(id=name, usesStagePage=True, dependsOn=[], target_url=target, steps=[read]))
+        req["midscene_consent"]["instruction"]["decisions"][name] = grant
+    result, events = start(tmp_path,req,"standalone")
+    rows = json.loads(Path(result["observations"]).read_bytes())["cases"]
+    assert [r["status"] for r in rows] == ["not-executed", "observed", "observed"]
+    assert events == ["read", "read"]
+    assert (tmp_path/"windows.txt").read_text().splitlines() == [
+        "open 2 about:blank", "go 2 https://sample.invalid/first", "close 2",
+        "open 3 about:blank", "go 3 https://sample.invalid/second", "close 3"]
 
 
 def test_answer_bound_to_the_original_combination(tmp_path):
@@ -582,16 +620,6 @@ def test_mid_action_revoke_cross_entry_and_catalog_refresh(tmp_path, timing):
         read = req["fixture_steps"][0]["steps"].pop()
         read["expect"] = dict(selector="#ready", text="ready")
         req["fixture_steps"].append(dict(id="READ", usesStagePage=True, dependsOn=[], steps=[read]))
-        # Controlled window transport, no actual Chromium.
-        inserted += r"""
-        const other={...page,close:async()=>{}};
-        const control={send:async(name,params)=>name==='Target.createTarget'?{targetId:'fresh'}:
-            {windowId:params.targetId==='fresh'?2:1},detach:async()=>{}};
-        page.context=()=>({browser:()=>({newBrowserCDPSession:async()=>control}),
-            newCDPSession:async target=>({send:async()=>({targetInfo:{browserContextId:'test',
-              targetId:target===other?'fresh':'original'}}),detach:async()=>{}}),
-            waitForEvent:async(name,opts)=>await opts.predicate(other)?other:null});
-        """
     actor = ("async aiTap(target){event('model');event('write '+target);withdraw();throw Error('lost')}"
              if timing == "inflight" else "constructor(){withdraw()} async aiTap(){event('unexpected write')}")
     script.write_text(RUNNER.replace("class Agent {", inserted+"class Agent {").replace(
@@ -631,3 +659,26 @@ def test_mid_action_revoke_cross_entry_and_catalog_refresh(tmp_path, timing):
     state, events = start(tmp_path,view,"workflow")
     assert events == expected and [r["scope"]["effect"] for r in state["consent"]["grants"]] == ["read"]
     assert state["consent"]["changes"][-1] == change
+
+
+def test_exact_navigation_and_original_page_are_guarded(tmp_path):
+    req = sample(tmp_path)
+    check = req["fixture_steps"][0]["steps"][1]
+    req["fixture_steps"].clear()
+    grants = req["midscene_consent"]["instruction"]["decisions"] = {}
+    for name in ["original", "mismatch", "wrong-target", "different", "navigation"]:
+        url = SCOPE["entry"] + ("" if name == "original" else name)
+        scope = grants[name] = dict(check["permission"],entry=url)
+        step = dict(check,step_id=name,permission=scope,expect=dict(selector="#status",text="ready"))
+        if name in {"different","navigation"}:
+            step.update(phase="preparation",operation="goto",target=url if name=="navigation" else url+"-other")
+        req["fixture_steps"].append(dict(id=name,usesStagePage=True,dependsOn=[],
+            target_url=url+"-other" if name=="wrong-target" else url,steps=[step]))
+    result, events = start(tmp_path,req,"standalone")
+    rows = json.loads(Path(result["observations"]).read_bytes())["cases"]
+    assert [r["status"] for r in rows] == [
+        "observed","not-executed","not-executed","not-executed","observed"]
+    assert all(r["reason"]=="E_CONSENT_ENTRY" for r in rows[1:4])
+    assert events == ["read", "read"]
+    assert (tmp_path/"windows.txt").read_text().splitlines() == [
+        "open 2 about:blank","go 2 https://sample.invalid/navigation","close 2"]
