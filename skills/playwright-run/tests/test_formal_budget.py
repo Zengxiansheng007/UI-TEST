@@ -133,3 +133,39 @@ def test_interruption_keeps_attempted_run_identity_strict(case, monkeypatch):
     from ui_test_core.stage_delivery import verify_batch_run_identity
     with pytest.raises(ValueError, match="E_STAGE_BATCH_IDENTITY"):
         verify_batch_run_identity(case, {"run_id": "reserved-run", "disposition": "not_executed"})
+
+
+@pytest.mark.parametrize("outcome, expected", [("write_succeeded_verified", 1), ("write_outcome_unknown", 75)])
+def test_failed_assertion_keeps_v5_and_unresolved_effects_pause(tmp_path, monkeypatch, outcome, expected):
+    monkeypatch.syspath_prepend(str(CORE/"scripts"))
+    from ui_test_core.artifact_layout import dispatch_task_ref
+    fixture = CORE/"assets/fixtures/specified-runner"
+    config = json.loads((fixture/"project.json").read_bytes())
+    config["stage_write_policies"] = [dict(case_id="CASE-STAGES", branch_id="main", phase_ids=["save"])]
+    (tmp_path/"project.json").write_text(json.dumps(config))
+    (tmp_path/"conftest.py").write_bytes((fixture/"conftest.py").read_bytes().replace(
+        b'root / "snapshot.json"', b'root / "reports/resolved-test-data.json"'))
+    (tmp_path/"test_click.py").write_bytes((OWNER/"tests/fixtures/budget_case.py").read_bytes())
+    env = dict(os.environ, UI_TEST_SUITE=str(CORE), CONTROLLED_UI_EVIDENCE=str(tmp_path/"evidence"),
+               CONTROLLED_OUTCOME=outcome, PYTHONPATH=os.pathsep.join([str(CORE), str(CORE/"scripts"), str(CORE/"tests")]))
+    node = "test_click.py::test_failed_check"
+    task, budget = tmp_path/"task.json", tmp_path/"budget.json"
+    row = dict(node=node, case_id="CASE-STAGES", branch_id="main", phases={"save": 1})
+    budget.write_text(json.dumps(dict(schema_version="ui-test.formal-write-budget.v1", batch="inspect",
+                                      task_ref=dispatch_task_ref(task), nodes=[row])))
+    command = [sys.executable, str(OWNER/"scripts/run.py"), "--task-ref", str(task), "--batch-ref", "inspect",
+               "--node", node, "--", "--ui-r2-approved", "--ui-write-budget", str(budget),
+               "--ui-write-budget-sha256", hashlib.sha256(budget.read_bytes()).hexdigest()]
+    run = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, timeout=240)
+    assert run.returncode == expected, (run.stdout, run.stderr)
+    run_row, = json.loads(task.read_bytes())["batches"]["inspect"]["runs"]
+    assert run_row["node_result"]["finalization_status"] == "committed"
+    summary, = tmp_path.rglob("execution-summary.json")
+    case, = json.loads(summary.read_bytes())["cases"]
+    if expected == 75:
+        assert case["status"] == run_row["disposition"] == "unknown"
+    else:
+        assert case["status"] == run_row["disposition"] == "failed"
+        assert case["run_result_hash"] and case["attempt_ref"] == run_row["node_result"]["attempt_ref"]
+        html, = tmp_path.glob("report/*/*.html")
+        assert "No delivery proof" in html.read_text(encoding="utf8")
