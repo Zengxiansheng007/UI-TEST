@@ -4,14 +4,17 @@
 // the page, install a global callback, inspect network traffic or drive a UI.
 function monitor(options) {
   const originalBusiness=!Array.isArray(options) && options.originalBusiness===true;
-  const channels=originalBusiness?options.channels:options;
+  const channels=Array.isArray(options)?options:options.channels;
   const modal=channels.find(rule=>rule.track_dialog)?.selector;
   const started_ms=performance.now();
   let next=0, previous=new Map(), closed=false, wake;
   const baseline=[], events=[], ids=new WeakMap(), limits=new Set();
   const frames=new WeakSet();
+  // A fragment navigation keeps this handle live. Suspend in the renderer,
+  // before control returns to the host, including mutation and CSS callbacks.
+  let paused=false;
   function scan(initial=false) {
-    if (closed) return;
+    if (closed || paused) return;
     const at_ms=performance.now(),wall_ms=Date.now();
     const current=new Map();
     // No descendant document is searched. Record only the surface type.
@@ -53,6 +56,7 @@ function monitor(options) {
     if (events.length) wake?.();
   }
   scan(true);
+  paused=options.pauseAfterBaseline===true;
   const refresh=()=>scan();
   const observer=new MutationObserver(refresh);
   const transitions=['transitionstart','transitionend','animationstart','animationend'];
@@ -64,9 +68,15 @@ function monitor(options) {
       if (!closed && !events.length) await new Promise(resolve=>{wake=resolve;});
       return {closed,events:events.splice(0)};
     },
-    mark() { scan(); return performance.now(); },
-    stop(selector) {
-      try { scan(); }
+    mark() { if (!paused) scan(); return performance.now(); },
+    resume() {
+      if (closed || !paused) return;
+      paused=false;
+      scan();
+    },
+    stop(selector,finalScan) {
+      if (!finalScan) paused=true;
+      try { if (!paused) scan(); }
       finally {
         closed=true;
         observer.disconnect();
@@ -74,7 +84,7 @@ function monitor(options) {
         wake?.();
       }
       const result={ended_ms:performance.now(),limits:[...limits]};
-      if (selector) {
+      if (!paused && selector) {
         try {
           const targets=document.querySelectorAll(selector);
           const node=targets[0];
@@ -95,7 +105,7 @@ const defaults=[
   ['notification','.notification,[role="status"]'],['modal','dialog,[role="dialog"],[role="alertdialog"]']
 ].map(([kind,selector])=>({kind,selector,severity:'unknown'}));
 
-async function watchFeedback(scope,binding,document,frame,step,page,originalBusiness=false) {
+async function watchFeedback(scope,binding,document,frame,step,page,originalBusiness=false,pauseAfterBaseline=false) {
   const channels=step.feedback?.channels ?? defaults;
   const data={binding,document,frame:frame??null,step_id:step.step_id,channels,baseline:[],events:[],actions:[],
     coverage:{started_ms:null,ended_ms:null}};
@@ -120,8 +130,8 @@ async function watchFeedback(scope,binding,document,frame,step,page,originalBusi
   try {
     const interactive=typeof step.feedback?.onChange==='function';
     const rules=interactive?channels.map(rule=>rule.kind==='modal'?{...rule,track_dialog:true}:rule):channels;
-    // Keep the historical channel-array contract unless live POC checks opted in.
-    handle=await scope.evaluateHandle(monitor,originalBusiness?{channels:rules,originalBusiness}:rules);
+    const options=originalBusiness || pauseAfterBaseline ? {channels:rules,originalBusiness,pauseAfterBaseline} : rules;
+    handle=await scope.evaluateHandle(monitor,options);
     const start=await handle.evaluate(m=>({started_ms:m.started_ms,baseline:m.baseline}));
     data.baseline=start.baseline;
     coverage.started_ms=start.started_ms;
@@ -152,19 +162,25 @@ async function watchFeedback(scope,binding,document,frame,step,page,originalBusi
         else data.actions.push({tool,at_ms});
       } catch { gap(); }
     },
+    async resume() {
+      if (!pauseAfterBaseline || !handle || coverage.gap) return;
+      try { await handle.evaluate(m=>m.resume()); }
+      catch { gap(); } // A replaced document cannot supply the original handle.
+    },
     interrupt(closed) {
       coverage.gap='原生弹框阻塞页面，网页提示观察提前结束';
       // Host listeners can be removed immediately even while a native
       // prompt blocks the renderer. Keep only the original close observer.
       endSurfaces();
       const partial=structuredClone(data);
-      void closed.then(()=>this.close());
+      void closed.then(()=>this.close(!pauseAfterBaseline));
       return partial;
     },
-    async close() {
+    async close(finalScan=true) {
       if (handle) {
         try {
-          const end=await handle.evaluate((m,selector)=>m.stop(selector),step.verify.visible?.selector);
+          const end=await handle.evaluate((m,arg)=>m.stop(arg.selector,arg.finalScan),
+            {selector:step.verify.visible?.selector,finalScan});
           coverage.ended_ms=end.ended_ms;
           for (const limit of end.limits) limits.add(limit);
           if (end.status_target) data.status_target=end.status_target;

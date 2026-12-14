@@ -637,3 +637,72 @@ test('a failed ordinary POC navigation cannot become a later source, even on the
     }
   }
 });
+
+for (const mode of ['revoked','timeout','approved','withdraw-after-read']) test('protected same-document navigation: '+mode,async t=>{
+  const {runPageSteps}=require('../scripts/page_actions.cjs');
+  const {EventEmitter}=require('node:events');
+  const page=new EventEmitter(),watchers=new Set(),listeners=new Set(),queries=[];
+  const entry='https://sample.invalid/#detail',scope={entry,effect:'read'};
+  const grant={step_id:'open',scope,allowed:true};
+  let url='https://sample.invalid/#list',text='list',row,disposed=0;
+  const notice={get innerText(){return text;},checkVisibility:()=>true,closest:()=>null,
+    getClientRects:()=>[{}],getAttribute:key=>key==='role'?'status':null};
+  global.document={
+    querySelectorAll(selector){
+      if(url===entry && text!=='confirmed') queries.push(selector);
+      return selector.includes('role="status"') || selector==='#result'?[notice]:[];
+    },
+    addEventListener:name=>listeners.add(name),removeEventListener:name=>listeners.delete(name)
+  };
+  global.MutationObserver=class {
+    constructor(callback){this.callback=callback;}
+    observe(){watchers.add(this.callback);}
+    disconnect(){watchers.delete(this.callback);}
+  };
+  t.after(()=>{delete global.document;delete global.MutationObserver;});
+  Object.assign(page,{url:()=>url,evaluate:async()=>({url,timeOrigin:7}),
+    async evaluateHandle(fn,arg){
+      const observer=fn(arg);
+      return {evaluate:async(f,param)=>f(observer,param),dispose:async()=>{disposed++;}};
+    },
+    locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{
+      const value=text;
+      if(mode==='withdraw-after-read') {
+        Object.assign(grant,{allowed:false,revoked_by:'user'});
+        text='withdrawn';
+      }
+      return value;
+    }}),
+    async goto(to){
+      url=to;text='transient';
+      await Promise.resolve();
+      for(const callback of watchers) callback();
+      if(mode==='timeout') throw Error('navigation timeout');
+      if(mode==='revoked') Object.assign(grant,{allowed:false,revoked_by:'user'});
+      if(mode==='approved'||mode==='withdraw-after-read') text='confirmed';
+    }
+  });
+  const step={step_id:'open',phase:'preparation',operation:'goto',target:entry,permission:scope,
+    observe:{visible:{selector:'#result',text:'confirmed'}}};
+  await runPageSteps({page,decision:{decisions:[grant]},steps:[step],capture:()=>{},record:s=>row=s,stop:()=>{}});
+  const feedback=row.feedback;
+  assert.equal(row.dispatched,true);
+  assert.equal(row.dispatch_outcome,mode==='timeout'?'unconfirmed':'returned');
+  assert.equal(feedback.baseline[0].text,'list');
+  assert.equal(feedback.actions[0].tool,'goto');
+  assert.equal(queries.length,0,'unverified DOM access');
+  assert.ok(feedback.coverage.gap);
+  assert.equal(disposed,1);
+  assert.equal(watchers.size+listeners.size+page.eventNames().length,0);
+  if(mode==='approved'){
+    assert.equal(row.status,'passed');
+    assert.deepEqual(feedback.events.map(e=>e.text),['confirmed']);
+    assert.equal(feedback.status_target.selector,'#result');
+  } else {
+    assert.equal(row.status,'blocked');
+    assert.equal(row.navigation_unverified,true);
+    assert.match(row.reason,mode==='timeout'?/timeout/:/E_CONSENT_REVOKED/);
+    assert.deepEqual(feedback.events.map(e=>e.text),mode==='withdraw-after-read'?['confirmed']:[]);
+    assert.equal(feedback.status_target,undefined);
+  }
+});
