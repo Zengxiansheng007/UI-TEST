@@ -228,3 +228,214 @@ test('a closed page preserves the first receipt and cannot dispatch the dependen
   assert.equal((await run('closed',request)).p1_handoff,result.p1_handoff);
   assert.deepEqual(calls,['#show']);
 });
+
+/** Isolated page double. The real P1 stage binds its runner inside the project. */
+function scopedFixture(t,source='midscene'){
+  const sample=fixture(t,source,'midscene');
+  const {root,draft,actual}=sample;
+  const permission={project:'Example',environment:'test',entry:target_url,account:'reader',role:'reader',
+    module:'tasks',object:'#status',effect:'read',delivery:'local',recovery:'stop'};
+  const scope=step=>({...step,permission:{...permission,object:step.business_object}});
+  draft.steps=draft.steps.map(scope);
+  const instruction={source:'user',ref:'original-request',text:'Check this task status',decisions:{seen:permission}};
+  const consent={task_id:'task-status',instruction};
+  const calls=path.join(root,'calls.txt');
+  const runner=path.join(root,'example.cjs');
+  const stage=require.resolve('../skills/explore/scripts/exploration_stage.cjs');
+  const sampleFile=require.resolve('../skills/explore-chrome/tests/page_sample.cjs');
+  fs.writeFileSync(runner,`
+    const {png,dimensions,reviewPage}=require(${JSON.stringify(sampleFile)});
+    const fs=require('node:fs');
+    const page={url:()=>${JSON.stringify(target_url)},context:()=>({}),frames:()=>[],screenshot:async()=>png,
+      mainFrame:()=>({evaluate:async()=>dimensions}),locator:selector=>({
+        click:async()=>fs.appendFileSync('calls.txt','click '+selector+'\\n'),count:async()=>1,
+        isVisible:async()=>true,innerText:async()=>{fs.appendFileSync('calls.txt','read '+selector+'\\n');return 'Approved';}})};
+    const request=JSON.parse(fs.readFileSync('input.json'));
+    const stage=require(${JSON.stringify(stage)});
+    const run=request.seed?stage.runExplorationStage:stage.runP1Exploration;
+    run({...request,page,reviewPage})
+      .then(x=>fs.writeFileSync('result.json',JSON.stringify(x))).catch(e=>{console.error(e);process.exitCode=1});
+  `);
+  async function run(options={}){
+    if(!options.seed && !fs.existsSync(sample.p0.observations)) await sample.run('compare',{compare_only:true});
+    save(path.join(root,'input.json'),{outputRoot:root,runId:'p1-status',p0:sample.p0,draft,consent,...options});
+    const child=spawnSync(process.execPath,[runner],{cwd:root,encoding:'utf8',timeout:180000});
+    assert.equal(child.status,0,child.error?.message || child.stderr);
+    return read(path.join(root,'result.json'));
+  }
+  function effects(){
+    const count=(dir,pattern)=>fs.existsSync(path.join(root,dir))?
+      fs.readdirSync(path.join(root,dir),{recursive:true}).filter(name=>pattern.test(name)).length:0;
+    return {actions:fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n'):[],
+      attempts:count('运行',/observations\.json$/)-1,reports:count('report',/\.html$/)};
+  }
+  return {...sample,actual,run,scope,instruction,effects};
+}
+const none={actions:[],attempts:0,reports:0};
+test('P1 authorized missing read automatically runs only its arrival and read, retaining original findings',async t=>{
+  const {draft,actual,run,scope,instruction,effects,p0}=scopedFixture(t);
+  delete actual.page_result;
+  const arrival=scope({step_id:'open',action:'Show status',condition:'ready',expected_result:'Approved',
+    business_object:'#more',operation:'click',phase:'preparation',risk_level:'r0-read-only',target:'#more',expect:visible});
+  instruction.decisions.open=arrival.permission;
+  draft.steps[0].requires=['open'];
+  draft.steps.unshift(arrival);
+  const result=await run();
+  assert.ok(result.observations,JSON.stringify(result));
+  assert.deepEqual(read(result.observations).cases[0].steps.map(s=>s.step_id),['open','value']);
+  const h=read(result.p1_handoff);
+  assert.equal(h.approval.question_count,0);
+  const entry=h.entries[1];
+  assert.equal(entry.selection,'original-gap');
+  assert.equal(entry.prior_ref.step_id,'seen');
+  assert.equal(entry.prior_ref.observations_sha256,sha(p0.observations));
+  assert.equal(entry.prior_ref.scope.source_status,'failed');
+  assert.equal(entry.prior_ref.scope.monitoring_gap,'monitoring-not-recorded');
+  assert.deepEqual(entry.prior_ref.scope.findings.map(f=>f.effective),['failed','pending']);
+  assert.deepEqual(h.entries[0].required_by,['value']);
+  assert.equal(h.entries[0].execution,'arrival');
+  assert.ok(result.consent.attempt.dispatch_ref);
+  const before=effects();
+  assert.deepEqual([before.attempts,before.reports],[1,1]);
+  assert.equal((await run()).p1_handoff,result.p1_handoff);
+  assert.deepEqual((await reviewP1(result)).entries,(await reviewP1(result)).entries);
+  assert.deepEqual(effects(),before);
+});
+
+
+test('P1 scoped cross-route history and process-only gaps need no page or duplicate report',async t=>{
+  const {run,draft,effects}=scopedFixture(t,'explore-chrome');
+  draft.steps.push({...draft.steps[0],step_id:'process',evidence_required:'error-free-process'});
+  for(const [runId,review_only] of [['look',true],['gap',false]]){
+    const result=await run({runId,review_only});
+    const h=read(result.p1_handoff);
+    assert.equal(h.entries[0].p0_ref.stage,'explore-chrome');
+    assert.equal(h.entries[0].p0_ref.step_id,'seen');
+    assert.equal(h.entries[1].classification,'insufficient-evidence');
+    assert.deepEqual((await reviewP1(result)).unresolved.map(x=>x.step_id),['process']);
+    assert.deepEqual(effects(),none);
+  }
+});
+
+for (const write_state of ['write_outcome_unknown','write_succeeded_verified']){
+  test('P1 scoped automatic arrival never replays '+write_state,async t=>{
+    const {actual,draft,run,scope,effects,instruction}=scopedFixture(t);
+    Object.assign(actual,{operation:'click',write_state});
+    const arrival=scope({step_id:'open',action:'Read status',condition:'ready',expected_result:'Approved',
+      operation:'click',phase:'preparation',risk_level:'r0-read-only',target:'#status',business_object:'#status',expect:visible});
+    instruction.decisions.open=arrival.permission;
+    draft.steps[0].requires=['open'];
+    draft.steps.unshift(arrival);
+    const h=read((await run()).p1_handoff);
+    assert.equal(h.stop.prior_step_id,'seen');
+    assert.equal(h.stop.write_state,write_state);
+    assert.deepEqual(effects(),none);
+  });
+}
+
+for(const decision of ['deny','defer',null]){
+  test('P1 scoped two new goals share one question and persist '+decision+' across review',async t=>{
+    const {run,draft,effects,instruction}=scopedFixture(t);
+    for(const id of ['first','second']){
+      const step={...draft.steps[0],step_id:id,condition:'only '+id};
+      draft.steps.push(step);
+      instruction.decisions[id]=step.permission;
+    }
+    const asked=await run();
+    assert.equal(asked.next_action,'ask-user');
+    assert.deepEqual(asked.question.items.map(i=>i.step_id),['first','second']);
+    assert.deepEqual((await run()).question,null);
+    assert.deepEqual(effects(),none);
+    const p1_answer={source:'user',ref:'turn-2',text:'Only the first',question_ref:asked.question.ref,
+      decisions:{first:'approve',...(decision && {second:decision})}};
+    const result=await run({p1_answer});
+    assert.ok(result.observations,JSON.stringify(result));
+    assert.deepEqual(read(result.observations).cases[0].steps.map(s=>s.step_id),['first']);
+    const h=read(result.p1_handoff);
+    assert.equal(h.approval.question_count,1);
+    assert.deepEqual(h.approval.answers,{first:'approve',second:decision??'unanswered'});
+    const before=effects();
+    assert.deepEqual([before.attempts,before.reports],[1,1]);
+    assert.equal((await run()).p1_handoff,result.p1_handoff);
+    assert.equal((await run({p1_answer})).p1_handoff,result.p1_handoff);
+    assert.deepEqual((await reviewP1(result)).approval,h.approval);
+    assert.deepEqual((await reviewP1(result)).unresolved.map(s=>s.step_id),['second']);
+    assert.deepEqual(effects(),before);
+  });
+}
+test('P1 scoped a selected goal cannot supply missing authority or use a changed object as original',async t=>{
+  const {run,draft,effects}=scopedFixture(t);
+  const step=draft.steps[0];
+  step.business_object=step.permission.object='#other';
+  const asked=await run();
+  assert.equal(asked.question.items[0].step_id,'value');
+  assert.ok(asked.question.items[0].missing.includes('object'));
+  const result=await run({p1_answer:{source:'user',ref:'turn-3',text:'Check this goal',question_ref:asked.question.ref,
+    decisions:{value:'approve'}}});
+  assert.equal(read(result.p1_handoff).entries[0].selection,'missing-permission');
+  assert.deepEqual(effects(),none);
+});
+
+
+test('P1 scoped a second phase keeps the same task budget without treating the new read as a runner repair',async t=>{
+  const {root,run,draft,instruction,actual}=scopedFixture(t);
+  instruction.model_calls=2;
+  const seed={...draft.steps[0],step_id:'seen'};
+  const consent={task_id:'task-status',instruction};
+  const original=await run({seed:true,runId:'old',consent,cases:[{id:'P0',usesStagePage:true,steps:[seed]}]});
+  assert.ok(original.consent.attempt.dispatch_ref);
+  delete actual.page_result;
+  const updated=await run();
+  assert.ok(updated.observations,JSON.stringify(updated));
+  assert.equal(updated.consent.journal,original.consent.journal);
+  assert.equal(updated.consent.model_calls,2);
+  assert.notEqual(updated.consent.attempt.dispatch_ref,original.consent.attempt.dispatch_ref);
+});
+
+test('P1 scoped reuses the verified T26 answer under the original ID and honors a pending host stop',async t=>{
+  const {root,actual,draft,run,instruction,effects}=scopedFixture(t);
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const consent={task_id:'task-status',instruction};
+  const original={...draft.steps[0],step_id:'seen'};
+  const request={outputRoot:root,runId:'old',cases:[{id:'P0',steps:[original]}],consent};
+  const allowed=instruction.decisions;
+  instruction.decisions={};
+  const asked=checkConsent(request);
+  consent.answer={source:'user',ref:'scope-reply',text:'Allow this status read',question_ref:asked.question.ref,decisions:allowed};
+  assert.equal(checkConsent(request).allowed,true);
+  delete actual.page_result;
+  consent.events=[{kind:'host',ref:'host-paused',reason:'Waiting for test page',pending:true}];
+  const result=await run({consent});
+  assert.equal(result.next_action,'review');
+  assert.equal(result.consent.decisions[0].status,'interrupted');
+  assert.equal(result.consent.decisions[0].sources.object,'scope-reply');
+  const h=read(result.p1_handoff);
+  assert.equal(h.entries[0].permission_sources.object,'scope-reply');
+  assert.equal(h.approval.question_count,0);
+  assert.equal(result.consent.counts.business,1);
+  assert.deepEqual(effects(),none);
+});
+
+test('P1 scoped project permission covers only the effect, never both additional goals',async t=>{
+  const {root,actual,draft,run,instruction,effects}=scopedFixture(t);
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test\n');
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const original={...draft.steps[0],step_id:'seen'};
+  Object.assign(instruction,{mode:'explore',requested:instruction.decisions});
+  const consent={task_id:'task-status',instruction};
+  const initial=checkConsent({outputRoot:root,runId:'old',cases:[{id:'P0',steps:[original]}],consent});
+  assert.ok(initial.decisions[0].project_ref);
+  instruction.decisions={};
+  instruction.ref='later-stage';
+  delete actual.page_result;
+  for (const id of ['other','last']) draft.steps.push({...original,step_id:id,condition:'only '+id});
+  consent.events=[{kind:'host',ref:'paused',reason:'Waiting for host',pending:true}];
+  const asked=await run({consent});
+  assert.deepEqual(asked.question.items.map(i=>[i.step_id,i.missing]),[['other',[]],['last',[]]]);
+  const result=await run({consent,p1_answer:{source:'user',ref:'choice',text:'Only other',question_ref:asked.question.ref,
+    decisions:{other:'approve',last:'deny'}}});
+  assert.deepEqual(result.consent.decisions.map(d=>[d.step_id,d.status,d.sources.object]),
+    [['value','interrupted','original-request'],['other','interrupted','original-request']]);
+  assert.equal(result.consent.counts.business,1);
+  assert.deepEqual(effects(),none);
+});

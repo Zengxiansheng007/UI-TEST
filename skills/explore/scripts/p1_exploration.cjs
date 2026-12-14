@@ -167,16 +167,22 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
   for(const option of [stage.compare_only,stage.review_only])
     if(option!==undefined && typeof option!=='boolean') throw Error('Expected boolean P1 options');
   if (stage.compare_only === true) return {entries,next_action:'compare'};
-  const selected=selectApproved(draft.steps,entries,stage.review_only?[]:stage.approved_step_ids,stage.approval_ref);
-  let stop=unsafeStep(draft.steps,selected,context);
+  const directory=path.resolve(outputRoot,'P1评审',runId);
+  fs.mkdirSync(path.dirname(directory),{recursive:true});
+  if (path.dirname(fs.realpathSync(path.dirname(directory)))!==fs.realpathSync(outputRoot)) throw Error('P1 handoff must stay in the project');
+  const scoped=!stage.review_only && (stage.consent!==undefined || stage.p1_answer!==undefined ||
+    draft.steps.some(step=>step.permission!==undefined));
+  const plan=scoped && require('./p1_selection.cjs').planSelection({
+    stage,draft,entries,context,unsafeStep,outputRoot,runId,directory,p0
+  });
+  if (plan?.pending) return plan.pending;
+  const selected=plan?.selected ?? selectApproved(draft.steps,entries,stage.review_only?[]:stage.approved_step_ids,stage.approval_ref);
+  let stop=plan?.stop ?? unsafeStep(draft.steps,selected,context);
   for (const entry of entries) {
     const requiredBy=draft.steps.filter(s=>selected.has(s.step_id) && s.requires?.includes(entry.step_id));
     if (requiredBy.length) entry.required_by=requiredBy.map(s=>s.step_id);
   }
-  const approval={approval_ref:stage.approval_ref,step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
-  const directory=path.resolve(outputRoot,'P1评审',runId);
-  fs.mkdirSync(path.dirname(directory),{recursive:true});
-  if (path.dirname(fs.realpathSync(path.dirname(directory)))!==fs.realpathSync(outputRoot)) throw Error('P1 handoff must stay in the project');
+  const approval=plan?.approval ?? {approval_ref:stage.approval_ref,step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
   const p1_handoff=path.join(directory,'p1-handoff.json');
   const request_sha256=createHash('sha256').update(JSON.stringify({
     draft,p0,approval,review_only:!!stage.review_only,source:context.observations_sha256
@@ -197,25 +203,33 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
     const {page,python,PlaywrightAgent,agentOptions,nativeReplay,maskSelectors,captureUnknown}=stage;
     try {
       delivery=await require('./exploration_stage.cjs').runExplorationStage({outputRoot,runId,page,python,
-        modelService:stage.modelService,consent:stage.consent,
-        PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,reviewPage:stage.reviewPage,repairPage:stage.repairPage,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,maskSelectors,captureUnknown,
+        consent:plan?.consent,modelService:stage.modelService,poc:stage.poc,currentPoc:stage.currentPoc,
+        credentialFree:stage.credentialFree,
+        [require('./p1_selection.cjs').reviewKey]:plan?.reviewKey,
+        PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,reviewPage:stage.reviewPage,repairPage:stage.repairPage,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,
+          ...(maskSelectors!==undefined && {maskSelectors}),...(captureUnknown!==undefined && {captureUnknown}),
           steps:selectedSteps}]});
     } catch (error) {
       if (!error.delivery) throw error; // No finalized normal archive can support a current evidence link.
       delivery=error.delivery;
       interrupted=error;
     }
-    const bytes=fs.readFileSync(delivery.observations);
-    const currentDigest=createHash('sha256').update(bytes).digest('hex');
-    const current=JSON.parse(bytes).cases[0];
-    for (const entry of entries) {
-      const actual=current.steps.find(s=>s.step_id===entry.step_id);
-      if (!actual) continue; // Preserve genuinely unexecuted dependencies after a stop.
-      if (actual.action_actor && actual.action_actor!=='none' || ['midscene','midscene-substitute'].includes(actual.observation_actor))
-        entry.execution=entry.required_by || entry.classification==='reference'?'arrival':'gap';
-      entry.current_ref={...evidenceRef(delivery.observations,current,entry.step_id),
-        observations_sha256:currentDigest};
-      entry.status=actual.status;
+    if (!delivery.observations) {
+      stop={step_id:selectedSteps[0].step_id,reason:delivery.reason??'stage-not-started'};
+    } else {
+      const bytes=fs.readFileSync(delivery.observations);
+      const currentDigest=createHash('sha256').update(bytes).digest('hex');
+      const current=JSON.parse(bytes).cases[0];
+      for (const entry of entries) {
+        const actual=current.steps.find(s=>s.step_id===entry.step_id);
+        if (!actual) continue; // Preserve genuinely unexecuted dependencies after a stop.
+        if (actual.operation==='read' && actual.verification_actor==='playwright' ||
+            actual.action_actor && actual.action_actor!=='none' || ['midscene','midscene-substitute'].includes(actual.observation_actor))
+          entry.execution=entry.required_by || entry.classification==='reference'?'arrival':'gap';
+        entry.current_ref={...evidenceRef(delivery.observations,current,entry.step_id),
+          observations_sha256:currentDigest};
+        entry.status=actual.status;
+      }
     }
   }
   const source={id:p0.id,version:p0.version ?? p0.case_version,steps:p0.steps,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
