@@ -50,11 +50,23 @@ function linkedPlan(cases,runId,shared) {
       after.length && !equal(after[0].write_guard.permission,{selector:link.permission.selector,text:link.permission.after}))
     fail();
   const effects=[...before,...approval,...after];
+  // checkConsent verifies user decisions. Also bind them to the actual guarded
+  // transition, independently of the button label or its position in a file.
+  if (cases.slice(0,2).some(item=>item.steps.some(s=>s.permission!==undefined))) {
+    for (const [i,s] of effects.entries()) {
+      const {permission:p,write_guard:g}=s;
+      if (!p || p.environment!=='test' || p.entry!==outer.target_url ||
+          p.account!==outer.session_guard.text || p.object!==g.object.text ||
+          p.recipients!==g.audience.text || p.count!==1 ||
+          !(i===0 ? ['create','publish','submit'].includes(p.effect) :
+            i===1 ? p.effect==='approve' : i===2 && p.effect==='send')) fail();
+    }
+  }
   const buttons=new Set(effects.flatMap(s=>[s.target.name,s.confirmation?.name].filter(Boolean)));
   for (const [itemIndex,item] of plan.cases.entries()) {
     for (const [index,s] of item.steps.entries()) {
       const original=cases[itemIndex].steps[index];
-      if (s.risk_level==='r3-high-impact' || s.operation==='click' ||
+      if (s.autosave && !s.write_guard || s.risk_level==='r3-high-impact' || s.operation==='click' ||
           !s.write_guard && (s.business_target || s.operation==='aiTap' && buttons.has(original.target))) fail();
     }
   }
@@ -78,19 +90,25 @@ async function pageKey(page) {
   return livePages.get(page);
 }
 
-async function confirmTarget(page,target,shared) {
+async function confirmTarget(page,target,shared,row) {
   if (target.strategy==='snapshot') {
     const button=page.locator(target.selector).and(page.getByRole('button',{name:target.name,exact:true}));
-    if (await page.getByRole('button',{name:target.name,exact:true}).count()!==1 || await button.count()!==1 || !await button.isVisible() || !await button.isEnabled()) fail();
+    const count=await page.getByRole('button',{name:target.name,exact:true}).count();
+    if (count!==1 || await button.count()!==1 || !await button.isVisible() || !await button.isEnabled()) {
+      row.candidate_evidence={name:target.name,count};
+      throw Error('ambiguous target');
+    }
     return {basis:'唯一可见的授权按钮',name:target.name};
   }
   const {inspectActions}=require(join(shared,'row_target.cjs'));
   const view=await page.evaluate(inspectActions,target);
   const {source,rows,candidates}=view;
+  row.candidate_evidence={source,rows,reason:view.reason,
+    controls:candidates.map(({owner,association,hit})=>({owner,association,hit}))};
   if (view.reason || !source || target.fields.some((f,i)=>!source[i] ||
       f.expected!==undefined && f.expected!==source[i])) fail();
   const hits=rows.filter(row=>equal(row,source));
-  if (hits.length!==1) fail();
+  if (hits.length!==1) throw Error('ambiguous target');
   const controls=candidates.filter(c=>c.owner===rows.indexOf(hits[0]) && c.association);
   if (controls.length!==1 || !controls[0].hit) fail();
   return {basis:target.scope+' · '+source.join(' · '),name:target.name,identity:source,
@@ -163,10 +181,10 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
         const reasonInput=page.locator(s.confirmation.empty_input);
         if (await reasonInput.count()!==1 || !await reasonInput.isVisible() ||
             await reasonInput.inputValue({timeout:1500})!=='') fail();
-        row.confirmation_target=await confirmTarget(page,{...s.confirmation,strategy:'snapshot'},shared);
+        row.confirmation_target=await confirmTarget(page,{...s.confirmation,strategy:'snapshot'},shared,row);
         row.confirmation_target.reason_empty=true;
       } else {
-        row.business_target=await confirmTarget(page,s.target,shared);
+        row.business_target=await confirmTarget(page,s.target,shared,row);
         const key=hash([approval_ref,[s.write_guard.object.text],'click',s.target.name]);
         const claim={run_id,step_id:s.step_id,operation:'click',plan_sha256};
         if (decision?.attempt) require('./attempt_binding.cjs').claimEffect(decision.attempt,s.step_id);
@@ -189,7 +207,11 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
     const s=context.active;
     if (!s.write_guard || !row.claim || row.native_dialog) return;
     row.guard_after=await checkFields(bound,s,context.history,true);
-    if (row.status!=='passed') return;
+    const displayFailure=s.display_only===true && s.expect && row.readback?.status==='failed' &&
+      row.write_result?.acceptance==='accepted' && row.dispatch_outcome==='returned' &&
+      row.interface_result?.matches===1 && row.interface_result.actual===true &&
+      Object.values(row.write_result.required??{}).every(value=>value==='passed') && row.status==='failed';
+    if (row.status!=='passed' && !displayFailure) return;
     if (reason(row.guard_after)) {
       row.status='unknown';
       row.write_state='write_outcome_unknown';
@@ -206,6 +228,11 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
     }
     if (row.guard_after.changed.includes('display'))
       row.actual_result+=' · 展示检查不符，保留差异，业务结果已核实';
+    if (displayFailure) {
+      row.continuation={effect:'accepted',original_status:row.status,
+        basis:'展示断言失败，独立回读与自然受理回执一致，接续时复核剩余条件'};
+      row.actual_result+=' · '+row.continuation.basis;
+    }
     context.history.push(s.write_guard.records.selector);
   };
   const started=new Set();
@@ -230,6 +257,12 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
         }});
     }});
   const trace=result.linked.trace;
+  for (const key of ['call','returned']) {
+    const boundary=trace[key];
+    if (!boundary) continue;
+    boundary.remaining=writes.slice(boundary.claims.length).map(s=>s.step_id);
+    boundary.subject=outer.linked_call.object.text;
+  }
   if (result.paused) return {paused:true,run_id,output,trace};
   for (const [i,record] of [result,result.linked.result].entries()) {
     const row=rows[i];

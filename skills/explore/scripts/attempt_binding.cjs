@@ -57,6 +57,7 @@ function intent(cases) {
       step_id:s.step_id,action:s.action ?? s.intent,operation:s.operation,phase:s.phase,
       target:s.operation==='read'?undefined:s.target,value:s.value,business_object:s.business_object,
       actions:s.actions,write:s.observe?.write,expected_result:s.expected_result,
+      effect_guard:s.effect_guard,autosave:s.autosave,display_only:s.display_only,
       confirmation:s.confirmation,write_guard:s.write_guard,rebind_to:s.rebind_to,checks:s.checks,
       before_checks:s.before_checks,required_for_next:s.required_for_next,takeover:s.takeover,
       expect:s.expect && {...s.expect,selector:undefined}

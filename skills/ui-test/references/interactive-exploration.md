@@ -90,4 +90,14 @@ new attempt. Do not retry an unknown write.
 
 ## Midscene model destination
 
-在交互宿主的 modelService 中按所选 explore 包 references/first-consent.md 提供显式主备组合与内存凭据解析。省略 model_calls 时没有总请求次数上限。progress 的 modelActions 是业务动作计数。以本轮 consent.journal 按 request_id 统计主、备及重试的实际尝试，分别核对结果与用量。未核实的角色、组合和页面先停。只就差异补问，不能重复原写入。
+在交互宿主的 modelService 中按所选 explore 包 references/first-consent.md 提供显式主备组合与内存凭据解析。同一项目同一 task_id 从原 consent.journal 延续请求上限，合并 scope.model_calls 和 consent.instruction.model_calls 取较严值。仅新任务未指定上限时不限制总次数。费用保证、重试可见性和停点处理沿用该文件的“模型请求硬上限”一节。progress 的 modelActions 是业务动作计数。以本轮 consent.journal 按 request_id 统计主、备及重试的实际尝试，分别核对结果与用量。未核实的角色、组合和页面先停。只就差异补问，不能重复原写入。
+
+## Midscene 关联任务的实际写入核对
+
+对按本次许可执行的写入，在冻结步骤上用 effect_guard.state 指定可写状态。把业务位置和意图绑定到主 Packet，仅对最终产生写入的动作设置 write。审批页打开弹窗和随后确认共用一个步骤，确认写 approve。不把清单再次出现、补图或关联返回作为另一次操作。先按实际状态排除已处理、未知及重复目标，列表候选不可唯一识别时保存页面，禁止逐个点选。
+
+在冻结宿主实现 effectFields({step_id, action, phase, scope, subject})。它只提供获准业务字段的 Playwright 定位器及核实过的期望，禁止填入凭据或预先判断通过。宿主先从许可对应的受控项目材料取得预期，不能根据页面现值反推。用 validatePage 核实当前项目、环境和页面，用 guard 及 verifyHit 确认动作控件归属。运行入口会在每个相关动作及 SDK 实际命中前重新读值。
+
+- before 提供 account、object、state 及适用的 recipients。每项为 {locator, kind, expected, source}，以 text 或 value 精确对比，state 也可核实 enabled、selected、checked、editable 的 true。source 只放受控业务来源说明，账号、对象和接收人另用 ref 对应许可引用。object.expected 等于本轮 subject() 的完整业务名称。选择器保留所有候选，不能用 first 或序号挑中一条。多行同名时先用已知身份信息只读限定。一般项目按原有规则设置 private，获准 POC 保留业务值。
+- 关联步骤按 submit（或 create、publish）、approve、send 逐项确认。三者都声明同一接收范围。送审后在 after 提供 object 和 identity，两者结合应能唯一标识本次对象。后续 before 复读 identity。可用同一申请时间配合完整名称及当前状态，不能要求不同模块内部编号相等。若后页不显示接收人，只在账号、任务全名、已核来源、申请标识、许可引用和先前效果均一致时沿用首次证明。可见接收人变化、条目不唯一或现场不可核查均停止。查看本步原件 effect_checks 的字段、候选数、来源和 remaining 复核。宿主须按写入标识对照实际自然响应，不因弹窗关闭而认定审核成功。
+- 对单独自动保存的写入用 autosave 为 true，按获准 edit 效果声明一项 fill、失焦 press_key（Tab）或点击操作。before_checks 和写入保护要放在该动作前。只准创建不覆盖删除。不能核实自动保存时机则停止。主动请求、重放、重复提交及凭技术回执推断送达均不允许。

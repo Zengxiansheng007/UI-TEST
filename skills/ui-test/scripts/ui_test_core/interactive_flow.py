@@ -111,13 +111,19 @@ def authorized(plan, packets, scope, executor, run):
             require(present(step["intent"]) and present(step["expected_result"]), "STEP")
             operations(step, original, scope, not steps)
             steps[key] = case, step
+            if "autosave" in step:
+                require(executor == "midscene" and step["autosave"] is True
+                        and step.get("permission", {}).get("effect") == "edit"
+                        and len(step["actions"]) == 1 and step["actions"][0].get("write") == "edit", "WRITE")
             for item in step["actions"]:
                 require(identity(item["id"]) and item["id"] not in actions and item["intent"]
                         and item["kind"] in {"click", "fill", "press_key", "hover", "type_text"}, "ACTION")
                 actions.add(item["id"])
                 if item.get("write"):
                     require(identity(item["write"]) and original["risk_level"] == "r2-ui-write-test"
-                            and item["kind"] == "click" and not item.get("optional"), "WRITE")
+                            and (item["kind"] == "click" or step.get("autosave") and
+                                 (item["kind"] == "fill" or item["kind"] == "press_key" and item["key"] == "Tab"))
+                            and not item.get("optional"), "WRITE")
     order = [s["step_id"] for s in cases[0]["steps"]]
     if len(cases) == 2:
         link = plan["linked_call"]
@@ -187,6 +193,8 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
             publish(trace / "midscene-attempt.json", attempt)
     if executor == "midscene" and result.get("consent"):
         command["model_decision"] = {k: result["consent"][k] for k in ("task_id", "run_id", "decisions", "journal")}
+        if "model_calls" in result["consent"]:
+            command["model_decision"]["model_calls"] = result["consent"]["model_calls"]
     if new:
         output = layout.reserve_run(stage, run)
         with target.open("xb") as writer:

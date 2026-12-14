@@ -93,6 +93,7 @@ async function execute(t,variant){
   const cases=fixture();
   cases[1].steps[0].confirmation={selector:'#confirm',name:'Confirm',empty_input:'#reason'};
   const {linkedPlan,runPair}=require('../scripts/linked_stage.cjs');
+  if(variant==='display') Object.assign(cases[1].steps[0],{display_only:true,expect:{selector:'#notice',text:'normal'}});
   const plan=linkedPlan(cases,'run',shared);
   const rows=cases.map(c=>({case_id:c.id,branch_id:c.id,attempt_ref:'1',run_id:'run',steps:[],planned_steps:c.steps}));
   const values={'#signed':'owner','#id':'T-02','#body':'Hello','#who':'team','#state':'draft',
@@ -117,13 +118,23 @@ async function execute(t,variant){
       Object.assign(values,{'#state':['pending','approved','sent'][i],'#perm':['Approve','Send','done'][i],['#rec'+i]:'T-02'});
       page.emit('response',{request:()=>req,status:()=>200,ok:()=>true,json:async()=>({id:'T-02',accepted:true})});
       page.emit('requestfinished',req);
-      if(i===1){controller.abort();if(variant==='lost')throw Error('lost');}
+      if(i===1 && variant==='display') values['#notice']='error';
+      else if(i===1){controller.abort();if(variant==='lost')throw Error('lost');}
     }
   }
   const options={cases,plan,output,shared,page,PlaywrightAgent:Agent,rows,checkpoint:()=>{},authorize:async()=>true,
     reviewPage:args=>variant==='capture' && args.image.step_id==='B02' && args.image.point==='pre_submit' ?
       {...args.image,object_ref:'wrong',readable:true,context:'another review'} : reviewPage(args)};
   const paused=await runPair({...options,signal:controller.signal});
+  if(variant==='display') {
+    assert.deepEqual(logs,[0,1,2]);
+    assert.equal(rows[1].steps[0].status,'failed');
+    assert.equal(rows[1].steps[0].readback.actual,'error');
+    assert.equal(rows[1].steps[0].continuation.effect,'accepted');
+    assert.deepEqual(paused.trace.returned.remaining,['A12']);
+    assert.equal(rows[0].steps.at(-1).write_result.delivered,'unknown');
+    return;
+  }
   if (variant==='capture') {
     assert.deepEqual(clicks,['Create','Approve']);
     assert.deepEqual(logs,[0]);
@@ -171,7 +182,7 @@ async function execute(t,variant){
   await assert.rejects(runPair({...options,resume:true}),/RESUME/);
   assert.equal(clicks.length,ok?4:3);
 }
-for(const variant of ['capture','normal','reload','lost','other','rollback','audience','identity',
+for(const variant of ['display','capture','normal','reload','lost','other','rollback','audience','identity',
   'revoked','permission','changed-url','missing-record','other-page','different-plan'])test('restore only the original attempt: '+variant,t=>execute(t,variant));
 
 test('the two original plans keep seventeen slots, one return and one confirmation pair',()=>{
@@ -191,4 +202,37 @@ test('the two original plans keep seventeen slots, one return and one confirmati
   assert.equal(caller.steps[10].step_id,caller.linked_call.resume_step);
   assert.equal(callee.steps.filter(s=>s.write_guard).length,1);
   assert.equal(caller.steps.some(s=>s.step_id==='A04'),false);
+});
+
+function approvedPair() {
+  const cases=fixture();
+  for (const item of cases) for (const s of item.steps) {
+    s.permission={entry:item.target_url,environment:'test',account:'owner',object:'T-02',
+      effect:({A09:'create',B02:'approve',A12:'send'})[s.step_id] || 'read',recipients:'team',count:1};
+  }
+  return cases;
+}
+
+test('authorized subject, account, recipients and business effect bind the entire linked plan',()=>{
+  const {linkedPlan}=require('../scripts/linked_stage.cjs');
+  linkedPlan(approvedPair(),'run',shared);
+  for (const change of [
+    {recipients:'other'},{object:'T-01'},{account:'another'},
+    {effect:'create'},{entry:'https://other.invalid/'},{count:2},{recipients:undefined}
+  ]) {
+    const cases=approvedPair();
+    Object.assign(cases[0].steps[2].permission,change);
+    assert.throws(()=>linkedPlan(cases,'run',shared),/E_MIDSCENE_/,JSON.stringify(change));
+  }
+});
+
+test('automatic saving on input or blur cannot precede the approved write guard',()=>{
+  const {linkedPlan}=require('../scripts/linked_stage.cjs');
+  for (const operation of ['aiInput','aiTap']) {
+    const cases=approvedPair();
+    cases[0].steps.unshift({operation,step_id:'draft',phase:'test',
+      action:'Set draft',target:'draft',value:'content',autosave:true,
+      permission:{...cases[0].steps[0].permission,effect:'read'},expect:{selector:'#note',visible:true}});
+    assert.throws(()=>linkedPlan(cases,'run',shared),/E_MIDSCENE_/);
+  }
 });

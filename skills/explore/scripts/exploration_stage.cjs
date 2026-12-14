@@ -38,6 +38,7 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, m
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
+  let requestLimit;
   const expected = handoff && JSON.parse(fs.readFileSync(handoff,'utf8'));
   if (handoff) {
     if (expected.runId !== runId || path.resolve(expected.outputRoot) !== path.resolve(outputRoot) ||
@@ -46,10 +47,11 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, m
       throw Error('E_MIDSCENE_POC_SCOPE');
     poc = expected.poc;
     consent = expected.consent;
+    requestLimit = expected.requestLimit;
   }
   let decision;
   if (consent !== undefined || cases.some(c=>c.steps?.some(s=>s.permission !== undefined))) {
-    decision = require('./first_consent.cjs').checkConsent({consent,cases,runId,outputRoot});
+    decision = require('./first_consent.cjs').checkConsent({consent,cases,runId,outputRoot,requestLimit});
     if (!decision.allowed) return {status:'stopped',reason:'E_MIDSCENE_CONSENT',consent:decision};
     cases = structuredClone(cases);
     for (const [index,item] of cases.entries()) {
