@@ -49,14 +49,15 @@ async function readExpected(page, expected) {
 async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture, stop, modelService, decision, outputRoot, agentOptions = {}, chooseTarget, midsceneRoot, linked,
     shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
-  const observe=monitorCase(page,shared,linked,poc);
+  const check=step=>require('./first_consent.cjs').assertCurrent(decision,step.step_id);
+  const observe=monitorCase(page,shared,linked,poc,check);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
   const restricted=decision?.model_calls!==undefined ||
     decision?.decisions.some(d=>d.allowed && d.scope.cost && !['zero','approved-unlimited'].includes(d.scope.cost));
   const model=modelService || actor==='midscene' || restricted
     ? require('./model_destination.cjs').connection({modelService,decision,outputRoot,page,midsceneRoot,actor,
         poc,validateModelPage:poc?()=>poc.inspect():undefined}) : null;
-  let agent;
+  let agent,activeStep;
   for (const [index,s] of steps.entries()) {
     const next = steps[index+1]?.step_id;
     const step = {step_id:s.step_id,action:s.action,phase:s.phase, operation:s.operation, action_actor:'none',
@@ -83,6 +84,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       }
     };
     async function act(target,scope) {
+      activeStep=s;
       if (poc) {
         await poc.inspect();
         await poc.clean(target);
@@ -91,21 +93,26 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         if (!agent) {
           const checked=poc && model;
           const options={...agentOptions,...model?.options,screenshotShrinkFactor:1};
-          if (checked) Object.assign(options,{generateReport:false,persistExecutionDump:false,autoPrintReportMsg:false,
-            beforeInvokeAction:async(name,param)=>{
-              await agentOptions.beforeInvokeAction?.(name,param);
-              await model.verifyPoint(agent,name,param);
-            }});
+          if (checked) Object.assign(options,{generateReport:false,persistExecutionDump:false,autoPrintReportMsg:false});
+          if (checked || decision) options.beforeInvokeAction=async(name,param)=>{
+            await agentOptions.beforeInvokeAction?.(name,param);
+            if (checked) await model.verifyPoint(agent,name,param);
+            check(activeStep);
+          };
           agent=new PlaywrightAgent(page,options);
           model?.bind(agent);
         }
         if (typeof agent[s.operation] !== 'function') throw Error('SDK method unavailable');
       }
+      const grant=check(s);
+      if (grant?.model_calls!==undefined && !model && actors[s.operation]==='midscene')
+        throw Error('E_MIDSCENE_MODEL_RETRIES_UNVERIFIED');
       step.action_actor = actors[s.operation]==='midscene' ? actor : actors[s.operation]; // Attribute the attempted call, even if the SDK subsequently throws.
       if (model && actors[s.operation]==='midscene') return model.run(s,()=>invoke(target,scope),target);
       return invoke(target,scope);
     }
     async function invoke(target,scope) {
+      check(s);
       if (!linked && decision?.attempt) require('./attempt_binding.cjs').claimEffect(decision.attempt,s.step_id);
       if (s.operation === 'aiTap') await agent.aiTap(target);
       else if (s.operation === 'aiInput') await agent.aiInput(s.target,{value:s.value});
@@ -118,7 +125,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     function describeFailure(error) {
       // Keep errors local and bounded; SDK exceptions can include full prompts and request data.
       const message = typeof error?.message === 'string' ? error.message.slice(0,2048) : '';
-      const category = /^E_MIDSCENE_MODEL_[A-Z_]+$/.test(message) ? message :
+      const category = /^(E_CONSENT_REVOKED|E_MIDSCENE_MODEL_[A-Z_]+)$/.test(message) ? message :
         error?.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message) ? 'timeout' :
         /page changed|E_CHROME_FRAME_IDENTITY/i.test(message) ? 'page changed' :
         /native dialog/i.test(message) ? 'native dialog' :
@@ -133,7 +140,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       step.status = 'blocked';
     }
     async function recover(error,dispatch) {
-      if (model?.stopped || step.action_actor!==actor || step.write_state || s.observe) return false;
+      if (error?.message==='E_CONSENT_REVOKED' || model?.stopped || step.action_actor!==actor || step.write_state || s.observe) return false;
       if (error) describeFailure(error);
       else point='failure';
       if (point==='timeout' || !(await probe(page,s,baseline))) return false;
@@ -152,7 +159,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       const takeover=step.takeover={action_actor:'none',operation:s.takeover.kind,selector:s.takeover.selector,
         basis:'Step permission, low risk, same identified control and panel still closed',status:'denied'};
       try {
-        const active=await dispatch(()=>probe(page,s,baseline,true));
+        const active=await dispatch(()=>probe(page,s,baseline,true,()=>check(s)));
         if (!active) {
           step.reason='Activation unconfirmed; no retry';
           step.status='blocked';
@@ -190,6 +197,14 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
       point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {
+      if (error?.message==='E_CONSENT_REVOKED' && step.action_actor==='none' && !step.subactions?.length) {
+        // A monitor can be armed before the SDK constructor returns. This
+        // is a stop before dispatch, not an unknown or completed write.
+        for (const key of ['dispatch_count','dispatch_outcome','action_receipt_ref','write_state']) delete step[key];
+      } else if (s.permission && s.permission.effect!=='read' && !/^E_(CONSENT_REVOKED|MIDSCENE_MODEL_)/.test(error?.message) &&
+                 step.action_actor!=='none' && step.dispatch_outcome==='unconfirmed') {
+        step.write_state='write_outcome_unknown';
+      }
       if (step.capture_pause) {
         step.reason=step.actual_result=step.capture_pause;
         step.status='blocked';

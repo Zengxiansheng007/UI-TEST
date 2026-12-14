@@ -519,3 +519,115 @@ def test_invalid_task_limit_cannot_leave_a_reusable_grant(tmp_path):
     view["midscene_consent"]["instruction"]["mode"] = "inspect"
     checked, events = start(tmp_path, view, "standalone")
     assert not events and not checked["consent"]["grants"]
+
+
+def changed_task(project, name, **fields):
+    req = project_task(project, name)
+    target = dict(SCOPE, **fields)
+    req["fixture_steps"][0]["steps"][0]["permission"] = target
+    req["midscene_consent"]["instruction"]["requested"]["send"] = target
+    return req
+
+
+def test_project_delta_is_one_question_and_partial_choices_survive_reentry(tmp_path):
+    initial, events = start(tmp_path, project_task(tmp_path, "baseline", grant=True), "standalone")
+    assert events == ["model", "write Send"]
+    changed = dict(account="editor-2", recipients="visitor", fallback="new-service")
+    req = changed_task(tmp_path, "difference", **changed)
+    offered, events = start(tmp_path, req, "workflow")
+    prompt = offered["consent"]["question"]
+    assert [item["missing"] for item in prompt["items"]] == [["account", "recipients", "fallback"]]
+    assert prompt["items"][0]["scope"] == changed
+    assert offered["consent"]["counts"]["business"] == 1
+    req["midscene_consent"]["answer"] = dict(source="user", ref="delta-answer", question_ref=prompt["ref"],
+        text="Allow the account. Recipient this time only. Deny the new service.",
+        decisions={"send":changed}, choices={"send":{"recipients":"task", "fallback":"deny"}})
+    denied, events = start(tmp_path, req, "standalone")
+    assert not denied["consent"]["allowed"] and denied["consent"]["decisions"][0]["missing"] == ["fallback"]
+    assert events == ["model", "write Send"]
+    reopened, _ = start(tmp_path, req, "workflow")
+    assert not reopened["consent"]["question"] and reopened["consent"]["counts"]["business"] == 1
+    assert not reopened["consent"]["allowed"]
+    fresh, _ = start(tmp_path, changed_task(tmp_path, "later", **changed), "standalone")
+    assert fresh["consent"]["question"]["items"][0]["missing"] == ["recipients", "fallback"]
+    approved, events = start(tmp_path, changed_task(tmp_path, "account", account="editor-2"), "workflow")
+    assert approved["consent"]["counts"]["business"] == 0 and events == ["model", "write Send"] * 2
+    original, events = start(tmp_path, project_task(tmp_path, "again"), "standalone")
+    assert original["consent"]["counts"]["business"] == 0 and events == ["model", "write Send"] * 3
+
+
+@pytest.mark.parametrize("timing", ["before", "inflight", "independent"])
+def test_mid_action_revoke_cross_entry_and_catalog_refresh(tmp_path, timing):
+    from importlib import import_module
+    from ui_test_core.suite import selected_suite
+    # The stage is already running. The second entry is the selected workflow CLI.
+    inserted = r"""
+    function withdraw() {
+      const {checkConsent}=require(require('node:path').join(require('node:path').dirname(process.env.UI_TEST_EXPLORE_ENTRY),'first_consent.cjs'));
+      const query={source:'user',ref:'view',text:'Inspect the local fixture.',mode:'inspect'};
+      const state=checkConsent({consent:{instruction:query},outputRoot:process.cwd()});
+      const id=state.grants.find(g=>g.scope.effect==='send').id;
+      const instruction={source:'user',ref:'withdraw',text:'Withdraw this send permission.',mode:'change',id,action:'revoke'};
+      const data=JSON.stringify({suite:process.env.UI_TEST_SUITE,project:process.cwd(),midscene_consent:{instruction}});
+      const sha=require('node:crypto').createHash('sha256').update(data).digest('hex');
+      fs.writeFileSync('withdraw.json',data);
+      const result=require('node:child_process').execFileSync(process.env.UI_TEST_PYTHON,
+         ['-B',process.env.UI_TEST_SUITE+'/scripts/ui_test_suite.py','workflow','withdraw.json','--approved-sha256',sha]);
+      fs.writeFileSync('withdraw-result.json',result);
+    }
+    """
+    req = project_task(tmp_path, "running", grant=True)
+    script = tmp_path/"explore.cjs"
+    if timing == "independent":
+        read = req["fixture_steps"][0]["steps"].pop()
+        read["expect"] = dict(selector="#ready", text="ready")
+        req["fixture_steps"].append(dict(id="READ", usesStagePage=True, dependsOn=[], steps=[read]))
+        # Controlled window transport, no actual Chromium.
+        inserted += r"""
+        const other={...page,close:async()=>{}};
+        const control={send:async(name,params)=>name==='Target.createTarget'?{targetId:'fresh'}:
+            {windowId:params.targetId==='fresh'?2:1},detach:async()=>{}};
+        page.context=()=>({browser:()=>({newBrowserCDPSession:async()=>control}),
+            newCDPSession:async target=>({send:async()=>({targetInfo:{browserContextId:'test',
+              targetId:target===other?'fresh':'original'}}),detach:async()=>{}}),
+            waitForEvent:async(name,opts)=>await opts.predicate(other)?other:null});
+        """
+    actor = ("async aiTap(target){event('model');event('write '+target);withdraw();throw Error('lost')}"
+             if timing == "inflight" else "constructor(){withdraw()} async aiTap(){event('unexpected write')}")
+    script.write_text(RUNNER.replace("class Agent {", inserted+"class Agent {").replace(
+        "async aiTap(target){event('model');event('write '+target)}", actor),encoding="utf8")
+    req["explore"]["files"]["explore.cjs"] = sha(script)
+    result, events = start(tmp_path, req, "standalone")
+    if timing == "independent":
+        rows = json.loads(Path(result["observations"]).read_bytes())["cases"]
+        assert events == ["read"]
+        assert [r["status"] for r in rows] == ["blocked", "observed"]
+        assert rows[1]["browser_window"]["window_id"] == 2
+        return
+    expected = [] if timing == "before" else ["model", "write Send"]
+    assert events == expected
+    revoked = json.loads((tmp_path/"withdraw-result.json").read_bytes())["consent"]
+    assert revoked["status"] == "changed"
+    original = result["consent"]["decisions"][0]["project_ref"]
+    change = revoked["changes"][-1]
+    assert change["before"]["id"] == original and change["after"] is None
+    stopped = [row for row in map(json.loads,Path(result["consent"]["journal"]).read_text(encoding="utf8").splitlines())
+               if row.get("consent_event") == "revoked"]
+    first = json.loads(Path(result["observations"]).read_bytes())["cases"][0]["steps"][0]
+    print(json.dumps(dict(action=first, change=change, stopped=stopped),ensure_ascii=False))
+    if timing == "before":
+        assert stopped[0]["at"] >= change["at"] and stopped[0]["step_id"] == "send"
+        assert first["action_actor"] == "none" and not first.get("dispatch_count")
+    else:
+        assert first["write_state"] == "write_outcome_unknown" and first["status"] == "unknown"
+        assert first["dispatch_count"] == 1 and first["dispatch_outcome"] == "unconfirmed"
+    catalog = selected_suite().load_package("run-catalog")
+    import_module(catalog.__name__ + ".run_catalog").refresh_catalog(tmp_path)
+    req["explore"]["run_id"] = "reopen"
+    again, events = start(tmp_path,req,"standalone")
+    assert events == expected and again["consent"]["decisions"][0]["status"] == "revoked"
+    view = project_task(tmp_path,"view")
+    view["midscene_consent"]["instruction"]["mode"] = "inspect"
+    state, events = start(tmp_path,view,"workflow")
+    assert events == expected and [r["scope"]["effect"] for r in state["consent"]["grants"]] == ["read"]
+    assert state["consent"]["changes"][-1] == change

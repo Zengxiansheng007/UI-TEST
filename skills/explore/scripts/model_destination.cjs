@@ -98,6 +98,10 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     stop(reason);
   }
   const view=require('./model_viewport.cjs').viewport({page,poc,active:()=>current,deny});
+  function currentGrant(owner,phase) {
+    try {return require('./first_consent.cjs').assertCurrent(decision,owner.step.step_id,phase);}
+    catch {deny(owner,'REVOKED');}
+  }
   function reserve(owner,details,body) {
     // Hold the task lock only for the check and durable debit. A crash after
     // debit may leave an unknown result, which still consumes one attempt.
@@ -107,8 +111,12 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       const history=fs.readFileSync(decision.journal,'utf8').trim().split('\n').map(JSON.parse);
       if (!history.some(row=>row.instruction_ref) || history.some(row=>row.task_id!==decision.task_id))
         deny(owner,'LEDGER',{choices:['stop','verify-original-journal']});
-      const {model_calls:limit,used}=require('./first_consent.cjs')
+      // A temporary project allowance cannot relax the hard task limit.
+      // Preserve the task ceiling separately from this request's effective cap.
+      const {model_calls:hardLimit,used}=require('./first_consent.cjs')
         .requestBudget(history,requestLimit,decision.model_calls);
+      const grant=currentGrant(owner,details.kind);
+      const {model_calls:limit}=require('./first_consent.cjs').requestBudget([],hardLimit,grant?.model_calls);
       const problem=costProblem(owner.scope.cost,details.route);
       if (problem)
         deny(owner,problem,{choices:['stop','use-guaranteed-pricing','request-new-decision']});
@@ -119,7 +127,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
         deny(owner,'RETRIES_UNVERIFIED',{choices:['stop','use-visible-transport','request-new-decision']});
       require('./model_viewport.cjs').saveInput(decision.journal,details.request_id,body,details.model_input);
       const channel=transport(details.route,midsceneRoot);
-      emit(owner,'attempt',{...details,model_calls:limit,used:used+1,
+      emit(owner,'attempt',{...details,model_calls:hardLimit,effective_limit:limit,used:used+1,
         remaining:limit===undefined?undefined:limit-used-1,attempt:++owner.attempts});
       return channel;
     } finally {fs.rmdirSync(lock);}
@@ -155,11 +163,13 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     try {
       // Substitutes can only exercise the isolated loopback fixture under a
       // limit. Never hand a bounded external task to a custom SDK adapter.
-      const capped=decision.model_calls!==undefined || requestLimit!==undefined;
+      const grant=currentGrant(owner,'action');
+      const capped=decision.model_calls!==undefined || requestLimit!==undefined || grant?.model_calls!==undefined;
       const local=owner.scope.destination?.startsWith('http://127.0.0.1:');
       if (!service || (actor==='midscene-substitute' && capped && !local))
         deny(owner,'RETRIES_UNVERIFIED',{choices:['stop','use-visible-transport','request-new-decision']});
       await view.inspect(owner);
+      currentGrant(owner,'action');
       return await fn();
     }
     finally {

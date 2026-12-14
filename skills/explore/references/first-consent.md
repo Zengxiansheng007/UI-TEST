@@ -79,3 +79,13 @@
 主交互使用已绑定的 POC。独立交互给 createInteractiveAgent 传同页 pocBoundary(host,page,poc) 的结果作为 poc，标准入口给 runExplorationStage 传 poc、currentPoc 和 credentialFree。站点适配器须判明测试项目与业务画面，覆盖登录、恢复、非文本区域和凭据。不能确定时拒绝。标准入口的 modelService.verifyHit(step,{x,y}) 和交互宿主的 verifyHit(action,point) 应直接在原页读取当前对象标识、身份和控件，确认唯一可操作且实际命中。焦点按键须独立核对焦点。只在核实后返回 true，歧义或错行不得试点。以操作后的同页独立读值判定结果。
 
 本版验证 Midscene 1.17.7、gpt-6 系列 openai-responses 的原图定位消息。其他输入结构或未核实的 SDK 消息暂停。脚本 model_viewport.cjs 在 SDK 采集时绑定原件，发送前对照完整消息，切换后再次核对。按 consent.journal 的 request_id 查 attempt.model_input，image_ref 与 text_ref 相对日志目录。仅限授权本地复核，按本次对象和页面逐项核实图文。不要将原件或请求原文写进公开记录。持有受控接收端请求正文时，可用 node scripts/model_viewport.cjs --compare expected.json viewport.jpg body.json 复核，expected.json 提供原计划 target 与获准 model，另两项分别为独立同屏原件和实际请求 JSON。matched 只说明输入一致，服务收到、模型处理和业务成功分别举证。报告整页、模拟响应、参数或本地请求摘要都不能证明真实服务收到了图文。
+
+
+## 项目许可的差异与撤销
+
+1. 先通过 inspect 查回有效组合和用户依据。需要查本次临时许可时还要提供原 task_id。grants 中 duration 为 task 的决定仅对该任务有效，不得换成新任务或复制给其他项目。原长期决定无默认到期日。
+2. 同一阶段的增量清单按一份匹配的组合比对，base_ref 指向该组合，scope 只列变化值，missing 列出待决定字段。向用户一次展示差异、用途及期限，说明所依据的组合。保留要求和提问引用。不要把多个组合拆开拼接。
+3. 只有明确同意的值才填入 answer.decisions。每项决定在 answer.choices 下按 step_id 和字段给出。明确批准默认 project，可选 task（仅该任务）、deny（拒绝）和 defer（暂缓）。例如新账号长期、临时接收人仅本次、暂不允许备用服务时，可用 {"send":{"account":"project","recipients":"task","fallback":"deny"}}。拒绝、暂缓和未答的字段不加入有效范围，需要它们的动作停止。账号与角色、服务与模型去向必须保持已核准的组合。答复与完整步骤绑定，恢复原任务不重复问。
+4. 用户明确要求修改时，按 inspect 的同一入口传入 instruction.mode 为 change，并保留 source、ref、text。id 必须是查到的有效组合编号。action 为 revoke 时撤销该组合。action 为 replace 时用 replace 对象给出要修改的业务字段及新值，原组合失效。变更环境、项目、效果或写入次数另按新组合确认。action 为 limit 时用非负整数 model_calls 设该组合适用的请求上限，本次临时调整另给 duration 为 task 和原 task_id。下一任务恢复项目限制。本次任务和运行包的硬上限继续取较严值，重试保留已用次数。
+5. 两个入口均只返回变更结果，不启动探索。核对 changes 中的 before、after、at、ref 和最新 grants。撤销后原指令、旧交接和历史答复不能恢复旧许可。已派发的动作与用量保留。对照原 journal 的 consent_event、phase、step_id 和 change_ref 核实停点。只读对账前不重办未知写入。若另有有效的独立用例，按原计划及依赖继续。
+6. 维护时保持主入口与独立入口使用同一份本地文件。由 [项目许可记录](../scripts/project_consent.cjs) 回读决定，[首次授权](../scripts/first_consent.cjs) 的 assertCurrent 对本次具体动作再次核对。恢复时传入原决定、步骤编号和 resume。标准及交互动作、SDK 控件调用、每次模型传输均须核实。调用者负责真实用户消息和可信执行者，文件校验不能证明独立宿主强制。

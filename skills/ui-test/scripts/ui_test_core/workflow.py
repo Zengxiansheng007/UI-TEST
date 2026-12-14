@@ -318,7 +318,7 @@ def workflow(suite, request_path, approved_sha256):
             raise ValueError("E_WORKFLOW_SELECTED_INSTALLATION")
         consent = request.get("midscene_consent")
         if (isinstance(consent, dict) and isinstance(consent.get("instruction"), dict)
-                and consent["instruction"].get("mode") == "inspect"):
+                and consent["instruction"].get("mode") in {"inspect", "change"}):
             evaluate_consent(suite, project, {"consent": consent, "outputRoot": str(project)}, result)
             return dict(result, status=result["consent"]["status"])
         if not isinstance(request["scope"], dict) or not request["scope"].get("approval_ref"):

@@ -416,12 +416,13 @@ test('P1 scoped reuses the verified T26 answer under the original ID and honors 
   assert.deepEqual(effects(),none);
 });
 
-test('P1 scoped project permission covers only the effect, never both additional goals',async t=>{
+for (const duration of ['project','task'])
+test('P1 scoped '+duration+' permission covers only the effect, never both additional goals',async t=>{
   const {root,actual,draft,run,instruction,effects}=scopedFixture(t);
   fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test\n');
   const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
   const original={...draft.steps[0],step_id:'seen'};
-  Object.assign(instruction,{mode:'explore',requested:instruction.decisions});
+  Object.assign(instruction,{mode:'explore',duration,requested:instruction.decisions});
   const consent={task_id:'task-status',instruction};
   const initial=checkConsent({outputRoot:root,runId:'old',cases:[{id:'P0',steps:[original]}],consent});
   assert.ok(initial.decisions[0].project_ref);

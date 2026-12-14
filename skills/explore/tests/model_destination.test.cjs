@@ -52,6 +52,7 @@ function fixture(t,primary,fallback,roles=['default'],grantedModel='sample',limi
         const result=await client.fetch(baseURL+'/chat/completions',{body,method:'POST'});
         assert.equal(result.status,200);
       }
+      await this.opts.beforeInvokeAction?.('Tap',{});
       writes++;
     }
   }
@@ -304,4 +305,164 @@ test('a missing response still spends the final attempt, another task does not i
   await sample.run();
   assert.equal(main.arrivals.length,2);
   assert.equal(sample.writes(),1);
+});
+
+
+function projectDecision(sample,task='consented') {
+  const {outputRoot,step}=sample;
+  fs.writeFileSync(path.join(outputRoot,'ui-test.project.yaml'),'{}');
+  const consent=structuredClone(sample.consent);
+  consent.task_id=task;
+  Object.assign(consent.instruction,{ref:'approve-'+task,mode:'explore',requested:{submit:step.permission}});
+  Object.assign(sample.decision,checkConsent({outputRoot,runId:task,consent,cases:[{id:'case',steps:[step]}]}));
+  return sample.decision.decisions[0].project_ref;
+}
+function change(sample,id,settings={action:'revoke'}) {
+  return checkConsent({outputRoot:sample.outputRoot,consent:{task_id:sample.decision.task_id,
+    instruction:{source:'user',ref:'change-'+id,text:'Change this exact permission.',mode:'change',id,...settings}}});
+}
+test('revocation during a request keeps its result and prevents recovery transmission',async t=>{
+  let sample,id,receipt;
+  const main=await receiver(t,(_,res)=>{
+    receipt=change(sample,id);
+    res.writeHead(503);
+    res.end();
+  });
+  const backup=await receiver(t,ok);
+  sample=fixture(t,main,backup);
+  id=projectDecision(sample);
+  await sample.run();
+  assert.equal(main.arrivals.length,1);
+  assert.equal(backup.arrivals.length,0);
+  assert.equal(sample.writes(),0);
+  assert.equal(receipt.status,'changed');
+  const log=entries(sample);
+  assert.deepEqual(log.map(row=>row.model_event),['action','attempt','result','stop']);
+  assert.equal(log[2].status,503);
+  assert.equal(log[3].reason,'REVOKED');
+  assert.throws(()=>require('../scripts/first_consent.cjs').assertCurrent(sample.decision,'submit','resume'),
+    /E_CONSENT_REVOKED/);
+  const rows=fs.readFileSync(sample.decision.journal,'utf8').trim().split('\n').map(JSON.parse);
+  const stopped=rows.filter(row=>row.consent_event==='revoked');
+  assert.deepEqual(stopped.map(row=>row.phase),['switch','resume']);
+  assert.ok(stopped.every(row=>row.project_ref===id && row.step_id==='submit' && row.change_ref==='change-'+id));
+  console.log({before:log[1],change:receipt.changes.at(-1),stopped,arrivals:[main.arrivals.length,backup.arrivals.length]});
+});
+
+
+test('a temporary project request allowance expires and cannot raise a task hard limit',async t=>{
+  const main=await receiver(t,ok);
+  const sample=fixture(t,main,null,['default','default','default']);
+  const id=projectDecision(sample);
+  const permanent=change(sample,id,{action:'limit',model_calls:1,ref:'project-limit'});
+  assert.equal(permanent.grants[0].model_calls,1);
+  const temporary=change(sample,id,{action:'limit',model_calls:3,duration:'task',ref:'temporary'});
+  assert.equal(temporary.grants[0].model_calls,3);
+  await sample.run();
+  assert.equal(main.arrivals.length,3);
+  assert.equal(sample.writes(),1);
+  const next=projectDecision(sample,'next-task');
+  const query=()=>checkConsent({outputRoot:sample.outputRoot,consent:{task_id:sample.decision.task_id,
+    instruction:{mode:'inspect',source:'user',ref:'inspect',text:'Check the active limit.'}}});
+  assert.equal(query().grants[0].model_calls,1);
+  await sample.run();
+  assert.equal(main.arrivals.length,4);
+  assert.equal(sample.writes(),1);
+  assert.equal(entries(sample).at(-1).reason,'REQUEST_LIMIT');
+  sample.consent.instruction.model_calls=0;
+  projectDecision(sample,'hard-limit');
+  change(sample,next,{action:'limit',model_calls:5,duration:'task',ref:'raise-project'});
+  await sample.run();
+  assert.equal(main.arrivals.length,4);
+  assert.equal(entries(sample).at(-1).model_calls,0);
+  assert.throws(()=>change(sample,id,{action:'limit',model_calls:null,ref:'invalid'}));
+  console.log({limits:query().changes.map(row=>[row.ref,row.before.model_calls,row.after.model_calls]),
+    nextTask:next,arrivals:main.arrivals.length,writes:sample.writes()});
+});
+
+
+test('revocation while locating prevents the subsequent SDK action',async t=>{
+  let sample,id;
+  const main=await receiver(t,(req,res)=>{change(sample,id);ok(req,res);});
+  sample=fixture(t,main);
+  id=projectDecision(sample);
+  await sample.run();
+  assert.equal(main.arrivals.length,1);
+  assert.equal(sample.writes(),0);
+  assert.equal(sample.rows[0].status,'blocked');
+  assert.match(sample.rows[0].reason,/REVOKED/);
+  assert.deepEqual(entries(sample).map(row=>row.model_event),['action','attempt','result']);
+});
+
+
+test('temporary items survive a deferred sibling, but cannot be promoted or spliced',async t=>{
+  const sample=fixture(t,{destination:'http://127.0.0.1:1/v1'});
+  const original=projectDecision(sample);
+  const {step,outputRoot}=sample;
+  const wanted={account:'second',data:'temporary',fallback:'later'};
+  function ask(task,values,answer) {
+    const permission={...step.permission,...values};
+    const instruction={mode:'explore',ref:'choose-'+task,source:'user',text:'Use the requested scope only.',
+      requested:{submit:permission}};
+    return checkConsent({outputRoot,runId:'run-'+task,consent:{task_id:task,instruction,answer},
+      cases:[{id:'case',steps:[{...step,permission}]}]});
+  }
+  const {question}=ask('delta',wanted);
+  assert.deepEqual(question.items[0].scope,wanted);
+  assert.equal(ask('delta',wanted).allowed,false);
+  const result=ask('delta',wanted,{source:'user',ref:'choice',text:'Allow account, data this time, defer backup',
+    question_ref:question.ref,decisions:{submit:wanted},choices:{submit:{data:'task',fallback:'defer'}}});
+  assert.equal(result.allowed,false);
+  assert.equal(result.counts.business,1);
+  assert.equal(ask('delta',{account:'second',data:'temporary'}).allowed,true);
+  assert.equal(ask('new',{account:'second',data:'temporary'}).allowed,false);
+  assert.equal(ask('new',{account:'second'}).allowed,true);
+  assert.equal(ask('new',{account:'second',role:'admin'}).allowed,false);
+  assert.equal(ask('new',{data:'temporary'}).allowed,false);
+  assert.equal(ask('new',{}).decisions[0].project_ref,original);
+  const role=ask('pair',{account:'third',role:'admin'}).question;
+  ask('pair',{account:'third',role:'admin'},{source:'user',ref:'pair-choice',text:'Role only this time.',
+    question_ref:role.ref,decisions:{submit:{account:'third',role:'admin'}},choices:{submit:{role:'task'}}});
+  assert.equal(ask('next',{account:'third'}).allowed,false);
+  assert.equal(ask('next',{role:'admin'}).allowed,false);
+  const update=change(sample,original,{action:'replace',replace:{account:'updated'},ref:'rename'});
+  assert.equal(update.changes.at(-1).before.scope.account,'A');
+  assert.equal(update.changes.at(-1).after.scope.account,'updated');
+  assert.equal(ask('post',{}).allowed,false);
+  assert.equal(ask('post',{account:'updated'}).allowed,true);
+  assert.equal(ask('post',{account:'second'}).allowed,true);
+});
+
+
+test('a temporary allowance never escapes through an approved account change',t=>{
+  const sample=fixture(t,{destination:'http://127.0.0.1:1/v1'});
+  const id=projectDecision(sample);
+  change(sample,id,{action:'limit',model_calls:2,ref:'default-cap'});
+  change(sample,id,{action:'limit',model_calls:9,duration:'task',ref:'temporary-cap'});
+  const {outputRoot,step}=sample;
+  const permission={...step.permission,account:'alternate'};
+  const instruction={mode:'explore',source:'user',ref:'another',text:'Approve second account.',
+    requested:{submit:permission},decisions:{submit:{account:'alternate'}}};
+  const next=checkConsent({consent:{task_id:'consented',instruction},runId:'second',outputRoot,
+    cases:[{id:'sample',steps:[{...step,permission}]}]});
+  assert.equal(next.allowed,true);
+  change(sample,id,{action:'replace',replace:{account:'new-owner'},ref:'change-owner'});
+  const result=checkConsent({outputRoot,consent:{task_id:'later',instruction:{mode:'inspect',source:'user',
+    ref:'later',text:'Inspect'}}});
+  assert.deepEqual(result.grants.map(row=>[row.scope.account,row.model_calls]).sort(),
+    [['alternate',2],['new-owner',2]]);
+});
+
+
+test('a later project cap also blocks an unmetered adapter',async t=>{
+  const sample=fixture(t,{destination:'http://127.0.0.1:1/v1'});
+  const id=projectDecision(sample);
+  change(sample,id,{action:'limit',model_calls:1,ref:'new-cap'});
+  const {page,step,decision,outputRoot}=sample;
+  let calls=0;
+  class Unmetered {async aiTap(){calls++;}}
+  await runPageSteps({page,PlaywrightAgent:Unmetered,steps:[step],decision,outputRoot,
+    record:row=>sample.rows.push(row),capture:async()=>{},stop:()=>{}});
+  assert.equal(calls,0);
+  assert.match(sample.rows[0].reason,/RETRIES_UNVERIFIED/);
 });
