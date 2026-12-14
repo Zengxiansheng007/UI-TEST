@@ -63,7 +63,9 @@ def test_checked_selection():
         "execution": ["skills/ui-test/tests/test_first_consent.py",
                       "skills/ui-test/tests/test_attempt_binding.py",
                       "skills/explore/tests/model_destination.test.cjs",
-                      "skills/explore/tests/model_viewport.test.cjs"],
+                      "skills/explore/tests/model_viewport.test.cjs",
+                      "skills/explore/tests/local_enter.test.cjs"],
+        "linked": ["skills/ui-test/tests/interactive_name_id.test.cjs"],
         "observation": ["skills/explore-chrome/tests/test_feedback.py"],
         "report": ["skills/execution-report/tests/test_business_review.py",
                    "skills/execution-report/tests/test_appearance_review.py"],
@@ -102,4 +104,7 @@ def test_pull_request_runs_the_unfiltered_command():
     versions = {step.get("uses", "").split("@")[0]: step.get("with", {}) for step in job["steps"]}
     assert versions["actions/setup-python"]["python-version"] == "3.11"
     assert versions["actions/setup-node"]["node-version"] == "24"
+    requirements = Path(__file__).with_name("isolated-requirements.txt").read_text(encoding="utf8")
+    assert "rfc8785==0.1.4" in requirements.splitlines()
+    assert job["steps"][-2] == {"run": "python -m pip install -r tests/isolated-requirements.txt"}
     assert job["steps"][-1] == {"run": "python tests/run_isolated.py"}
