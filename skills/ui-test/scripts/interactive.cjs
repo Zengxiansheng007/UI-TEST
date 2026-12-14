@@ -266,7 +266,7 @@ async function runInteractive(host) {
       const api=require(entry);
       const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot,
         modelService:host.modelService,decision:h.model_decision,outputRoot:h.project,
-        requestLimit:h.scope.model_calls,validateModelPage:validate});
+        poc,requestLimit:h.scope.model_calls,validateModelPage:validate});
       const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{

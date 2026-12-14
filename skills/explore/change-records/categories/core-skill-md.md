@@ -8,6 +8,11 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-536 | core-skill-md | changed | 核对本次获准的模型视口和唯一操作对象 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-537 | core-skill-md | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
 
 
@@ -44,6 +49,17 @@ Record changes to core-skill-md.
 - CR-20261207-102 · Midscene-led exploration
 
 ## Detailed Records
+
+### CR-20261214-536 - 核对本次获准的模型视口和唯一操作对象
+
+- Section changed: core-skill-md
+- Before: 此前 SDK 发往模型的实际图文未经逐项核对，标准动作可能在回读前误点邻行。
+- After: 沿用许可、现场核对和 SDK。逐次检查当前页、原始定位视口、定位指令和静态消息，保留受控原件引用。执行前核对唯一命中，失效时停止操作。
+- Why: Web 探索执行一致性与阶段报告 T36
+- Impact: 既有运行原件保留。只验证合成项目、实际 SDK 及本地接收端。真实模型、独立宿主强制边界和安装未验。
+- Validation: model_viewport.test.cjs、入口及模型去向回归，T36 本机 Chrome、SDK、备用服务和代理接收对照。
+- Detail record: [CR-20261214-536](../entries/2026/2026-12/CR-20261214-536-web-consistency.md)
+
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
 
