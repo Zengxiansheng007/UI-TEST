@@ -87,7 +87,7 @@
 2. 同一阶段的增量清单按一份匹配的组合比对，base_ref 指向该组合，scope 只列变化值，missing 列出待决定字段。向用户一次展示差异、用途及期限，说明所依据的组合。保留要求和提问引用。不要把多个组合拆开拼接。
 3. 只有明确同意的值才填入 answer.decisions。每项决定在 answer.choices 下按 step_id 和字段给出。明确批准默认 project，可选 task（仅该任务）、deny（拒绝）和 defer（暂缓）。例如新账号长期、临时接收人仅本次、暂不允许备用服务时，可用 {"send":{"account":"project","recipients":"task","fallback":"deny"}}。拒绝、暂缓和未答的字段不加入有效范围，需要它们的动作停止。账号与角色、服务与模型去向必须保持已核准的组合。答复与完整步骤绑定，恢复原任务不重复问。
 4. 用户明确要求修改时，按 inspect 的同一入口传入 instruction.mode 为 change，并保留 source、ref、text。id 必须是查到的有效组合编号。action 为 revoke 时撤销该组合。action 为 replace 时用 replace 对象给出要修改的业务字段及新值，原组合失效。变更环境、项目、效果或写入次数另按新组合确认。action 为 limit 时用非负整数 model_calls 设该组合适用的请求上限，本次临时调整另给 duration 为 task 和原 task_id。下一任务恢复项目限制。本次任务和运行包的硬上限继续取较严值，重试保留已用次数。
-5. 两个入口均只返回变更结果，不启动探索。核对 changes 中的 before、after、at、ref 和最新 grants。撤销后原指令、旧交接和历史答复不能恢复旧许可。已派发的动作与用量保留。对照原 journal 的 consent_event、phase、step_id 和 change_ref 核实停点。只读对账前不重办未知写入。若另有有效的独立用例，按原计划及依赖继续。
+5. 两个入口均只返回变更结果，不启动探索。核对 changes 中的 before、after、at、ref 和最新 grants。撤销后原指令、旧交接和历史答复不能恢复旧许可。已派发的动作与用量保留。对照原 journal 的 consent_event、phase、step_id 和 change_ref 核实停点。模型传输被拒时，步骤收尾沿用该停点，不再记一次动作撤销。恢复任务时另查当前许可。以模型 attempt 和 result 核对请求与回执，不能把切换被拒或已进入 SDK 当作备用请求或页面写入。只读对账前不重办未知写入。若另有有效的独立用例，按原计划及依赖继续。
 6. 维护时保持主入口与独立入口使用同一份本地文件。由 [项目许可记录](../scripts/project_consent.cjs) 回读决定，[首次授权](../scripts/first_consent.cjs) 的 assertCurrent 对本次具体动作再次核对。恢复时传入原决定、步骤编号和 resume。标准及交互动作、SDK 控件调用、每次模型传输均须核实。调用者负责真实用户消息和可信执行者，文件校验不能证明独立宿主强制。
 
 ### 同一输入框的本地回车

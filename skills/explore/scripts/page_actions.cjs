@@ -56,6 +56,10 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
   const check=step=>{
     // An in-flight feedback wait and the foreground step can both observe
     // revocation. Record the first stop once and keep this attempt stopped.
+    // The transport may already have recorded the rejection at request,
+    // retry or switch. Keep that stop during cleanup instead of recording
+    // another action. Other model failures do not imply lost permission.
+    if (!denied && model?.stopped==='REVOKED') denied=Error('E_CONSENT_REVOKED');
     if (denied) throw denied;
     try { return require('./first_consent.cjs').assertCurrent(decision,step.step_id); }
     catch (error) { denied=error; throw error; }

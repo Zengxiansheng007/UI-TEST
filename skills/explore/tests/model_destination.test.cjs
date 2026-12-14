@@ -56,8 +56,8 @@ function fixture(t,primary,fallback,roles=['default'],grantedModel='sample',limi
       writes++;
     }
   }
-  const run=()=>runPageSteps({page,PlaywrightAgent:Agent,steps:[step],modelService,decision,outputRoot,
-    record:s=>rows.push(s),capture:async()=>{},stop:()=>{}});
+  const run=(capture=async()=>{})=>runPageSteps({page,PlaywrightAgent:Agent,steps:[step],modelService,decision,outputRoot,
+    record:s=>rows.push(s),capture,stop:()=>{}});
   return {run,page,outputRoot,Agent,consent,step,rows,modelService,decision,writes:()=>writes};
 }
 test('one SDK action can use the approved backup without asking again or repeating the write',async t=>{
@@ -346,20 +346,47 @@ test('revocation during a request keeps its result and prevents recovery transmi
   const backup=await receiver(t,ok);
   sample=fixture(t,main,backup);
   id=projectDecision(sample);
-  await sample.run();
+  const {caseCapture}=require('../scripts/stage_capture.cjs');
+  const {dimensions,png}=require('../../explore-chrome/tests/page_sample.cjs');
+  const evidence={run_id:sample.decision.run_id,case_id:'case',steps:[]};
+  const reads=[];
+  sample.page.mainFrame=()=>({evaluate:async()=>{reads.push('measure');return dimensions;}});
+  sample.page.screenshot=async()=>{reads.push('screenshot');return png;};
+  sample.page.locator=()=>{reads.push('readback');throw Error('unexpected read');};
+  await sample.run(caseCapture(evidence,sample.outputRoot,[],undefined,{decision:sample.decision}));
   assert.equal(main.arrivals.length,1);
   assert.equal(backup.arrivals.length,0);
+  assert.deepEqual(reads,[]);
+  assert.equal(sample.rows.length,1);
+  const [step]=sample.rows;
+  assert.equal(step.status,'blocked');
+  assert.match(step.reason,/E_MIDSCENE_MODEL_REVOKED$/);
+  assert.equal(step.interval.termination,'cancelled');
+  assert.equal(step.action_actor,'midscene-substitute');
+  assert.equal(step.dispatch_count,1); // The SDK was entered, but it did not tap.
+  assert.equal(step.dispatch_outcome,'unconfirmed');
+  assert.equal(step.verification_actor,'none');
+  assert.deepEqual(evidence.steps[0].images.map(i=>[i.point,i.missing_reason]),
+    [['blocked','许可失效，未采集页面']]);
   assert.equal(sample.writes(),0);
   assert.equal(receipt.status,'changed');
   const log=entries(sample);
   assert.deepEqual(log.map(row=>row.model_event),['action','attempt','result','stop']);
+  assert.equal(log[1].kind,'initial');
+  assert.equal(log[1].used,1);
+  assert.equal(log[1].route.destination,main.destination);
+  assert.equal(log[2].request_id,log[1].request_id);
   assert.equal(log[2].status,503);
+  assert.equal(log[3].last_status,503);
   assert.equal(log[3].reason,'REVOKED');
+  assert.ok(log.every(row=>row.action_id===log[0].action_id));
   assert.throws(()=>require('../scripts/first_consent.cjs').assertCurrent(sample.decision,'submit','resume'),
     /E_CONSENT_REVOKED/);
   const rows=fs.readFileSync(sample.decision.journal,'utf8').trim().split('\n').map(JSON.parse);
   const stopped=rows.filter(row=>row.consent_event==='revoked');
   assert.deepEqual(stopped.map(row=>row.phase),['switch','resume']);
+  assert.deepEqual(rows.map(row=>row.model_event || row.consent_event).filter(Boolean),
+    ['action','attempt','result','revoked','stop','revoked']);
   assert.ok(stopped.every(row=>row.project_ref===id && row.step_id==='submit' && row.change_ref==='change-'+id));
   console.log({before:log[1],change:receipt.changes.at(-1),stopped,arrivals:[main.arrivals.length,backup.arrivals.length]});
 });
