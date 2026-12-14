@@ -1,0 +1,41 @@
+'use strict';
+const {isDeepStrictEqual:equal}=require('node:util');
+
+// Extract only the approved business surface in memory. The site adapter is
+// authoritative for project identity, non-text surfaces and login/recovery.
+// Never move credentials to a page script to check for their presence.
+function businessSurface() {
+  const controls=[...document.querySelectorAll('input,textarea')].filter(el=>el.getClientRects().length);
+  if (controls.some(el=>el.matches('input[type=password],[autocomplete=one-time-code],[autocomplete=current-password],[autocomplete=new-password]')))
+    return null;
+  return [document.body.innerText,...controls.map(el=>el.value)];
+}
+
+function pocBoundary(host,page,poc) {
+  let stop;
+  const deny=code=>{
+    stop??='E_INTERACTIVE_POC_'+code;
+    throw Error(stop);
+  };
+  async function clean(value) {
+    if (stop) throw Error(stop);
+    try { if (await host.credentialFree(value)===true) return; } catch { /* No exception text. */ }
+    deny('CREDENTIALS');
+  }
+  async function inspect(credentials=false) {
+    if (stop) throw Error(stop);
+    let state;
+    try {state=await host.currentPoc(page);} catch {deny('SCOPE');}
+    if (!equal(state?.poc,poc)) deny('SCOPE');
+    if (credentials && state.surface==='credentials') return;
+    if (credentials || state.surface!=='business') deny('CREDENTIALS');
+    for (const frame of page.frames()) {
+      let visible;
+      try {visible=await frame.evaluate(businessSurface);} catch {deny('CREDENTIALS');}
+      if (!Array.isArray(visible)) deny('CREDENTIALS');
+      await clean(visible);
+    }
+  }
+  return {inspect,clean,deny,stopped:()=>stop};
+}
+module.exports={pocBoundary};

@@ -87,6 +87,8 @@ def authorized(plan, packets, scope, executor, run):
     steps, actions, entries, writes, owners = {}, set(), set(), [], set()
     for case, packet in zip(cases, packets):
         route = select_packet(packet, exploration_executor=executor)
+        if "poc" in scope or "poc" in packet["scope"]:
+            require(scope.get("poc") and scope["poc"] == packet["scope"].get("poc"), "POC_SCOPE")
         require(all(packet["scope"][k] == packets[0]["scope"][k] for k in ("project_group", "product", "system")),
                 "PROJECT")
         require(route["ok"] and route["route"] == "explore" and packet["state"] not in {"blocked", "done"}, "PACKET")

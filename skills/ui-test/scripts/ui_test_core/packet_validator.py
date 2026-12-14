@@ -11,6 +11,11 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+if __package__:
+    from .poc_evidence import confirmed_poc, original_policy
+else:
+    from poc_evidence import confirmed_poc, original_policy
+
 SCHEMA_VERSION = "3.0"
 SKILL_ROOT = Path(__file__).resolve().parents[2]
 RISK_LEVELS = {"r0-read-only", "r1-read-only-authenticated", "r2-ui-write-test", "r3-high-impact"}
@@ -152,8 +157,12 @@ def _validate_packet(packet: Any, version: str) -> list[dict[str, str]]:
         policy = packet["evidence_policy"]
         if policy.get("screenshot_on_ui_change") is not True:
             errors.append(_problem("E_EVIDENCE_POLICY", "$.evidence_policy.screenshot_on_ui_change", "UI changes require screenshots"))
-        if policy.get("redaction_required") is not True:
-            errors.append(_problem("E_EVIDENCE_POLICY", "$.evidence_policy.redaction_required", "redaction is mandatory"))
+        if "poc" in scope or "business_values" in policy:
+            if not (confirmed_poc(scope.get("poc"), scope) and original_policy(policy)):
+                errors.append(_problem("E_EVIDENCE_POLICY", "$.evidence_policy",
+                                       "original business values require the matching test POC and isolated credentials"))
+        elif policy.get("redaction_required") is not True:
+            errors.append(_problem("E_EVIDENCE_POLICY", "$.evidence_policy.redaction_required", "legacy policy required"))
     retry = packet.get("retry_policy")
     if isinstance(retry, dict) and (not isinstance(retry.get("max_attempts"), int) or retry.get("max_attempts") < 0 or retry.get("max_attempts") > 3):
         errors.append(_problem("E_RETRY_BUDGET_INVALID", "$.retry_policy.max_attempts", "max_attempts must be between 0 and 3"))

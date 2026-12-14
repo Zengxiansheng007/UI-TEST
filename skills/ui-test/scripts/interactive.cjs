@@ -195,34 +195,72 @@ async function runInteractive(host) {
   const binding=await pageBinding(page,pageId);
   if (!chrome) binding.page_ref??=randomUUID();
   const origin=new URL(page.url()).origin;
-  const validate=async()=>{
-    requireFact(!page.isClosed() && new URL(page.url()).origin===origin &&
-      await host.validatePage(page,structuredClone(h.scope))===true,'SCOPE');
-    if (pageId!==undefined)
-      requireFact((await pageBinding(page,pageId)).targetId===binding.targetId,'TARGET');
+  const poc=h.scope.poc && require('./poc_boundary.cjs').pocBoundary(host,page,h.scope.poc);
+  const validate=async(credentials=false)=>{
+    try {
+      requireFact(!page.isClosed() && new URL(page.url()).origin===origin &&
+        await host.validatePage(page,structuredClone(h.scope))===true,'SCOPE');
+      if (pageId!==undefined)
+        requireFact((await pageBinding(page,pageId)).targetId===binding.targetId,'TARGET');
+      if (poc) await poc.inspect(credentials);
+    } catch (error) {
+      // A later safe view cannot restore a failed binding, even for a stop image.
+      if (poc) poc.deny('SCOPE');
+      throw error;
+    }
   };
-  await validate();
+  // A changed POC is recorded as a stopped first step, with no external action.
+  if (!poc) await validate();
   const start={run_id,request_sha256,plan_sha256,stage,binding,started_at:now()};
   const startFile=join(output,'interactive-start.json');
   emit(startFile,start);
   const records=[],actors=new Map();
   let stop=null,modelCalls=0,context;
+  function protectedAdapter(login) {
+    if (!poc) return {};
+    const {credentialCall,chooseCredential,resolveCredential}=host;
+    if (login && ![credentialCall,chooseCredential,resolveCredential].every(fn=>typeof fn==='function'))
+      poc.deny('CREDENTIALS');
+    return {
+      async call(tool,args) {
+        await validate(login);
+        return login?credentialCall(tool,args):host.call(tool,args);
+      },
+      async chooseTarget(input) {
+        await validate(login);
+        if (login) {
+          const {uid}=await chooseCredential(input);
+          return {uid,basis:'本机核对的登录控件'};
+        }
+        await poc.clean(input);
+        return host.chooseTarget(input);
+      },
+      async resolveInput(ref) {
+        await validate(login);
+        if (login) return resolveCredential(ref);
+        const value=await host.resolveInput(ref);
+        await poc.clean(value);
+        return value;
+      }
+    };
+  }
   async function actorFor(step) {
     const useChrome=chrome || step.credential_entry;
     const entry=join(useChrome?observer:join(h.child_skill,'scripts'),'interactive.cjs');
-    if (!actors.has(entry)) {
+    const login=!!step.credential_entry, actorKey=login && poc?'local-credentials':entry;
+    if (!actors.has(actorKey)) {
       const api=require(entry);
       const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot});
-      const actor=api.createInteractiveActor({...host,agent,runId:run_id,output,
+      const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{
           await context.guard(action);
           return await host.verifyHit(action,point);
         }});
-      actors.set(entry,actor);
+      actors.set(actorKey,actor);
       await actor.ready();
     }
-    return actors.get(entry);
+    return actors.get(actorKey);
   }
 
   const session=observeTraffic(page,host.matchTraffic);
@@ -242,7 +280,8 @@ async function runInteractive(host) {
     const ids={stage,run_id,case_id,branch_id,attempt_ref,step_id:key};
     const row={...ids,plan_sha256,request_sha256,sequence:index+1,started_at:now(),binding,
       actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
-    const window=await beginWindow(h,page,binding,step,host,session);
+    const login=!!step.credential_entry;
+    const window=await beginWindow(h,page,binding,step,host,session,poc);
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
     let active=null,claimed=null,armed=false,ended=false;
@@ -253,7 +292,8 @@ async function runInteractive(host) {
     async function checks(phase) {
       await validate();
       const items=await host.read(key,phase);
-      const results=await readChecks(page,items,phase);
+      const results=await readChecks(page,poc?items.map(item=>({...item,private:false})):items,phase);
+      if (poc) await poc.clean(results);
       // Check the baseline before dispatch and the final reads before using
       // them for a write outcome or allowing another step.
       const before=phase==='before';
@@ -266,12 +306,13 @@ async function runInteractive(host) {
     let invoked;
     async function picture(point,observation,signal) {
       const object_ref=subject()||row.object_ref;
-      const masks=window.blocked()?[]:await host.masks?.(key,point)??[];
+      const masks=poc || window.blocked()?[]:await host.masks?.(key,point)??[];
       const image={...ids,point,object_ref,full_page:point!=='locator',moment_ref:point,observation,
         ...(point==='receipt' && {moment_ref:point+':'+key+':'+claimed.id,feedback_ref:null}),
         support:point==='locator'?'context':'direct',role:['locator','ordinary'].includes(point)?'ordinary':'key',
         caption:[object_ref,point,observation].join(' · ')};
-      const missing=window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
+      const missing=poc?.stopped()?'未能核实测试项目或隔离认证画面，未保存或传输，缺少本步原图':
+        window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
       if (!missing) await window.mark('take_screenshot');
       // Bracket capture itself, not the potentially lengthy human review.
       let visible=false;
@@ -283,14 +324,18 @@ async function runInteractive(host) {
           image.caption=[object_ref,point,image.observation].join(' · ');
         }
       }
-      const result=await collect({image,images:row.images,reviewPage:host.reviewPage,repairPage:host.repairPage,
+      const result=await collect({image,images:row.images,reviewPage:host.reviewPage,repairPage:poc && host.repairPage?async input=>{
+          await validate();
+          return host.repairPage(input);
+        }:host.repairPage,
         readback:row.checks,protect:true,masks,take:(item,review)=>savePage(page,output,item,{
-          masks,check:validate,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
+          masks,check:validate,originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
       if (!missing) await window.mark('image_received');
+      if (poc?.stopped()) throw Error(poc.stopped());
       requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
     async function guard(action) {
-      await validate();
+      await validate(login);
       requireFact(!ended && active && equal(active,action) && await host.guard(structuredClone(action))===true,'TARGET_CHANGED');
       if (action.write) {
         const observed=await checks('before');
@@ -313,6 +358,7 @@ async function runInteractive(host) {
       await window.mark(action.kind);
       requireFact(!ended,'STOPPED');
       requireFact(session.safe(),'LATE_RESPONSE');
+      if (poc) await validate(login);
       armed=true;
       // A dialog or page loss during the tool call must never appear as a proven non-dispatch.
       row.actions.at(-1).disposition='unknown';
@@ -324,6 +370,7 @@ async function runInteractive(host) {
       if (claimed) requireFact(writeTimesMatch(window.traffic.writes(claimed.write),writeAction().evidence,h),
         'WRITE_UNKNOWN');
       const action={...planned,step_id:key};
+      if (poc) await validate(login);
       const skip=await host.prepareAction?.(structuredClone(action));
       if (skip) {
         requireFact(planned.optional===true && !planned.write && text(skip),'SKIP');
@@ -340,6 +387,7 @@ async function runInteractive(host) {
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
       active={...action,case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;
+      if (poc && !login) await poc.clean(active);
       const record={...action,dispatched:false,disposition:'not-dispatched',evidence:null};
       row.actions.push(record);
       try {
@@ -377,12 +425,13 @@ async function runInteractive(host) {
     }
     try {
       await window.guard(async()=>{
-        await validate();
+        await validate(login);
         await window.mark('observe');
         await host.prepareStep?.(key);
+        if (poc) await validate(login);
         row.object_ref=subject()||step.intent;
         if (step.actions.length && !step.credential_entry)
-          await picture('locator','本步操作前的脱敏视口，仅用于辅助定位');
+          await picture('locator',poc?'本步操作前的业务视口，仅用于辅助定位':'本步操作前的脱敏视口，仅用于辅助定位');
         for (const action of step.actions) await dispatch(action);
         const observations=await checks('after');
         row.checks.push(...observations);
@@ -406,7 +455,7 @@ async function runInteractive(host) {
       });
     } catch (error) {
       ended=true;
-      stop=row.stop=code(error);
+      stop=row.stop=poc?.stopped() || code(error);
       if (claimed && !row.write) {
         const recorded=writeAction();
         result(recorded?.disposition==='not-dispatched'?'not-dispatched':'unknown','操作结果未获确认，保留现场');
@@ -419,6 +468,7 @@ async function runInteractive(host) {
     const refusal=traffic=>expectedRejection(step,row.checks,row.write && {...row.write,traffic})?
       {action:row.write.action_id,check:row.checks.find(c=>c.phase==='after' && c.id===step.expected_rejection.rejected)}:null;
     Object.assign(row,await window.finish(!!stop,refusal,row.actions));
+    if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
     if (row.write) {

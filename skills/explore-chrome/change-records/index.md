@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-535 · 已确认测试 POC 留存业务原文并隔离认证画面](entries/2026/2026-12/CR-20261214-535-web-consistency.md)
+
 - [CR-20261214-613 · 按对话框归属和写入时段核对即时提示](entries/2026/2026-12/CR-20261214-613-web-consistency.md)
 
 - [CR-20261214-513 · 按写动作核对整页回执并保留各步可见内容](entries/2026/2026-12/CR-20261214-513-web-consistency.md)
