@@ -144,7 +144,7 @@ function completeFrame(view,tools) {
 
 const markedActions=actions=>actions.filter(a=>a.evidence || !['skipped','not-dispatched'].includes(a.disposition));
 
-async function beginWindow(h,page,binding,step,host,traffic,poc) {
+async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   const {watchFeedback}=require(join(h.observer,'feedback.cjs'));
   const {beginSignals}=require(join(h.observer,'technical.cjs'));
   traffic.open(step.step_id);
@@ -178,8 +178,10 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
     return task;
   };
   const listeners={dialog,close,framenavigated:listen};
-  for (const pair of Object.entries(listeners)) page.on(...pair);
-  await Promise.all(page.frames().map(listen));
+  if (!denied) {
+    for (const pair of Object.entries(listeners)) page.on(...pair);
+    await Promise.all(page.frames().map(listen));
+  }
   function safe() {
     if (blocked || page.isClosed()) throw Error('E_INTERACTIVE_PAGE_BLOCKED');
   }
@@ -206,7 +208,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
         const deadline=performance.now()+timeout;
         changed=()=>{
           if (disposed || blocked || page.isClosed() || performance.now()>deadline) return resolve(null);
-          let component=null,notice=null;
+          let receipt=null,component=null,notice=null;
           for (const [frame,{view}] of views) {
             const data=view.current();
             if (frame.isDetached() || marks.get(frame)?.view!==view || data.coverage.gap) continue;
@@ -220,14 +222,13 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
               if (!event.visible || !event.text?.trim() || event.in_dialog || kind==='modal' ||
                   !Number.isSafeInteger(event.wall_ms) || event.wall_ms<invoked || event.wall_ms>Date.now()) continue;
               const ref={frame_index:records.indexOf(view),event_index:i};
-              if (event.source===id) return resolve(ref);
+              if (event.source===id) receipt??=ref;
               // An unattributed status, message or toast can be background progress.
               // Keep it in the monitor without consuming the one write's receipt window.
               if (!event.source && (kind==='success' || kind==='error')) component??=ref;
               if (!event.source && (kind==='toast' || kind==='message')) notice??=ref;
             }
           }
-          if (component) return resolve(component);
           // A generic flash can disappear before a trusted receipt arrives.
           // Start one supplemental image, leaving the main window open.
           if (notice && onNotice) {
@@ -235,6 +236,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
             onNotice=null;
             notify(notice);
           }
+          if (receipt || component) resolve(receipt ?? component);
         };
         changed();
       });
@@ -289,7 +291,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
         if (!refusal || ev.source!==refusal.action) delete ev.source;
         if (ev.text && poc) {
           // Login and recovery never contribute business feedback text.
-          if (step.credential_entry || poc.stopped() || cancelled) ev.text='（认证或停点画面未收录）';
+          if (step.credential_entry || poc.stopped()) ev.text='（认证或停点画面未收录）';
           else {
             try {await poc.clean(ev.text);}
             catch {ev.text='（认证内容未收录）';}

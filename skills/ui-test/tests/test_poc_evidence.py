@@ -23,6 +23,33 @@ def inputs(root):
     return plan, packets, scope
 
 
+def approved(root, items):
+    plan, packets, scope = items
+    grants = {}
+    for case in plan["cases"]:
+        for step in case["steps"]:
+            permission = dict(project="Synthetic", environment="test", entry="https://example.invalid/",
+                              account="owner", role="reader", module="applications", effect="read",
+                              object="current", recovery="stop", delivery="local")
+            if step["actions"]:
+                permission.update(effect="approve" if step["step_id"] == "confirm" else "create", count=1,
+                                  provider="sample", model="fixture", fallback="none", proxy="direct",
+                                  destination="fixture", cost="zero", viewport="sample", data="sample")
+            grants[step["step_id"]] = step["permission"] = permission
+    config = root / "ui-test.project.yaml"
+    if not config.exists():
+        config.write_text("name: example", encoding="utf8")
+    return execute(root, items, consent=dict(task_id="synthetic", instruction=dict(
+        mode="explore", source="user", ref="initial", text="Verify the synthetic cases.",
+        requested=grants, decisions=grants)))
+
+
+def test_unapproved_originals_cannot_reserve_even_when_both_consent_inputs_are_missing(tmp_path):
+    result = execute(tmp_path, inputs(tmp_path))
+    assert result["status"] == "stopped" and "exploration_handoff" not in result
+    assert not list(tmp_path.glob("运行/*"))
+
+
 def test_original_values_move_from_plan_to_the_approved_exploration(tmp_path):
     plan, packets, scope = inputs(tmp_path)
     packet = packets[0]
@@ -33,7 +60,7 @@ def test_original_values_move_from_plan_to_the_approved_exploration(tmp_path):
     assert built["evidence_policy"] == POLICY
     assert not validate_packet(built)
     packets[0] = built
-    assert execute(tmp_path, (plan, packets, scope))["exploration_handoff"]["scope"]["poc"] == scope["poc"]
+    assert approved(tmp_path, (plan, packets, scope))["exploration_handoff"]["scope"]["poc"] == scope["poc"]
 
 
 @pytest.mark.parametrize("change", ["mixed", "project", "production", "unknown", "unbound", "mask", "secret"])
@@ -55,12 +82,13 @@ def test_invalid_policy_stops_before_any_reservation(tmp_path, change):
         policy["redaction_required"] = True
     else:
         policy["credential_isolation"] = False
-    result = execute(tmp_path, (plan, packets, scope))
+    result = approved(tmp_path, (plan, packets, scope))
     assert result["status"] == "stopped" and "exploration_handoff" not in result
     assert not list(tmp_path.glob("运行/*"))
 
 
-@pytest.mark.parametrize("fault", ["ok", "production", "other", "unknown", "non-poc", "recovery", "read-secret", "transient"])
+@pytest.mark.parametrize("fault", ["ok", "production", "other", "unknown", "non-poc", "recovery", "read-secret", "transient",
+                                  "withdrawn", "during-prepare"])
 def test_runtime_checks_live_identity_and_isolation_before_capturing(tmp_path, fault):
     import json
     import subprocess
@@ -74,7 +102,7 @@ def test_runtime_checks_live_identity_and_isolation_before_capturing(tmp_path, f
     packets[0]["scope"]["risk_level"] = packets[0]["risk_level"] = "r0-read-only"
     scope["writes"] = []
     request = plan, packets[:1], scope
-    row = execute(tmp_path, request)["exploration_handoff"]
+    row = approved(tmp_path, request)["exploration_handoff"]
     stats = json.loads(subprocess.check_output(["node", str(Path(__file__).with_name("poc_sample.cjs")),
                                                 row["output"], fault]))
     assert not stats["unsafe"]
@@ -83,7 +111,11 @@ def test_runtime_checks_live_identity_and_isolation_before_capturing(tmp_path, f
     else:
         assert stats["stop"] and stats["captures"] == stats["reviewed"] == stats["actions"] == 0
         assert stats["missing"] and stats["read"] == int(fault == "read-secret")
-    finished = execute(tmp_path, request)
+    if fault in ("withdrawn", "during-prepare"):
+        assert stats["stop"] == "E_CONSENT_REVOKED"
+        assert stats["prepared"] == int(fault == "during-prepare")
+        return
+    finished = approved(tmp_path, request)
     assert "report" in finished["deliveries"]["explore"], finished
     html = Path(finished["deliveries"]["explore"]["report"]).read_text(encoding="utf8")
     if fault == "ok":

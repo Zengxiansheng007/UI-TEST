@@ -98,7 +98,8 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
   if (!linked && (resume || cases.some(c=>c.steps?.some(s=>s.write_guard || s.confirmation || s.rebind_to))))
     throw Error('E_MIDSCENE_LINK');
   if (linked) cases=structuredClone(cases);
-  if (linked && typeof authorize!=='function') throw Error('E_MIDSCENE_LINK_AUTHORITY');
+  const runLinked=linked && !decision?.blocked_cases.some(c=>c.index<2);
+  if (runLinked && typeof authorize!=='function') throw Error('E_MIDSCENE_LINK_AUTHORITY');
   const bridge = path.join(__dirname, 'publish_observations.py');
   // Resolve the shared observers from the same suite as this stage.
   const validated=spawnSync(python,['-X','utf8',bridge,'--prepare-monitor'],{
@@ -201,7 +202,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     });
   }
   let trace;
-  if (linked) {
+  if (runLinked) {
     bind(cases,rows);
     const outcome=await pair.runPair({modelService,decision,outputRoot,cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
       signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage,poc:boundaryFor(page)});
@@ -213,7 +214,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     }
   }
   for (const [index, item] of cases.entries()) {
-    if (linked && index<2) continue; // The listed callee already owns its one actual attempt.
+    if (runLinked && index<2) continue; // The listed callee already owns its one actual attempt.
     const row = rows[index];
     const withheld = decision?.blocked_cases.find(c=>c.index===index);
     if (withheld) {
@@ -276,9 +277,9 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
       throw new ExplorationStop(reason);
     }
     try {
-      if (!linked) bind([item],[row]);
+      if (!runLinked) bind([item],[row]);
       let freshPage;
-      if (waiting.size || linked && !item.dependsOn.length) {
+      if (waiting.size || runLinked && !item.dependsOn.length) {
         try {
           const opened = await openContinuationWindow(page);
           freshPage = opened.page;
@@ -377,7 +378,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
   // callback may record facts, but cannot supply its own monitoring verdict.
   const plans=cases.map(({steps,id,original_case,expected_result})=>
     steps?{steps,case_id:id,original_case,expected_result}:null);
-  const payload=JSON.stringify({batch,plans,...(linked && {plan,trace})});
+  const payload=JSON.stringify({batch,plans,...(runLinked && {plan,trace})});
   fs.writeFileSync(path.join(output,'.midscene-observation.sha256'),
     require('node:crypto').createHash('sha256').update(payload).digest('hex'),{flag:'wx'});
   const child = spawnSync(python, ['-X', 'utf8', bridge, output], {

@@ -44,9 +44,17 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       subject,scope:structuredClone(scope)});
     const names=after ? ['object','identity'] : ['object','account','state'];
     if (!after && linked && index) names.push('identity');
-    if (!after && scope.recipients) {
-      if (fields.recipients || !linked || !index) names.push('recipients');
-      else snapshot.recipients_from=saved.step_id;
+    if (scope.recipients) {
+      if (!after && index && linked && !fields.recipients) {
+        requireFact(saved.recipient_version && fields.recipient_version,'RECIPIENTS');
+        names.push('recipient_version');
+        snapshot.recipients_from=saved.step_id;
+      } else if (!after || fields.recipients) names.push('recipients');
+      // A revision first assigned on acceptance needs its own same-page group read.
+      if (linked && !index && fields.recipient_version) {
+        if (after && !row.effect_binding.recipient_version) requireFact(fields.recipients,'RECIPIENTS');
+        names.push('recipient_version');
+      }
     }
     for (const id of names) {
       const field=fields[id];
@@ -56,7 +64,13 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       if (id==='state') requireFact(field.expected===step.effect_guard?.state,'STATE');
       if (id==='identity' && saved) requireFact(field.expected===saved.identity,'IDENTITY');
       if (id==='account' && saved) requireFact(field.expected===saved.account,'ACCOUNT');
-      if (id==='recipients' && saved) requireFact(field.expected===saved.recipients,'RECIPIENTS');
+      const previous=after ? row.effect_binding : saved;
+      if (id==='recipients' && previous) requireFact(field.expected===previous.recipients,'RECIPIENTS');
+      if (id==='recipient_version') {
+        requireFact(field.ref===scope.recipients && field.expected!==subject &&
+          field.expected!==fields.identity?.expected && field.expected!==fields.recipients?.expected &&
+          (!previous?.recipient_version || field.expected===previous.recipient_version),'RECIPIENT_VERSION');
+      }
       requireFact(['text','value'].includes(field.kind) && text(field.expected) ||
         id==='state' && ['enabled','selected','editable','checked'].includes(field.kind) && field.expected===true,'FIELD');
       const count=await field.locator.count();
@@ -73,10 +87,12 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
     requireFact(subject===host.subject(),'SUBJECT');
     if (!after) {
       const values={account:fields.account.expected,recipients:fields.recipients?.expected??saved?.recipients};
+      if (names.includes('recipient_version')) values.recipient_version=fields.recipient_version.expected;
       if (row.effect_binding) requireFact(equal(values,row.effect_binding),'CHANGED');
       Object.defineProperty(row,'effect_binding',{value:values,configurable:true});
     } else {
       saved={scope,step_id:step.step_id,subject,identity:fields.identity.expected,...row.effect_binding};
+      if (names.includes('recipient_version')) saved.recipient_version=fields.recipient_version.expected;
     }
     snapshot.verified=true;
     return snapshot;

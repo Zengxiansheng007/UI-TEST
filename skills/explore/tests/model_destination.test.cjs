@@ -72,6 +72,21 @@ test('one SDK action can use the approved backup without asking again or repeati
   assert.equal(sample.decision.counts.business,0);
 });
 
+test('a retained attempt forbids restarting a missing task journal under a new run',async t=>{
+  const main=await receiver(t,ok);
+  const sample=fixture(t,main,null,['default'],'sample',{model_calls:1});
+  const {consent,outputRoot,step,decision}=sample;
+  await sample.run();
+  assert.equal(main.arrivals.length,1);
+  // Keep the original ledger aside as well as the on-disk attempt directory.
+  fs.mkdirSync(decision.journal+'.attempts');
+  fs.renameSync(decision.journal,decision.journal+'.saved');
+  assert.throws(()=>checkConsent({consent,outputRoot,cases:[{id:'case1',steps:[step]}],runId:'run2'}),
+    /E_CONSENT_JOURNAL/);
+  assert.ok(!fs.existsSync(decision.journal));
+  assert.equal(main.arrivals.length,1);
+});
+
 function entries(sample) {
   return fs.readFileSync(sample.decision.journal,'utf8').trim().split('\n')
     .map(JSON.parse).filter(r=>r.model_event);

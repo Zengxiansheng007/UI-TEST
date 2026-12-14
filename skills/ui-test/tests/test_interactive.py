@@ -53,7 +53,7 @@ def example(root, executor="chrome"):
     return profile, packets, scope
 
 
-def execute(tmp_path, items, *, runner="host.cjs"):
+def execute(tmp_path, items, *, runner="host.cjs", consent=None):
     from ui_test_core.workflow import workflow
     from ui_test_core.suite import selected_suite
 
@@ -68,6 +68,8 @@ def execute(tmp_path, items, *, runner="host.cjs"):
                    plan=dict(kind="packets", file="packets.json"),
                    explore=dict(run_id=plan["run_id"], executor=plan["executor"], steps="plan.json", runner=runner,
                                 mode="interactive", files=bindings))
+    if consent is not None:
+        request["midscene_consent"] = consent
     source = tmp_path / "approved.json"
     source.write_text(json.dumps(request), encoding="utf8")
     return workflow(suite, source, digest(source))

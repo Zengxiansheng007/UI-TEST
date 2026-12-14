@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261215-710 · 复查任务授权、接收范围与现场提示](entries/2026/2026-12/CR-20261215-710-web-consistency.md)
+
 - [CR-20261215-531 · 发送断线后只读对账与独立新数据](entries/2026/2026-12/CR-20261215-531-web-consistency.md)
 
 - [CR-20261215-528 · Midscene 分项授权、撤销和派发前复查](entries/2026/2026-12/CR-20261215-528-web-consistency.md)

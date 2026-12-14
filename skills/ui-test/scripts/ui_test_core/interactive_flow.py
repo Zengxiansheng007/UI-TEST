@@ -159,7 +159,7 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     source = path_in(project, exp["steps"])
     plan = load_strict_json(source)
     steps = authorized(plan, packets, scope, executor, run)
-    if executor == "midscene" and ("midscene_consent" in request or
+    if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or
                                     any("permission" in s for case in plan["cases"] for s in case["steps"])):
         from .workflow import initial_consent
         initial_consent(suite, project, request, result, packets, plan["cases"], interactive=True)

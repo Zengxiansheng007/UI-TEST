@@ -107,7 +107,8 @@ function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
   const last = history.findLast(row=>row.dispatch_ref && row.p1Review===p1Review);
   const previous = last && read(path.join(folder,hash(last.run_id)+'.json'));
   const changed_files = reviewedChanges(root,previous,current,content,repair_review);
-  const writes = decision.decisions.filter(d=>d.allowed && d.scope.effect!=='read');
+  const withheld = new Set(decision.blocked_cases.flatMap(({index})=>cases[index].steps.map(s=>s.step_id)));
+  const writes = decision.decisions.filter(d=>d.allowed && !withheld.has(d.step_id) && d.scope.effect!=='read');
   for (const d of writes) {
     if (fs.existsSync(effectFile(folder,d.scope)) ||
         mode!=='interactive' && fs.existsSync(projectEffect(folder,d.business_object??d.scope.object,d.scope.effect)))
