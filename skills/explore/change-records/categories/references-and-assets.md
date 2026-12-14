@@ -8,6 +8,11 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-711 | references-and-assets | changed | 按原授权、两份预留和调用顺序只读对账 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-523 | references-and-assets | changed | 核对关联受理的合并原文与焦点按键的独立本地取图 | applied |
 
 
@@ -130,6 +135,17 @@ Track references-and-assets decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261215-711 - 按原授权、两份预留和调用顺序只读对账
+
+- Section changed: references-and-assets
+- Before: 同网址切换项目或缺失原件时可能继续核对，交互恢复丢失返回点，关联许可不足后独立例可能读错页面。
+- After: 探索入口保存原范围、交互顺序、调用关系和预留摘要。对账核对任务与项目原件并过滤已执行步骤。关联用例未获准时，独立例必须在自己的新窗口执行。主入口补充实际交接到独立对账的受控测试。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。仅本地受控样本，主入口仅改测试与记录。旧独立尝试缺少范围、交互尝试缺少关联顺序时不自动恢复。未执行真实模型、真实业务、独立宿主认证或安装。
+- Validation: CR-20261215-711。主入口 test_attempt_binding.py 核对 POC、交互顺序和原始预留。独立入口 linked_stage.test.cjs 核对窗口、断线和缺件。另见本轮结构、记录与受控运行验证。
+- Detail record: [CR-20261215-711](../entries/2026/2026-12/CR-20261215-711-web-consistency.md)
+
 
 ### CR-20261215-523 - 核对关联受理的合并原文与焦点按键的独立本地取图
 

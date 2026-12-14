@@ -1,6 +1,9 @@
 """Local synthetic project with observable runner, model and write exits."""
 import json
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from test_first_consent import SCOPE, RUNNER, sample, start
 from test_selected_workflow import sha, write
@@ -238,7 +241,8 @@ def test_cross_entry_cannot_send_the_same_object_in_a_renamed_task(tmp_path):
     assert result["consent"]["counts"]["business"] == 0
 
 
-def test_workflow_disconnect_then_standalone_read_only(tmp_path):
+@pytest.mark.parametrize("entry,poc", [("workflow", False), ("workflow", True), ("standalone", True)])
+def test_workflow_disconnect_then_standalone_read_only(tmp_path, entry, poc):
     from test_first_consent import project_task
 
     request = project_task(tmp_path, "original", grant=True)
@@ -251,24 +255,96 @@ def test_workflow_disconnect_then_standalone_read_only(tmp_path):
         "records": {"selector": "#sent-record"},
     }
     script = tmp_path / "explore.cjs"
-    script.write_text(RUNNER.replace("event('write '+target)", "event('write '+target);throw Error('lost')"),
-                      encoding="utf8")
+    runner = RUNNER.replace("event('write '+target)", "event('write '+target);throw Error('lost')")
+    if poc:
+        source = json.loads((tmp_path / "source.json").read_bytes())
+        original_scope = dict(source="confirmed-test-data", **{k: source["scope"][k] for k in
+                              ("project_group", "product", "system", "environment")})
+        request["scope"]["poc"] = source["scope"]["poc"] = original_scope
+        write(tmp_path / "source.json", source)
+        request["explore"]["files"]["source.json"] = sha(tmp_path / "source.json")
+        runner = runner.replace("{page,PlaywrightAgent", """{page,poc:req.scope.poc,credentialFree:()=>true,
+          currentPoc:()=>({surface:'business',poc:req.scope.poc}),PlaywrightAgent""")
+    script.write_text(runner, encoding="utf8")
     request["explore"]["files"]["explore.cjs"] = sha(script)
-    original, events = start(tmp_path, request, "workflow")
+    original, events = start(tmp_path, request, entry)
     assert events == ["model", "write Send"]
     attempt = original["consent"]["attempt"]
-    script.write_text(RUNNER.replace("const cases=", """
+    resume = RUNNER.replace("const cases=", """
 const values={'#account':'writer','#object':'item-7','#recipient':'team-2','#state':'sent','#sent-record':'item-7'};
 page.evaluate=async (fn,arg)=>arg?Object.fromEntries(Object.entries(arg).map(([k,v])=>[k,values[v]])):
   {url:page.url(),timeOrigin:1};
-const cases=""").replace("{page,PlaywrightAgent", "{page,authorize:async q=>q.operation==='read',PlaywrightAgent"),
-                      encoding="utf8")
+const cases=""").replace("{page,PlaywrightAgent", """{page,poc:req.scope.poc,credentialFree:()=>true,
+  currentPoc:()=>({surface:'business',poc:req.scope.poc}),
+  authorize:async q=>{event('authorized');return q.operation==='read';},PlaywrightAgent""")
+    resume = resume.replace("console.error(e);process.exitCode=1", """
+      fs.writeFileSync('stage-output.json',JSON.stringify({error:e.message}))""")
+    script.write_text(resume, encoding="utf8")
     rerun(tmp_path, request, "fresh-conversation")
     request["midscene_consent"]["instruction"] = dict(
         source="user", ref="next-turn", text="Read back the original only", mode="reconcile",
         run_id="original", dispatch_ref=attempt["dispatch_ref"], object="item-7", recipients="team-2", account="writer")
+    if poc:
+        for proposed in [dict(original_scope, system="different"), dict(original_scope, project_group="other"), None]:
+            request["scope"]["poc"] = proposed
+            stopped, events = start(tmp_path, request, "standalone")
+            assert stopped == {"error": "E_RECONCILE_SCOPE"}
+            assert events == ["model", "write Send"]
+        request["scope"]["poc"] = original_scope
     recovery, events = start(tmp_path, request, "standalone")
     print("recovery", json.dumps(recovery))
     assert recovery["status"] == "reconciled"
     assert recovery["cases"][0]["effects"][0]["remaining"] == 0
-    assert events == ["model", "write Send"]
+    assert events == ["model", "write Send", "authorized"]
+
+
+@pytest.mark.parametrize("last,pending", [("B02", ["B03", "A10", "A11", "A12", "A13"]), ("A12", ["A13"])])
+def test_interactive_reentry_uses_original_order(tmp_path, last, pending):
+    """Use a real workflow handoff and immediate pre-dispatch reservations. No browser or SDK."""
+    from test_interactive import pack
+
+    req, plan, _ = interactive(tmp_path)
+    caller, child = plan["cases"]
+    grants = req["midscene_consent"]["instruction"]["decisions"] = {}
+
+    def step(key, effect=None):
+        permission = dict(SCOPE, effect=effect or "read")
+        grants[key] = permission
+        action = dict(id=key + "-click", kind="click", intent="Confirm " + key, write=effect)
+        return dict(step_id=key, intent="Check " + key, expected_result="Current item " + key,
+                    permission=permission, actions=[action] if effect else [], checks=["seen"], before_checks=["verify"])
+
+    caller["steps"] = [step("A09", "create"), step("A10"), step("A11"), step("A12", "send"), step("A13")]
+    child["steps"] = [step("B01"), step("B02", "approve"), step("B03")]
+    plan["linked_call"].update(source_step="A09", resume_step="A10")
+    plan["order"] = ["A09", "B01", "B02", "B03", "A10", "A11", "A12", "A13"]
+    req["scope"]["writes"] = ["create", "approve", "send"]
+    packets = [pack("one", c["case_id"], c["steps"]) for c in plan["cases"]]
+    for packet in packets:
+        packet["scope"].update(product="sample", module_path=["notices"])
+    result = prepare_attempt(tmp_path, req, plan, packets, "one")
+    handoff = result["exploration_handoff"]
+    write(tmp_path / "handoff.json", handoff)
+    (tmp_path / "disconnect.cjs").write_text("""
+const h=require('./handoff.json'), a=h.attempt;
+const {start,claimEffect}=require(h.child_skill+'/scripts/attempt_binding.cjs');
+const {runExplorationStage}=require(h.child_skill+'/scripts/exploration_stage.cjs');
+start(a,h.project,h.runner,'interactive-midscene');
+for(const key of ['A09','B02','A12']){
+  claimEffect(a,key,'item-7');
+  if(key===process.argv[2]) break;
+}
+const instruction={source:'user',ref:'resume',text:'Only inspect the original.',mode:'reconcile',
+  run_id:a.run_id,dispatch_ref:a.dispatch_ref,object:'item-7',account:'writer',recipients:'team-2'};
+runExplorationStage({outputRoot:h.project,runId:'later',consent:{task_id:a.task_id,instruction},
+  page:{},authorize:async q=>q.operation==='read'}).then(result=>console.log(JSON.stringify(result)));
+""", encoding="utf8")
+    result = json.loads(subprocess.check_output(["node", "disconnect.cjs", last], cwd=tmp_path))
+    assert result["status"] == "unknown"  # No approved record locators in this packet.
+    assert [item["step_id"] for item in result["not_executed"]] == pending
+    assert [case["case_id"] for case in result["cases"]] == ["Caller", "Review"]
+    for case in result["cases"]:
+        assert [e["step_id"] for e in case["effects"]] == ["A09", "B02", "A12"]
+        assert [e["remaining"] for e in case["effects"]] == [0, 0, int(last == "B02")]
+    assert handoff["attempt"]["order"] == plan["order"]
+    assert handoff["attempt"]["linked_call"] == plan["linked_call"]

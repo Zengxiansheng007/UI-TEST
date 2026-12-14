@@ -42,7 +42,8 @@ function reviewedChanges(root,previous,current,content,review) {
     const {approval_ref,case_version,...target} = item.scope ?? {};
     return target;
   };
-  if (!equal(previous.intent,current.intent) || !equal(scope(previous),scope(current)))
+  if (!equal(previous.intent,current.intent) || !equal(scope(previous),scope(current)) ||
+      !equal(previous.order,current.order) || !equal(previous.linked_call,current.linked_call))
     throw Error('E_ATTEMPT_INPUT');
   return changes;
 }
@@ -81,7 +82,8 @@ function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
     if (hash(bytes)!==expected) throw Error('E_ATTEMPT_FILE');
     content.set(name,bytes);
   }
-  const actual = mode==='interactive' ? JSON.parse(content.get(exp.steps)).cases : cases;
+  const interactive = mode==='interactive' && JSON.parse(content.get(exp.steps));
+  const actual = interactive ? interactive.cases : cases;
   if (mode==='standard' && !equal(JSON.parse(content.get(exp.steps)),cases)) throw Error('E_ATTEMPT_FILE');
   const folder = decision.journal+'.attempts';
   if (!fs.existsSync(folder)) fs.mkdirSync(folder);
@@ -90,6 +92,7 @@ function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
   const versions = actual.map(c=>({case_id:c.case_id ?? c.id,branch_id:c.branch_id,
     case_version:c.case_version ?? hash(JSON.stringify(c)),attempt_ref:c.attempt_ref ?? c.attempt ?? '1'}));
   const current = {...(p1Review && {p1Review}),task_id:decision.task_id,run_id:runId,executor,mode,runner,files,versions,technical,
+    ...(interactive && {order:interactive.order,linked_call:interactive.linked_call}),
     plan_file:plan.file,steps_file:exp.steps,scope,instruction_ref:consent.instruction.ref,
     decisions:decision.decisions,intent:JSON.parse(JSON.stringify(intent(actual)))};
   const content_sha256 = hash(JSON.stringify({current,packets,cases,repair_review}));
@@ -110,7 +113,9 @@ function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
   const withheld = new Set(decision.blocked_cases.flatMap(({index})=>cases[index].steps.map(s=>s.step_id)));
   const writes = decision.decisions.filter(d=>d.allowed && !withheld.has(d.step_id) && d.scope.effect!=='read');
   for (const d of writes) {
-    if (fs.existsSync(effectFile(folder,d.scope)) ||
+    const file=effectFile(folder,d.scope);
+    if (history.some(row=>row.effect_reservation===path.basename(file)) ||
+        fs.existsSync(file) ||
         mode!=='interactive' && fs.existsSync(projectEffect(folder,d.business_object??d.scope.object,d.scope.effect)))
       throw Error('E_ATTEMPT_WRITE_RESERVED');
   }
@@ -132,7 +137,8 @@ function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
     previous_ref:previous?.dispatch_ref,repair_review,at:new Date().toISOString()};
   emit(file,receipt);
   const {task_id,run_id} = receipt;
-  fs.appendFileSync(decision.journal,JSON.stringify({task_id,run_id,dispatch_ref,content_sha256,file,p1Review})+'\n');
+  const receipt_sha256=hash(JSON.stringify(receipt));
+  fs.appendFileSync(decision.journal,JSON.stringify({task_id,run_id,dispatch_ref,content_sha256,file,p1Review,receipt_sha256})+'\n');
   return read(file);
 }
 
@@ -163,6 +169,13 @@ function claimEffect(attempt,stepId,subject) {
     const claim={task_id,run_id,dispatch_ref,step_id:stepId,scope:decision.scope,object,at:new Date().toISOString()};
     emit(file,claim);
     emit(projectEffect(path.dirname(snapshot),object,decision.scope.effect),claim);
+    // Keep a witness in the original task journal. Losing both files cannot
+    // make a dispatched effect look like one that was never reserved.
+    const journal=path.join(path.dirname(path.dirname(snapshot)),hash(task_id)+'.jsonl');
+    if (!fs.existsSync(journal)) throw Error('E_ATTEMPT_JOURNAL');
+    const witness={task_id,run_id,attempt_ref:dispatch_ref,step_id:stepId,
+      effect_reservation:path.basename(file),claim_sha256:hash(JSON.stringify(claim))};
+    fs.appendFileSync(journal,JSON.stringify(witness)+'\n',{flush:true});
   } catch (error) {
     if (error.code==='EEXIST') throw Error('E_ATTEMPT_WRITE_RESERVED');
     throw error;
@@ -191,22 +204,63 @@ function start(attempt,root,runner,actor) {
   }
 }
 
-function stageAttempt({handoff,outputRoot,runId,consent,cases,decision,runner,actor,p1Review}) {
+function stageAttempt({handoff,outputRoot,runId,consent,cases,decision,runner,actor,p1Review,poc}) {
   const root = fs.realpathSync(outputRoot);
   const file = fileIn(root,runner);
   const name = path.relative(root,file);
   const attempt = handoff?.attempt ?? reserve({outputRoot,runId,consent,cases,execution:{
     explore:{run_id:runId,mode:'standalone',runner:name,files:{[name]:hash(fs.readFileSync(file))},
-      technical:consent.technical,repair_review:consent.repair_review},plan:{},packets:cases
+      technical:consent.technical,repair_review:consent.repair_review},plan:{},scope:{poc:poc??null},packets:cases
   }},decision,p1Review);
   if (attempt.run_id!==runId || attempt.task_id!==decision.task_id ||
+      !equal(attempt.scope?.poc??null,poc??null) ||
       !equal(cases,read(path.join(attempt.snapshot,'steps.json'))) ||
       !equal(attempt.decisions,JSON.parse(JSON.stringify(decision.decisions)))) throw Error('E_ATTEMPT_INPUT');
   start(attempt,root,file,actor);
   return attempt;
 }
 
-function originalEffects(outputRoot,task_id,run_id,dispatch_ref) {
+function originalClaim(root,folder,attempt,decision,witness,requestedObject) {
+  const {dispatch_ref,task_id,run_id}=attempt;
+  const file=effectFile(folder,decision.scope);
+  const reserved=fs.existsSync(file);
+  const claim=reserved ? read(fileIn(root,file)) : null;
+  const subject=decision.business_object ?? decision.scope.object;
+  const object=attempt.mode==='interactive' ? claim?.object??requestedObject : subject;
+  const project=projectEffect(folder,object,decision.scope.effect);
+  if (!reserved) {
+    if (witness || fs.existsSync(project)) throw Error('E_RECONCILE_CLAIM');
+    return null;
+  }
+  if (!claim || !fs.existsSync(project) || !equal(read(fileIn(root,project)),claim) ||
+      claim.dispatch_ref!==dispatch_ref || claim.step_id!==decision.step_id ||
+      claim.task_id!==task_id || claim.run_id!==run_id || !text(claim.object) || claim.object!==object ||
+      !equal(claim.scope,decision.scope)) throw Error('E_RECONCILE_CLAIM');
+  if (witness && (witness.effect_reservation!==path.basename(file) ||
+      witness.claim_sha256!==hash(JSON.stringify(claim)))) throw Error('E_RECONCILE_CLAIM');
+  return claim;
+}
+
+function executionOrder(attempt) {
+  const [outer,child,...tail]=attempt.intent;
+  const interactive=attempt.mode==='interactive';
+  const link=interactive ? attempt.linked_call : outer.linked_call;
+  const steps=[...outer.steps];
+  if (link) {
+    const cut=steps.findIndex(s=>s.step_id===link.resume_step);
+    if (!child || cut<1 || interactive && (link.caller!==outer.id || link.callee!==child.id ||
+        link.source_step!==steps[cut-1].step_id)) throw Error('E_RECONCILE_ORDER');
+    steps.splice(cut,0,...child.steps);
+  } else if (child) {
+    if (interactive) throw Error('E_RECONCILE_ORDER');
+    steps.push(...child.steps);
+  }
+  for (const item of tail) steps.push(...item.steps);
+  if (interactive && !equal(attempt.order,steps.map(s=>s.step_id))) throw Error('E_RECONCILE_ORDER');
+  return steps;
+}
+
+function originalEffects(outputRoot,task_id,run_id,dispatch_ref,requestedObject) {
   const root = fs.realpathSync(outputRoot);
   const journal = fileIn(root,path.join('临时','workflow','midscene-consent',hash(task_id)+'.jsonl'));
   const folder = journal+'.attempts';
@@ -216,23 +270,27 @@ function originalEffects(outputRoot,task_id,run_id,dispatch_ref) {
   const started = read(fileIn(root,path.join(attempt.snapshot,'started.json')));
   if (started.dispatch_ref!==dispatch_ref || started.task_id!==task_id || started.run_id!==run_id)
     throw Error('E_RECONCILE_ATTEMPT');
-  const [outer,child] = attempt.intent;
-  const cut = outer.linked_call && outer.steps.findIndex(s=>s.step_id===outer.linked_call.resume_step);
-  const ordered = outer.linked_call ? [...outer.steps.slice(0,cut),...child.steps,...outer.steps.slice(cut)]
-    : attempt.intent.flatMap(item=>item.steps);
+  const ordered=executionOrder(attempt);
+  const history=fs.readFileSync(journal,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  const original=history.find(row=>row.dispatch_ref===dispatch_ref && row.run_id===run_id && row.task_id===task_id);
+  if (!original || original.content_sha256!==attempt.content_sha256 ||
+      original.receipt_sha256 && original.receipt_sha256!==hash(JSON.stringify(attempt)))
+    throw Error('E_RECONCILE_ATTEMPT');
+  const witnesses=history.filter(row=>row.effect_reservation && row.attempt_ref===dispatch_ref);
   const effects = [];
   for (const step of ordered) {
     const decision = attempt.decisions.find(d=>d.step_id===step.step_id);
-    if (!decision || decision.scope.effect==='read') continue;
-    const file = effectFile(folder,decision.scope);
-    const claim = fs.existsSync(file) ? read(fileIn(root,file)) : null;
-    if (claim && (claim.dispatch_ref!==dispatch_ref || claim.step_id!==step.step_id ||
-        claim.task_id!==task_id || claim.run_id!==run_id || !equal(claim.scope,decision.scope) ||
-        !equal(read(fileIn(root,projectEffect(folder,claim.object,claim.scope.effect))),claim)))
-      throw Error('E_RECONCILE_CLAIM');
+    if (!decision) throw Error('E_RECONCILE_SCOPE');
+    if (decision.scope.effect==='read') continue;
+    const witness=witnesses.find(row=>row.step_id===step.step_id);
+    const claim=originalClaim(root,folder,attempt,decision,witness,requestedObject);
+    if (original.receipt_sha256 && claim && !witness) throw Error('E_RECONCILE_CLAIM');
     effects.push({step,decision,claim,case_id:attempt.intent.find(c=>c.steps.includes(step)).id});
   }
-  return {attempt,journal,effects,ordered};
+  const terminal=history.find(row=>row.task_id===task_id && row.run_id===run_id &&
+    row.attempt_ref===dispatch_ref && Array.isArray(row.outcomes));
+  const observed=new Set(terminal?.outcomes.flatMap(row=>row.steps.map(s=>s.step_id)));
+  return {attempt,journal,effects,ordered,observed};
 }
 
 module.exports = {reserve,stageAttempt,start,claimEffect,originalEffects};

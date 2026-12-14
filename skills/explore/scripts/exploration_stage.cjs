@@ -146,7 +146,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     try {
       const actor = require('./stage_monitor.cjs').agentSource(PlaywrightAgent,midsceneRoot);
       decision.attempt = require('./attempt_binding.cjs').stageAttempt({
-        handoff:expected,outputRoot,runId,consent,p1Review,cases:approvedCases,decision,runner:require.main?.filename,actor
+        handoff:expected,outputRoot,runId,consent,p1Review,poc,cases:approvedCases,decision,runner:require.main?.filename,actor
       });
     } catch (error) {
       const reason = /^E_ATTEMPT_/.test(error.message) ? error.message : 'E_ATTEMPT_BINDING';
@@ -220,6 +220,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     if (withheld) {
       row.reason = withheld.reason;
       row.stopped_before = withheld.step_id;
+      if (linked) waiting.add(item.id);
       blocked = true;
       continue;
     }
