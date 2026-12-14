@@ -1,4 +1,5 @@
 'use strict';
+const {feedbackHandle}=require('./feedback_handle.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {EventEmitter} = require('node:events');
@@ -236,8 +237,7 @@ test('actual feedback adapter keeps missing ends and native confirmations separa
     let tick=2;
     const monitor={started_ms:1,baseline:[],read:async()=>({closed:true,events:[]}),
       mark:()=>mode==='missing-mark'?null:tick++,stop:()=>({ended_ms:mode==='missing-end'?null:20,limits:[]})};
-    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>({
-      evaluate:async fn=>fn(monitor),dispose:async()=>{}})};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(monitor)};
     Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
     const traffic=observeTraffic(page);
     const step={step_id:'one',actions:[{kind:'click'}]};
@@ -307,7 +307,7 @@ test('a typed success is only a note after same-object verification and never pr
     const monitor={started_ms:0,baseline:[],read:async()=>({closed:true,
       events:[{node:1,text:'Notice',visible:true,at_ms:5,channel}]}),
       mark:()=>tick++,stop:()=>({ended_ms:20,limits:[]})};
-    return {evaluate:async fn=>fn(monitor),dispose:async()=>{}};
+    return feedbackHandle(monitor);
   }};
   Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
   const step={step_id:'one',actions:[{kind:'click'}]};
@@ -361,8 +361,7 @@ test('receipt-window reacts to fresh visible feedback, never to old, expired or 
     const baseline=[{node:1,text:'old',visible:true,channel:1}];
     const observer={baseline,started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
       mark:()=>mode==='no-mark'?null:tick++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}};
-    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>({
-      evaluate:async fn=>fn(observer),dispose:async()=>{}})};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(observer)};
     Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
     const traffic=observeTraffic(page);
     const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
@@ -392,6 +391,7 @@ test('receipt-window reacts to fresh visible feedback, never to old, expired or 
     } else assert.equal(signal,null,mode);
     const row=await window.finish(window.blocked());
     if (mode==='blocked') page.emit('close');
+    else if (mode!=='closed') assert.ok(Number.isFinite(row.signals.feedback[0].coverage.ended_ms),mode);
     assert.ok(!JSON.stringify(row).includes('private'));
     traffic.stop();
   }
@@ -406,10 +406,7 @@ test('receipt selection distinguishes modal membership and background status fro
     const query=selector=>nodes.filter(n=>n.matches(selector));
     global.document={querySelectorAll:query,addEventListener(){},removeEventListener(){}};
     global.MutationObserver=class {constructor(fn){refresh=fn;} observe(){} disconnect(){}};
-    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async(fn,params)=>{
-      const monitor=fn(params);
-      return {evaluate:async(f,arg)=>f(monitor,arg),dispose:async()=>{}};
-    }};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async(fn,params)=>feedbackHandle(fn(params))};
     Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
     const traffic=observeTraffic(page);
     const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
