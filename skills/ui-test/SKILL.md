@@ -212,7 +212,7 @@ For confirmed Midscene POCs, verify prior approval for private-page model export
 
 ## Complete UI workflow
 
-本轮选择 Midscene 时，先遵循[主入口首次授权](references/selected-workflow.md#midscene-first-consent)。原始指令已明确覆盖的业务许可直接核实。生效规则另有审批要求时，遵守并记录真实中断。
+本轮选择 Midscene 时，先遵循[主入口首次授权](references/selected-workflow.md#midscene-first-consent)。按本次指令及同一项目的完整许可组合核对，查看授权时直接返回。生效规则另有审批要求时，遵守并记录真实中断。
 
 For a multi-stage task, use the [workflow request and approval contract](references/selected-workflow.md) and run the main suite's `workflow` command. Check each returned delivery and stop reason. An explicit child task returns after that child's delivery. Continue to use the documented compatibility entry for any owner awaiting migration.
 

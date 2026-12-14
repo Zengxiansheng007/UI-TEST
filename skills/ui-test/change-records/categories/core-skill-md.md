@@ -8,6 +8,11 @@ Changes affecting core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-527 | core-skill-md | changed | 跨对话复用同一项目的 Midscene 许可 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-526 | core-skill-md | changed | Midscene 首次业务许可集中核对 | applied |
 
 
@@ -41,6 +46,17 @@ Changes affecting core-skill-md.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261214-527 - 跨对话复用同一项目的 Midscene 许可
+
+- Section changed: core-skill-md
+- Before: 仅按单次用户决定核实步骤，临时日志无法跨任务授权。
+- After: 两个入口按设备、本机用户与实际项目核对完整组合。用户本次要求限制动作，查询与归档不执行。旧单次决定仍按原范围使用。
+- Why: Web 探索执行一致性与阶段报告 T27
+- Impact: 既有运行原件保留。隔离样本及模拟主体，实际设备迁移与宿主身份认证未验。
+- Validation: test_first_consent.py、Node CLI 及 T27 隔离验证记录
+- Detail record: [CR-20261214-527](../entries/2026/2026-12/CR-20261214-527-web-consistency.md)
+
 
 ### CR-20261214-526 - Midscene 首次业务许可集中核对
 

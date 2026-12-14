@@ -304,3 +304,163 @@ def test_read_has_no_write_quantity_and_mismatched_write_is_withheld(tmp_path):
     result, events = start(tmp_path,req,"standalone")
     assert not events and not result["consent"]["allowed"]
     assert result["consent"]["materials"]==[{"step_id":"send","missing":["effect"]}]
+
+
+def project_task(project, run_id, *, grant=False):
+    """A new user-initiated task, separate from approval and previous execution."""
+    req = sample(project)
+    source = json.loads((project/"source.json").read_bytes())
+    source["run"]["run_id"] = req["explore"]["run_id"] = run_id
+    write(project/"source.json", source)
+    req["explore"]["files"]["source.json"] = sha(project/"source.json")
+    req["scope"]["approval_ref"] = "fixture-" + run_id
+    action, check = req["fixture_steps"][0]["steps"]
+    instruction = dict(source="user", ref="turn-"+run_id, text="Run the listed local fixture once.",
+                       mode="explore", requested={"send":action["permission"], "check":check["permission"]})
+    if grant:
+        instruction.update(text="Allow both combinations on this project and run the fixture once.",
+                           decisions=instruction["requested"])
+    req["midscene_consent"] = dict(task_id="task-"+run_id, instruction=instruction)
+    return req
+
+
+@pytest.mark.parametrize("entry", ["workflow","standalone"])
+def test_project_consent_cross(tmp_path, entry):
+    other = "standalone" if entry == "workflow" else "workflow"
+    first, events = start(tmp_path, project_task(tmp_path,"initial",grant=True), entry)
+    assert events == ["model","write Send"]
+    second, events = start(tmp_path, project_task(tmp_path,"next"), other)
+    assert events == ["model","write Send"] * 2, second
+    assert second["consent"]["counts"]["business"] == 0
+    assert second["consent"]["decisions"][0]["sources"]["account"] == "turn-initial"
+    assert second["consent"]["journal"] != first["consent"]["journal"]
+    for result, route in ((first,entry),(second,other)):
+        report = result["deliveries"]["explore"]["report"] if route == "workflow" else result["report_html"]
+        assert Path(report).is_file()
+        if route == "standalone":
+            assert "deliveries" not in result
+    assert not list(tmp_path.glob("运行/p*"))
+
+
+
+def test_project_consent_scope_and_isolation(tmp_path):
+    """Actual OS identity and copies, with separate device/login and date test doubles."""
+    req = project_task(tmp_path, "normal")
+    data = dict(outputRoot=str(tmp_path),runId="base",cases=req["fixture_steps"],consent=req["midscene_consent"])
+    source = r"""
+const {checkConsent} = require(process.argv[1]);
+const fs = require('node:fs');
+const os = require('node:os');
+const original = JSON.parse(fs.readFileSync(0,'utf8'));
+function check(name, {grant=false, account='writer', recipients='team-2', effect='send',
+                      root=original.outputRoot, mode='explore', duration, narrow=false} = {}) {
+  const data = structuredClone(original);
+  const c = data.consent;
+  data.outputRoot = root;
+  data.runId = 'run-'+name;
+  data.cases[0].id = 'case-'+name;
+  const [write,read] = data.cases[0].steps;
+  write.step_id = 'id-'+name;
+  Object.assign(write.permission,{account,recipients,effect});
+  c.task_id=name;
+  if (mode === null) delete c.instruction.mode;
+  else c.instruction.mode=mode;
+  c.instruction.duration=duration;
+  c.instruction.ref='turn-'+name;
+  const scopes = {[write.step_id]:write.permission,check:read.permission};
+  if (mode === null) delete c.instruction.requested;
+  else c.instruction.requested=narrow?{check:read.permission}:scopes;
+  if (grant) c.instruction.decisions=scopes;
+  const result = checkConsent(data);
+  console.log(JSON.stringify({name,result}));
+  return result;
+}
+const actualDate = Date;
+global.Date=class extends Date {constructor(){super('2024-02-03T00:00:00.000Z')}};
+check('old',{grant:true});
+global.Date=actualDate;
+check('new');
+check('narrow',{narrow:true});
+check('inspect',{mode:'inspect',grant:true});
+check('archive',{mode:'archive',grant:true});
+check('alternate',{grant:true,account:'other',recipients:'team-3'});
+check('crossA',{recipients:'team-3'});
+check('crossB',{account:'other'});
+check('edit',{effect:'edit',grant:true});
+check('another_edit',{effect:'edit'});
+check('remove',{effect:'delete'});
+check('still_edit',{effect:'edit'});
+check('single',{effect:'create',grant:true,duration:'task'});
+check('single_again',{effect:'create'});
+check('legacy',{effect:'approve',grant:true,mode:null});
+check('legacy_again',{effect:'approve'});
+const host=os.hostname, user=os.userInfo;
+os.hostname=()=> 'other-'+host();
+check('simulated_device');
+os.hostname=host;
+os.userInfo=()=>({...user(),username:'other-'+user().username});
+check('simulated_user');
+os.userInfo=user;
+check('restored');
+"""
+    child = subprocess.run(["node","-e",source,str(SKILLS/"explore/scripts/first_consent.cjs")],
+                           input=json.dumps(data).encode(),capture_output=True,timeout=60)
+    assert child.returncode == 0, child.stderr
+    print(child.stdout.decode())
+    checks = {row["name"]: row["result"] for row in map(json.loads, child.stdout.splitlines())}
+    for name in ("old","new","alternate","edit","another_edit","still_edit","single","legacy","restored"):
+        assert checks[name]["allowed"] and checks[name]["counts"]["business"] == 0, name
+    for name in ("narrow","archive","inspect","crossA","crossB","remove","single_again","legacy_again",
+                 "simulated_device","simulated_user"):
+        assert not checks[name]["allowed"], name
+    assert checks["remove"]["counts"]["business"] == 1
+    assert checks["narrow"]["question"] is None
+    grant = next(row for row in checks["inspect"]["grants"] if row["scope"]["effect"] == "send")
+    assert grant["at"].startswith("2024-02-03") and grant["expires_at"] is None
+    assert grant["id"] == checks["new"]["decisions"][0]["project_ref"]
+    assert grant["sources"]["account"] == "turn-old"
+
+
+
+def test_project_consent_inspect_and_copy(tmp_path):
+    import shutil
+    project = tmp_path/"original"/"sample"
+    project.mkdir(parents=True)
+    req = project_task(project,"first",grant=True)
+    data = dict(outputRoot=str(project),runId="first",cases=req["fixture_steps"],consent=req["midscene_consent"])
+    script = SKILLS/"explore/scripts/first_consent.cjs"
+
+    def check(item):
+        response = subprocess.run(["node",str(script)],input=json.dumps(item).encode(),
+                                  capture_output=True,timeout=45,check=True)
+        return json.loads(response.stdout)
+    granted = check(data)
+    assert granted["allowed"]
+    for entry in ("workflow","standalone"):
+        view = project_task(project,"inspect-"+entry)
+        view["midscene_consent"]["instruction"]["mode"] = "inspect"
+        result, events = start(project,view,entry)
+        assert not events and not (project/"运行").exists()
+        assert result["consent"]["grants"][0]["id"] == granted["decisions"][0]["project_ref"]
+        narrow = project_task(project,"read-"+entry)
+        narrow["midscene_consent"]["instruction"]["requested"].pop("send")
+        result, events = start(project,narrow,entry)
+        assert not events and not (project/"运行").exists()
+        assert result["consent"]["decisions"][0]["status"] == "outside-task"
+    data["consent"]["instruction"].pop("decisions")
+    data["consent"]["instruction"]["ref"]="fresh"
+    data["consent"]["task_id"]="fresh"
+    for name in ("same-name","copy","archive"):
+        folder = tmp_path/name/"sample"
+        if name == "same-name":
+            folder.mkdir(parents=True)
+            shutil.copyfile(project/"ui-test.project.yaml",folder/"ui-test.project.yaml")
+        elif name == "archive":
+            archive = shutil.make_archive(str(tmp_path/"archive"),"zip",project)
+            shutil.unpack_archive(archive,folder)
+        else:
+            shutil.copytree(project,folder)
+        data["outputRoot"]=str(folder)
+        observed = check(data)
+        print(name, observed)
+        assert not observed["allowed"] and observed["counts"]["business"] == 1

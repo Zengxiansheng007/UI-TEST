@@ -22,3 +22,12 @@
 2. 原指令不变，将用户答复单独放在 answer 中，含对应 question_ref、source、ref、text 和逐步 decisions。拒绝用 status 为 deny，超时用 source 为 system 和 status 为 timeout。未明确同意的项目不执行。只继续已获准且独立的内容。保留已发生的事实，重新运行前先按原任务核实已产生的效果，未知写入不重试。
 3. 将真实发生的额外中断作为 events 传入，每项含原始消息 ref、原因 reason 和 kind。业务追加批准为 business，宿主为 host，系统权限为 system，验证码为 captcha，异常裁决为 adjudication。未解除时标 pending 为 true，解除后以原 ref 与原因回填 pending 为 false。返回的 question 已按引用统计一次，不重复录入。自动检查、进度提示和应用内普通确认不计。对照真实对话逐条核实，不以脚本零次推断宿主无中断。
 4. 从返回的 journal 查看本机任务的逐次判定、停点与运行号。该记录仅供对照，没有授权效力。核对阶段报告和原始动作回执，独立调用交付后返回。
+
+## 项目许可与本次要求
+
+对已核实的 Midscene POC，核对当前用户原始消息和实际项目根目录下的 ui-test.project.yaml。按以下约定区分任务、查询和许可。真实消息与项目身份由调用方核实，不能把复制的请求或历史指令当成本轮新任务。
+
+- 用户明确发起探索才设置 instruction.mode 为 explore。instruction.requested 按本次指令逐步列出本次要做的完整范围，键为 step_id，值使用上文 permission 的字段。它限定本轮意图，不表示同意。只对用户确实批准的字段提供 decisions。用户只要查看业务状态时仅提供读步骤，若混入未要求的发送，相关用例停止。单独只读用例按依赖关系处理。
+- 首次确定的完整组合默认在本项目长期生效，无默认到期日。用户只准本次时，在 instruction 或 answer 中设 duration 为 task。历史无 mode 的提交按原单次规则核对，不能升级。新任务必须有新的 task_id、原始指令引用、本次运行号及独立执行批准引用。更换用例名或步骤号时，同一完整组合仍可查回，不允许拆分不同账号、接收人或动作重新拼接。新增未准动作等待用户。
+- 用户只查看许可时将 instruction.mode 设为 inspect，直接调用 runExplorationStage({consent,outputRoot})。从 consent.grants 核对 scope、sources、at、expires_at 和 id。无须页面、计划或运行号。归档阅读不调用探索，archive 模式不会派发动作。没有用户任务时不主动探索。
+- 每次决策从 decisions 中的 project_ref 追至本项目根下 .midscene-local.jsonl 的 id，再按 sources 对照原始用户消息。任务 journal 保留此次指令引用、限制和运行号。该本地文件不纳入分发或归档，SQLite 与目录索引重建不影响决定。设备、本机用户、实体目录或项目配置校验不符时重新核实，不导入副本记录。该文件是本机协作流程的依据，未提供抵抗本机文件篡改或伪造消息的宿主保证。
