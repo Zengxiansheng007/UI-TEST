@@ -297,3 +297,85 @@ def test_step_keeps_assertion_and_displays_only_the_recorded_page_readback(tmp_p
     cases[0]["steps"][0]["page_result"]["actual"] = {"password": "redacted-test-value"}
     with pytest.raises(ValueError, match="SENSITIVE"):
         deliver(suite, tmp_path / "blocked", cases, "midscene")
+
+
+@pytest.mark.parametrize("route", ["midscene", "explore-chrome"])
+def test_review_pair_binds_daily_objects_and_original_images(tmp_path, route):
+    from test_portable_report import published
+    project = tmp_path / "source"
+    project.mkdir()
+    engine, folder, daily = published(project, route, missing=True)
+    stage = folder / "stage.json"
+    portable = tmp_path / "copy.html"
+    engine.export_portable(stage, portable)
+    before = [p.read_bytes() for p in (daily, stage, portable)]
+    delivery = engine.review_delivery(stage)
+    blind = engine.prepare_business_review(delivery, tmp_path / "blind")
+    facts = json.loads(Path(blind["blind"]).read_bytes())
+    first, second = facts["steps"]
+    assert first["images"][0]["object_ref"] == "A"
+    assert first["images"][-1]["available"] is False
+    assert second["images"][0]["object_ref"] == "A"
+    assert "status" not in first and "original" not in facts
+    packet = engine.prepare_portable_review(portable, tmp_path / "format", stage_record=stage)
+    assert packet["daily_version"] == blind["version"]
+    assert packet["version"] != blind["version"]
+    assert [p.read_bytes() for p in (daily, stage, portable)] == before
+
+
+@pytest.mark.parametrize("defect", ["image", "owner", "gap"])
+def test_portable_pair_localizes_misbound_pictures_even_with_new_digest(tmp_path, defect):
+    import re
+    from test_portable_report import published
+    project = tmp_path / "source"
+    project.mkdir()
+    engine, folder, _ = published(project, missing=True)
+    stage = folder / "stage.json"
+    portable = tmp_path / "copy.html"
+    engine.export_portable(stage, portable)
+    text = portable.read_text("utf8")
+    anchor = "case-1-step-1-image-" + ("5" if defect == "gap" else "1")
+    if defect == "gap":
+        text = text.replace("capture-timeout", "other-gap")
+    elif defect == "owner":
+        text = text.replace("case-1-step-1-image-1", "case-2-step-1-image-1", 1)
+    else:
+        start = text.index('id="' + anchor + '"')
+        match = re.search('src="(data:image/[^"]+)"', text[start:])
+        text = text[:start] + text[start:].replace(match[1], "data:image/gif;base64,QUJD", 1)
+    resealed = tmp_path / "damaged.html"
+    resealed.write_text(reseal_fixture(text), encoding="utf8", newline="\n")
+    with pytest.raises(ValueError, match="case-1-step-1"):
+        engine.prepare_portable_review(resealed, tmp_path / "blocked", stage_record=stage)
+    assert not (tmp_path / "blocked").exists()
+
+
+def reseal_fixture(text):
+    """A portable digest alone cannot authenticate the generating stage."""
+    import hashlib
+    import re
+    stripped = re.sub(r"<!--portable-version:[0-9a-f]{64}-->", "", text)
+    body = re.sub(r"<!--portable-review-->.*?<!--/portable-review-->", "", stripped, flags=re.S)
+    return stripped + "<!--portable-version:" + hashlib.sha256(body.encode()).hexdigest() + "-->"
+
+
+@pytest.mark.parametrize("field", ["identity", "feedback"])
+def test_portable_pair_checks_step_text_even_when_index_is_unchanged(tmp_path, field):
+    from test_business_review import publish
+    original = "发起人 林嘉〔07〕 · 审核人 林嘉〔08〕 · 接收人 胡**"
+    feedback = "已受理" * 200 + "核对原文末尾"
+    engine, delivery = publish(tmp_path, page_result=dict(actual=original),
+                               actual_result=original + feedback,
+                               feedback=dict(events=[dict(text=feedback, visible=True, at_ms=9)]))
+    portable = tmp_path / "copy.html"
+    stage = Path(delivery["stage_record"])
+    engine.export_portable(stage, portable)
+    text = portable.read_text("utf8")
+    start = text.index('id="case-1-step-1"')
+    changed = text[:start] + text[start:].replace(original if field == "identity" else feedback, "***", 1)
+    assert text != changed
+    broken = tmp_path / "changed.html"
+    broken.write_text(reseal_fixture(changed), encoding="utf8", newline="\n")
+    with pytest.raises(ValueError, match="case-1-step-1"):
+        engine.prepare_portable_review(broken, tmp_path / "blocked", stage_record=stage)
+    assert not (tmp_path / "blocked").exists()
