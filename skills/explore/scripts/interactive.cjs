@@ -238,7 +238,8 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       state.attempted.add(action_id);
       try {
         const invoke=()=>state.quiet(()=>agent[tool](...args));
-        if (focused || !state.model.active) await invoke();
+        if (focused && state.poc) await state.model.localEnter(action,invoke);
+        else if (focused || !state.model.active) await invoke();
         else await state.model.run(action,invoke);
         returned=true;
       } catch { /* Never export SDK exceptions. They may contain the input. */ }
