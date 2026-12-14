@@ -94,6 +94,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       return invoke(target,scope);
     }
     async function invoke(target,scope) {
+      if (!linked && decision?.attempt) require('./attempt_binding.cjs').claimEffect(decision.attempt,s.step_id);
       if (s.operation === 'aiTap') await agent.aiTap(target);
       else if (s.operation === 'aiInput') await agent.aiInput(s.target,{value:s.value});
       else if (s.operation === 'aiQuery') {

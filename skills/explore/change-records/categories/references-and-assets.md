@@ -18,6 +18,11 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-529 | references-and-assets | changed | 按实际运行包复核并绑定 Midscene 每次派发 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-533 | references-and-assets | changed | 逐次核对模型接收组合与恢复尝试 | applied |
 
 
@@ -106,6 +111,17 @@ Track references-and-assets decisions for exploration.
 - Impact: 既有运行原件保留。项目适配器仍负责认证隔离与视觉核查。测试仅用本机样本、官方浏览器工具与受控模型替身。独立双审、真实业务、全局安装另验。
 - Validation: test_standard_originals.py、feedback.test.cjs 与 test_feedback.py 覆盖授权、采集和反馈。隔离双路线各 7 步含预设失败。T37 验收与受控原始日志分列。
 - Detail record: [CR-20261214-537](../entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
+
+### CR-20261214-529 - 按实际运行包复核并绑定 Midscene 每次派发
+
+- Section changed: references-and-assets
+- Before: 旧交互入口锁定整包且标准入口换号可启动未复核的变更脚本。
+- After: 核对执行者与实际文件、动作及输入。按尝试保留独立引用、原用户决定、版本和启动证据。已占用的效果不会随技术修复清零。
+- Why: Web 探索执行一致性与阶段报告 T29
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_attempt_binding.py、test_first_consent.py、交互入口与 T29 验收日志
+- Detail record: [CR-20261214-529](../entries/2026/2026-12/CR-20261214-529-web-consistency.md)
 
 
 ### CR-20261214-533 - 逐次核对模型接收组合与恢复尝试
