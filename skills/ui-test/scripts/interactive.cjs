@@ -93,7 +93,16 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const claim={request_sha256:h.request_sha256,plan_sha256:h.plan_sha256};
   const trace=join(project,'临时','workflow');
   requireFact(equal(read(join(trace,run_id,'explore-claim.json')),claim) &&
-    equal(read(join(trace,'interactive-'+sha(h.scope.approval_ref)+'.json')),claim),'CLAIM');
+    equal(read(join(trace,'interactive-'+sha(h.dispatch_ref ?? h.scope.approval_ref)+'.json')),claim),'CLAIM');
+  if (!chrome && source.midscene_consent) {
+    const attempt=h.attempt;
+    requireFact(text(h.dispatch_ref) && attempt?.dispatch_ref===h.dispatch_ref &&
+      attempt.run_id===run_id && attempt.executor===exp.executor && attempt.mode===exp.mode &&
+      attempt.request_sha256===approvedSha256 && equal(attempt.files,files) &&
+      attempt.task_id===source.midscene_consent.task_id &&
+      equal(read(join(attempt.snapshot,'steps.json')),read(plan).cases) &&
+      fileHash(join(attempt.snapshot,'runner'))===fileHash(runner),'ATTEMPT');
+  }
   const approved=read(plan);
   requireFact(fileHash(plan)===files[exp.steps] && files[exp.steps]===h.plan_sha256 &&
     approved.executor===exp.executor && approved.run_id===run_id,'PLAN');
@@ -213,6 +222,8 @@ async function runInteractive(host) {
   if (!poc) await validate();
   const start={run_id,request_sha256,plan_sha256,stage,binding,started_at:now()};
   const startFile=join(output,'interactive-start.json');
+  if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs'))
+    .start(h.attempt,h.project,host.runner,'interactive-midscene');
   emit(startFile,start);
   const records=[],actors=new Map();
   let stop=null,modelActions=0,context;
@@ -355,6 +366,7 @@ async function runInteractive(host) {
       if (action.write) {
         await session.flush();
         requireFact(session.safe(),'LATE_RESPONSE');
+        if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,key);
         claimWrite(h,action,row.object_ref);
         claimed=action;
         window.traffic.start(action.write);

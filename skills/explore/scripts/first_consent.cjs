@@ -181,6 +181,14 @@ if (require.main === module) {
   const summary = process.argv[2] === '--check';
   const input = JSON.parse(fs.readFileSync(summary ? process.argv[3] : 0,'utf8'));
   const result = checkConsent(input);
-  if (summary) console.log(result.decisions.find(d=>!d.allowed)?.status || 'approved');
+  if (result.allowed && input.execution) {
+    try {
+      result.attempt = require('./attempt_binding.cjs').reserve(input,result);
+    } catch (error) {
+      result.allowed = false;
+      result.stop_reason = /^E_ATTEMPT_/.test(error.message) ? error.message : 'E_ATTEMPT_BINDING';
+    }
+  }
+  if (summary) console.log(result.stop_reason || result.decisions.find(d=>!d.allowed)?.status || 'approved');
   else process.stdout.write(JSON.stringify(result));
 }
