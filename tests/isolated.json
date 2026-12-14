@@ -13,6 +13,7 @@
     "skills/ui-test/tests/test_interactive.py",
     "skills/ui-test/tests/interactive.test.cjs",
     "skills/explore/tests/interactive.test.cjs",
+    "skills/explore/tests/model_viewport.test.cjs",
     "skills/explore/tests/model_destination.test.cjs",
     "skills/explore-chrome/tests/interactive_actor.test.cjs"
   ],

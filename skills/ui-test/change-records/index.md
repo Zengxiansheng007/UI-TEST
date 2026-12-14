@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-536 · 核对本次获准的模型视口和唯一操作对象](entries/2026/2026-12/CR-20261214-536-web-consistency.md)
+
 - [CR-20261214-537 · 两条探索路线逐时点保留已确认 POC 的业务原件](entries/2026/2026-12/CR-20261214-537-web-consistency.md)
 
 - [CR-20261214-529 · 按实际运行包复核并绑定 Midscene 每次派发](entries/2026/2026-12/CR-20261214-529-web-consistency.md)

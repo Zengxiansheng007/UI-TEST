@@ -27,7 +27,7 @@ function checkVersion(file,name) {
 
 // Only for an isolated stage process. Resolve the logger from the web package,
 // not a possibly different top-level version. No SDK source or network hooks.
-function createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot,requestLimit,validateModelPage}) {
+function createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot,requestLimit,validateModelPage,poc}) {
   if (!midsceneRoot || !page || page.isClosed() || process.env.DEBUG ||
       process.env.MIDSCENE_DEBUG_MODE || process.env.MIDSCENE_DEBUG_LOG_JSON ||
       process.env.MIDSCENE_DEBUG_MODEL_RESPONSE) reject('RUNTIME');
@@ -48,9 +48,9 @@ function createInteractiveAgent({page,midsceneRoot,modelService,decision,outputR
   }
   const logging=prepared.get(entry);
   const state={quiet:run=>logging.runWithConsoleLogHandler(()=>{},run),
-    sequence:0,busy:false,closed:false,attempted:new Set()};
+    poc,sequence:0,busy:false,closed:false,attempted:new Set()};
   state.model=require('./model_destination.cjs').connection({
-    modelService,decision,outputRoot,page,midsceneRoot,requestLimit,validateModelPage});
+    modelService,decision,outputRoot,page,midsceneRoot,requestLimit,validateModelPage,poc});
   state.hook=async(name,param)=>{
     if (!state.check) reject('HIT');
     await state.check(name,param);
@@ -62,6 +62,7 @@ function createInteractiveAgent({page,midsceneRoot,modelService,decision,outputR
         forceChromeSelectRendering:false,generateReport:false,persistExecutionDump:false,
         autoPrintReportMsg:false,beforeInvokeAction:state.hook});
     });
+    state.model.bind(agent);
     sessions.set(agent,state);
     return agent;
   } catch {reject('RUNTIME');}
@@ -163,7 +164,7 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
           prior.run_id!==runId || prior.case_id!==case_id || prior.step_id!==step_id ||
           prior.execution_ref!==safeRef(agent.dump.executions.at(-1)?.id)) reject('FOCUS');
     }
-    const checkHit=!!(focused || append || action.write || action.require_hit);
+    const checkHit=!!(state.poc || focused || append || action.write || action.require_hit);
     if (checkHit && typeof verifyHit!=='function') reject('HIT');
     if (state.attempted.has(action_id)) reject('DUPLICATE');
     if (value_ref!==undefined && typeof resolveInput!=='function') reject('INPUT');
@@ -209,6 +210,7 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
           hit.approved=true;
           return;
         }
+        await state.model.checkAction();
         if (append && param?.mode!=='typeOnly') reject('INPUT');
         // 1.17.7 passes the raw screenshot center to beforeInvokeAction.
         // Match parseActionParam's conversion to the Playwright CSS point.

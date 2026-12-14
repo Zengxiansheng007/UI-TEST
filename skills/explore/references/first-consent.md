@@ -38,3 +38,11 @@
 - 可单列 routes.planning、routes.locate 和 routes.insight。省略时取显式默认值，各槽仍逐次校验。所有槽共用已经核对的 family 和 protocol，缺省为 gpt-6、openai-responses，使用非流式请求。切换保留相同协议和输入格式。模型名不从环境继承。permission.model 为单个模型名或含 default 和分角色模型名的 JSON 文本，某个角色明确为 null 则不允许该角色继承默认配置，服务商、接收方与代理仍须相同。
 - modelService.fallback 是完整备用选择。permission.fallback 为 none、相同接收组合的备用模型名或包含完整备用组合的 JSON 文本。permission.recovery 写明 retry、switch、retry-and-switch 或 none，禁止把未知说明当作允许重试。每个失败请求至多作一次已准恢复。重定向、页面变化、无进展或无法核实去向时停下，未准的差异仅核对停点所列字段。不得借恢复改走另一条操作路线或重复页面写入。
 - 在 consent.journal 按 task_id、run_id、step_id 和 action_id 回看。model_event 为 action 的是业务调用。attempt 是实际模型发送尝试，含角色及默认来源、主备接收方、代理、实际请求摘要、切换原因。逐个 request_id 核对 result 与 stop，回传用量、估算和可查结算分别记录，未回传为 unknown。没有接收端记录不能仅凭尝试推断已收到画面。日志不得保留图文、认证头或服务原始错误。模型故障不会重放网页请求。
+
+## POC 模型视口和目标行
+
+确认测试项目的首次决定须明确登录后完整业务视口、同屏相邻测试行和人员显示名。对应 permission.viewport 为 poc-business-viewport+adjacent-rows+display-names，data 明列必要的本步指令和输入范围。按原用例核实 target、intent、value 和 object。若许可只覆盖摘要、不能看邻行或来源不明，停止相关业务操作和传输，不自行改图或扩大同意。同一已准范围内换序无需追加业务许可，操作前仍要重新定位。
+
+主交互使用已绑定的 POC。独立交互给 createInteractiveAgent 传同页 pocBoundary(host,page,poc) 的结果作为 poc，标准入口给 runExplorationStage 传 poc、currentPoc 和 credentialFree。站点适配器须判明测试项目与业务画面，覆盖登录、恢复、非文本区域和凭据。不能确定时拒绝。标准入口的 modelService.verifyHit(step,{x,y}) 和交互宿主的 verifyHit(action,point) 应直接在原页读取当前对象标识、身份和控件，确认唯一可操作且实际命中。焦点按键须独立核对焦点。只在核实后返回 true，歧义或错行不得试点。以操作后的同页独立读值判定结果。
+
+本版验证 Midscene 1.17.7、gpt-6 系列 openai-responses 的原图定位消息。其他输入结构或未核实的 SDK 消息暂停。脚本 model_viewport.cjs 在 SDK 采集时绑定原件，发送前对照完整消息，切换后再次核对。按 consent.journal 的 request_id 查 attempt.model_input，image_ref 与 text_ref 相对日志目录。仅限授权本地复核，按本次对象和页面逐项核实图文。不要将原件或请求原文写进公开记录。持有受控接收端请求正文时，可用 node scripts/model_viewport.cjs --compare expected.json viewport.jpg body.json 复核，expected.json 提供原计划 target 与获准 model，另两项分别为独立同屏原件和实际请求 JSON。matched 只说明输入一致，服务收到、模型处理和业务成功分别举证。报告整页、模拟响应、参数或本地请求摘要都不能证明真实服务收到了图文。

@@ -59,7 +59,7 @@ async function transport(route,midsceneRoot) {
   return {post:(url,options)=>post(url,{...options,dispatcher}),close:()=>dispatcher.close()};
 }
 
-function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage}) {
+function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage,poc}) {
   let current,stopped;
   const routes=structuredClone(service?.routes || {});
   const fallback=service?.fallback && structuredClone(service.fallback);
@@ -89,6 +89,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     emit(owner,'stop',{reason,last_status:owner.status??'unknown',...data});
     stop(reason);
   }
+  const view=require('./model_viewport.cjs').viewport({page,poc,active:()=>current,deny});
   async function createOpenAIClient(client,{baseURL}) {
     const role=slots.get(baseURL);
     if (!role || !current) stop('CLIENT');
@@ -108,16 +109,19 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       }
     }});
   }
-  async function run(step,fn) {
+  async function run(step,fn,target=step.intent??step.target) {
     stopped=undefined;
     const granted=decision?.decisions.find(d=>d.step_id===step.step_id && d.allowed);
     if (!granted || current || !service) {
       stopped='SCOPE';
       stop(stopped);
     }
-    const owner=current={step,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
+    const owner=current={step,target,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
     emit(owner,'action',{});
-    try {return await fn();}
+    try {
+      await view.inspect(owner);
+      return await fn();
+    }
     finally {
       current=null;
       if (owner.stopped) stop(owner.stopped);
@@ -150,6 +154,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       const kind=backup?'switch':reason?'retry':owner.attempts?'additional':'initial';
       try {
         await validateModelPage?.();
+        const model_input=await view.verify(owner,body,suffix);
         signal?.throwIfAborted();
         if (current!==owner || new URL(page.url()).origin!==new URL(scope.entry).origin) deny(owner,'PAGE');
         if (requestLimit!==undefined) {
@@ -157,8 +162,9 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
           if (!Number.isSafeInteger(requestLimit) || history.filter(r=>r.model_event==='attempt').length>=requestLimit)
             deny(owner,'REQUEST_LIMIT');
         }
+        require('./model_viewport.cjs').saveInput(decision.journal,request_id,body,model_input);
         emit(owner,'attempt',{request_id,role,slot:routes[role]?role:'default',kind,reason,route,
-          attempt:++owner.attempts,body_sha256:digest(bytes),endpoint:suffix});
+          attempt:++owner.attempts,model_input,body_sha256:digest(bytes),endpoint:suffix});
         let response,text,reply;
         try {
           response=await channel.post(route.destination+suffix,{method:'POST',redirect:'manual',
@@ -171,8 +177,10 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
           settled:amount(reply?.settled)};
         emit(owner,'result',result);
         if (status>=300 && status<400) deny(owner,'REDIRECT');
-        if (response?.ok && reply)
+        if (response?.ok && reply) {
+          owner.received=true;
           return new Response(text,{status,headers:{'content-type':'application/json'}});
+        }
         if (signal?.aborted) deny(owner,'ABORTED');
         if (status>=400 && status<500 && ![408,429].includes(status)) deny(owner,'REJECTED');
         reason=!response?'transport':response.ok?'parse':'HTTP '+status;
@@ -180,7 +188,14 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     }
     deny(owner,'NO_PROGRESS',{cause:reason});
   }
-  return {run,active:!!service,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
+  async function verifyPoint(agent,name,param) {
+    await view.checkAction();
+    try {
+      if (await require('./model_viewport.cjs').checkPoint(agent,name,param,current.step,service.verifyHit)) return;
+    } catch { /* Site exceptions may include business values. */ }
+    deny(current,'HIT');
+  }
+  return {run,bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
 }
 module.exports={connection};
 
