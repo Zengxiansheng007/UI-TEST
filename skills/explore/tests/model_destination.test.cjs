@@ -23,7 +23,7 @@ function ok(req,res) {
   res.setHeader('Content-Type','application/json');
   res.end(JSON.stringify({choices:[{message:{content:'ok'}}],usage:{prompt_tokens:2,completion_tokens:1}}));
 }
-function fixture(t,primary,fallback,roles=['default'],grantedModel='sample') {
+function fixture(t,primary,fallback,roles=['default'],grantedModel='sample',limits={}) {
   const outputRoot=fs.mkdtempSync(path.join(os.tmpdir(),'model-'));
   t.after(()=>fs.rmSync(outputRoot,{recursive:true,force:true}));
   const route={provider:'fixture',model:'sample',destination:primary.destination,proxy:'direct'};
@@ -33,7 +33,7 @@ function fixture(t,primary,fallback,roles=['default'],grantedModel='sample') {
     effect:'submit',count:1,object:'case1',recovery:'retry-and-switch',delivery:'local'};
   const step={step_id:'submit',permission,action:'Submit',operation:'aiTap',target:'Submit',
     phase:'test',expect:{selector:'#done',visible:true}};
-  const consent={task_id:'task1',instruction:{source:'user',ref:'sample',text:'Submit once',decisions:{submit:permission}}};
+  const consent={task_id:'task1',instruction:{...limits,source:'user',ref:'sample',text:'Submit once',decisions:{submit:permission}}};
   const decision=checkConsent({consent,cases:[{id:'case1',steps:[step]}],outputRoot,runId:'run1'});
   let writes=0;
   const page={url:()=>permission.entry,locator:()=>({count:async()=>1,isVisible:async()=>!!writes})};
@@ -139,15 +139,30 @@ test('a normal stage takes its decisions from the consent check and uses the sam
   const main=await receiver(t,ok);
   const role='locate';
   const sample=fixture(t,main,null,[role]);
-  const {runExplorationStage}=require('../scripts/exploration_stage.cjs');
-  const {dimensions,png,reviewPage}=require('../../explore-chrome/tests/page_sample.cjs');
-  const {page,outputRoot,Agent,consent,step,modelService}=sample;
-  Object.assign(page,{context:()=>({}),frames:()=>[],screenshot:async()=>png,
-    mainFrame:()=>({evaluate:async()=>dimensions})});
-  const result=await runExplorationStage({page,PlaywrightAgent:Agent,modelService,outputRoot,consent,
-    runId:'run2',reviewPage,cases:[{id:'case1',usesStagePage:true,steps:[step]}]});
+  // Standalone stages bind a real runner inside the authorized project.
+  const {outputRoot,Agent,consent,step,modelService}=sample;
+  const runner=path.join(outputRoot,'run.cjs');
+  fs.writeFileSync(runner,`
+    const fs=require('node:fs'),assert=require('node:assert/strict');
+    const {runExplorationStage}=require(${JSON.stringify(require.resolve("../scripts/exploration_stage.cjs"))});
+    const {dimensions,png,reviewPage}=require(${JSON.stringify(require.resolve("../../explore-chrome/tests/page_sample.cjs"))});
+    const {consent,step,modelService,roles}=JSON.parse(fs.readFileSync('input.json'));
+    let writes=0;
+    ${Agent.toString()}
+    const page={url:()=>step.permission.entry,context:()=>({}),frames:()=>[],screenshot:async()=>png,
+      locator:()=>({count:async()=>1,isVisible:async()=>!!writes}),
+      mainFrame:()=>({evaluate:async()=>dimensions})};
+    runExplorationStage({page,PlaywrightAgent:Agent,modelService,outputRoot:__dirname,consent,
+      runId:'run2',reviewPage,cases:[{id:'case1',usesStagePage:true,steps:[step]}]})
+      .then(result=>fs.writeFileSync('result.json',JSON.stringify({result,writes})));
+  `);
+  fs.writeFileSync(path.join(outputRoot,'input.json'),JSON.stringify({consent,step,modelService,roles:[role]}));
+  await require('node:util').promisify(require('node:child_process').execFile)(
+    process.execPath,[runner],{cwd:outputRoot,timeout:150000});
+  const {result,writes}=JSON.parse(fs.readFileSync(path.join(outputRoot,'result.json')));
   assert.equal(main.arrivals.length,1);
-  assert.equal(sample.writes(),1);
+  assert.equal(writes,1);
+  assert.equal(result.consent.attempt.runner,'run.cjs');
   assert.equal(result.consent.counts.business,0);
   assert.equal(JSON.parse(fs.readFileSync(result.observations)).cases[0].steps[0].status,'passed');
   assert.equal(entries(sample).find(e=>e.model_event==='attempt').role,'locate');
@@ -188,4 +203,105 @@ test('a prohibited planning role cannot inherit a valid default',async t=>{
   assert.equal(main.arrivals.length,0);
   assert.equal(sample.writes(),0);
   assert.deepEqual(entries(sample).at(-1).missing,['model']);
+});
+
+test('a single action stops at ten attempts including parse retry, re-planning and the failed tenth',async t=>{
+  const main=await receiver(t,(req,res,n)=>{
+    if (n===1) return res.end('{');
+    if (n===10) {res.writeHead(503);return res.end();}
+    ok(req,res);
+  });
+  const roles=['planning','locate','planning','insight','default','planning','locate','insight','planning'];
+  const sample=fixture(t,main,null,roles,'sample',{model_calls:10});
+  await sample.run();
+  const log=entries(sample);
+  console.log('N26 arrivals',main.arrivals.length,log.map(x=>x.status ?? x.reason ?? x.role ?? x.model_event));
+  assert.equal(main.arrivals.length,10);
+  assert.equal(sample.writes(),0);
+  const attempts=log.filter(r=>r.model_event==='attempt');
+  assert.equal(attempts.length,10);
+  assert.equal(attempts[1].kind,'retry');
+  assert.equal(attempts[1].reason,'parse');
+  assert.deepEqual(attempts.slice(1).map(r=>r.role),roles);
+  assert.equal(log.at(-2).status,503);
+  assert.equal(log.at(-1).reason,'REQUEST_LIMIT');
+  assert.equal(log.at(-1).used,10);
+  assert.equal(log.at(-1).remaining,0);
+});
+
+test('a new run and changed model cannot reset the cap or fund a backup after the final failure',async t=>{
+  const main=await receiver(t,(_,res)=>{res.writeHead(503);res.end();});
+  const backup=await receiver(t,ok);
+  const sample=fixture(t,main,backup,['planning','locate'],'sample',{model_calls:3});
+  await sample.run();
+  assert.equal(main.arrivals.length,2);
+  assert.equal(backup.arrivals.length,1);
+  assert.equal(sample.writes(),0);
+  const {consent,step,page,Agent,modelService,outputRoot}=sample;
+  delete consent.instruction.model_calls;
+  step.permission.model=modelService.routes.default.model='replacement';
+  const decision=checkConsent({consent,cases:[{id:'case1',steps:[step]}],outputRoot,runId:'rerun'});
+  await runPageSteps({page,PlaywrightAgent:Agent,steps:[step],modelService,decision,outputRoot,
+    record:()=>{},capture:async()=>{},stop:()=>{}});
+  assert.equal(main.arrivals.length+backup.arrivals.length,3);
+  assert.equal(entries(sample).at(-1).run_id,'rerun');
+  assert.equal(entries(sample).at(-1).remaining,0);
+  assert.equal(entries(sample).at(-1).used,3);
+  assert.equal(sample.writes(),0);
+});
+test('a cost ceiling with post hoc estimates sends no request and offers explicit choices',async t=>{
+  const main=await receiver(t,(_,res)=>res.end(JSON.stringify({estimate:{amount:0.01,currency:'USD'}})));
+  const sample=fixture(t,main);
+  sample.step.permission.cost='0.50 USD';
+  const {consent,step,outputRoot}=sample;
+  Object.assign(sample.decision,checkConsent({consent,cases:[{id:'one',steps:[step]}],outputRoot,runId:'cost'}));
+  await sample.run();
+  assert.equal(main.arrivals.length,0);
+  assert.equal(sample.writes(),0);
+  const stop=entries(sample).at(-1);
+  assert.equal(stop.reason,'COST_UNVERIFIED');
+  assert.deepEqual(stop.choices,['stop','use-guaranteed-pricing','request-new-decision']);
+});
+
+test('do not attempt an opaque proxy path under a hard cap',async t=>{
+  const main=await receiver(t,ok);
+  const sample=fixture(t,main,null,['locate'],'sample',{model_calls:1});
+  const {step,consent,modelService,outputRoot}=sample;
+  step.permission.proxy=modelService.routes.default.proxy=main.destination.slice(0,-3);
+  Object.assign(sample.decision,checkConsent({consent,cases:[{id:'one',steps:[step]}],outputRoot,runId:'opaque'}));
+  await sample.run();
+  assert.equal(main.arrivals.length,0);
+  assert.equal(entries(sample).at(-1).reason,'RETRIES_UNVERIFIED');
+  assert.ok(entries(sample).at(-1).choices.includes('use-visible-transport'));
+});
+
+test('a capped task refuses an adapter with hidden retries before it receives the action',async t=>{
+  const main=await receiver(t,ok);
+  const sample=fixture(t,main,null,['default'],'sample',{model_calls:1});
+  const {page,step,outputRoot,decision}=sample;
+  let called=false;
+  class OpaqueAgent {async aiTap(){called=true;}}
+  await runPageSteps({page,PlaywrightAgent:OpaqueAgent,steps:[step],decision,outputRoot,
+    record:()=>{},capture:async()=>{},stop:()=>{}});
+  assert.equal(called,false);
+  assert.equal(entries(sample).at(-1).reason,'RETRIES_UNVERIFIED');
+  assert.equal(main.arrivals.length,0);
+});
+
+test('a missing response still spends the final attempt, another task does not inherit the cap',async t=>{
+  const main=await receiver(t,(req,res,n)=>n===1?res.destroy():ok(req,res));
+  const sample=fixture(t,main,null,['locate'],'sample',{model_calls:1});
+  await sample.run();
+  const log=entries(sample);
+  assert.equal(main.arrivals.length,1);
+  assert.equal(log.at(-2).status,'unknown');
+  assert.equal(log.at(-1).reason,'REQUEST_LIMIT');
+  const {decision,consent,outputRoot,step}=sample;
+  consent.task_id='separate';
+  delete consent.instruction.model_calls;
+  step.permission.cost='approved-unlimited';
+  Object.assign(decision,{model_calls:undefined},checkConsent({consent,cases:[{steps:[step]}],runId:'other',outputRoot}));
+  await sample.run();
+  assert.equal(main.arrivals.length,2);
+  assert.equal(sample.writes(),1);
 });

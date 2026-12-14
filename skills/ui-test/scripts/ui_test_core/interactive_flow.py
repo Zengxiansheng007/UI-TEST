@@ -193,6 +193,8 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
             publish(trace / "midscene-attempt.json", attempt)
     if executor == "midscene" and result.get("consent"):
         command["model_decision"] = {k: result["consent"][k] for k in ("task_id", "run_id", "decisions", "journal")}
+        if "model_calls" in result["consent"]:
+            command["model_decision"]["model_calls"] = result["consent"]["model_calls"]
     if new:
         output = layout.reserve_run(stage, run)
         with target.open("xb") as writer:

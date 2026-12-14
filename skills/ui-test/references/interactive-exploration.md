@@ -90,7 +90,7 @@ new attempt. Do not retry an unknown write.
 
 ## Midscene model destination
 
-在交互宿主的 modelService 中按所选 explore 包 references/first-consent.md 提供显式主备组合与内存凭据解析。省略 model_calls 时没有总请求次数上限。progress 的 modelActions 是业务动作计数。以本轮 consent.journal 按 request_id 统计主、备及重试的实际尝试，分别核对结果与用量。未核实的角色、组合和页面先停。只就差异补问，不能重复原写入。
+在交互宿主的 modelService 中按所选 explore 包 references/first-consent.md 提供显式主备组合与内存凭据解析。同一项目同一 task_id 从原 consent.journal 延续请求上限，合并 scope.model_calls 和 consent.instruction.model_calls 取较严值。仅新任务未指定上限时不限制总次数。费用保证、重试可见性和停点处理沿用该文件的“模型请求硬上限”一节。progress 的 modelActions 是业务动作计数。以本轮 consent.journal 按 request_id 统计主、备及重试的实际尝试，分别核对结果与用量。未核实的角色、组合和页面先停。只就差异补问，不能重复原写入。
 
 ## Midscene 关联任务的实际写入核对
 
