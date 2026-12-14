@@ -46,7 +46,7 @@ async function choose(scope,step,binding,frame,chooseTarget) {
   return {...selected,basis:result.basis,actor:'interactive'};
 }
 
-function monitorCase(page,shared,linked,poc,checkCurrent) {
+function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
   const {documentIdentity,childDocument}=require(join(shared,'chrome_page.cjs'));
   const {watchFeedback}=require(join(shared,'feedback.cjs'));
   const {beginSignals}=require(join(shared,'technical.cjs'));
@@ -76,6 +76,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
       await check();
     }
     const plan={...s,verify};
+    const protectedNavigation=step.navigation_unverified===true;
     step.action_target=step.choice?.name??s.target;
     let monitor,finish,dialogs,markDispatched,immediate,termination='cancelled';
     const started_at=new Date().toISOString();
@@ -88,7 +89,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
         // capture and authorized disclosure. Never stitch disjoint intervals.
         if (!activate) {
           if (page.context?.().newCDPSession) dialogs=await watchDialogs(page,binding,plan);
-          monitor=await watchFeedback(scope,binding,document,frame,plan,page,!!poc);
+          monitor=await watchFeedback(scope,binding,document,frame,plan,page,!!poc,protectedNavigation);
         }
         if (dialogs?.record) throw Error('native dialog');
         await monitor.mark(tool);
@@ -138,6 +139,13 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
       };
       const work=activate?activate():linked && s.confirmation?invoke():act(step.action_target,scope);
       const result=dialogs?await Promise.race([work,dialogs.interrupted.then(()=>{throw Error('native dialog');})]):await work;
+      if (protectedNavigation) {
+        // Only the winning, verified action may open the observer. A late
+        // goto completion behind a native prompt cannot change the stop.
+        if (dialogs?.record) throw Error('native dialog');
+        delete step.navigation_unverified;
+        await monitor?.resume();
+      }
       if (!activate || result) step.dispatch_outcome='returned';
       if (linked && s.rebind_to) activeDocument=await linked.rebind(step,s.rebind_to);
       if (s.operation!=='goto') await check();
@@ -195,8 +203,20 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
       }
       if (dialogs?.record) step.native_dialog=dialogs.record;
       await dialogs?.close();
+      let landingFailure;
+      if (protectedNavigation && !step.navigation_unverified) {
+        // Readback may have outlived the grant. Check before the final scan,
+        // and still release all observers if the landing is no longer valid.
+        try { checkLanding(s); }
+        catch (error) {
+          landingFailure=error;
+          step.navigation_unverified=true;
+          termination='cancelled';
+        }
+      }
       if (monitor) {
-        step.feedback=dialogs?.record?monitor.interrupt(dialogs.completed):await monitor.close();
+        step.feedback=dialogs?.record?monitor.interrupt(dialogs.completed):await monitor.close(!step.navigation_unverified);
+        if (protectedNavigation) step.feedback.coverage.gap??='导航核验期间未读取网页提示，不能证明全程无错';
         step.feedback.coverage.termination=termination;
         if (termination!=='complete' && step.technical) step.technical_termination=termination;
       }
@@ -215,6 +235,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
           cov.limits=[...new Set([...(cov.limits??[]),'document'])];
         }
       }
+      if (landingFailure) throw landingFailure;
     }
   };
 }

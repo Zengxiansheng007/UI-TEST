@@ -8,6 +8,11 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-715 | safety-and-governance | changed | 导航落地核验期间暂停网页提示取值 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-537 | safety-and-governance | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
 
 
@@ -139,6 +144,17 @@ Track safety and governance changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
 ## Detailed Records
+
+### CR-20261215-715 - 导航落地核验期间暂停网页提示取值
+
+- Section changed: safety-and-governance
+- Before: 同文档导航可能沿用原监听器，变更通知和收尾扫描会读取未核准的提示。延迟关闭弹窗还会改写中断回执。
+- After: 原页基线后暂停网页提示，许可、入口与业务面核实后恢复。收尾复查许可和入口，未通过时断开监听并回收句柄，保留缺口和原有 POC 裁剪。弹窗中断后不补读或改写派发结果。普通监听与 Chrome 路线保持原行为。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。仅本机合成页及受控授权样本。未验真实项目、外部模型、独立宿主或实际 PR。
+- Validation: CR-20261215-715。linked_stage.test.cjs 覆盖撤销、超时、正常恢复与回读后撤销。8a29dbb0 复审的 browser-verified.log 与 poc-verified.log 记录离线 Chromium 同文档跳转及弹窗。
+- Detail record: [CR-20261215-715](../entries/2026/2026-12/CR-20261215-715-web-consistency.md)
+
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
 

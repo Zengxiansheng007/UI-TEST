@@ -50,7 +50,11 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
   const check=step=>require('./first_consent.cjs').assertCurrent(decision,step.step_id);
-  const observe=monitorCase(page,shared,linked,poc,check);
+  function checkLanding(s) {
+    check(s);
+    if (decision && page.url()!==s.permission.entry) throw Error('E_CONSENT_ENTRY');
+  }
+  const observe=monitorCase(page,shared,linked,poc,check,checkLanding);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
   const restricted=decision?.model_calls!==undefined ||
     decision?.decisions.some(d=>d.allowed && d.scope.cost && !['zero','approved-unlimited'].includes(d.scope.cost));
@@ -63,10 +67,6 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     const bootstrap = index===0 && s.operation==='goto' && poc?.beforeNavigation;
     const inspectSource = bootstrap || poc?.inspect;
     const protectedNavigation = s.operation==='goto' && !!(decision || poc);
-    function checkLanding() {
-      check(s);
-      if (decision && page.url()!==s.permission.entry) throw Error('E_CONSENT_ENTRY');
-    }
     const step = {step_id:s.step_id,action:s.action,phase:s.phase, operation:s.operation, action_actor:'none',
       verification_actor:'none', expected_result:s.expected_result || JSON.stringify(s.expect || s.observe),
       status:'blocked'};
@@ -139,11 +139,11 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       else {
         if (bootstrap) delete poc.beforeNavigation;
         await page.goto(s.target);
+        if (step.interval) return; // Never amend an interrupted step on late completion.
         step.dispatch_outcome='returned'; // Landing and scope are separate checks.
-        checkLanding();
+        checkLanding(s);
         if (poc) await poc.inspect();
-        checkLanding();
-        delete step.navigation_unverified;
+        checkLanding(s);
       }
     }
     function describeFailure(error) {
@@ -242,7 +242,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       } else describeFailure(error);
     }
     if (protectedNavigation && !step.navigation_unverified) {
-      try { checkLanding(); }
+      try { checkLanding(s); }
       catch (error) {
         step.navigation_unverified=true;
         describeFailure(error);
