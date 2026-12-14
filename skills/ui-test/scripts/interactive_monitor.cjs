@@ -151,7 +151,7 @@ async function beginWindow(h,page,binding,step,host,traffic) {
   const started_at=new Date().toISOString();
   let blocked=false,gap=false,disposed=false;
   const error=()=>{gap=true;};
-  let release;
+  let release,changed;
   const wait=new Promise(resolve=>{release=resolve;});
   // An unexpected native prompt is evidence. Do not answer it.
   let native=null;
@@ -166,7 +166,7 @@ async function beginWindow(h,page,binding,step,host,traffic) {
         if (old?.origin===origin || disposed || frame.isDetached()) return;
         const owner=frame===page.mainFrame()?null:{title:'frame',timeOrigin:origin};
         const view=await watchFeedback(frame,binding,{timeOrigin:origin},owner,
-          {step_id:step.step_id,verify:{},feedback:{channels}},page);
+          {step_id:step.step_id,verify:{},feedback:{channels,onChange:()=>changed?.()}},page);
         records.push(view);
         if (old) gap=true;
         marks.set(frame,{origin,view});
@@ -189,8 +189,60 @@ async function beginWindow(h,page,binding,step,host,traffic) {
     safe();
     await Promise.all([...marks].filter(([f])=>!f.isDetached()).map(([,m])=>m.view.mark(tool)));
   }
+  // A write mark can precede an MCP refresh or SDK location. Check the
+  // actual invocation in UTC as well as the mark in this document's clock.
+  async function waitReceipt(id,invoked,timeout=4000) {
+    const views=[...marks].filter(([frame,{view}])=>{
+      const data=view.current?.();
+      return !frame.isDetached() && tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
+    });
+    if (!views.length || !Number.isSafeInteger(invoked)) return null;
+    let timer;
+    try {
+      const visible=new Promise(resolve=>{
+        timer=setTimeout(()=>resolve(null),timeout);
+        const deadline=performance.now()+timeout;
+        changed=()=>{
+          if (disposed || blocked || page.isClosed() || performance.now()>deadline) return resolve(null);
+          for (const [frame,{view}] of views) {
+            const data=view.current();
+            if (frame.isDetached() || marks.get(frame)?.view!==view || data.coverage.gap) continue;
+            const seen=new Set();
+            for (let i=data.events.length-1;i>=0;i--) {
+              const event=data.events[i];
+              if (event.at_ms<=data.actions.at(-1).at_ms) break;
+              if (seen.has(event.node)) continue;
+              seen.add(event.node);
+              if (event.visible && event.text && event.wall_ms>=invoked && event.wall_ms<=Date.now() &&
+                  (!event.source || event.source===id) && data.channels[event.channel].kind!=='modal') {
+                resolve({frame_index:records.indexOf(view),event_index:i});
+                return;
+              }
+            }
+          }
+        };
+        changed();
+      });
+      return await Promise.race([visible,wait.then(()=>null)]);
+    } finally {
+      clearTimeout(timer);
+      changed=null;
+    }
+  }
+
+  async function visibleReceipt(signal,phase) {
+    if (!signal || disposed || blocked || page.isClosed()) return false;
+    const view=records[signal.frame_index];
+    await view.mark('receipt_'+phase);
+    const data=view.current(),event=data.events[signal.event_index];
+    return !data.coverage.gap && tick(data['receipt_'+phase+'_ms']) &&
+      [...marks].some(([frame,m])=>!frame.isDetached() && m.view===view) &&
+      !data.events.slice(signal.event_index+1).some(item=>item.node===event.node);
+  }
+
   async function finish(cancelled,resolveRefusal,actions=step.actions) {
     disposed=true;
+    changed?.();
     for (const pair of Object.entries(listeners)) page.off(...pair);
     if (!blocked) await Promise.allSettled(tasks);
 
@@ -255,7 +307,7 @@ async function beginWindow(h,page,binding,step,host,traffic) {
     return {monitoring,signals:{started_at,ended_at:new Date().toISOString(),native,
       termination:cancelled?'cancelled':'complete',feedback,technical,traffic:requests,late_responses},findings};
   }
-  return {mark,guard,finish,traffic,blocked:()=>blocked};
+  return {mark,guard,finish,traffic,waitReceipt,visibleReceipt,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.

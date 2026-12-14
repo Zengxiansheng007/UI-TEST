@@ -328,3 +328,5 @@ For a sealed attempt use `inspectChromeBatch(handoff)` from the batch entry. It 
 现场已离开且采集问题已修复时，仅执行方从 [chrome_step.cjs](../scripts/chrome_step.cjs) 调用 revisitStable。输入 output 为原运行目录，repair 为修复依据，python 为当前套件解释器，reviewPage 沿用原图核查，另传 grant 与 openReadOnly。宿主必须先查验当前身份和原只读授权仍有效，核准同一详情 URL 不产生业务写入。grant 传 role 为 executor、原始 permission_ref、url、stage、run_id、case_id、branch_id、attempt_ref、step_id 和缺图 request_id。字段不是授权本身。openReadOnly 只可按核对后的地址，以对应执行路线打开一次同许可详情并返回其 Playwright Page。不提供提交、操作重放或主动业务请求。禁止以报告或独立校验方身份操作。重访器只支持原地址的主文档，页面需保持可核对。同页读值、原图和画面核查任一不符即保留缺口。
 
 新图、回执和 revisit-请求号.json 追加到原阶段，保留 observations.json 和首次交付。交回 execution-report 以保存的原件重建，核查新版本、首次缺图、修复、实际补拍时间和适用范围。重建后需重新双检，不把补拍时刻作为原时点。
+
+交互式共用观察器只在写动作已派发后消费新增提示。用动作标记、实际调用时间和原文档中的取图前后标记核对提示节点。原生弹框和普通确认框不能充当回执。提示被遮挡、消失或未能确认时保留现场及缺口。不得因缺图重复写入。沿用脱敏及整页核图要求。

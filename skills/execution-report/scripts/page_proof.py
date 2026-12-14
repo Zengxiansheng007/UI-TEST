@@ -83,8 +83,13 @@ def page_proof(step, entries, *, gaps=None):
             image.get("final_goal") and available and image.get("full_page") is True
             for _, _, image, _, _, available in entries):
         reason = "缺少稳定结果整页"
+    elif step.get("receipt_evidence") == "gap":
+        reason = "回执缺口 · 无法核实即时提示与取图时段重合，当前页面与最终结果分列"
     elif missing or faults:
         reason = "部分时点缺图"
+    elif step.get("signals") and step.get("write") and "receipt" in usable and not step.get("receipt_evidence"):
+        # Legacy rechecks may correct presentation only. Preserve sealed page counts.
+        return '<p class="evidence-limit" data-page-proof="unknown">回执缺口 · 历史画面无法核实即时提示时段</p>'
     else:
         return f'<p data-page-proof="present">已留整页 {len(usable)} 张 · 内容待核对</p>'
     if gaps is not None:

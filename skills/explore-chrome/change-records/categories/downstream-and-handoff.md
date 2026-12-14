@@ -8,6 +8,11 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-513 | downstream-and-handoff | changed | 按写动作核对整页回执并保留各步可见内容 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-524 | downstream-and-handoff | changed | 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作 | applied |
 
 
@@ -131,6 +136,17 @@ Record changes to downstream-and-handoff.
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
+
+### CR-20261214-513 - 按写动作核对整页回执并保留各步可见内容
+
+- Section changed: downstream-and-handoff
+- Before: 工具返回时可能尚无回执。通用图注导致跨步借图，空原因和换行改变了读者看到的内容。
+- After: 使用同页被动提示、写入标记、调用及取图时点，独立保留结果。无确认时说明缺口。按动作归组并保留原图索引，跨步复用需共同状态依据。省略空原因，读值与图注保留空白并转义。历史原件及封存字段不改。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。仅隔离合成回归。真实执行、可读性和效果由现场另验，不改变写入许可。
+- Validation: 本地 T13 集成复审 b2e08795，交互等待、投影、标准反馈、登记重开、报告重建及格式对照。见该轮实施记录与对应日志。
+- Detail record: [CR-20261214-513](../entries/2026/2026-12/CR-20261214-513-web-consistency.md)
+
 
 ### CR-20261214-524 - 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作
 

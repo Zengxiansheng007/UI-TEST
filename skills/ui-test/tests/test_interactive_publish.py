@@ -977,3 +977,66 @@ def test_stopped_baseline_only_for_the_next_planned_write(next_write, offset):
     else:
         with pytest.raises(ValueError, match="E_INTERACTIVE_CHECK_TIME"):
             checks(row, step)
+
+
+def test_capture_delayed_feedback_before_review_without_repeating_operations(tmp_path):
+    items = example(tmp_path)
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    result = json.loads(subprocess.check_output(["node", str(host), str(folder), "delayed"], timeout=30))
+    assert result == dict(stop=None, clicks=4, snapshots=8)
+    for number, seen in ((2, True), (4, False)):
+        row = load(folder / f"interactive-{number:02}.json")
+        before, receipt, final = (item for item in row["images"] if item["full_page"])
+        assert [before["point"], receipt["point"], final["point"]] == ["pre_submit", "receipt", "final"]
+        assert receipt["completed_at"] <= final["captured_at"]
+        if seen:
+            event = row["signals"]["feedback"][0]["events"][0]
+            assert event["wall_ms"] <= datetime.fromisoformat(receipt["captured_at"]).timestamp() * 1000
+            assert receipt["feedback_ref"] == {"frame_index": 0, "event_index": 0}
+        else:
+            assert receipt["feedback_ref"] is None and "回执缺口" in receipt["caption"]
+    delivered = execute(tmp_path, items)
+    assert delivered["status"] == "completed", delivered
+    html = Path(delivered["deliveries"]["explore"]["report"]).read_text("utf8")
+    assert "回执缺口" in html and "提示时段" in html
+    batch = load(folder / "observations.json")
+    assert [step["receipt_evidence"] for case in batch["cases"] for step in case["steps"]
+            if step["write"]] == ["observed", "gap"]
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("fault", [None, "late", "expired", "early", "legacy"])
+def test_receipt_projection_needs_a_visible_signal_during_the_image(tmp_path, executor, fault):
+    items, folder = complete(tmp_path, executor)
+    row = load(folder / "interactive-02.json")
+    image = next(pic for pic in row["images"] if pic["point"] == "receipt")
+    flash(row, kind="success", status="note")
+    row["monitoring"]["feedback"]["status"] = "clear"
+    view = row["signals"]["feedback"][0]
+    view["channels"][0]["selector"] = ".next-message-success,.el-message--success,.ant-message-success"
+    if fault != "legacy":
+        view.update(receipt_start_ms=450, receipt_end_ms=455)
+    wall = 2000 + {"early": WRITE_START_MS[executor]-1, "late": 460}.get(fault, 440)
+    view["events"][0].update(at_ms=460 if fault == "late" else 440, wall_ms=1735689600000 + wall)
+    view["events"][1].update(at_ms=445 if fault == "expired" else 470)
+    if fault == "legacy":
+        del view["events"][0]["wall_ms"]
+    if fault != "legacy":
+        image["feedback_ref"] = dict(frame_index=0, event_index=0)
+        emit(folder / "images", image["capture_id"] + ".json", image)
+    replace_row(folder, 2, row)
+    result = execute(tmp_path, items)
+    assert result["status"] == "completed", result
+    published = load(folder / "observations.json")["cases"][0]["steps"][1]
+    assert published["write_state"] == "accepted"
+    if fault == "legacy":
+        # Reconciliation must preserve the pre-existing schema and seal.
+        assert "receipt_evidence" not in published
+        quality = load(folder / "execution-summary.json")["page_quality"]
+        assert quality["missing_steps"] == 0  # Historical page totals are sealed.
+        assert execute(tmp_path, items)["status"] == "completed"
+    else:
+        assert published["receipt_evidence"] == ("gap" if fault else "observed")
+    html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
+    assert ("回执缺口" in html.split('<li id="case-1-step-2"')[1].split("</li>")[0]) == bool(fault)

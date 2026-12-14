@@ -87,6 +87,9 @@ def case_pictures(stage, case, anchor, images):
             if ("moment_ref" in image and not isinstance(group[2], str)
                     or not all(isinstance(field, str) and field.strip() for field in (group[0], group[1], group[3]))):
                 group = ref
+            elif not image.get("state_ref"):
+                # A recycled moment name and caption cannot link distinct actions.
+                group = (position, *group)
             if image.get("captured_at"):
                 kind = "整页" if image.get("full_page") else "辅助视口"
                 if image.get("revealed"):
@@ -530,8 +533,10 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         if ordered:
             bodies.append(rows)
             steps = f'<a href="#{anchor}-step-1">查看首步</a>' if rows else ""
+        reason = case_reason(case, anomaly_review)
+        explanation = f'<p>{escaped(reason)}</p>' if reason else ""
         sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case, anomaly_review))}</strong>'
-                        f'</header><p class="identity">{identity}</p><p>{escaped(case_reason(case, anomaly_review))}</p>'
+                        f'</header><p class="identity">{identity}</p>{explanation}'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p>{steps}</section>')
         replay = case.get("native_replay_url", "")
         replay_link = (f'<a href="{escaped(replay)}">查看本地原始回放</a>' if replay.startswith("file:///") else "")

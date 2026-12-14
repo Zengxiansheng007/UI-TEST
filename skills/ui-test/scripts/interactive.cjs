@@ -109,7 +109,7 @@ function reservation({handoff:h,runner,approvedSha256}) {
 
 // The matcher is armed before target selection finishes. Use the actual MCP
 // call or SDK Action Space task, keeping the original evidence unchanged.
-function writeTimesMatch(requests,action,h) {
+function writeInvocation(action,h) {
   const {actor,receipt,tool,pageId}=action;
   let start,end;
   if (actor==='chrome-devtools-mcp') {
@@ -131,8 +131,12 @@ function writeTimesMatch(requests,action,h) {
     if (!Number.isSafeInteger(receipt.locate?.end_ms) || receipt.locate.end_ms>start) return false;
   } else return false;
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
-    Date.parse(action.started_at)<=start && start<=end && end<=Date.parse(action.ended_at) &&
-    requests.every(r=>Date.parse(r.started_at)>=start);
+    Date.parse(action.started_at)<=start && start<=end && end<=Date.parse(action.ended_at) ? start : false;
+}
+
+function writeTimesMatch(requests,action,h) {
+  const start=writeInvocation(action,h);
+  return start!==false && requests.every(r=>Date.parse(r.started_at)>=start);
 }
 
 // A technical response alone does not establish the business effect. Absence of
@@ -259,17 +263,28 @@ async function runInteractive(host) {
       await validate();
       return results;
     }
-    async function picture(point,observation) {
+    async function picture(point,observation,signal) {
       const object_ref=subject()||row.object_ref;
       const masks=window.blocked()?[]:await host.masks?.(key,point)??[];
       const image={...ids,point,object_ref,full_page:point!=='locator',moment_ref:point,observation,
+        ...(point==='receipt' && {moment_ref:point+':'+key+':'+claimed.id,feedback_ref:null}),
         support:point==='locator'?'context':'direct',role:['locator','ordinary'].includes(point)?'ordinary':'key',
         caption:[object_ref,point,observation].join(' · ')};
       const missing=window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
       if (!missing) await window.mark('take_screenshot');
+      // Bracket capture itself, not the potentially lengthy human review.
+      let visible=false;
+      async function sample(phase) {
+        if (phase==='start') visible=await window.visibleReceipt(signal,phase);
+        else if (visible && await window.visibleReceipt(signal,phase)) {
+          image.feedback_ref=signal;
+          image.observation='写操作后新增提示时段的页面，内容与业务结果另行核对';
+          image.caption=[object_ref,point,image.observation].join(' · ');
+        }
+      }
       const result=await collect({image,images:row.images,reviewPage:host.reviewPage,repairPage:host.repairPage,
         readback:row.checks,protect:true,masks,take:(item,review)=>savePage(page,output,item,{
-          masks,check:validate,review,requireReview:item.full_page,missingReason:missing})});
+          masks,check:validate,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
       if (!missing) await window.mark('image_received');
       requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
@@ -343,7 +358,11 @@ async function runInteractive(host) {
       } finally {
         active=null;
       }
-      if (action.write) await picture('receipt','本次操作返回时的页面，业务结果另行核对');
+      if (action.write) {
+        const signal=await window.waitReceipt(action.id,writeInvocation(record.evidence,h));
+        requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
+        await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+      }
       await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
     }
 

@@ -351,3 +351,48 @@ test('a typed success is only a note after same-object verification and never pr
     assert.equal(row.monitoring.feedback.events,1);
   }
 });
+
+
+test('receipt-window reacts to fresh visible feedback, never to old, expired or stopped signals',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for (const mode of ['immediate','delayed','expired','silent','late','blocked','closed','no-mark','lost']) {
+    const page=new EventEmitter();
+    let tick=1,send;
+    const baseline=[{node:1,text:'old',visible:true,channel:1}];
+    const observer={baseline,started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
+      mark:()=>mode==='no-mark'?null:tick++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>({
+      evaluate:async fn=>fn(observer),dispose:async()=>{}})};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const step={step_id:'one',actions:[{kind:'click',write:'approve'}]};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    await window.mark('observe');
+    const event=(node,extra={})=>({node,text:'private',visible:true,channel:1,at_ms:tick++,wall_ms:120,...extra});
+    const old=event(2);
+    await window.mark('click');
+    send({events:[old,event(3,{wall_ms:99}),event(4,{channel:5}),event(5,{source:'another'})]});
+    await new Promise(resolve=>setImmediate(resolve));
+    if (mode==='immediate' || mode==='lost') send({events:[event(6)]});
+    if (mode==='expired') send({events:[event(6),event(6,{visible:false})]});
+    const pending=window.waitReceipt('approve',100,70);
+    if (mode==='delayed') setTimeout(()=>send({events:[event(6)]}),20);
+    if (mode==='blocked') page.emit('dialog',{type:()=>'confirm'});
+    if (mode==='closed') page.emit('close');
+    const signal=await pending;
+    if (mode==='late') send({events:[event(6)]});
+    if (mode==='lost') {
+      send({events:[event(6,{visible:false})]});
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    if (['immediate','delayed','lost'].includes(mode)) {
+      assert.deepEqual(signal,{frame_index:0,event_index:4},mode);
+      assert.equal(!!await window.visibleReceipt(signal,'start'),mode!=='lost');
+    } else assert.equal(signal,null,mode);
+    const row=await window.finish(window.blocked());
+    if (mode==='blocked') page.emit('close');
+    assert.ok(!JSON.stringify(row).includes('private'));
+    traffic.stop();
+  }
+});

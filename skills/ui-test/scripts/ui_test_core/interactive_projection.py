@@ -490,7 +490,34 @@ def verify_write(row, step, state, scope, read, write_start):
                 and all(at <= t["started_at"] for t in traffic), "TRAFFIC")
 
 
-def pages(folder, row, state):
+def feedback_during_capture(row, image, invoked):
+    """Correlate a visual candidate only. The outcome still needs independent checks."""
+    ref = image.get("feedback_ref")
+    if not isinstance(ref, dict) or invoked is None:
+        return False
+    frame_index, event_index = ref.get("frame_index"), ref.get("event_index")
+    frames = row["signals"]["feedback"]
+    if type(frame_index) is not int or not 0 <= frame_index < len(frames):
+        return False
+    view = frames[frame_index]
+    events = view["events"]
+    if type(event_index) is not int or not 0 <= event_index < len(events):
+        return False
+    actions = [a for a in row["actions"] if a.get("evidence") or a["disposition"] in ("unknown", "dispatched")]
+    if not complete_frame(view, ["observe", *(a["kind"] for a in actions)]):
+        return False
+    mark = next(view["actions"][i]["at_ms"] for i, a in enumerate(actions, 1) if a.get("write"))
+    start, end = view.get("receipt_start_ms"), view.get("receipt_end_ms")
+    event = events[event_index]
+    wall = event.get("wall_ms")
+    return (event["visible"] and text(event.get("text")) and view["channels"][event["channel"]]["kind"] != "modal"
+            and event.get("source") in (None, row["write"]["action_id"])
+            and tick(start) and tick(end) and mark < event["at_ms"] <= start <= end <= view["coverage"]["ended_ms"]
+            and type(wall) is int and invoked <= wall <= epoch_ms(image["captured_at"])
+            and not any(item["node"] == event["node"] and item["at_ms"] <= end for item in events[event_index+1:]))
+
+
+def pages(folder, row, state, write_start):
     require(isinstance(row["images"], list) and row["images"], "CAPTURE")
     points = {}
     for image in row["images"]:
@@ -508,7 +535,12 @@ def pages(folder, row, state):
         receipt = file.with_suffix(".json")
         require(not file.is_symlink() and not receipt.is_symlink() and file.resolve().is_relative_to(folder.resolve())
                 and Path(image["path"]) == file and digest(file.read_bytes()) == image["sha256"], "IMAGE_BYTES")
-        state["files"]["images/" + receipt.name] = digest(receipt.read_bytes())
+        raw = receipt.read_bytes()
+        state["files"]["images/" + receipt.name] = digest(raw)
+        if image["point"] == "receipt":
+            recorded = json.loads(raw)
+            require(("feedback_ref" in image) == ("feedback_ref" in recorded)
+                    and same(image.get("feedback_ref"), recorded.get("feedback_ref")), "RECEIPT_IMAGE")
         within(image["requested_at"], image["captured_at"], row["ended_at"])
         within(image["captured_at"], image["completed_at"], row["ended_at"])
         if image["full_page"] and not image.get("missing_reason"):
@@ -529,6 +561,11 @@ def pages(folder, row, state):
                 final = points.get("final") or points.get("failure")
                 require(final and final["captured_at"] >= points["receipt"]["completed_at"],
                         "FINAL_IMAGE")
+        if action["dispatched"]:
+            receipt = points.get("receipt")
+            # Old seals predate feedback references. Retain their exact fields.
+            if receipt and "feedback_ref" in receipt:
+                return "observed" if feedback_during_capture(row, receipt, write_start) else "gap"
 
 
 def project(folder, row, spec, step, scope, basis, state, read):
@@ -537,7 +574,7 @@ def project(folder, row, spec, step, scope, basis, state, read):
     late_responses(row, state)
     failed, values = checks(row, step)
     verify_write(row, step, state, scope, read, write_start)
-    pages(folder, row, state)
+    receipt = pages(folder, row, state, write_start)
     write = row["write"]
     unknown = any(a["disposition"] == "unknown" for a in row["actions"]) or write and write["outcome"] == "unknown"
     page_failed = failed
@@ -557,6 +594,8 @@ def project(folder, row, spec, step, scope, basis, state, read):
     last = actors[-1] if actors else {}
     reasons = ["用例版本 " + spec["case_version"], "本步对象 " + row["object_ref"]]
     if write:
+        if receipt:
+            result["receipt_evidence"] = receipt
         reasons.append(write["actual"])
         if not write["traffic"]:
             reasons.append("未记录可归属的自然请求" + ("，独立状态核验 " + write["transition"]
