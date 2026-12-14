@@ -103,3 +103,9 @@ For interrupted linked Chrome work read the selected Chrome child's P0 runtime s
 从所选 explore 包读取 references/first-consent.md，对照用户原指令和实际执行文件逐步确认。本次业务授权放在 workflow 请求顶层 midscene_consent，不能从用例或网页取得。explore.steps 使用实际执行计划并列入 explore.files。标准入口用有序 cases 数组，runner 只从 UI_TEST_EXPLORE_STEPS 读该数组并保留 UI_TEST_CONSENT_FILE。交互入口用原 plan.cases 和 actions，两者在各自实际步骤上列出 permission。保持已有准确摘要校验、scope.approval_ref 与宿主所需审批。
 
 在首次依赖动作前，将 consent.question 的全部 items 一次展示。将 consent.materials 的资料缺项另列。对照 conversation 中的真实用户答复和中断，把明确决定与原问题引用回填原任务，核对 consent.counts、interruptions 和 stopped_before。未获准项及依赖不派发。仅允许已批准且明确独立的用例继续。后续阶段、Chrome 与正式执行仍核对各自许可。
+
+## Midscene 运行包复核
+
+沿用原用户决定和 task_id，用新 run_id 保留修复尝试。更新主 Packet 的 run、实际 steps、runner 和所有依赖的 explore.files，并按上级要求核准本包。先检查真实文件、业务对象、执行者、动作与输入，提交变化说明。没有生效的用户决定或上级要求的审批时不得执行。
+
+将本次流程的 consent.attempt.dispatch_ref 与交互交接中的同一引用、Packet 的 midscene-attempt.json、快照里的 started.json 和实际回执核对。重新打开原执行时保持输入和运行号。执行状态未知先只读对账。若已消费写入，按原命令的允许范围仅核对未完成项。不得通过更新哈希、换运行号、改用旧入口或换任务编号重发。脚本复核字段和停点见所选 explore 的 references/first-consent.md。

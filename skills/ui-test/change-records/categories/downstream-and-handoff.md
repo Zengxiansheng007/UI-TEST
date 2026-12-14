@@ -10,6 +10,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-529 | downstream-and-handoff | changed | 按实际运行包复核并绑定 Midscene 每次派发 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-526 | downstream-and-handoff | changed | Midscene 首次业务许可集中核对 | applied |
 
 
@@ -114,6 +119,17 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261214-529 - 按实际运行包复核并绑定 Midscene 每次派发
+
+- Section changed: downstream-and-handoff
+- Before: 旧交互入口锁定整包且标准入口换号可启动未复核的变更脚本。
+- After: 核对执行者与实际文件、动作及输入。按尝试保留独立引用、原用户决定、版本和启动证据。已占用的效果不会随技术修复清零。
+- Why: Web 探索执行一致性与阶段报告 T29
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_attempt_binding.py、test_first_consent.py、交互入口与 T29 验收日志
+- Detail record: [CR-20261214-529](../entries/2026/2026-12/CR-20261214-529-web-consistency.md)
+
 
 ### CR-20261214-526 - Midscene 首次业务许可集中核对
 

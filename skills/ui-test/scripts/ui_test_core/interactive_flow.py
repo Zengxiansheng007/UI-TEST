@@ -161,7 +161,8 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     trace = project / "临时" / "workflow" / run
     validate_existing_path_containment(project, trace)
     trace.mkdir(parents=True, exist_ok=True)
-    approval = digest(scope["approval_ref"].encode())
+    attempt = result.get("consent", {}).get("attempt")
+    approval = digest((attempt["dispatch_ref"] if attempt else scope["approval_ref"]).encode())
     claim = dict(request_sha256=result["request_sha256"], plan_sha256=files[exp["steps"]])
     take_claim(trace.parent / ("interactive-" + approval + ".json"), claim)
     result["deliveries"]["plan"] = str(trace / "packet.json")
@@ -177,6 +178,12 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
                    suite=str(suite.root), child_skill=str(suite.skill_path(child)), scope=scope,
                    observer=str(observer), required_steps=required, request=str(request_path.resolve()),
                    entry=str(suite.root / "scripts/interactive.cjs"), files=files)
+    if attempt:
+        command.update(dispatch_ref=attempt["dispatch_ref"], attempt=attempt)
+        for packet in packets:
+            packet.setdefault("artifact_refs", []).append("midscene-attempt.json")
+        if new:
+            publish(trace / "midscene-attempt.json", attempt)
     if new:
         output = layout.reserve_run(stage, run)
         with target.open("xb") as writer:

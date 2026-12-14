@@ -45,7 +45,7 @@ async function readExpected(page, expected) {
   return {status: actual === expected[key] ? 'passed':'failed',actual,key};
 }
 
-async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop, agentOptions = {}, chooseTarget, midsceneRoot, linked,
+async function runPageSteps({decision,page, PlaywrightAgent, steps, record, capture, stop, agentOptions = {}, chooseTarget, midsceneRoot, linked,
     shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
   const observe=monitorCase(page,shared,linked);
@@ -82,6 +82,7 @@ async function runPageSteps({page, PlaywrightAgent, steps, record, capture, stop
         if (typeof agent[s.operation] !== 'function') throw Error('SDK method unavailable');
       }
       step.action_actor = actors[s.operation]==='midscene' ? actor : actors[s.operation]; // Attribute the attempted call, even if the SDK subsequently throws.
+      if (!linked && decision?.attempt) require('./attempt_binding.cjs').claimEffect(decision.attempt,s.step_id);
       if (s.operation === 'aiTap') await agent.aiTap(target);
       else if (s.operation === 'aiInput') await agent.aiInput(s.target,{value:s.value});
       else if (s.operation === 'aiQuery') {

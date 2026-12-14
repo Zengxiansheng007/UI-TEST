@@ -97,7 +97,7 @@ async function confirmTarget(page,target,shared) {
     association:controls[0].association};
 }
 
-async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
+async function runPair({decision,cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
     signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage}) {
   const {runLinked}=require(join(shared,'linked_case.cjs'));
   const {reserveEffect,latest}=require(join(shared,'linked_recovery.cjs'));
@@ -169,6 +169,7 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
         row.business_target=await confirmTarget(page,s.target,shared);
         const key=hash([approval_ref,[s.write_guard.object.text],'click',s.target.name]);
         const claim={run_id,step_id:s.step_id,operation:'click',plan_sha256};
+        if (decision?.attempt) require('./attempt_binding.cjs').claimEffect(decision.attempt,s.step_id);
         await reserveEffect(output,approval_ref,s,claim,key);
         // Preserve the existing per-button ledger in addition to the shared effect.
         exclusive(join(dirname(output),'.chrome-'+key+'.json'),claim);

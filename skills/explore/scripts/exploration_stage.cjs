@@ -38,8 +38,8 @@ async function runExplorationStage({ consent, runId, outputRoot, cases, page, Pl
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
+  const expected = handoff && JSON.parse(fs.readFileSync(handoff,'utf8'));
   if (handoff) {
-    const expected = JSON.parse(fs.readFileSync(handoff,'utf8'));
     if (expected.runId !== runId || path.resolve(expected.outputRoot) !== path.resolve(outputRoot) ||
         !require('node:util').isDeepStrictEqual(expected.cases, cases)) throw Error('E_CONSENT_CHANGED');
     consent = expected.consent;
@@ -73,6 +73,7 @@ async function runExplorationStage({ consent, runId, outputRoot, cases, page, Pl
     encoding:'utf8',windowsHide:true});
   if (validated.status!==0) throw Error(validated.stderr || 'Monitoring configuration unavailable');
   const shared=JSON.parse(validated.stdout);
+  const approvedCases = cases;
   cases = cases.map(item => {
     if (item.steps === undefined) return {...item,steps:undefined}; // Preserve existing callback contracts.
     if (item.run !== undefined || item.plannedSteps !== undefined || item.usesStagePage !== true)
@@ -87,7 +88,7 @@ async function runExplorationStage({ consent, runId, outputRoot, cases, page, Pl
     if (agentOptions?.screenshotShrinkFactor !== undefined && agentOptions.screenshotShrinkFactor !== 1)
       throw Error('Scaled model screenshots are not supported');
     return {...item, steps, original_case:structuredClone(item.original_case), plannedSteps:steps.map(({step_id,action,expected_result}) => ({step_id,action,expected_result})),
-      run:(record,stop,capture,page) => runPageSteps({steps,record,stop,capture,page,PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
+      run:(record,stop,capture,page) => runPageSteps({decision,steps,record,stop,capture,page,PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
   });
   const ids = cases.map(item => JSON.stringify([item.id, item.branch_id ?? item.id, item.attempt ?? '1']));
   if (!cases.length || new Set(ids).size !== ids.length || cases.some(item =>
@@ -106,6 +107,17 @@ async function runExplorationStage({ consent, runId, outputRoot, cases, page, Pl
     if (!Array.isArray(plan) || plan.some(step => !step || typeof step.step_id !== 'string' ||
       !step.step_id.trim() || typeof step.action !== 'string' || !step.action.trim()) ||
       new Set(plan.map(step => step.step_id)).size !== plan.length) throw new Error('Invalid step plan');
+  }
+  if (decision) {
+    try {
+      const actor = require('./stage_monitor.cjs').agentSource(PlaywrightAgent,midsceneRoot);
+      decision.attempt = require('./attempt_binding.cjs').stageAttempt({
+        handoff:expected,outputRoot,runId,consent,cases:approvedCases,decision,runner:require.main?.filename,actor
+      });
+    } catch (error) {
+      const reason = /^E_ATTEMPT_/.test(error.message) ? error.message : 'E_ATTEMPT_BINDING';
+      return {status:'stopped',reason,consent:{...decision,allowed:false,stop_reason:reason}};
+    }
   }
   const pair=linked && require('./linked_stage.cjs');
   const plan=linked && pair.linkedPlan(cases,runId,shared);
@@ -158,7 +170,7 @@ async function runExplorationStage({ consent, runId, outputRoot, cases, page, Pl
   let trace;
   if (linked) {
     bind(cases,rows);
-    const outcome=await pair.runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
+    const outcome=await pair.runPair({decision,cases,plan,output,shared,page,PlaywrightAgent,rows,checkpoint,authorize,
       signal,resume,agentOptions,chooseTarget,midsceneRoot,reviewPage,repairPage});
     if (outcome.paused) return outcome;
     trace=outcome.trace;
@@ -345,7 +357,7 @@ async function runExplorationStage({ consent, runId, outputRoot, cases, page, Pl
   console.log('Midscene exploration report ' + delivery.report_url);
   if (failure) throw Object.assign(new Error('Exploration executor interrupted', failure), { delivery });
   if (decision) {
-    fs.appendFileSync(decision.journal, JSON.stringify({task_id:decision.task_id,run_id:runId,
+    fs.appendFileSync(decision.journal, JSON.stringify({task_id:decision.task_id,run_id:runId,attempt_ref:decision.attempt.dispatch_ref,
       at:new Date().toISOString(),stage_record:delivery.stage_record,
       outcomes:rows.map(row=>({case_id:row.case_id,status:row.status,stopped_before:row.stopped_before,
         steps:row.steps.map(({step_id,status,action_actor,write_state})=>({step_id,status,action_actor,write_state}))}))

@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-529 · 按实际运行包复核并绑定 Midscene 每次派发](entries/2026/2026-12/CR-20261214-529-web-consistency.md)
+
 - [CR-20261214-538 · 正式 Playwright 保留获准 POC 原图并隔离凭据](entries/2026/2026-12/CR-20261214-538-web-consistency.md)
 
 - [CR-20261214-526 · Midscene 首次业务许可集中核对](entries/2026/2026-12/CR-20261214-526-web-consistency.md)

@@ -22,3 +22,11 @@
 2. 原指令不变，将用户答复单独放在 answer 中，含对应 question_ref、source、ref、text 和逐步 decisions。拒绝用 status 为 deny，超时用 source 为 system 和 status 为 timeout。未明确同意的项目不执行。只继续已获准且独立的内容。保留已发生的事实，重新运行前先按原任务核实已产生的效果，未知写入不重试。
 3. 将真实发生的额外中断作为 events 传入，每项含原始消息 ref、原因 reason 和 kind。业务追加批准为 business，宿主为 host，系统权限为 system，验证码为 captcha，异常裁决为 adjudication。未解除时标 pending 为 true，解除后以原 ref 与原因回填 pending 为 false。返回的 question 已按引用统计一次，不重复录入。自动检查、进度提示和应用内普通确认不计。对照真实对话逐条核实，不以脚本零次推断宿主无中断。
 4. 从返回的 journal 查看本机任务的逐次判定、停点与运行号。该记录仅供对照，没有授权效力。核对阶段报告和原始动作回执，独立调用交付后返回。
+
+## 修复后继续原任务
+
+主入口和独立探索分别用原始用户指令及同一 task_id 复查本次计划。每次新尝试用新运行号，检查原用户决定、项目许可、未用效果及当前准确运行包。首次遗漏的材料按原规则返回。仅扩大接收范围时核对问题中的 missing，待真实答复前不进入对应操作。上级审批若仍缺失，以 host 或 system 事件记录停点，不得使用技术复核代替批准。
+
+使用本地已核对且不含认证秘密的 runner，凭据只经批准的登录入口提供。脚本和依赖保持原字节时可自动核验。修改时将独立技术复核的稿件与当前实际文件分开保存。主流程 explore.repair_review 填 ref、previous_ref（上一次实际 dispatch_ref）、executor 为 midscene、reason 和 copies（每个改过的可执行文件或依赖的项目相对路径对应已复核副本的项目相对路径）。复核人须检查实际代码、动作、数据、执行者和依赖。该引用仅解释技术修复，不授予额外业务许可。explore.technical 可记录 locator、layout、wait_ms、browser、login_state 等非敏感条件，须对照执行器实际输入，不得填写账号秘密。独立入口的同名字段放在 consent 下，从当前项目的实际 Node 主脚本启动。
+
+由 scripts/attempt_binding.cjs 记录每次核验的版本和派发引用。按 consent.journal 的 dispatch_ref 查当次文件及 snapshot，核对实际执行记录 started.json、原件和执行报告。核验通过不等于已启动，启动不等于已完成。E_ATTEMPT_UNREVIEWED、E_ATTEMPT_INPUT 或 E_ATTEMPT_FILE 时先查改包来源，再补齐复核或修复。E_ATTEMPT_ALREADY_STARTED 或 E_ATTEMPT_WRITE_RESERVED 时只读查回原记录，不重复派发。不得从恢复副本、历史引用或单独的摘要推定有效授权。
