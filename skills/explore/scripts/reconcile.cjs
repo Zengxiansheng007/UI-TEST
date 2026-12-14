@@ -25,9 +25,7 @@ async function reconcile({consent,outputRoot,runId,page,authorize,poc}) {
   const current = d => {
     if (!d?.allowed) return false;
     try {
-      if (assertCurrent) assertCurrent(decision,d.step_id,'resume');
-      else if (d.project_ref && require('./project_consent.cjs').projectConsent(outputRoot).find(d.scope)?.id!==d.project_ref)
-        return false;
+      assertCurrent(decision,d.step_id,'resume');
       return true;
     } catch { return false; }
   };

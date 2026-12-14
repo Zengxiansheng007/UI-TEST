@@ -188,7 +188,18 @@ async function execute(t,variant,existing){
     if(variant==='reconcile-object') values['#id']='T-03';
     if(variant==='reconcile-account') values['#signed']='other';
     if(variant==='reconcile-approval') values['#rec1']='none';
+    if(variant==='reconcile-revoked') {
+      const id=decision.decisions.find(d=>d.scope.effect==='send').project_ref;
+      const revoked=await runExplorationStage({outputRoot:root,consent:{task_id:'original',instruction:{
+        mode:'change',source:'user',ref:'owner-revocation',text:'Stop this send permission',id,action:'revoke'}}});
+      assert.equal(revoked.status,'changed');
+    }
     const result=await reenter('reopened');
+    if(variant==='reconcile-revoked') {
+      assert.ok(result.cases.every(c=>!c.actual && !c.effects[2].active));
+      assert.ok(fs.readFileSync(decision.journal,'utf8').trim().split('\n').map(s=>JSON.parse(s))
+        .some(r=>r.phase==='resume' && r.consent_event==='revoked' && r.change_ref==='owner-revocation'));
+    }
     const ok=variant==='reconcile-sent';
     assert.equal(result.status,ok?'reconciled':'unknown');
     assert.equal(result.original.dispatch_ref,dispatch_ref);
@@ -361,5 +372,5 @@ test('automatic saving on input or blur cannot precede the approved write guard'
   }
 });
 
-for (const kind of ['sent','unknown','rollback','audience','object','account','approval'])
+for (const kind of ['sent','unknown','rollback','audience','object','account','approval','revoked'])
   test('read-only reentry after send: '+kind,t=>execute(t,'reconcile-'+kind));

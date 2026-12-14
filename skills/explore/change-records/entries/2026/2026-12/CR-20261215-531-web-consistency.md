@@ -23,7 +23,7 @@
 
 | File | Section | Change Summary |
 |---|---|---|
-| references/first-consent.md、scripts/attempt_binding.cjs、scripts/exploration_stage.cjs、scripts/first_consent.cjs、scripts/linked_stage.cjs、scripts/reconcile.cjs、tests/linked_stage.test.cjs | T31 | 发送断线后只读对账与独立新数据 |
+| references/first-consent.md、scripts/attempt_binding.cjs、scripts/exploration_stage.cjs、scripts/first_consent.cjs、scripts/linked_stage.cjs、scripts/p1_selection.cjs、scripts/reconcile.cjs、tests/linked_stage.test.cjs | T31 | 发送断线后只读对账与独立新数据 |
 
 ## Decision And Alternatives
 
