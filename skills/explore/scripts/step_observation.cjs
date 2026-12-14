@@ -64,7 +64,7 @@ async function verifyControl(page, spec) {
   return {control,control_result:{status,expected,actual}};
 }
 
-async function visibleState(scope, spec, timeout) {
+async function visibleState(scope, spec, timeout, beforeAction=false) {
   const target = scope.locator(spec.selector);
   const failure = (cause,reason) => ({status:'failed',selector:spec.selector,expected:spec.text,cause,reason});
   try {
@@ -75,13 +75,17 @@ async function visibleState(scope, spec, timeout) {
     const actual = (await target.innerText({timeout})).trim();
     return actual === spec.text ? {status:'passed',selector:spec.selector,actual} :
       {...failure('mismatch','可见文字与预期不符'),actual};
-  } catch { return failure('unavailable','当前目标无法读取'); }
+  } catch (error) {
+    // A failed host call does not establish a business precondition mismatch.
+    if (beforeAction) throw error;
+    return failure('unavailable','当前目标无法读取');
+  }
 }
 
 async function beforeChange(scope, spec) {
   if (!spec?.require_change && spec?.before_text === undefined) return;
-  const state = await visibleState(scope,spec,bound(spec));
-  if (['ambiguous','unavailable'].includes(state.cause) ||
+  const state = await visibleState(scope,spec,bound(spec),true);
+  if (state.cause==='ambiguous' ||
       spec.before_text !== undefined && state.actual !== spec.before_text)
     throw new Error('E_CHROME_PRECONDITION');
   return state.actual === undefined ? {state:state.cause} : {state:'visible',actual:state.actual};

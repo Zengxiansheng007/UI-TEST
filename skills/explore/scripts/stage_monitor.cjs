@@ -202,7 +202,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent) {
       }
       step.interval={started_at,ended_at:new Date().toISOString(),termination};
       if (document) {
-        const after=dialogs?.record?null:await documentIdentity(page).catch(()=>null);
+        const after=dialogs?.record || step.navigation_unverified?null:await documentIdentity(page).catch(()=>null);
         step.readback={...step.readback,binding,document:{before:document,after},...(frame&&{frame}),
           ...(step.verification_actor==='playwright' && {verification_actor:'playwright',status:step.status})};
         if (step.first_attempt) {

@@ -5,6 +5,7 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
   const {savePage}=require(path.join(shared,'page_evidence.cjs'));
   return async function capture(page, step, moment, missingReason) {
     const {poc}=hooks;
+    if (step.navigation_unverified) missingReason='导航未返回或未能核实许可、入口与业务面，未采集页面';
     const { point, object_ref, observation, reason, fullPage = true, maskSelectors = [] } = moment;
     const { preferred = false, support = 'direct', state_ref, moment_ref, final_goal } = moment;
     const qualifiers = Object.fromEntries(Object.entries({state_ref, moment_ref, final_goal})

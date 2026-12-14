@@ -269,6 +269,20 @@ function stepFile(root,attempt,index) {
   return path.join(attempt.snapshot,'step-'+number+'.json');
 }
 
+// Only retain a boolean. A selector, assertion verdict or timeout alone
+// cannot stand in for an independently read value. False and '' are values.
+function hasReadback(row) {
+  if (row.verification_actor!=='playwright') return false;
+  const {readback,page_result,control,control_result}=row;
+  if (readback?.key==='visible' && typeof readback.actual==='boolean' ||
+      ['text','value'].includes(readback?.key) && typeof readback.actual==='string' ||
+      typeof page_result?.actual==='string') return true;
+  if (control_result) {
+    return ['label','value'].some(key=>typeof control_result.actual?.[key]==='string');
+  }
+  return !!control && !control.gap && text(control.label);
+}
+
 function recordStep(attempt,row,receipt) {
   if (!attempt?.step_records) return;
   const {task_id,run_id,dispatch_ref,snapshot}=attempt;
@@ -286,8 +300,7 @@ function recordStep(attempt,row,receipt) {
     // screenshot, raw page content or model response in the attempt directory.
     const {operation,verification_actor,dispatch_count,dispatch_outcome,action_receipt_ref,
       status,action_actor,write_state}=row;
-    const readback=Object.hasOwn(row.readback??{},'actual') ||
-      [row.page_result,row.control_result].some(r=>['passed','failed'].includes(r?.status));
+    const readback=hasReadback(row);
     emit(file,{...identity,operation,verification_actor,readback,dispatch_count,dispatch_outcome,action_receipt_ref,
       status,action_actor,write_state,dispatched:row.dispatched===true});
   }
@@ -355,13 +368,27 @@ function checkTerminal(root,attempt,rows,records,steps) {
         c.status==='observed' && (c.steps.length!==item.steps.length ||
           c.steps.some(s=>['blocked','unknown'].includes(s.status))) ||
         c.status==='not-executed' && c.steps.length) throw Error();
+    // Linked callers resume in their own plan, not at the next global
+    // step. A prepared but undispatched step still occupies a recorded slot.
+    const next=item.steps[recorded.length];
+    if (Object.hasOwn(c,'stopped_before')) {
+      // Consent can withhold the whole case at a later missing decision
+      // before its first step starts. Window and dependency stops use step 1.
+      const withheld=c.status==='not-executed' && item.steps.find(s=>
+        attempt.decisions.some(d=>d.step_id===s.step_id && !d.allowed));
+      if (c.stopped_before!==(withheld || next)?.step_id || !next) throw Error();
+    } else if (c.status==='blocked' && next) throw Error();
     for (const [i,summary] of c.steps.entries()) {
       const actual=recorded[i];
       if (summary.step_id!==item.steps[i].step_id || summary.step_id!==actual.step_id ||
           !['passed','failed','blocked','unknown'].includes(summary.status)) throw Error();
       if (actual.status!==undefined && ['status','action_actor','write_state'].some(k=>actual[k]!==summary[k]))
         throw Error();
-      if (['passed','failed'].includes(summary.status) &&
+      // A failed assertion may have no readable value. Keep its failure
+      // without granting an observed read when reconciling remaining steps.
+      const missingRead=actual.operation==='read' && actual.status==='failed' &&
+        actual.verification_actor==='playwright' && actual.readback===false;
+      if (['passed','failed'].includes(summary.status) && !missingRead &&
           executionFact(attempt,item.steps[i],actual)!=='observed') throw Error();
     }
   }

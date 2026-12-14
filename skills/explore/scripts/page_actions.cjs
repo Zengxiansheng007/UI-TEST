@@ -62,9 +62,17 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     const next = steps[index+1]?.step_id;
     const bootstrap = index===0 && s.operation==='goto' && poc?.beforeNavigation;
     const inspectSource = bootstrap || poc?.inspect;
+    const protectedNavigation = s.operation==='goto' && !!(decision || poc);
+    function checkLanding() {
+      check(s);
+      if (decision && page.url()!==s.permission.entry) throw Error('E_CONSENT_ENTRY');
+    }
     const step = {step_id:s.step_id,action:s.action,phase:s.phase, operation:s.operation, action_actor:'none',
       verification_actor:'none', expected_result:s.expected_result || JSON.stringify(s.expect || s.observe),
       status:'blocked'};
+    // A timeout, a dialog or revocation may leave a new, unapproved page
+    // behind. Even failure evidence must wait for a verified landing.
+    if (protectedNavigation) step.navigation_unverified=true;
     const {probe} = require('./step_takeover.cjs');
     let baseline; // Bind the closed control before Midscene attempts the action.
     let point = 'blocked';
@@ -132,18 +140,16 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         if (bootstrap) delete poc.beforeNavigation;
         await page.goto(s.target);
         step.dispatch_outcome='returned'; // Landing and scope are separate checks.
-        if (decision && page.url()!==s.permission.entry) {
-          if (poc) poc.deny('SCOPE');
-          throw Error('E_CONSENT_ENTRY');
-        }
+        checkLanding();
         if (poc) await poc.inspect();
-        check(s);
+        checkLanding();
+        delete step.navigation_unverified;
       }
     }
     function describeFailure(error) {
       // Keep errors local and bounded; SDK exceptions can include full prompts and request data.
       const message = typeof error?.message === 'string' ? error.message.slice(0,2048) : '';
-      const category = /^(E_CONSENT_(?:REVOKED|ENTRY)|E_MIDSCENE_MODEL_[A-Z_]+)$/.test(message) ? message :
+      const category = /^(E_CONSENT_(?:REVOKED|ENTRY)|E_CHROME_PRECONDITION|E_MIDSCENE_MODEL_[A-Z_]+)$/.test(message) ? message :
         error?.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message) ? 'timeout' :
         /page changed|E_CHROME_FRAME_IDENTITY/i.test(message) ? 'page changed' :
         /native dialog/i.test(message) ? 'native dialog' :
@@ -154,7 +160,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         /target closed|page.*closed|context.*closed/i.test(message) ? 'page closed' : 'unclassified failure';
       // Keep unclassified host, SDK and page-loss failures at batch scope.
       caseStop = ['ambiguous target','missing target','write precondition revoked','page changed',
-        'timeout','native dialog','E_CONSENT_REVOKED','E_CONSENT_ENTRY'].includes(category) ||
+        'timeout','native dialog','E_CONSENT_REVOKED','E_CONSENT_ENTRY','E_CHROME_PRECONDITION'].includes(category) ||
         category.startsWith('E_MIDSCENE_MODEL_');
       point = category === 'timeout' ? 'timeout':'blocked';
       step.reason = s.operation+' '+(step.verification_actor === 'playwright' ? 'readback' : 'execution')+' · '+category; // Only allowlisted diagnostics leave the SDK boundary.
@@ -235,24 +241,36 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         step.status='blocked';
       } else describeFailure(error);
     }
+    if (protectedNavigation && !step.navigation_unverified) {
+      try { checkLanding(); }
+      catch (error) {
+        step.navigation_unverified=true;
+        describeFailure(error);
+      }
+    }
     if (poc) {
+      // A later independent window may consult this same boundary as its
+      // source. Never let a failed navigation supply that business surface.
+      const lostLanding=step.navigation_unverified && step.dispatched && !poc.stopped();
+      const landingReason=lostLanding && step.reason;
       try {
-        await poc.inspect();
+        if (lostLanding) poc.deny('SCOPE');
+        if (!step.navigation_unverified) await poc.inspect();
         await poc.clean(step);
       } catch {
         const write=!!(s.observe?.write && step.dispatch_count);
         for (const key of Object.keys(step)) {
           if (!['step_id','action','phase','operation','action_actor','action_tool','action_receipt_ref',
-                'dispatch_count','dispatch_outcome','dispatched','expected_result','interval'].includes(key)) delete step[key];
+                'dispatch_count','dispatch_outcome','dispatched','expected_result','interval','navigation_unverified'].includes(key)) delete step[key];
         }
         if (write) step.write_state='write_outcome_unknown';
-        caseStop=true;
+        if (!lostLanding) caseStop=true;
         step.status=point='blocked';
         step.verification_actor='none';
-        step.reason=step.actual_result='测试项目或认证边界无法确认，停止采集和后续操作';
+        step.reason=step.actual_result=landingReason || '测试项目或认证边界无法确认，停止采集和后续操作';
       }
     }
-    if (linked && !poc?.stopped()) await linked.after(step);
+    if (linked && !step.navigation_unverified && !poc?.stopped()) await linked.after(step);
     if (step.interval?.termination==='timeout') point='timeout';
     if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
     if (point==='ordinary' && s.observe?.write) point='final';
@@ -262,7 +280,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       scene=await snapshot(point,step.actual_result,{moment_ref:'after-scroll',reveal:s.reveal});
     if (baseline) await baseline.dispose().catch(()=>{});
 
-    if (scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
+    if (caseStop && !step.navigation_unverified && scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
     if (decision?.attempt) require('./attempt_binding.cjs').recordStep(decision.attempt,step);
     record(step);
     if (step.capture_pause) { stop(step.capture_pause,next,scene); return; }

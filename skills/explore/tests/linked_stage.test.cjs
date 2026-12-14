@@ -63,6 +63,10 @@ test('revocation during opening stops explicit POC navigation before the first s
   await runIndependent(t,'withdraw-goto');
 });
 
+test('revocation on landing suppresses business checks and failure capture',async t=>{
+  await runIndependent(t,'withdraw-landing');
+});
+
 async function runIndependent(t,variant) {
     const revoke=variant.startsWith('withdraw');
     const missing=revoke?'B02':variant;
@@ -77,7 +81,7 @@ async function runIndependent(t,variant) {
       cases.push({...c,id:'D',packet_id:'P-D',target_url:'http://127.0.0.1/later',
         steps:[{...c.steps[0],step_id:'D01'}]});
     }
-    if (variant==='withdraw-goto')
+    if (['withdraw-goto','withdraw-landing'].includes(variant))
       Object.assign(c.steps[0],{operation:'goto',target:c.target_url,phase:'preparation'});
     const decisions={};
     for(const item of cases) for (const s of item.steps){
@@ -122,7 +126,13 @@ async function runIndependent(t,variant) {
       let fresh;
       function openPage() {
         let url='about:blank';
-        return {...page,url:()=>url,goto:async to=>{url=to;fs.appendFileSync('calls',to);},close:async()=>{},
+        const landing=input.when==='withdraw-landing' && windows===1;
+        return {...page,url:()=>url,goto:async to=>{
+          url=to;fs.appendFileSync('calls',to);
+          if(landing) await revoke();
+        },close:async()=>{},
+          screenshot:async()=>{if(landing) fs.appendFileSync('calls',' capture');return png;},
+          frames:()=>landing && url!=='about:blank'?[{evaluate:async()=>{fs.appendFileSync('calls',' surface');return [];}}]:[],
           locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls',' read');return 'draft';}})};
       }
       const context={
@@ -142,7 +152,7 @@ async function runIndependent(t,variant) {
         waitForEvent:async(_,opts)=>{if(await opts.predicate(fresh)) return fresh;throw Error('wrong target');}
       };
       class Agent {async aiTap(){fs.appendFileSync('calls','write');}}
-      if(input.when==='withdraw-goto') {
+      if(['withdraw-goto','withdraw-landing'].includes(input.when)) {
         const poc={source:'confirmed-test-data',product:'sample',project_group:'fixture',system:'notice',environment:'test'};
         Object.assign(input,{poc,currentPoc:p=>p.url()==='about:blank'?null:{poc,surface:'business'},
           credentialFree:()=>true});
@@ -156,7 +166,18 @@ async function runIndependent(t,variant) {
     assert.ok(receipt.observations,receipt.reason);
     const rows=JSON.parse(fs.readFileSync(receipt.observations)).cases;
     if(revoke) {
-      assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),'http://127.0.0.1/later read');
+      const calls=fs.readFileSync(path.join(root,'calls'),'utf8');
+      if (variant==='withdraw-landing') {
+        assert.equal(calls,c.target_url+'http://127.0.0.1/later read');
+        const [step]=rows[2].steps;
+        assert.equal(step.dispatch_outcome,'returned');
+        assert.equal(step.status,'blocked');
+        assert.match(step.reason,/E_CONSENT_REVOKED/);
+        assert.ok(step.images[0].missing_reason);
+        assert.equal(rows[3].steps[0].status,'passed');
+        return;
+      }
+      assert.equal(calls,'http://127.0.0.1/later read');
       assert.equal(receipt.windows,variant==='withdraw-before'?1:2);
       assert.deepEqual(rows.map(r=>r.steps.length),[0,0,0,1]);
       assert.equal(rows[2].stopped_before,'C01');
@@ -564,4 +585,55 @@ test('a missing navigation tool cannot be counted as a dispatch',async()=>{
   assert.equal(seen[0].action_actor,'none');
   assert.equal(seen[0].action_receipt_ref,undefined);
   assert.equal(seen[0].dispatch_count,undefined);
+});
+
+
+test('only a failed local precondition permits independent continuation, not a lost host',async()=>{
+  const {runPageSteps}=require('../scripts/page_actions.cjs');
+  const step={step_id:'send',action:'Send',operation:'aiTap',phase:'test',target:'Send',
+    observe:{visible:{selector:'#state',before_text:'idle',text:'done'}}};
+  for (const kind of ['ambiguous','missing','hidden','mismatch','host']) {
+    const stops=[],steps=[],calls=[];
+    const page={locator:()=>({
+      count:()=>{if(kind==='host') throw Error('Host bridge disconnected');return kind==='ambiguous'?2:kind==='missing'?0:1;},
+      isVisible:()=>kind!=='hidden',innerText:()=> 'busy'
+    })};
+    class Agent {async aiTap(){calls.push('tap');}}
+    await runPageSteps({page,PlaywrightAgent:Agent,steps:[step],record:s=>steps.push(s),
+      capture:async()=>({point:'blocked',...(kind==='host' && {onsite:{decision:'pause'}})}),
+      stop:(reason,next,scene,caseStop)=>stops.push(caseStop)});
+    assert.deepEqual(calls,[]);
+    assert.equal(steps[0].dispatch_count,undefined);
+    assert.deepEqual(stops,[kind!=='host'],kind);
+    assert.match(steps[0].reason,kind==='host'?/unclassified failure/:/E_CHROME_PRECONDITION/);
+  }
+});
+
+test('a failed ordinary POC navigation cannot become a later source, even on the same project',async()=>{
+  const {runPageSteps}=require('../scripts/page_actions.cjs');
+  const {pocBoundary}=require('../../ui-test/scripts/poc_boundary.cjs');
+  const entry='https://sample.invalid/allowed';
+  const scope={source:'confirmed-test-data',product:'sample',project_group:'fixture',system:'notice',environment:'test'};
+  for (const outcome of ['timeout','redirect','allowed']) {
+    let url='https://sample.invalid/original';
+    const calls=[],rows=[];
+    const page={url:()=>url,frames:()=>[{evaluate:async()=>{calls.push(url);return [];}}],
+      goto:async to=>{url=outcome==='allowed'?to:to+'-other';if(outcome==='timeout') throw Error('timeout');},
+      locator:()=>({count:()=>1,isVisible:()=>true})};
+    const poc=pocBoundary({currentPoc:()=>({poc:scope,surface:'business'}),credentialFree:()=>true},page,scope);
+    const step={step_id:'open',action:'Open',operation:'goto',phase:'preparation',target:entry,
+      permission:{entry},expect:{selector:'#title',visible:true}};
+    const decision={decisions:[{step_id:'open',allowed:true,scope:{entry}}]};
+    await runPageSteps({page,poc,decision,steps:[step],record:s=>rows.push(s),capture:async()=>{},stop:()=>{}});
+    assert.equal(rows[0].dispatch_count,1);
+    if (outcome==='allowed') {
+      assert.equal(rows[0].status,'passed');
+      await poc.inspect();
+      assert.ok(calls.includes(entry));
+    } else {
+      await assert.rejects(poc.inspect(),/E_INTERACTIVE_POC_/);
+      assert.ok(calls.every(url=>url.endsWith('/original')));
+      assert.equal(rows[0].status,'blocked');
+    }
+  }
 });
