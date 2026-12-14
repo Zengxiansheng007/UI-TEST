@@ -8,6 +8,11 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-526 | core-skill-md | changed | Midscene 首次业务许可集中核对 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-523 | core-skill-md | changed | 真实页面绑定的单动作执行与定位摘要 | applied |
 
 
@@ -29,6 +34,17 @@ Record changes to core-skill-md.
 - CR-20261207-102 · Midscene-led exploration
 
 ## Detailed Records
+
+### CR-20261214-526 - Midscene 首次业务许可集中核对
+
+- Section changed: core-skill-md
+- Before: 旧入口检查任务包，缺单次任务的分项询问与重入记录。
+- After: 主入口按实际步骤与 Packet 核对，独立入口在阶段前复核。合并缺项、分列资料与人工中断，未准组合和依赖不派发。
+- Why: Web 探索执行一致性与阶段报告 T26
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_first_consent.py、test_interactive.py、node --check 和 T26 验收日志
+- Detail record: [CR-20261214-526](../entries/2026/2026-12/CR-20261214-526-web-consistency.md)
+
 
 ### CR-20261214-523 - 真实页面绑定的单动作执行与定位摘要
 

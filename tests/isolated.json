@@ -4,6 +4,7 @@
   ],
   "execution": [
     "skills/ui-test/tests/test_exploration_navigation.py",
+    "skills/ui-test/tests/test_first_consent.py",
     "tests/test_entry_parity.py",
     "skills/explore-chrome/tests/interactive.test.cjs",
     "skills/explore-chrome/tests/test_interactive.py",
