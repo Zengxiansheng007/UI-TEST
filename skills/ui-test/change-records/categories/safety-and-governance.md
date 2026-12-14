@@ -10,6 +10,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-613 | safety-and-governance | changed | 按对话框归属和写入时段核对即时提示 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-513 | safety-and-governance | changed | 按写动作核对整页回执并保留各步可见内容 | applied |
 
 
@@ -71,6 +76,17 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261214-613 - 按对话框归属和写入时段核对即时提示
+
+- Section changed: safety-and-governance
+- Before: 通用提示可能抢先占用回执图，确认框可重叠匹配多个通道，后续导航还会使已核实的写入反馈失去时段归属。
+- After: 共用监测保留对话框归属和异常，交互选择及离线核对区分本次动作、其他动作和无来源提示。核实同对象回读、唯一受理响应及单一成功事件与本次已核图一致，才允许在后续导航前的该时段作为附注。旧封存保持原判。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。本地合成回归。实际页面效果与图像内容另验，不新增写入或业务权限。
+- Validation: 本地 #117 集成复审 995021c7，交互及标准事件 26 项、双路线投影 16 项。见 green4.log、green3.log。
+- Detail record: [CR-20261214-613](../entries/2026/2026-12/CR-20261214-613-web-consistency.md)
+
 
 ### CR-20261214-513 - 按写动作核对整页回执并保留各步可见内容
 

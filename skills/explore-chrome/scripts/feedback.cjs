@@ -3,6 +3,7 @@
 // Keep the observer in a private JSHandle in the bound document. Never modify
 // the page, install a global callback, inspect network traffic or drive a UI.
 function monitor(channels) {
+  const modal=channels.find(rule=>rule.track_dialog)?.selector;
   const started_ms=performance.now();
   let next=0, previous=new Map(), closed=false, wake;
   const baseline=[], events=[], ids=new WeakMap(), limits=new Set();
@@ -31,11 +32,14 @@ function monitor(channels) {
         const record={node:ids.get(node),channel,visible,
           text:visible ? node.innerText.trim().slice(0,512) : '',
           source:visible && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(source||'') ? source : null};
+        // Channel precedence must not hide a dialog containing the notice.
+        if (modal) record.in_dialog=!!node.closest(modal);
         current.set(node,record);
         if (initial) { baseline.push(record); continue; }
         const old=previous.get(node);
         const change=!old ? 'added' : old.visible!==visible ? (visible?'shown':'hidden') :
-          old.text!==record.text || old.source!==record.source || old.channel!==channel ? 'changed' : null;
+          old.text!==record.text || old.source!==record.source || old.channel!==channel ||
+          old.in_dialog!==record.in_dialog ? 'changed' : null;
         if (change) events.push({...record,at_ms,wall_ms,change});
       }
     }
@@ -112,7 +116,9 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
   };
   let handle,drain;
   try {
-    handle=await scope.evaluateHandle(monitor,channels);
+    const interactive=typeof step.feedback?.onChange==='function';
+    const rules=interactive?channels.map(rule=>rule.kind==='modal'?{...rule,track_dialog:true}:rule):channels;
+    handle=await scope.evaluateHandle(monitor,rules);
     const start=await handle.evaluate(m=>({started_ms:m.started_ms,baseline:m.baseline}));
     data.baseline=start.baseline;
     coverage.started_ms=start.started_ms;

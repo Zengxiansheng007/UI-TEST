@@ -222,3 +222,59 @@ def test_legacy_packet_is_not_retroactively_certified(tmp_path):
     with pytest.raises(ValueError, match="INPUT"):
         engine.complete_appearance_review(delivery, folder, fixture_opinion(task), reviewer="double")
     assert not (folder / "appearance.json").exists()
+
+
+@pytest.mark.parametrize("fault", [None, "prompt", "unknown", "seal", "facts", "source"])
+def test_recheck_uses_sealed_v2_guidance_and_fresh_delivery_facts(tmp_path, fault):
+    """Reproduce the original wire format with a synthetic, complete reviewer response."""
+    from hashlib import sha256
+
+    def encoded(data):
+        return json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2).encode()
+
+    engine, delivery = publish(tmp_path)
+    folder = tmp_path / "first"
+    packet = engine.prepare_appearance_review(delivery, folder)
+    path = Path(packet["input"])
+    task = json.loads(path.read_bytes())
+    current = task["instructions"]
+    legacy = current.split("\n\n核对同对象多次写入时，")[0]
+    assert sha256(legacy.encode()).hexdigest() == "ddc036e4aede5b59d1470a9a93fa94f6448888b8d2a17a8568aa25db211958ef"
+    task["instructions"] = legacy
+    if fault == "unknown":
+        task["instructions"] += "?"
+    if fault == "facts":
+        task["steps"][0]["anchor"] = "wrong-step"
+    opinion = fixture_opinion(task)
+    opinion["checks"][-1].update(result="display", basis="索引跳转至错误位置")
+    initial = dict(review_protocol="appearance-v2", version=task["version"], reviewer="double",
+                   input_sha256=sha256(encoded(task)).hexdigest(), opinion=opinion,
+                   coverage={k: len(v) for k, v in opinion.items() if k != "version"},
+                   issues=["index"], action="regenerate", gaps=[], unseen=[], state="issues")
+    if fault == "prompt":
+        task["instructions"] = "错" + legacy[1:]
+    if fault == "seal":
+        initial["input_sha256"] = "0" * 64
+    path.write_bytes(encoded(task))
+    prior = folder / "appearance.json"
+    prior.write_bytes(encoded(initial))
+    if fault == "source":
+        observations = Path(delivery["observations"])
+        data = json.loads(observations.read_bytes())
+        data["cases"][0]["steps"][0]["action"] = "New action"
+        observations.write_bytes(encoded(data))
+    before = {p: p.read_bytes() for p in (path, prior, Path(delivery["report_html"]))}
+    target = tmp_path / "recheck"
+    if fault:
+        with pytest.raises(ValueError, match="SOURCE|VERSION" if fault == "source" else "E_APPEARANCE_INPUT"):
+            engine.prepare_appearance_recheck(delivery, folder, target)
+        assert not (target / "review" / "appearance-input.json").exists()
+    else:
+        retry = engine.prepare_appearance_recheck(delivery, folder, target)
+        new = json.loads(Path(retry["input"]).read_bytes())
+        assert new["instructions"] == current and new["version"] != initial["version"]
+        assert retry["previous"]["sha256"] == sha256(before[prior]).hexdigest()
+        result = engine.complete_appearance_review(retry["delivery"], target / "review",
+                                                   fixture_opinion(new), reviewer="new-double")
+        assert result["previous"] == retry["previous"] and result["state"] == "checked"
+    assert {p: p.read_bytes() for p in before} == before

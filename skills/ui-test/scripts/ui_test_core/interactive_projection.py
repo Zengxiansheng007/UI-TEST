@@ -253,7 +253,36 @@ def complete_frame(view, tools):
     return True
 
 
-def verify_feedback(row, required, refusal):
+def marked_actions(row):
+    return [a for a in row["actions"] if a.get("evidence") or a["disposition"] in ("unknown", "dispatched")]
+
+
+def recorded_success(row, frame_index, event_index, invoked):
+    """A later navigation must not move the write's visual evidence window."""
+    write = row["write"]
+    traffic = write["traffic"]
+    if len(row["findings"]) != 1:
+        return False
+    marked = marked_actions(row)
+    pos = next((i for i, a in enumerate(marked) if a.get("write")), None)
+    if pos is None or not marked[pos]["dispatched"]:
+        return False
+    image = next((pic for pic in row["images"] if pic["point"] == "receipt"
+                  and pic.get("feedback_ref") == dict(frame_index=frame_index, event_index=event_index)), None)
+    if (not image or image.get("missing_reason") or not image["full_page"]
+            or image.get("onsite", {}).get("decision") != "verified" or image["object_ref"] != write["subject"]
+            or not feedback_during_capture(row, image, invoked)):
+        return False
+    if pos == len(marked) - 1:
+        return True
+    view = row["signals"]["feedback"][frame_index]
+    return (len(traffic) == 1 and traffic[0].get("accepted") is True
+            and traffic[0]["transport"] == "finished" and 200 <= (traffic[0]["http_status"] or 0) < 300
+            and view["receipt_end_ms"] <= view["actions"][pos + 2]["at_ms"]
+            and image["completed_at"] <= marked[pos + 1]["evidence"]["started_at"])
+
+
+def verify_feedback(row, required, refusal, invoked):
     """Reconcile each finding with the original event without reading redacted copy."""
     expected, successes = [], []
     for frame_index, view in enumerate(row["signals"]["feedback"]):
@@ -276,9 +305,13 @@ def verify_feedback(row, required, refusal):
                        and event["text"] not in ("", "（受控内容）") and event["text"] == refusal["actual"])
             status = "note" if matched else "failed" if kind == "error" and required else "pending"
             expected.append([frame_index, event_index, status])
-            if (kind == "success" and actions and tick(actions[-1].get("at_ms"))
-                    and tick(event.get("at_ms")) and event["at_ms"] >= actions[-1]["at_ms"]):
-                successes.append(expected[-1])
+            if kind == "success" and actions and tick(event.get("at_ms")):
+                if row["write"] and "receipt_origin" in event:
+                    eligible = recorded_success(row, frame_index, event_index, invoked)
+                else:  # Non-write steps and historical seals retain their original criterion.
+                    eligible = tick(actions[-1].get("at_ms")) and event["at_ms"] >= actions[-1]["at_ms"]
+                if eligible:
+                    successes.append(expected[-1])
     checks, write = row["checks"], row["write"] or {}
     only_success = (bool(successes) and len(successes) == len(row["findings"]) == len(expected)
             and not row["stop"] and not row["monitoring"].get("verdict")
@@ -351,7 +384,7 @@ def late_responses(row, state):
     state["traffic_end"] = signals["ended_at"]
 
 
-def monitor(row, basis, step):
+def monitor(row, basis, step, invoked):
     data, signals = row["monitoring"], row["signals"]
     end = row["ended_at"]
     start = within(row["started_at"], signals["started_at"], end)
@@ -364,7 +397,7 @@ def monitor(row, basis, step):
         require(same(frame["binding"], row["binding"]) and frame["step_id"] == row["step_id"]
                 and isinstance(frame["events"], list), "FEEDBACK")
     refusal = rejection_check(row, step)
-    only_success = verify_feedback(row, bool(basis), refusal)
+    only_success = verify_feedback(row, bool(basis), refusal, invoked)
     active = any(tick(f["coverage"].get("started_ms")) for f in frames)
     count = sum(len(f["events"]) for f in frames) if active else None
     technical = tech["signals"]
@@ -388,8 +421,7 @@ def monitor(row, basis, step):
         require(data["technical"]["status"] in ("partial", "missing"), "COVERAGE")
     if trouble or failures:
         require((not trouble or "技术异常" in notices) and (not failures or "自然流量" in notices), "FINDING")
-    tools = ["observe"] + [a["kind"] for a in row["actions"]
-                           if a.get("evidence") or a["disposition"] in ("unknown", "dispatched")]
+    tools = ["observe"] + [a["kind"] for a in marked_actions(row)]
     if "原生弹框" in notices or any(not complete_frame(f, tools) or f["coverage"].get("gap")
             or {"dynamic-frame", "detached-frame", "popup", "canvas"} & set(f["coverage"].get("limits", []))
             for f in frames):
@@ -503,14 +535,20 @@ def feedback_during_capture(row, image, invoked):
     events = view["events"]
     if type(event_index) is not int or not 0 <= event_index < len(events):
         return False
-    actions = [a for a in row["actions"] if a.get("evidence") or a["disposition"] in ("unknown", "dispatched")]
+    actions = marked_actions(row)
     if not complete_frame(view, ["observe", *(a["kind"] for a in actions)]):
         return False
     mark = next(view["actions"][i]["at_ms"] for i, a in enumerate(actions, 1) if a.get("write"))
     start, end = view.get("receipt_start_ms"), view.get("receipt_end_ms")
     event = events[event_index]
     wall = event.get("wall_ms")
-    return (event["visible"] and text(event.get("text")) and view["channels"][event["channel"]]["kind"] != "modal"
+    kind = view["channels"][event["channel"]]["kind"]
+    if "receipt_origin" in event or "in_dialog" in event:
+        origin = event.get("receipt_origin")
+        if event.get("in_dialog") is not False or not (
+                origin == "action" or origin == "unbound" and kind in ("success", "error")):
+            return False
+    return (event["visible"] and text(event.get("text")) and kind != "modal"
             and event.get("source") in (None, row["write"]["action_id"])
             and tick(start) and tick(end) and mark < event["at_ms"] <= start <= end <= view["coverage"]["ended_ms"]
             and type(wall) is int and invoked <= wall <= epoch_ms(image["captured_at"])
@@ -569,8 +607,8 @@ def pages(folder, row, state, write_start):
 
 
 def project(folder, row, spec, step, scope, basis, state, read):
-    monitor(row, basis, step)
     children, write_start = actions(row, step, state, read)
+    monitor(row, basis, step, write_start)
     late_responses(row, state)
     failed, values = checks(row, step)
     verify_write(row, step, state, scope, read, write_start)

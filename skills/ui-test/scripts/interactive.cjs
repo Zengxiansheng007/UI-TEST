@@ -263,6 +263,7 @@ async function runInteractive(host) {
       await validate();
       return results;
     }
+    let invoked;
     async function picture(point,observation,signal) {
       const object_ref=subject()||row.object_ref;
       const masks=window.blocked()?[]:await host.masks?.(key,point)??[];
@@ -359,7 +360,8 @@ async function runInteractive(host) {
         active=null;
       }
       if (action.write) {
-        const signal=await window.waitReceipt(action.id,writeInvocation(record.evidence,h));
+        invoked=writeInvocation(record.evidence,h);
+        const signal=await window.waitReceipt(action.id,invoked);
         requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
         await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
       }
@@ -439,7 +441,7 @@ async function runInteractive(host) {
       }
       finishWrite(h,claimed,row.object_ref,write.outcome);
     }
-    reviewSuccess(row);
+    reviewSuccess(row,invoked);
     row.ended_at=now();
     const file='interactive-'+number(index+1)+'.json';
     emit(join(output,file),row);

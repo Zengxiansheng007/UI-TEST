@@ -396,3 +396,91 @@ test('receipt-window reacts to fresh visible feedback, never to old, expired or 
     traffic.stop();
   }
 });
+
+
+test('receipt selection distinguishes modal membership and background status from write feedback',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast']) {
+    const page=new EventEmitter(),nodes=[];
+    let refresh;
+    const query=selector=>nodes.filter(n=>n.matches(selector));
+    global.document={querySelectorAll:query,addEventListener(){},removeEventListener(){}};
+    global.MutationObserver=class {constructor(fn){refresh=fn;} observe(){} disconnect(){}};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async(fn,params)=>{
+      const monitor=fn(params);
+      return {evaluate:async(f,arg)=>f(monitor,arg),dispose:async()=>{}};
+    }};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const step={step_id:'one',actions:[{id:'approve',kind:'click',write:'save'}]};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    const dialog={matches:s=>s.includes('[role="dialog"]')};
+    function add(selector,text,source=null,parent=null) {
+      const element={innerText:text,checkVisibility:()=>true,getClientRects:()=>[{}],
+        getAttribute:k=>k==='data-action-id'?source:null,
+        matches:s=>s.split(',').includes(selector) || mode==='dialog' && text==='Confirm?' && dialog.matches(s),
+        closest:s=>element.matches(s)?element:parent?.matches(s)?parent:null};
+      nodes.push(element);
+      refresh();
+    }
+    try {
+      await window.mark('observe');
+      await window.mark('click');
+      const invoked=Date.now();
+      if (mode==='dialog') add('.message','Confirm?','approve');
+      if (mode==='nested') {
+        add('.message','Confirm?','approve',dialog);
+        add('.next-message-error','Problem',null,dialog);
+      }
+      if (mode==='busy') add('[role="status"]','Working');
+      if (mode==='generic' || mode==='unbound-toast') add('.toast','Transient');
+      if (mode==='bound') add('.message','Reply','approve');
+      if (mode==='error') add('.next-message-error','Problem');
+      const pending=window.waitReceipt('approve',invoked,120);
+      await new Promise(resolve=>setImmediate(resolve));
+      if (['dialog','nested','busy','generic'].includes(mode)) add('.next-message-success','Received');
+      const ref=await pending;
+      const row=await window.finish(false);
+      const events=row.signals.feedback[0].events;
+      if (mode==='unbound-toast') assert.equal(ref,null);
+      else assert.deepEqual(ref,{frame_index:0,event_index:events.length-1},mode);
+      assert.equal(events[0].in_dialog,['dialog','nested'].includes(mode),mode);
+      if (mode==='nested') assert.equal(events[1].in_dialog,true);
+      assert.equal(row.findings.length,events.length);
+      if (mode==='nested') assert.match(row.findings[1].impact,/error/);
+      assert.ok(!JSON.stringify(events).includes('Confirm?'));
+    } finally {
+      traffic.stop();
+      delete global.document;
+      delete global.MutationObserver;
+    }
+  }
+});
+
+
+test('an independently verified write receipt precedes later navigation',()=>{
+  const {reviewSuccess}=require('../scripts/interactive_monitor.cjs');
+  const at=n=>new Date(n).toISOString();
+  for (const mode of ['valid','pre','missing','read','mixed','wrong','timing','modal','partial','old','foreign']) {
+    const view={actions:[{at_ms:1},{at_ms:3},{at_ms:8}],channels:[{kind:'success'}],
+      events:[{at_ms:mode==='pre'?2:4,visible:true,node:1,channel:0,text:'Received',wall_ms:4,
+        in_dialog:mode==='modal',receipt_origin:mode==='foreign'?'other':'unbound'}],
+      receipt_start_ms:5,receipt_end_ms:mode==='timing'?9:6};
+    if (mode==='old') delete view.events[0].receipt_origin;
+    const row={monitoring:{feedback:{status:'detected'}},object_ref:'item',
+      actions:[{id:'save',write:'submit',dispatched:true,evidence:{started_at:at(3),ended_at:at(4)}},
+        {dispatched:true,evidence:{started_at:at(8),ended_at:at(9)}}],
+      write:{outcome:'accepted',subject:'item',action_id:'save',id:'submit',
+        traffic:[{write:'submit',transport:'finished',http_status:200,accepted:mode!=='missing'}]},
+      checks:[{phase:'before',at:at(2),actor:'playwright',passed:true},
+        {phase:'after',at:at(10),actor:'playwright',passed:mode!=='read'}],
+      images:[{point:'receipt',object_ref:'item',full_page:true,onsite:{decision:'verified'},
+        captured_at:at(5),completed_at:at(6),feedback_ref:{frame_index:0,event_index:mode==='wrong'?1:0}}],
+      signals:{feedback:[view]},findings:[{source:'网页提示',status:'pending',frame_index:0,event_index:0}]};
+    if (mode==='partial') row.monitoring.verdict='note';
+    if (mode==='mixed') row.findings.push({source:'技术异常',status:'pending'});
+    reviewSuccess(row,3);
+    assert.equal(row.findings[0].status,mode==='valid'?'note':'pending',mode);
+  }
+});
