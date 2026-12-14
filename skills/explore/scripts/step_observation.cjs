@@ -3,16 +3,20 @@ const noAssertion = () => ({status:'not-required'});
 const textValue = value => typeof value === 'string' && value.trim().length > 0;
 const bound = spec => spec.timeoutMs ?? 3000;
 
-async function readControl(page, {selector}) {
+async function readControl(page, {selector}, authorize) {
+  authorize?.();
   const scoped = page.locator(selector);
   const gap = '字段关联未核实';
   if (await scoped.count() !== 1) return {selector,label:null,gap:gap+'（目标缺失或不唯一）'};
   const roles = ['button','link','checkbox','radio','switch','textbox','searchbox','combobox','listbox','option','spinbutton','slider','tab','menuitem','menuitemcheckbox','menuitemradio','treeitem'];
   const controls = ['input','select','textarea','button','a[href]','[contenteditable=true]',...roles.map(role => '[role="'+role+'"]')];
+  authorize?.();
   const target = scoped.and(page.locator(controls.join(','))); // Never snapshot an entire form or dialog.
   if (await target.count() !== 1) return {selector,label:null,gap:gap+'（目标不是控件）'};
+  authorize?.();
   if (!await target.isVisible()) return {selector,label:null,gap:gap+'（目标不可见）'};
   try {
+    authorize?.();
     const data = await target.evaluate(el => {
       const text = node => node?.textContent.trim();
       const ref = el.getAttribute('aria-labelledby')?.trim().split(/\s+/) || [];
@@ -36,6 +40,7 @@ async function readControl(page, {selector}) {
         container:owner ? {type:owner.getAttribute('role') || owner.localName,id:owner.id || null,
           name:owner.getAttribute('aria-label') || owner.getAttribute('name')} : null,state};
     },undefined,{timeout:1500});
+    authorize?.();
     const line = (await target.ariaSnapshot({timeout:1500})).split('\n')[0];
     const match = /^\s*- ([\w-]+)(?: "((?:[^"\\]|\\.)*)")?/.exec(line);
     const accessible_name = match?.[2]?.replace(/\\(["\\])/g,'$1') || null;
@@ -43,8 +48,8 @@ async function readControl(page, {selector}) {
   } catch { return {selector,label:null,gap:gap+'（无法读取当前目标）'}; }
 }
 
-async function verifyControl(page, spec) {
-  const control = await readControl(page, spec);
+async function verifyControl(page, spec, authorize) {
+  const control = await readControl(page, spec, authorize);
   if (!Object.hasOwn(spec, 'value') && !Object.hasOwn(spec, 'label')) return {control};
   const expected = {};
   const actual = {selector:spec.selector};
@@ -56,6 +61,7 @@ async function verifyControl(page, spec) {
     expected.value = spec.value;
     actual.value = null;
     if (!control.gap || control.role) {
+      authorize?.();
       try { actual.value = await page.locator(spec.selector).inputValue({timeout:bound(spec)}); }
       catch { /* A missing or unreadable control cannot pass the value check. */ }
     }
@@ -64,27 +70,31 @@ async function verifyControl(page, spec) {
   return {control,control_result:{status,expected,actual}};
 }
 
-async function visibleState(scope, spec, timeout, beforeAction=false) {
+async function visibleState(scope, spec, timeout, beforeAction, authorize) {
+  authorize?.();
   const target = scope.locator(spec.selector);
   const failure = (cause,reason) => ({status:'failed',selector:spec.selector,expected:spec.text,cause,reason});
   try {
     const count = await target.count();
     if (count > 1) return failure('ambiguous','目标不唯一');
     if (!count) return failure('absent','未找到目标');
+    authorize?.();
     if (!await target.isVisible()) return failure('hidden','目标不可见');
+    authorize?.();
     const actual = (await target.innerText({timeout})).trim();
     return actual === spec.text ? {status:'passed',selector:spec.selector,actual} :
       {...failure('mismatch','可见文字与预期不符'),actual};
   } catch (error) {
     // A failed host call does not establish a business precondition mismatch.
+    authorize?.();
     if (beforeAction) throw error;
     return failure('unavailable','当前目标无法读取');
   }
 }
 
-async function beforeChange(scope, spec) {
+async function beforeChange(scope, spec, authorize) {
   if (!spec?.require_change && spec?.before_text === undefined) return;
-  const state = await visibleState(scope,spec,bound(spec),true);
+  const state = await visibleState(scope,spec,bound(spec),true,authorize);
   if (state.cause==='ambiguous' ||
       spec.before_text !== undefined && state.actual !== spec.before_text)
     throw new Error('E_CHROME_PRECONDITION');
@@ -109,10 +119,10 @@ function timedOut(spec) {
   return {status:'failed',selector:spec.selector,cause:'timeout',reason:'未在本步时限内完成回读'};
 }
 
-async function readVisible(scope, spec, baseline, elapsed, rejectedText) {
+async function readVisible(scope, spec, baseline, elapsed, rejectedText, authorize) {
   if (!spec) return noAssertion();
   return await waitForCheck(spec,elapsed,async timeout => {
-    const result = await visibleState(scope,spec,timeout);
+    const result = await visibleState(scope,spec,timeout,false,authorize);
     if (!baseline) return result;
     if (result.status === 'passed' && result.actual === baseline.actual)
       return {...result,status:'failed',cause:'unchanged',reason:'仍为动作前的结果，未核实本次变化',baseline};
@@ -257,7 +267,7 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
   };
 }
 
-async function observeStep(page, spec, action, {scope=page,onArmed,onPending}={}) {
+async function observeStep(page, spec, action, {scope=page,onArmed,onPending,authorize}={}) {
   if (typeof action !== 'function' || !spec || ![spec.control,spec.visible,spec.response].some(Boolean))
     throw new TypeError('Expected a business action and scoped observations');
   if ([spec.control,spec.visible].some(part => part && (!textValue(part.selector) ||
@@ -265,7 +275,7 @@ async function observeStep(page, spec, action, {scope=page,onArmed,onPending}={}
       spec.visible && (!textValue(spec.visible.text) || typeof (spec.visible.require_change ?? false) !== 'boolean'))
     throw new TypeError('Invalid scoped UI observation');
   if (spec.frame && scope === page) throw new Error('E_CHROME_FRAME_IDENTITY');
-  const baseline = await beforeChange(scope,spec.visible);
+  const baseline = await beforeChange(scope,spec.visible,authorize);
   const timing = {started_at:new Date().toISOString()};
   const start = performance.now();
   const elapsed = () => performance.now() - start;
@@ -278,9 +288,9 @@ async function observeStep(page, spec, action, {scope=page,onArmed,onPending}={}
     const receipt = await action();
     timing.action_return_ms = (receipt?.returnedAt ?? performance.now()) - start;
     // A filter observed before a delayed redraw may no longer describe the resulting list.
-    const page_result = await readVisible(scope,spec.visible,baseline,elapsed,spec.write?.rejected_text);
+    const page_result = await readVisible(scope,spec.visible,baseline,elapsed,spec.write?.rejected_text,authorize);
     const checked = spec.control && (await waitForCheck(spec.control,elapsed,
-      timeoutMs => verifyControl(scope,{...spec.control,timeoutMs}),
+      timeoutMs => verifyControl(scope,{...spec.control,timeoutMs},authorize),
       result => result.control_result?.status !== 'failed') ?? {control_result:timedOut(spec.control)});
     const {control,control_result} = checked ?? {};
     timing.ui_checked_ms = elapsed();

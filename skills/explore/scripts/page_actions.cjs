@@ -35,13 +35,16 @@ function validateSteps(steps) {
   }
 }
 
-async function readExpected(page, expected) {
+async function readExpected(page, expected, authorize) {
+  authorize();
   const locator = page.locator(expected.selector);
   const count = await locator.count(); // Multiple matches cannot verify a specific target.
   if (count > 1) return {status:'failed',actual:'Ambiguous target ('+count+' matches)'};
+  authorize();
   const visible = !!count && await locator.isVisible();
   const key = Object.hasOwn(expected,'visible') ? 'visible' : Object.hasOwn(expected,'value') ? 'value' : 'text';
   if (key !== 'visible' && !visible) return {status:'failed',actual:'Expected target is not visible'};
+  authorize();
   const actual = key === 'visible' ? visible : key === 'value' ? await locator.inputValue({timeout:2000}) : await locator.innerText({timeout:2000});
   return {status: actual === expected[key] ? 'passed':'failed',actual,key};
 }
@@ -49,12 +52,19 @@ async function readExpected(page, expected) {
 async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture, stop, modelService, decision, outputRoot, agentOptions = {}, chooseTarget, midsceneRoot, linked,
     shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
-  const check=step=>require('./first_consent.cjs').assertCurrent(decision,step.step_id);
+  let denied;
+  const check=step=>{
+    // An in-flight feedback wait and the foreground step can both observe
+    // revocation. Record the first stop once and keep this attempt stopped.
+    if (denied) throw denied;
+    try { return require('./first_consent.cjs').assertCurrent(decision,step.step_id); }
+    catch (error) { denied=error; throw error; }
+  };
   function checkLanding(s) {
     check(s);
     if (decision && page.url()!==s.permission.entry) throw Error('E_CONSENT_ENTRY');
   }
-  const observe=monitorCase(page,shared,linked,poc,check,checkLanding);
+  const observe=monitorCase(page,shared,linked,poc,decision?check:undefined,checkLanding);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
   const restricted=decision?.model_calls!==undefined ||
     decision?.decisions.some(d=>d.allowed && d.scope.cost && !['zero','approved-unlimited'].includes(d.scope.cost));
@@ -81,7 +91,8 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     const snapshot=(point,observation,extra={})=>capture(page,step,{
       protect:protect && point!=='receipt',revisit:s.revisit,originalOnly:s.evidence_required==='original-page',
       point,object_ref:[s.business_object,s.observe?.response?.object?.value,step.action_target,s.target].find(nonempty),
-      observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra});
+      observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra,
+      ...(denied && {permissionDenied:true})});
     const atAction=async (when,document)=>{
       if (when==='before' && s.capture_viewport===true && s.operation.startsWith('ai'))
         await snapshot('ordinary',poc?'动作前本地业务视口，不代表实际模型输入':'动作前本地脱敏视口，不代表实际模型输入',
@@ -96,6 +107,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     };
     async function act(target,scope) {
       activeStep=s;
+      check(s);
       if (poc) {
         await poc.clean(target);
         await inspectSource();
@@ -172,7 +184,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       if (error) describeFailure(error);
       else point='failure';
       if (point==='timeout' || !(await probe(page,s,baseline))) return false;
-      const initial=step.readback || await readExpected(page,s.expect).catch(()=>null);
+      const initial=step.readback || await readExpected(page,s.expect,()=>check(s)).catch(()=>null);
       if (initial?.actual!==false) return false;
       const first=step.first_attempt={
         action_actor:actor,action_tool:s.operation,action_receipt_ref:step.action_receipt_ref,
@@ -196,7 +208,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
           return true;
         }
         step.verification_actor='playwright';
-        try { step.readback=await readExpected(page,s.expect); }
+        try { step.readback=await readExpected(page,s.expect,()=>check(s)); }
         catch { step.readback={status:'blocked',actual:'Final read unavailable'}; }
         takeover.readback=step.readback;
         step.status=takeover.status=step.readback.status;
@@ -216,12 +228,14 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       if (decision && s.operation==='goto' &&
           decision.decisions.find(d=>d.step_id===s.step_id && d.allowed)?.scope.entry!==s.target)
         throw Error('E_CONSENT_ENTRY');
+      check(s);
       if (poc) await inspectSource();
       baseline = await probe(page,s);
       await observe(s,step,chooseTarget,act,async scope=>{
+        check(s);
         if (poc) await poc.inspect();
         step.verification_actor = 'playwright';
-        step.readback = await readExpected(scope,s.expect);
+        step.readback = await readExpected(scope,s.expect,()=>check(s));
         if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
         step.actual_result = [step.actual_result, JSON.stringify(step.readback)].filter(Boolean).join(' · ');
       },baseline?recover:undefined,atAction,inspectSource);
@@ -232,7 +246,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         // A monitor can be armed before the SDK constructor returns. This
         // is a stop before dispatch, not an unknown or completed write.
         for (const key of ['dispatch_count','dispatch_outcome','action_receipt_ref','write_state']) delete step[key];
-      } else if (s.permission && s.permission.effect!=='read' && !/^E_(CONSENT_REVOKED|MIDSCENE_MODEL_)/.test(error?.message) &&
+      } else if (s.operation!=='goto' && s.permission && s.permission.effect!=='read' && !/^E_(CONSENT_REVOKED|MIDSCENE_MODEL_)/.test(error?.message) &&
                  step.action_actor!=='none' && step.dispatch_outcome==='unconfirmed') {
         step.write_state='write_outcome_unknown';
       }
@@ -255,10 +269,10 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       const landingReason=lostLanding && step.reason;
       try {
         if (lostLanding) poc.deny('SCOPE');
-        if (!step.navigation_unverified) await poc.inspect();
+        if (!denied && !step.navigation_unverified) await poc.inspect();
         await poc.clean(step);
       } catch {
-        const write=!!(s.observe?.write && step.dispatch_count);
+        const write=step.write_state==='write_outcome_unknown' || !!(s.observe?.write && step.dispatch_count);
         for (const key of Object.keys(step)) {
           if (!['step_id','action','phase','operation','action_actor','action_tool','action_receipt_ref',
                 'dispatch_count','dispatch_outcome','dispatched','expected_result','interval','navigation_unverified'].includes(key)) delete step[key];
@@ -270,7 +284,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         step.reason=step.actual_result=landingReason || '测试项目或认证边界无法确认，停止采集和后续操作';
       }
     }
-    if (linked && !step.navigation_unverified && !poc?.stopped()) await linked.after(step);
+    if (linked && !denied && !step.navigation_unverified && !poc?.stopped()) await linked.after(step);
     if (step.interval?.termination==='timeout') point='timeout';
     if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
     if (point==='ordinary' && s.observe?.write) point='final';

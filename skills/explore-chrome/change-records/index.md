@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261215-716 · 撤销后停止页面提示与回读请求](entries/2026/2026-12/CR-20261215-716-web-consistency.md)
+
 - [CR-20261215-715 · 导航落地核验期间暂停网页提示取值](entries/2026/2026-12/CR-20261215-715-web-consistency.md)
 
 - [CR-20261214-537 · 两条探索路线逐时点保留已确认 POC 的业务原件](entries/2026/2026-12/CR-20261214-537-web-consistency.md)
