@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-530 · 按同一任务核对送审、审批和发送](entries/2026/2026-12/CR-20261214-530-web-consistency.md)
+
 - [CR-20261214-533 · 逐次核对模型接收组合与恢复尝试](entries/2026/2026-12/CR-20261214-533-web-consistency.md)
 
 - [CR-20261214-538 · 正式 Playwright 保留获准 POC 原图并隔离凭据](entries/2026/2026-12/CR-20261214-538-web-consistency.md)

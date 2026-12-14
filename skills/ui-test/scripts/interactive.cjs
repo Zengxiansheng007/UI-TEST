@@ -46,7 +46,10 @@ async function readChecks(page,checks,phase='after') {
 function writeFile(h,index,result=false) {
   return join(h.output,'interactive-'+(result?'result':'write')+'-'+number(index+1)+'.json');
 }
-function claimWrite(h,action,subject) {
+function claimWrite(h,action,subject,proof) {
+  if (h.stage==='midscene' && h.model_decision)
+    requireFact(proof?.verified && proof.phase==='before' && proof.action===action.id &&
+      proof.write===action.write && proof.remaining[0]===action.write,'EFFECT_PROOF');
   const index=h.scope.writes.indexOf(action.write);
   requireFact(index>=0 && text(subject) && text(action.id),'NOT_APPROVED');
   for (let i=0;i<index;i++) {
@@ -265,6 +268,8 @@ async function runInteractive(host) {
     return actors.get(actorKey);
   }
 
+  const effects=!chrome && h.model_decision && h.scope.writes.length ?
+    require('./effect_guard.cjs').effectGuard({handoff:h,host,page,readChecks,poc,validate,plan}) : null;
   const session=observeTraffic(page,host.matchTraffic);
   try {
     for (const [index,key] of plan.order.entries()) {
@@ -338,8 +343,12 @@ async function runInteractive(host) {
       if (point!=='notice')
         requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
+    const writeIndex=step.actions.findIndex(a=>a.write);
+    const guarding=action=>effects && writeIndex>=0 && step.actions.findIndex(a=>a.id===action.id)<=writeIndex;
+    let proof;
     async function guard(action) {
       await validate(login);
+      if (guarding(action)) proof=await effects.verify(row,step,action,'before');
       requireFact(!ended && active && equal(active,action) && await host.guard(structuredClone(action))===true,'TARGET_CHANGED');
       if (action.write) {
         const observed=await checks('before');
@@ -355,7 +364,8 @@ async function runInteractive(host) {
       if (action.write) {
         await session.flush();
         requireFact(session.safe(),'LATE_RESPONSE');
-        claimWrite(h,action,row.object_ref);
+        claimWrite(h,action,row.object_ref,proof);
+        effects?.claim(action.write);
         claimed=action;
         window.traffic.start(action.write);
       }
@@ -389,7 +399,7 @@ async function runInteractive(host) {
       }
       const actor=await actorFor(step);
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
-      active={...action,case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
+      active={...action,...(guarding(action) && {require_hit:true}),case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;
       if (poc && !login) await poc.clean(active);
       const record={...action,dispatched:false,disposition:'not-dispatched',evidence:null};
@@ -462,8 +472,15 @@ async function runInteractive(host) {
           const traffic=window.traffic.writes(claimed.write);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
-          const outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
-          result(outcome,proof?.actual||'缺少写入结果的独立证明',proof?.transition);
+          let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
+          if (effects && plan.linked_call && outcome==='accepted') {
+            if (traffic.length!==1 || traffic[0].accepted!==true || traffic[0].transport!=='finished')
+              outcome='unknown';
+            else if (h.scope.writes.indexOf(claimed.write)===0)
+              await effects.verify(row,step,claimed,'after');
+          }
+          result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
+            proof?.actual||'缺少写入结果的独立证明',proof?.transition);
           if (outcome==='accepted') requireFact(!step.expected_rejection,'UNEXPECTED_WRITE');
           else requireFact(expectedRejection(step,observations,row.write),
             outcome==='rejected'?'WRITE_REJECTED':'WRITE_UNKNOWN');
