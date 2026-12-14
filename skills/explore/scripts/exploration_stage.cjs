@@ -34,7 +34,8 @@ function planDependencies(item, root) {
   return [...files];
 }
 
-async function runExplorationStage({ poc, currentPoc, credentialFree, consent, modelService, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
+const {reviewKey}=require('./p1_selection.cjs');
+async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, credentialFree, consent, modelService, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
@@ -135,7 +136,7 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, m
     try {
       const actor = require('./stage_monitor.cjs').agentSource(PlaywrightAgent,midsceneRoot);
       decision.attempt = require('./attempt_binding.cjs').stageAttempt({
-        handoff:expected,outputRoot,runId,consent,cases:approvedCases,decision,runner:require.main?.filename,actor
+        handoff:expected,outputRoot,runId,consent,p1Review,cases:approvedCases,decision,runner:require.main?.filename,actor
       });
     } catch (error) {
       const reason = /^E_ATTEMPT_/.test(error.message) ? error.message : 'E_ATTEMPT_BINDING';
