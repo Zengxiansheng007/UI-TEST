@@ -15,7 +15,8 @@
     "skills/explore/tests/interactive.test.cjs",
     "skills/explore/tests/model_viewport.test.cjs",
     "skills/explore/tests/model_destination.test.cjs",
-    "skills/explore-chrome/tests/interactive_actor.test.cjs"
+    "skills/explore-chrome/tests/interactive_actor.test.cjs",
+    "skills/explore/tests/local_enter.test.cjs"
   ],
   "observation": [
     "skills/explore/tests/observation_deadline.test.cjs",
@@ -51,7 +52,8 @@
     "skills/ui-test/tests/chrome_continuation.test.cjs",
     "skills/explore/tests/linked_stage.test.cjs",
     "skills/explore-chrome/tests/linked.test.cjs",
-    "skills/explore-chrome/tests/test_linked.py"
+    "skills/explore-chrome/tests/test_linked.py",
+    "skills/ui-test/tests/interactive_name_id.test.cjs"
   ],
   "cross-route": [
     "tests/p1_facts.test.cjs",

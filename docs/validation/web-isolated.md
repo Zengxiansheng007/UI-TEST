@@ -6,6 +6,8 @@
 python tests/run_isolated.py
 ```
 
+正式预算样例按调度时登记的进程号核验执行者。Windows 上部分虚拟环境的 python.exe 会另起解释器进程，导致登记号与实际 pytest 进程号不同，返回 `E_CODEX_PROCESS_NOT_DISPATCHED`。请使用可直接启动的 Python 3.11 解释器和对应依赖，保留进程身份检查。
+
 [拉取请求工作流](../../.github/workflows/web-isolated.yml) 使用相同命令。对照实际 PR 的检出提交、`manifest_sha256`、各文件的成功和失败场景、跳过项和退出码。摘要只绑定[清单](../../tests/isolated.json)的原始字节，代码版本还需核实 Git 树。工作流配置检查不能证明 PR 已触发。
 
 ## 检查范围
@@ -35,6 +37,7 @@ python tests/run_isolated.py
 | [首次与项目授权](../../skills/ui-test/tests/test_first_consent.py) | 首次缺接收人、视口，合并一次。新增账号、收件人与服务同样一次。已有许可复用为零。附件、未答项、撤销、不同主体和副本不得放行。模拟设备及用户变化。 |
 | [更换运行包](../../skills/ui-test/tests/test_attempt_binding.py)、[关联恢复](../../skills/explore/tests/linked_stage.test.cjs) | 同范围修复与独立新任务不重问。换接收人、脚本错版、结果未知和已用动作不允许重发。 |
 | [出口与限额](../../skills/explore/tests/model_destination.test.cjs)、[可见范围](../../skills/explore/tests/model_viewport.test.cjs) | 本机回环接收器实收合成载荷。通过已批主备切换，第十次失败后无第十一次。不明页面、隐藏文字或撤销后停止。 |
+| [已聚焦输入框的回车](../../skills/explore/tests/local_enter.test.cjs)、[关联对象名称和编号](../../skills/ui-test/tests/interactive_name_id.test.cjs) | 验证仅取一次当前页的本地画面，不创建模型客户端。认证页面和错位焦点拒绝。核实同一单元格内完整名称和编号，近似名称、多行或多匹配不放行。 |
 | [双路线与 P1](../../tests/p1_consistency.test.cjs) | 原范围补读不重问，已覆盖不新跑，两个新目标只提一次并逐项决定。Chrome 与正式执行保留各自授权。 |
 | [探索交接](../../skills/ui-test/tests/test_standard_originals.py)、[正式采集](../../tests/test_offline_originals.py)、[预算与 V5](../../skills/playwright-run/tests/test_formal_budget.py) | 同项目保留业务原值和整页采集参数。异项目、凭据隔离不明或文本有秘密时不存图。正式模拟断言失败和写入未知分别对照 V5 与停点。 |
 | [业务](../../skills/execution-report/tests/test_business_review.py)、[外观](../../skills/execution-report/tests/test_appearance_review.py)及[同版双检](../../skills/execution-report/tests/test_dual_review.py) | 比对日常与离线的图文归属。错图、改文、缺证及意见分歧保留。 |
