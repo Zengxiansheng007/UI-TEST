@@ -46,7 +46,7 @@ function call(tool,{pageId}) {
   if (delayed && tool==='click' && clicks===2) {
     const notify=send;
     setTimeout(()=>notify({events:[{at_ms:performance.now(),wall_ms:Date.now(),node:7,
-      channel:1,text:'Synthetic notice',visible:true,change:'added'}]}),400);
+      channel:1,text:'Synthetic notice',visible:true,in_dialog:false,change:'added'}]}),400);
   }
   const ref='mcp-'+(++calls)+'.json', at=new Date().toISOString();
   const receipt={tool,pageId,ref,run_id:handoff.run_id,outcome,started_at:at,ended_at:at};

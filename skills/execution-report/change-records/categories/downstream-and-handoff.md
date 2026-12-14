@@ -8,6 +8,11 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-618 | downstream-and-handoff | changed | 按已封存的初审版本核对格式复查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-513 | downstream-and-handoff | changed | 按写动作核对整页回执并保留各步可见内容 | applied |
 
 
@@ -107,6 +112,17 @@ Record changes to downstream-and-handoff.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261214-618 - 按已封存的初审版本核对格式复查
+
+- Section changed: downstream-and-handoff
+- Before: 追加格式指导后，重新按最新提示计算旧任务会拒绝已封存且来源未变的初审。
+- After: 仅对已交回且摘要绑定的旧版 appearance-v2 核验已知说明摘要、完整任务及原意见。历史补图条件、交付来源和版本仍按原件重算。独立新副本沿用最新指导，不修改历史材料。
+- Why: Web 探索执行一致性与阶段报告 T18
+- Impact: 既有运行原件保留。仅合成意见验证交接。独立看图由现场另行实施。不接纳未知旧说明。
+- Validation: 本地 #117 集成复审 995021c7，格式、补图与双检回归 49 项。含正确、改字、未知、摘要冲突、事实变动和来源变动六例。见 report.log。
+- Detail record: [CR-20261214-618](../entries/2026/2026-12/CR-20261214-618-web-consistency.md)
+
 
 ### CR-20261214-513 - 按写动作核对整页回执并保留各步可见内容
 

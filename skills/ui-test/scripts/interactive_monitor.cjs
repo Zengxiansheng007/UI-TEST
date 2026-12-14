@@ -204,6 +204,7 @@ async function beginWindow(h,page,binding,step,host,traffic) {
         const deadline=performance.now()+timeout;
         changed=()=>{
           if (disposed || blocked || page.isClosed() || performance.now()>deadline) return resolve(null);
+          let component=null;
           for (const [frame,{view}] of views) {
             const data=view.current();
             if (frame.isDetached() || marks.get(frame)?.view!==view || data.coverage.gap) continue;
@@ -213,13 +214,17 @@ async function beginWindow(h,page,binding,step,host,traffic) {
               if (event.at_ms<=data.actions.at(-1).at_ms) break;
               if (seen.has(event.node)) continue;
               seen.add(event.node);
-              if (event.visible && event.text && event.wall_ms>=invoked && event.wall_ms<=Date.now() &&
-                  (!event.source || event.source===id) && data.channels[event.channel].kind!=='modal') {
-                resolve({frame_index:records.indexOf(view),event_index:i});
-                return;
-              }
+              const kind=data.channels[event.channel].kind;
+              if (!event.visible || !event.text?.trim() || event.in_dialog || kind==='modal' ||
+                  !Number.isSafeInteger(event.wall_ms) || event.wall_ms<invoked || event.wall_ms>Date.now()) continue;
+              const ref={frame_index:records.indexOf(view),event_index:i};
+              if (event.source===id) return resolve(ref);
+              // An unattributed status, message or toast can be background progress.
+              // Keep it in the monitor without consuming the one write's receipt window.
+              if (!event.source && (kind==='success' || kind==='error')) component??=ref;
             }
           }
+          if (component) resolve(component);
         };
         changed();
       });
@@ -261,12 +266,16 @@ async function beginWindow(h,page,binding,step,host,traffic) {
     // A tool may report non-dispatch after the pre-dispatch mark.
     const tools=['observe',...actions.filter(a=>a.evidence ||
       !['skipped','not-dispatched'].includes(a.disposition)).map(a=>a.kind)];
+    const write=actions.find(action=>action.write);
     for (const view of feedback) {
       if (!completeFrame(view,tools)) gaps.add('网页提示时段或动作标记不完整');
       if (view.coverage.gap) gaps.add('文档切换或提示监听中断');
       for (const limit of view.coverage.limits||[]) {
         if (['dynamic-frame','detached-frame','popup','canvas'].includes(limit)) gaps.add(limit);
       }
+      // Keep attribution without persisting foreign page identifiers.
+      if (write) for (const event of view.events)
+        event.receipt_origin=!event.source?'unbound':event.source===write.id?'action':'other';
       for (const ev of [...view.baseline,...view.events]) {
         if (!refusal || ev.source!==refusal.action) delete ev.source;
         if (ev.text) {
@@ -325,7 +334,27 @@ function orderedReadbacks(actions,checks,preparingWrite=false) {
 
 // This can annotate a known success only *after* the independent checks
 // and write reconciliation. It never supplies evidence for either one.
-function reviewSuccess(row) {
+function capturedWriteSuccess(row,item,frame,event,invoked) {
+  const marked=row.actions.filter(a=>a.evidence || ['unknown','dispatched'].includes(a.disposition));
+  const pos=marked.findIndex(a=>a.write);
+  const image=row.images?.find(pic=>pic.point==='receipt' && pic.feedback_ref?.frame_index===item.frame_index &&
+    pic.feedback_ref.event_index===item.event_index);
+  if (row.findings.length!==1 || !marked[pos]?.dispatched || !image?.full_page || image.missing_reason ||
+      image.onsite?.decision!=='verified' || image.object_ref!==row.write.subject ||
+      event.in_dialog!==false || !['action','unbound'].includes(event.receipt_origin) ||
+      !Number.isSafeInteger(invoked) || !(invoked<=event.wall_ms && event.wall_ms<=Date.parse(image.captured_at)) ||
+      !(frame.actions[pos+1]?.at_ms<event.at_ms && event.at_ms<=frame.receipt_start_ms &&
+        frame.receipt_start_ms<=frame.receipt_end_ms) ||
+      frame.events.slice(item.event_index+1).some(e=>e.node===event.node && e.at_ms<=frame.receipt_end_ms)) return false;
+  const next=marked[pos+1];
+  if (!next) return true;
+  const [response]=row.write.traffic;
+  return row.write.traffic.length===1 && response.accepted===true && response.transport==='finished' &&
+    response.http_status>=200 && response.http_status<300 && frame.receipt_end_ms<=frame.actions[pos+2]?.at_ms &&
+    image.completed_at<=next.evidence?.started_at;
+}
+
+function reviewSuccess(row,invoked) {
   const {write,actions,checks,findings}=row;
   if (!findings.length || row.stop || row.monitoring.verdict || !actions.some(a=>a.dispatched) ||
       !orderedReadbacks(actions,checks) || !checks.some(c=>c.phase==='after') ||
@@ -334,7 +363,9 @@ function reviewSuccess(row) {
       !findings.every(item=>{
         if (item.source!=='网页提示') return false;
         const frame=row.signals.feedback[item.frame_index],event=frame.events[item.event_index];
-        return frame.channels[event.channel].kind==='success' && event.at_ms>=frame.actions.at(-1).at_ms;
+        if (frame.channels[event.channel].kind!=='success') return false;
+        if (write && 'receipt_origin' in event) return capturedWriteSuccess(row,item,frame,event,invoked);
+        return event.at_ms>=frame.actions.at(-1).at_ms;
       })) return;
   row.monitoring.feedback.status='clear';
   for (const item of findings) {

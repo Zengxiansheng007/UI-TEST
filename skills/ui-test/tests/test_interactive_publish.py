@@ -1040,3 +1040,45 @@ def test_receipt_projection_needs_a_visible_signal_during_the_image(tmp_path, ex
         assert published["receipt_evidence"] == ("gap" if fault else "observed")
     html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
     assert ("回执缺口" in html.split('<li id="case-1-step-2"')[1].split("</li>")[0]) == bool(fault)
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("mode", ["linked", "missing", "conflict", "modal", "loading", "bound", "legacy", "early"])
+def test_write_feedback_before_later_navigation(tmp_path, executor, mode):
+    actions = example(tmp_path, executor)[0]["cases"][1]["steps"][1]["actions"]
+    actions.append(dict(id="return", kind="click", intent="View updated list"))
+    items, folder = complete(tmp_path, executor, write_plan=dict(actions=actions))
+    row = load(folder / "interactive-04.json")
+    image = next(pic for pic in row["images"] if pic["point"] == "receipt")
+    generic = mode in ("loading", "bound", "legacy")
+    flash(row, kind="notification" if generic else "success")
+    if mode == "linked":
+        row["findings"][0]["status"] = "note"
+        row["monitoring"]["feedback"]["status"] = "clear"
+    if mode != "missing":
+        row["write"]["traffic"][0]["accepted"] = row["signals"]["traffic"][0]["accepted"] = True
+    view = row["signals"]["feedback"][0]
+    if not generic:
+        view["channels"][0]["selector"] = ".next-message-success,.el-message--success,.ant-message-success"
+    view.update(receipt_start_ms=450, receipt_end_ms=455)
+    event = view["events"][0]
+    event.update(at_ms=440, wall_ms=1735689604000 + (120 if mode == "early" else 440))
+    if mode != "legacy":
+        event.update(in_dialog=mode == "modal",
+                     receipt_origin={"bound": "action", "conflict": "other"}.get(mode, "unbound"))
+    view["events"][1].update(at_ms=470)
+    image["feedback_ref"] = dict(frame_index=0, event_index=0)
+    emit(folder / "images", image["capture_id"] + ".json", image)
+    replace_row(folder, 4, row)
+    result = execute(tmp_path, items)
+    if mode == "linked":
+        assert result["status"] == "completed", result
+    else:
+        assert result.get("reason") == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    published = load(folder / "observations.json")["cases"][1]["steps"][1]
+    assert published["write_state"] == "accepted"
+    observed = mode in ("linked", "missing", "bound", "legacy")
+    assert published["receipt_evidence"] == ("observed" if observed else "gap")
+    assert published["findings"][0]["status"] == ("note" if mode == "linked" else "pending")
+    if mode == "legacy":
+        assert execute(tmp_path, items)["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW"

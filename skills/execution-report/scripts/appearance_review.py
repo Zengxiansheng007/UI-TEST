@@ -6,7 +6,12 @@ from ui_test_core.strict_json import load_strict_json
 from .business_review import digest, encoded, nonempty, preserve, snapshot, write_new
 
 
-def _task(delivery, folder):
+# The first appearance-v2 prompt predates the extra write-image guidance.
+# Only completed, byte-bound reviews may use this exact archived base text.
+_V2_ORIGINAL = "ddc036e4aede5b59d1470a9a93fa94f6448888b8d2a17a8568aa25db211958ef"
+
+
+def _task(delivery, folder, *, sealed_prompt=None):
     stage = Path(delivery["evidence_index"]).resolve().parent
     if folder.is_relative_to(stage.parents[1] if stage.parent.name == "运行" else stage):
         raise ValueError("E_APPEARANCE_OUTPUT")
@@ -15,14 +20,19 @@ def _task(delivery, folder):
     order = {s["anchor"]: i for i, s in enumerate(blind["steps"])}
     instructions = Path(__file__).resolve().parents[1] / "references" / "appearance-task.md"
     text = instructions.read_text("utf8").strip()
+    suffix = ""
     if any(i.get("history") or i.get("rejected_original") for i in images):
-        text += ("\n例外只适用于明确标记的历史记录。history 表示已核实同请求的补拍关联。"
+        suffix = ("\n例外只适用于明确标记的历史记录。history 表示已核实同请求的补拍关联。"
                  "按原步骤、尝试、对象、时点和实际补拍时间核查原故障与补图。same-document 限原地修复，"
                  "stable-result 只补足同对象、同版本的稳定结果。核实后在历史行返回 ok、repair_anchor 和依据，"
                  "无原文件时 original 为 null，viewer 为 null，comparison 为 unseen。未核实填 unseen，冲突填 source。"
                  "补图仍须单独查看原图和弹窗。rejected_original 是已拒绝的原文件，另行打开并记录实见，"
                  "极窄原图有 history 时须填写 original.head 和 tail 的实见特征，不能只记尺寸，仍须另查补图。其他错图和未查项按 source 或 unseen 处理。")
-    return dict(instructions=text, review_protocol="appearance-v2",
+    if sealed_prompt is not None:
+        text = sealed_prompt.removesuffix(suffix)
+        if digest(text.encode()) != _V2_ORIGINAL:
+            raise ValueError("E_APPEARANCE_INPUT")
+    return dict(instructions=text + suffix, review_protocol="appearance-v2",
                 version=blind["version"], report_html=delivery["report_html"],
                 evidence_index=delivery["evidence_index"], execution_summary=delivery["execution_summary"],
                 cases=blind["cases"], steps=index["review_material"]["steps"],
@@ -148,8 +158,23 @@ def complete_appearance_review(delivery, directory, opinion, *, reviewer):
     folder = Path(directory).resolve()
     task = _task(delivery, folder)
     source = folder / "appearance-input.json"
-    if source.is_symlink() or source.read_bytes() != encoded(task):
+    if source.is_symlink():
         raise ValueError("E_APPEARANCE_INPUT")
+    raw = source.read_bytes()
+    if raw != encoded(task):
+        prior = folder / "appearance.json"
+        if (prior.is_symlink() or not prior.is_file()
+                or load_strict_json(prior).get("input_sha256") != digest(raw)):
+            raise ValueError("E_APPEARANCE_INPUT")
+        archived = load_strict_json(source)
+        prompt = archived.get("instructions") if isinstance(archived, dict) else None
+        if not isinstance(prompt, str):
+            raise ValueError("E_APPEARANCE_INPUT")
+        # Reconstruct the history suffix, protocol and all evidence from the
+        # actual delivery. Never adopt them from the old input.
+        task = _task(delivery, folder, sealed_prompt=prompt)
+        if raw != encoded(task):
+            raise ValueError("E_APPEARANCE_INPUT")
     result = _review(task, opinion, reviewer)
     previous = folder / "previous.json"
     link = delivery.get("appearance_previous")
