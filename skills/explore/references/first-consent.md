@@ -54,3 +54,11 @@
 - permission.cost 仅在用户明确许可必要费用且没有金额上限时写 approved-unlimited。zero 只适用于本机合成测试服务。保留用户的硬金额限制及币种。当前模型通道无法保证事前最高费用，金额上限或无法核实的计价均停在 COST_UNVERIFIED。可停止、改用经单独核准且可保证价格的通道，或请用户明确重新决定。不得擅改为估算或提醒。
 - 将动作与实际请求分别核对。每次发送前从原日志核对最严格的限制、已用 used 和剩余 remaining，重试、重规划、主备切换及无返回都占一次。结果不明的预留不退还。REQUEST_LIMIT 后停止，不重复页面写入。原记录缺失或锁异常先停，人工对照原始接收端记录与在途情况，不能重建空日志继续。
 - 受限任务只使用已核实的 Midscene 1.17.7 和可逐次核对请求的直接通道。代理内部重试不明、未受控适配器等返回 RETRIES_UNVERIFIED 时停下。可改用获准的可核对通道或请求新决定。日志里的 choices 只是可选方案，不能自动放宽许可。
+
+## POC 模型视口和目标行
+
+确认测试项目的首次决定须明确登录后完整业务视口、同屏相邻测试行和人员显示名。对应 permission.viewport 为 poc-business-viewport+adjacent-rows+display-names，data 明列必要的本步指令和输入范围。按原用例核实 target、intent、value 和 object。若许可只覆盖摘要、不能看邻行或来源不明，停止相关业务操作和传输，不自行改图或扩大同意。同一已准范围内换序无需追加业务许可，操作前仍要重新定位。
+
+主交互使用已绑定的 POC。独立交互给 createInteractiveAgent 传同页 pocBoundary(host,page,poc) 的结果作为 poc，标准入口给 runExplorationStage 传 poc、currentPoc 和 credentialFree。站点适配器须判明测试项目与业务画面，覆盖登录、恢复、非文本区域和凭据。不能确定时拒绝。标准入口的 modelService.verifyHit(step,{x,y}) 和交互宿主的 verifyHit(action,point) 应直接在原页读取当前对象标识、身份和控件，确认唯一可操作且实际命中。焦点按键须独立核对焦点。只在核实后返回 true，歧义或错行不得试点。以操作后的同页独立读值判定结果。
+
+本版验证 Midscene 1.17.7、gpt-6 系列 openai-responses 的原图定位消息。其他输入结构或未核实的 SDK 消息暂停。脚本 model_viewport.cjs 在 SDK 采集时绑定原件，发送前对照完整消息，切换后再次核对。按 consent.journal 的 request_id 查 attempt.model_input，image_ref 与 text_ref 相对日志目录。仅限授权本地复核，按本次对象和页面逐项核实图文。不要将原件或请求原文写进公开记录。持有受控接收端请求正文时，可用 node scripts/model_viewport.cjs --compare expected.json viewport.jpg body.json 复核，expected.json 提供原计划 target 与获准 model，另两项分别为独立同屏原件和实际请求 JSON。matched 只说明输入一致，服务收到、模型处理和业务成功分别举证。报告整页、模拟响应、参数或本地请求摘要都不能证明真实服务收到了图文。

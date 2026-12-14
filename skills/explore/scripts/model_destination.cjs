@@ -67,7 +67,7 @@ function transport(route,midsceneRoot) {
   return {post:(url,options)=>post(url,{...options,dispatcher}),close:()=>dispatcher.close()};
 }
 
-function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage,actor}) {
+function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage,actor,poc}) {
   let current,stopped;
   const routes=structuredClone(service?.routes || {});
   const fallback=service?.fallback && structuredClone(service.fallback);
@@ -97,7 +97,8 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     emit(owner,'stop',{reason,last_status:owner.status??'unknown',...data});
     stop(reason);
   }
-  function reserve(owner,details) {
+  const view=require('./model_viewport.cjs').viewport({page,poc,active:()=>current,deny});
+  function reserve(owner,details,body) {
     // Hold the task lock only for the check and durable debit. A crash after
     // debit may leave an unknown result, which still consumes one attempt.
     const lock=decision.journal+'.request-lock';
@@ -116,6 +117,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       if (limit!==undefined && (details.route.proxy!=='direct' ||
           !['openai','openai-responses'].includes(service.protocol || 'openai-responses')))
         deny(owner,'RETRIES_UNVERIFIED',{choices:['stop','use-visible-transport','request-new-decision']});
+      require('./model_viewport.cjs').saveInput(decision.journal,details.request_id,body,details.model_input);
       const channel=transport(details.route,midsceneRoot);
       emit(owner,'attempt',{...details,model_calls:limit,used:used+1,
         remaining:limit===undefined?undefined:limit-used-1,attempt:++owner.attempts});
@@ -141,14 +143,14 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       }
     }});
   }
-  async function run(step,fn) {
+  async function run(step,fn,target=step.intent??step.target) {
     stopped=undefined;
     const granted=decision?.decisions.find(d=>d.step_id===step.step_id && d.allowed);
     if (!granted || current) {
       stopped='SCOPE';
       stop(stopped);
     }
-    const owner=current={step,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
+    const owner=current={step,target,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
     emit(owner,'action',{model_calls:requestLimit});
     try {
       // Substitutes can only exercise the isolated loopback fixture under a
@@ -157,6 +159,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       const local=owner.scope.destination?.startsWith('http://127.0.0.1:');
       if (!service || (actor==='midscene-substitute' && capped && !local))
         deny(owner,'RETRIES_UNVERIFIED',{choices:['stop','use-visible-transport','request-new-decision']});
+      await view.inspect(owner);
       return await fn();
     }
     finally {
@@ -191,10 +194,11 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       const kind=backup?'switch':reason?'retry':owner.attempts?'additional':'initial';
       try {
         await validateModelPage?.();
+        const model_input=await view.verify(owner,body,suffix);
         signal?.throwIfAborted();
         if (current!==owner || new URL(page.url()).origin!==new URL(scope.entry).origin) deny(owner,'PAGE');
         channel=reserve(owner,{request_id,role,slot:routes[role]?role:'default',kind,reason,route,
-          body_sha256:digest(bytes),endpoint:suffix});
+          model_input,body_sha256:digest(bytes),endpoint:suffix},body);
         let response,text,reply;
         try {
           response=await channel.post(route.destination+suffix,{method:'POST',redirect:'manual',
@@ -207,8 +211,10 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
           settled:amount(reply?.settled)};
         emit(owner,'result',result);
         if (status>=300 && status<400) deny(owner,'REDIRECT');
-        if (response?.ok && reply)
+        if (response?.ok && reply) {
+          owner.received=true;
           return new Response(text,{status,headers:{'content-type':'application/json'}});
+        }
         if (signal?.aborted) deny(owner,'ABORTED');
         if (status>=400 && status<500 && ![408,429].includes(status)) deny(owner,'REJECTED');
         reason=!response?'transport':response.ok?'parse':'HTTP '+status;
@@ -216,7 +222,14 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     }
     deny(owner,'NO_PROGRESS',{cause:reason});
   }
-  return {run,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
+  async function verifyPoint(agent,name,param) {
+    await view.checkAction();
+    try {
+      if (await require('./model_viewport.cjs').checkPoint(agent,name,param,current.step,service.verifyHit)) return;
+    } catch { /* Site exceptions may include business values. */ }
+    deny(current,'HIT');
+  }
+  return {run,bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
 }
 module.exports={connection};
 
