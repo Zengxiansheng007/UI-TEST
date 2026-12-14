@@ -120,12 +120,15 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         step.action_actor = 'none'; step.observation_actor = actor;
         step.model_observation = await agent.aiQuery(s.target);
       } else if (s.operation === 'click') await scope.locator(s.target).click();
-      else await page.goto(s.target);
+      else {
+        await page.goto(s.target);
+        if (decision && page.url()!==s.permission.entry) throw Error('E_CONSENT_ENTRY');
+      }
     }
     function describeFailure(error) {
       // Keep errors local and bounded; SDK exceptions can include full prompts and request data.
       const message = typeof error?.message === 'string' ? error.message.slice(0,2048) : '';
-      const category = /^(E_CONSENT_REVOKED|E_MIDSCENE_MODEL_[A-Z_]+)$/.test(message) ? message :
+      const category = /^(E_CONSENT_(?:REVOKED|ENTRY)|E_MIDSCENE_MODEL_[A-Z_]+)$/.test(message) ? message :
         error?.name === 'TimeoutError' || /timed?\s*out|timeout/i.test(message) ? 'timeout' :
         /page changed|E_CHROME_FRAME_IDENTITY/i.test(message) ? 'page changed' :
         /native dialog/i.test(message) ? 'native dialog' :
@@ -185,6 +188,9 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       }
     }
     try {
+      if (decision && s.operation==='goto' &&
+          decision.decisions.find(d=>d.step_id===s.step_id && d.allowed)?.scope.entry!==s.target)
+        throw Error('E_CONSENT_ENTRY');
       if (poc) await poc.inspect();
       baseline = await probe(page,s);
       await observe(s,step,chooseTarget,act,async scope=>{
@@ -237,6 +243,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     if (baseline) await baseline.dispose().catch(()=>{});
 
     if (scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
+    if (decision?.attempt) require('./attempt_binding.cjs').recordStep(decision.attempt,step);
     record(step);
     if (step.capture_pause) { stop(step.capture_pause,next,scene); return; }
     if (step.status !== 'passed' && !step.continuation) { stop(step.reason || step.actual_result,next,scene); return; }

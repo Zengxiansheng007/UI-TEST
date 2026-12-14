@@ -220,7 +220,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     if (withheld) {
       row.reason = withheld.reason;
       row.stopped_before = withheld.step_id;
-      if (linked) waiting.add(item.id);
+      waiting.add(item.id);
       blocked = true;
       continue;
     }
@@ -280,19 +280,42 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     try {
       if (!runLinked) bind([item],[row]);
       let freshPage;
-      if (waiting.size || runLinked && !item.dependsOn.length) {
+      const separate = waiting.size || runLinked && !item.dependsOn.length;
+      if (separate || decision) {
+        const first = item.steps?.[0];
+        const check = phase => {
+          if (decision) require('./first_consent.cjs').assertCurrent(decision,first.step_id,phase);
+        };
         try {
-          const opened = await openContinuationWindow(page);
-          freshPage = opened.page;
-          row.browser_window = opened.evidence;
-          if (linked) {
-            if (!item.target_url || new URL(item.target_url).origin!==new URL(plan.cases[0].target_url).origin)
-              throw Error('E_MIDSCENE_LINK');
-            await freshPage.goto(item.target_url);
-            if (freshPage.url()!==item.target_url) throw Error('E_MIDSCENE_LINK');
+          const target = item.target_url ?? first?.permission?.entry;
+          if (decision) {
+            // An origin match alone cannot identify the approved business page.
+            if (target!==first.permission.entry ||
+                item.steps.some(s=>s.operation==='goto' && s.target!==s.permission.entry) ||
+                !separate && first.operation!=='goto' && page.url()!==target)
+              throw Error('E_CONSENT_ENTRY');
           }
-        } catch {
-          row.reason = 'Waiting for a verified separate browser window in the authorized context';
+          if (linked && (!item.target_url || new URL(target).origin!==new URL(plan.cases[0].target_url).origin))
+            throw Error('E_MIDSCENE_LINK');
+          if (separate) {
+            const checkWindow = () => check('window');
+            checkWindow();
+            const opened = await openContinuationWindow(page,checkWindow);
+            freshPage = opened.page;
+            row.browser_window = opened.evidence;
+            // An explicit first navigation runs once, through the ordinary monitored step.
+            if ((linked || decision) && first?.operation!=='goto') {
+              check('navigation');
+              await freshPage.goto(target);
+              if (freshPage.url()!==target) throw Error('E_CONSENT_ENTRY');
+            }
+          }
+        } catch (error) {
+          if (freshPage) await freshPage.close().catch(()=>{});
+          row.reason = /^E_CONSENT_[A-Z_]+$/.test(error.message) ? error.message :
+            'Waiting for a verified separate browser window in the authorized context';
+          row.stopped_before = first?.step_id;
+          blocked = true;
           waiting.add(item.id);
           continue;
         }
@@ -360,7 +383,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
       blocked = true;
       row.status = 'blocked';
       row.reason = pause?.message || (error instanceof ExplorationStop ? error.message : 'Executor interrupted; see last recorded observation');
-      if (pause || error instanceof ExplorationStop && /E_(?:CONSENT|MIDSCENE_MODEL)_REVOKED/.test(row.reason)) {
+      if (pause || error instanceof ExplorationStop && /E_(?:CONSENT_(?:REVOKED|ENTRY)|MIDSCENE_MODEL_REVOKED)/.test(row.reason)) {
         waiting.add(item.id);
         continue;
       }

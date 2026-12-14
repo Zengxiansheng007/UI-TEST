@@ -133,7 +133,7 @@ function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
   fs.writeFileSync(path.join(snapshot,'runner'),content.get(runner),{flag:'wx'});
   emit(path.join(snapshot,'packets.json'),packets);
   emit(path.join(snapshot,'steps.json'),actual);
-  const receipt = {...current,content_sha256,request_sha256,dispatch_ref,snapshot,changed_files,
+  const receipt = {...current,step_records:1,content_sha256,request_sha256,dispatch_ref,snapshot,changed_files,
     previous_ref:previous?.dispatch_ref,repair_review,at:new Date().toISOString()};
   emit(file,receipt);
   const {task_id,run_id} = receipt;
@@ -260,6 +260,93 @@ function executionOrder(attempt) {
   return steps;
 }
 
+// A terminal report can be absent. Pin each completed observation at the point
+// the stage owns it, before progress callbacks, delivery or the next action.
+function stepFile(root,attempt,index) {
+  const number=String(index+1).padStart(2,'0');
+  if (attempt.mode==='interactive')
+    return path.join(root,'运行','m'+hash(JSON.stringify([attempt.run_id])).slice(0,16),'interactive-'+number+'.json');
+  return path.join(attempt.snapshot,'step-'+number+'.json');
+}
+
+function recordStep(attempt,row,receipt) {
+  if (!attempt?.step_records) return;
+  const {task_id,run_id,dispatch_ref,snapshot}=attempt;
+  const index=executionOrder(attempt).findIndex(s=>s.step_id===row.step_id);
+  if (index<0) throw Error('E_ATTEMPT_STEP');
+  const directory=path.dirname(path.dirname(snapshot));
+  const root=path.resolve(directory,'../../..');
+  const file=stepFile(root,attempt,index);
+  const identity={task_id,run_id,attempt_ref:dispatch_ref,step_id:row.step_id};
+  if (attempt.mode==='interactive') {
+    if (receipt?.file!==path.basename(file) || receipt.sha256!==hash(JSON.stringify(row)))
+      throw Error('E_ATTEMPT_STEP');
+  } else {
+    // Keep the fact of an independent result, never another copy of its value,
+    // screenshot, raw page content or model response in the attempt directory.
+    const {operation,verification_actor,dispatch_count,dispatch_outcome,action_receipt_ref}=row;
+    const readback=Object.hasOwn(row.readback??{},'actual') ||
+      [row.page_result,row.control_result].some(r=>['passed','failed'].includes(r?.status));
+    emit(file,{...identity,operation,verification_actor,readback,dispatch_count,dispatch_outcome,action_receipt_ref});
+  }
+  const step_record=receipt??{file:path.basename(file),sha256:hash(fs.readFileSync(file))};
+  const journal=path.join(directory,hash(task_id)+'.jsonl');
+  if (!fs.existsSync(journal)) throw Error('E_ATTEMPT_JOURNAL');
+  fs.appendFileSync(journal,JSON.stringify({...identity,step_record})+'\n',{flush:true});
+}
+
+function executed(attempt,step,row,index) {
+  if (row.step_id!==step.step_id) throw Error('E_RECONCILE_STEP');
+  if (attempt.mode==='interactive') {
+    const owner=attempt.intent.findIndex(c=>c.steps.includes(step));
+    const version=attempt.versions[owner];
+    if (row.stage!=='midscene' || row.run_id!==attempt.run_id || row.sequence!==index+1 ||
+        row.case_id!==version.case_id || row.branch_id!==version.branch_id || row.attempt_ref!==version.attempt_ref ||
+        row.request_sha256!==attempt.request_sha256 || row.plan_sha256!==attempt.files[attempt.steps_file])
+      throw Error('E_RECONCILE_STEP');
+    return row.actions.some(a=>a.dispatched && a.disposition==='dispatched' && a.evidence?.receipt?.ref) ||
+      row.checks.some(c=>c.actor==='playwright' && c.phase==='after' && step.checks.includes(c.id) &&
+        Object.hasOwn(c,'actual'));
+  }
+  if (row.operation!==step.operation) throw Error('E_RECONCILE_STEP');
+  if (step.operation==='read') return row.verification_actor==='playwright' && row.readback===true;
+  return !!row.action_receipt_ref && row.dispatch_count>0 && row.dispatch_outcome==='returned';
+}
+
+function observedSteps(root,attempt,ordered,history) {
+  const {task_id,run_id,dispatch_ref}=attempt;
+  const rows=history.filter(r=>r.task_id===task_id && r.run_id===run_id && r.attempt_ref===dispatch_ref);
+  const observed=new Set();
+  if (!attempt.step_records) {
+    // Old standard stages retained only their terminal summary.
+    const terminal=rows.find(r=>Array.isArray(r.outcomes));
+    if (!terminal || attempt.mode==='interactive') throw Error('E_RECONCILE_STEP');
+    for (const c of terminal.outcomes)
+      for (const s of c.steps) if (['passed','failed'].includes(s.status) &&
+          attempt.intent.some(item=>item.id===c.case_id && item.steps.some(step=>step.step_id===s.step_id)))
+        observed.add(s.step_id);
+    return observed;
+  }
+  const records=rows.filter(r=>r.step_record);
+  for (const [index,step] of ordered.entries()) {
+    const file=stepFile(root,attempt,index);
+    const matches=records.filter(r=>r.step_id===step.step_id);
+    if (!matches.length && !fs.existsSync(file)) continue;
+    try {
+      const {file:name,sha256}=matches[0].step_record;
+      if (matches.length!==1 || name!==path.basename(file) || fileIn(root,file)!==file) throw Error();
+      const bytes=fs.readFileSync(file);
+      if (hash(bytes)!==sha256) throw Error();
+      const saved=JSON.parse(bytes);
+      const interactive=attempt.mode==='interactive';
+      if (!interactive && (saved.task_id!==task_id || saved.run_id!==run_id ||
+          saved.attempt_ref!==dispatch_ref || saved.step_id!==step.step_id)) throw Error();
+      if (executed(attempt,step,saved,index)) observed.add(step.step_id);
+    } catch { throw Error('E_RECONCILE_STEP'); }
+  }
+  return observed;
+}
+
 function originalEffects(outputRoot,task_id,run_id,dispatch_ref,requestedObject) {
   const root = fs.realpathSync(outputRoot);
   const journal = fileIn(root,path.join('临时','workflow','midscene-consent',hash(task_id)+'.jsonl'));
@@ -287,10 +374,8 @@ function originalEffects(outputRoot,task_id,run_id,dispatch_ref,requestedObject)
     if (original.receipt_sha256 && claim && !witness) throw Error('E_RECONCILE_CLAIM');
     effects.push({step,decision,claim,case_id:attempt.intent.find(c=>c.steps.includes(step)).id});
   }
-  const terminal=history.find(row=>row.task_id===task_id && row.run_id===run_id &&
-    row.attempt_ref===dispatch_ref && Array.isArray(row.outcomes));
-  const observed=new Set(terminal?.outcomes.flatMap(row=>row.steps.map(s=>s.step_id)));
+  const observed=observedSteps(root,attempt,ordered,history);
   return {attempt,journal,effects,ordered,observed};
 }
 
-module.exports = {reserve,stageAttempt,start,claimEffect,originalEffects};
+module.exports = {reserve,stageAttempt,start,claimEffect,recordStep,originalEffects};

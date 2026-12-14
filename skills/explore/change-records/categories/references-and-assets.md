@@ -8,6 +8,11 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-712 | references-and-assets | changed | 独立窗口按有效许可导航，按逐步原件只读对账 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-711 | references-and-assets | changed | 按原授权、两份预留和调用顺序只读对账 | applied |
 
 
@@ -135,6 +140,17 @@ Track references-and-assets decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261215-712 - 独立窗口按有效许可导航，按逐步原件只读对账
+
+- Section changed: references-and-assets
+- Before: 普通批次受阻后可能沿用旧页，开窗时撤销仍可能发起导航。交互或标准交付中断后，已回读的步骤可能被列为未执行。
+- After: 按首步许可核对独立窗口和目标，创建窗口和导航分别复查。标准步骤与交互原件均在交付前登记当次摘要，对账区分真实派发、回读、预留和未执行。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。本机合成页面与执行器替身，未执行真实业务、模型、全局安装或独立宿主认证。先前缺少逐步摘要的历史尝试不补写。
+- Validation: CR-20261215-712。linked_stage.test.cjs 验证开窗撤销及后续用例，test_first_consent.py 验证主入口及独立入口，test_attempt_binding.py 验证两类断线与错件拒绝。另见本轮结构、记录和运行日志。
+- Detail record: [CR-20261215-712](../entries/2026/2026-12/CR-20261215-712-web-consistency.md)
+
 
 ### CR-20261215-711 - 按原授权、两份预留和调用顺序只读对账
 
