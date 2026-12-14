@@ -31,3 +31,11 @@
 - 可单列 routes.planning、routes.locate 和 routes.insight。省略时取显式默认值，各槽仍逐次校验。所有槽共用已经核对的 family 和 protocol，缺省为 gpt-6、openai-responses，使用非流式请求。切换保留相同协议和输入格式。模型名不从环境继承。permission.model 为单个模型名或含 default 和分角色模型名的 JSON 文本，某个角色明确为 null 则不允许该角色继承默认配置，服务商、接收方与代理仍须相同。
 - modelService.fallback 是完整备用选择。permission.fallback 为 none、相同接收组合的备用模型名或包含完整备用组合的 JSON 文本。permission.recovery 写明 retry、switch、retry-and-switch 或 none，禁止把未知说明当作允许重试。每个失败请求至多作一次已准恢复。重定向、页面变化、无进展或无法核实去向时停下，未准的差异仅核对停点所列字段。不得借恢复改走另一条操作路线或重复页面写入。
 - 在 consent.journal 按 task_id、run_id、step_id 和 action_id 回看。model_event 为 action 的是业务调用。attempt 是实际模型发送尝试，含角色及默认来源、主备接收方、代理、实际请求摘要、切换原因。逐个 request_id 核对 result 与 stop，回传用量、估算和可查结算分别记录，未回传为 unknown。没有接收端记录不能仅凭尝试推断已收到画面。日志不得保留图文、认证头或服务原始错误。模型故障不会重放网页请求。
+
+## 模型请求硬上限
+
+用户给本次任务设置最多 N 次请求时，把非负整数写入 consent.instruction.model_calls。主入口也可在 scope.model_calls 声明上限，两处同时出现按较小值执行。交互预留及独立执行都使用同一项目根目录、task_id 及完整的 consent.journal。换运行号、入口、包、步骤、模型或重启后继续累计，不能删除历史、改任务号或通过调大数值续费。全新任务未指定总次数时省略该字段。单步恢复及业务写入限制仍然有效。
+
+- permission.cost 仅在用户明确许可必要费用且没有金额上限时写 approved-unlimited。zero 只适用于本机合成测试服务。保留用户的硬金额限制及币种。当前模型通道无法保证事前最高费用，金额上限或无法核实的计价均停在 COST_UNVERIFIED。可停止、改用经单独核准且可保证价格的通道，或请用户明确重新决定。不得擅改为估算或提醒。
+- 将动作与实际请求分别核对。每次发送前从原日志核对最严格的限制、已用 used 和剩余 remaining，重试、重规划、主备切换及无返回都占一次。结果不明的预留不退还。REQUEST_LIMIT 后停止，不重复页面写入。原记录缺失或锁异常先停，人工对照原始接收端记录与在途情况，不能重建空日志继续。
+- 受限任务只使用已核实的 Midscene 1.17.7 和可逐次核对请求的直接通道。代理内部重试不明、未受控适配器等返回 RETRIES_UNVERIFIED 时停下。可改用获准的可核对通道或请求新决定。日志里的 choices 只是可选方案，不能自动放宽许可。

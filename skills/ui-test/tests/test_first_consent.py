@@ -306,3 +306,17 @@ def test_read_has_no_write_quantity_and_mismatched_write_is_withheld(tmp_path):
     result, events = start(tmp_path,req,"standalone")
     assert not events and not result["consent"]["allowed"]
     assert result["consent"]["materials"]==[{"step_id":"send","missing":["effect"]}]
+
+
+def test_main_limit_reaches_independent_stage_on_task_reentry(tmp_path):
+    req = sample(tmp_path)
+    req["scope"]["model_calls"] = 3
+    req["midscene_consent"]["instruction"].update(model_calls=6)
+    first, events = start(tmp_path, req, "workflow")
+    assert not events
+    assert first["consent"]["model_calls"] == 3
+    del req["midscene_consent"]["instruction"]["model_calls"]
+    req["explore"]["run_id"] = "second"
+    second, events = start(tmp_path, req, "standalone")
+    assert not events
+    assert second["consent"]["model_calls"] == 3

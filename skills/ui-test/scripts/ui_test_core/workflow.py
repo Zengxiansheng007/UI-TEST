@@ -281,6 +281,8 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
                     or action["action"] == "assert" and scope.get("effect") != "read"):
                 raise ValueError("E_CONSENT_PACKET")
     data = dict(consent=request.get("midscene_consent"), cases=cases, runId=exp["run_id"], outputRoot=str(project))
+    if "model_calls" in request["scope"]:
+        data["requestLimit"] = request["scope"]["model_calls"]
     script = suite.skill_path("explore") / "scripts/first_consent.cjs"
     try:
         child = subprocess.run([shutil.which("node") or "node", str(script)], cwd=project,

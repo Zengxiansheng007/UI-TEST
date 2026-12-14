@@ -47,7 +47,15 @@ function amount(item) {
   return {amount:item.amount,currency:item.currency};
 }
 
-async function transport(route,midsceneRoot) {
+// Only the isolated test fixture can promise zero charges. Post hoc
+// estimates and reported usage cannot enforce a monetary limit.
+function costProblem(cost,route) {
+  if (cost==='approved-unlimited') return;
+  if (cost==='zero' && new URL(route.destination).origin.startsWith('http://127.0.0.1:')) return;
+  return 'COST_UNVERIFIED';
+}
+
+function transport(route,midsceneRoot) {
   if (route.destination.startsWith('http:') && route.proxy==='direct' && !midsceneRoot)
     return {post:(url,options)=>fetch(url,options)};
   if (!midsceneRoot) stop('TRANSPORT');
@@ -59,7 +67,7 @@ async function transport(route,midsceneRoot) {
   return {post:(url,options)=>post(url,{...options,dispatcher}),close:()=>dispatcher.close()};
 }
 
-function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage}) {
+function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage,actor}) {
   let current,stopped;
   const routes=structuredClone(service?.routes || {});
   const fallback=service?.fallback && structuredClone(service.fallback);
@@ -89,6 +97,31 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     emit(owner,'stop',{reason,last_status:owner.status??'unknown',...data});
     stop(reason);
   }
+  function reserve(owner,details) {
+    // Hold the task lock only for the check and durable debit. A crash after
+    // debit may leave an unknown result, which still consumes one attempt.
+    const lock=decision.journal+'.request-lock';
+    try {fs.mkdirSync(lock);} catch {deny(owner,'LEDGER_BUSY');}
+    try {
+      const history=fs.readFileSync(decision.journal,'utf8').trim().split('\n').map(JSON.parse);
+      if (!history.some(row=>row.instruction_ref) || history.some(row=>row.task_id!==decision.task_id))
+        deny(owner,'LEDGER',{choices:['stop','verify-original-journal']});
+      const {model_calls:limit,used}=require('./first_consent.cjs')
+        .requestBudget(history,requestLimit,decision.model_calls);
+      const problem=costProblem(owner.scope.cost,details.route);
+      if (problem)
+        deny(owner,problem,{choices:['stop','use-guaranteed-pricing','request-new-decision']});
+      if (limit!==undefined && used>=limit)
+        deny(owner,'REQUEST_LIMIT',{model_calls:limit,used,remaining:0,choices:['stop','request-new-decision']});
+      if (limit!==undefined && (details.route.proxy!=='direct' ||
+          !['openai','openai-responses'].includes(service.protocol || 'openai-responses')))
+        deny(owner,'RETRIES_UNVERIFIED',{choices:['stop','use-visible-transport','request-new-decision']});
+      const channel=transport(details.route,midsceneRoot);
+      emit(owner,'attempt',{...details,model_calls:limit,used:used+1,
+        remaining:limit===undefined?undefined:limit-used-1,attempt:++owner.attempts});
+      return channel;
+    } finally {fs.rmdirSync(lock);}
+  }
   async function createOpenAIClient(client,{baseURL}) {
     const role=slots.get(baseURL);
     if (!role || !current) stop('CLIENT');
@@ -111,13 +144,21 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
   async function run(step,fn) {
     stopped=undefined;
     const granted=decision?.decisions.find(d=>d.step_id===step.step_id && d.allowed);
-    if (!granted || current || !service) {
+    if (!granted || current) {
       stopped='SCOPE';
       stop(stopped);
     }
     const owner=current={step,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
-    emit(owner,'action',{});
-    try {return await fn();}
+    emit(owner,'action',{model_calls:requestLimit});
+    try {
+      // Substitutes can only exercise the isolated loopback fixture under a
+      // limit. Never hand a bounded external task to a custom SDK adapter.
+      const capped=decision.model_calls!==undefined || requestLimit!==undefined;
+      const local=owner.scope.destination?.startsWith('http://127.0.0.1:');
+      if (!service || (actor==='midscene-substitute' && capped && !local))
+        deny(owner,'RETRIES_UNVERIFIED',{choices:['stop','use-visible-transport','request-new-decision']});
+      return await fn();
+    }
     finally {
       current=null;
       if (owner.stopped) stop(owner.stopped);
@@ -142,7 +183,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       const body={...input,model:route.model};
       const key=route.destination.startsWith('https:') && await service.resolveKey?.({...route});
       if (route.destination.startsWith('https:') && !key) deny(owner,'KEY');
-      const channel=await transport(route,midsceneRoot);
+      let channel;
       const headers={'content-type':'application/json'};
       if (key) headers.authorization='Bearer '+key;
       const bytes=JSON.stringify(body);
@@ -152,13 +193,8 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
         await validateModelPage?.();
         signal?.throwIfAborted();
         if (current!==owner || new URL(page.url()).origin!==new URL(scope.entry).origin) deny(owner,'PAGE');
-        if (requestLimit!==undefined) {
-          const history=fs.readFileSync(decision.journal,'utf8').trim().split('\n').map(JSON.parse);
-          if (!Number.isSafeInteger(requestLimit) || history.filter(r=>r.model_event==='attempt').length>=requestLimit)
-            deny(owner,'REQUEST_LIMIT');
-        }
-        emit(owner,'attempt',{request_id,role,slot:routes[role]?role:'default',kind,reason,route,
-          attempt:++owner.attempts,body_sha256:digest(bytes),endpoint:suffix});
+        channel=reserve(owner,{request_id,role,slot:routes[role]?role:'default',kind,reason,route,
+          body_sha256:digest(bytes),endpoint:suffix});
         let response,text,reply;
         try {
           response=await channel.post(route.destination+suffix,{method:'POST',redirect:'manual',
@@ -176,11 +212,11 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
         if (signal?.aborted) deny(owner,'ABORTED');
         if (status>=400 && status<500 && ![408,429].includes(status)) deny(owner,'REJECTED');
         reason=!response?'transport':response.ok?'parse':'HTTP '+status;
-      } finally {await channel.close?.();}
+      } finally {await channel?.close?.();}
     }
     deny(owner,'NO_PROGRESS',{cause:reason});
   }
-  return {run,active:!!service,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
+  return {run,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
 }
 module.exports={connection};
 
@@ -194,5 +230,6 @@ if (require.main===module && process.argv[2]==='--check') {
     address(route.destination);
     if (route.proxy!=='direct') address(route.proxy,true);
   }
-  console.log(JSON.stringify({role,missing}));
+  const problem=!missing.length && Object.hasOwn(scope,'cost')?costProblem(scope.cost,route):undefined;
+  console.log(JSON.stringify({role,missing,stop:problem}));
 }

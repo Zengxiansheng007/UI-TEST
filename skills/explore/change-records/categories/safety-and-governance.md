@@ -8,6 +8,11 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-534 | safety-and-governance | changed | 按任务在模型发送前核对请求和费用上限 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-537 | safety-and-governance | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
 
 
@@ -87,6 +92,17 @@ Track safety-and-governance decisions for exploration.
 - CR-20261127-075 · Case-scoped write pause.
 
 ## Detailed Records
+
+### CR-20261214-534 - 按任务在模型发送前核对请求和费用上限
+
+- Section changed: safety-and-governance
+- Before: 独立调用与标准入口未沿用请求上限，交互式重入可丢失先前上限，事后估算无法约束支出。
+- After: 同一任务按逐次发送记录可用量。传输前核对已用尝试和上限，含主备与失联，无法保证费用或重试边界则停下并提供选项。保留默认无总次数上限及既有写入保护。
+- Why: Web 探索执行一致性与阶段报告 T34
+- Impact: 既有运行原件保留。未使用真实费用和外部模型。依赖准确的项目与任务标识、完整历史和受控 SDK。未验证宿主强制边界或全局安装。
+- Validation: model_destination.test.cjs 与 test_first_consent.py，T34 本机 SDK 和受控接收记录，详见验收记录。
+- Detail record: [CR-20261214-534](../entries/2026/2026-12/CR-20261214-534-web-consistency.md)
+
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
 

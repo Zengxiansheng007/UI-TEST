@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-534 · 按任务在模型发送前核对请求和费用上限](entries/2026/2026-12/CR-20261214-534-web-consistency.md)
+
 - [CR-20261214-537 · 两条探索路线逐时点保留已确认 POC 的业务原件](entries/2026/2026-12/CR-20261214-537-web-consistency.md)
 
 - [CR-20261214-533 · 逐次核对模型接收组合与恢复尝试](entries/2026/2026-12/CR-20261214-533-web-consistency.md)

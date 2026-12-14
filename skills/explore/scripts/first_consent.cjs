@@ -79,7 +79,7 @@ function audit(outputRoot, task_id, run_id) {
     event(row.event);
     hold(row.event);
   }
-  return {file,append,counts,interruptions,waiting,record(item) {
+  return {file,history,append,counts,interruptions,waiting,record(item) {
     if (!Object.hasOwn(counts,item.kind)) return false;
     const first = event(item);
     const before = waiting.has(item.ref);
@@ -89,7 +89,23 @@ function audit(outputRoot, task_id, run_id) {
   }};
 }
 
-function checkConsent({consent,cases,runId,outputRoot}) {
+// A task can span decisions, runs, model routes and fresh execution packages.
+function requestBudget(history,...limits) {
+  let model_calls,used=0;
+  function constrain(value) {
+    if (value===undefined) return;
+    if (!Number.isSafeInteger(value) || value<0) throw Error('E_CONSENT_MODEL_LIMIT');
+    model_calls=model_calls===undefined?value:Math.min(model_calls,value);
+  }
+  limits.forEach(constrain);
+  for (const row of history) {
+    constrain(row.model_calls);
+    if (row.model_event==='attempt') used++;
+  }
+  return {model_calls,used};
+}
+
+function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const {task_id,instruction,answer,events=[]} = consent || {};
   if (!present(runId)) throw Error('E_CONSENT_TASK');
   if (!present(task_id) || !userTurn(instruction)) {
@@ -153,12 +169,14 @@ function checkConsent({consent,cases,runId,outputRoot}) {
   const result = {task_id,run_id:runId,decisions,question,materials,stopped_before,counts:log.counts,
     waiting_for:[...log.waiting],
     interruptions:log.interruptions,journal:log.file,blocked_cases,allowed:eligible_cases.length>0};
-  log.append({instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
+  const {model_calls}=requestBudget(log.history,requestLimit,instruction.model_calls);
+  if (model_calls!==undefined) result.model_calls=model_calls;
+  log.append({model_calls,instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
     decisions,materials,stopped_before,held});
   return result;
 }
 
-module.exports = {checkConsent};
+module.exports = {checkConsent,requestBudget};
 if (require.main === module) {
   const summary = process.argv[2] === '--check';
   const input = JSON.parse(fs.readFileSync(summary ? process.argv[3] : 0,'utf8'));
