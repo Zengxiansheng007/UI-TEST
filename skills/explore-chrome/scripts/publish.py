@@ -1078,6 +1078,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             stop = monitoring["capture_stop"](planned[index], rows[index])
             if stop:
                 item["capture_stop_ref"] = stop
+                if rows[index].get("poc_stop"):
+                    item.update(poc_stop=rows[index]["poc_stop"], dispatch_count=0)
         # A reason and a missing-image note alone do not document a real check.
         if not binding or not (item["action_tool"] or item["locator"] or "candidates" in item
                                or item.get("guard_before") or item.get("verification_actor")

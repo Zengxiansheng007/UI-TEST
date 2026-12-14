@@ -247,6 +247,7 @@ async function execute(options,context) {
         const dispatched=!!(step.verify.write && row.dispatch_count);
         for (const key of ['feedback','readback','native_dialog','candidates','locator','target_evidence'])
           delete row[key];
+        row.poc_stop=poc.stopped();
         row.status=dispatched?'unknown':'blocked';
         row.reason='测试项目或凭据边界无法确认，停止后续操作';
       }

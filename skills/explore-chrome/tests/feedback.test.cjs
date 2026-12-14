@@ -89,7 +89,7 @@ async function sample(variant='observe',output,plan_sha256){
     disconnect(){watchers.delete(this.fn);}
   };
   try{
-    const currentPoc=()=>({poc,surface:'business'});
+    const currentPoc=()=>({poc,surface:variant==='recovery'?'credentials':'business'});
     const row=await runChromeStep({bound,step,call,currentPoc,credentialFree:()=>true,output,plan_sha256,chooseTarget,tools:['click','take_snapshot']});
     assert.equal(watchers.size,0);
     return {row,step,binding:bound.binding};

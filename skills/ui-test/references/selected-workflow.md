@@ -103,3 +103,18 @@ For interrupted linked Chrome work read the selected Chrome child's P0 runtime s
 从所选 explore 包读取 references/first-consent.md，对照用户原指令和实际执行文件逐步确认。本次业务授权放在 workflow 请求顶层 midscene_consent，不能从用例或网页取得。explore.steps 使用实际执行计划并列入 explore.files。标准入口用有序 cases 数组，runner 只从 UI_TEST_EXPLORE_STEPS 读该数组并保留 UI_TEST_CONSENT_FILE。交互入口用原 plan.cases 和 actions，两者在各自实际步骤上列出 permission。保持已有准确摘要校验、scope.approval_ref 与宿主所需审批。
 
 在首次依赖动作前，将 consent.question 的全部 items 一次展示。将 consent.materials 的资料缺项另列。对照 conversation 中的真实用户答复和中断，把明确决定与原问题引用回填原任务，核对 consent.counts、interruptions 和 stopped_before。未获准项及依赖不派发。仅允许已批准且明确独立的用例继续。后续阶段、Chrome 与正式执行仍核对各自许可。
+
+## Confirmed test-data POC originals
+
+Bind the identical confirmed project in the request scope and every approved
+Packet, including the Packet inside each Chrome batch item. Keep the original
+Chrome approval and ordered cases. For Midscene use the approved steps and
+consent handoff. Legacy callbacks alone cannot deliver a confirmed POC run.
+
+Apply the [POC boundary](interactive-exploration.md#confirmed-web-poc)
+to both planned and interactive exploration. Supply the trusted local
+currentPoc and credentialFree adapters for standard runs and read-only
+revisits. Preserve original business fields, on-page stars and complete
+feedback. Check the actual document and objects in every full-page image.
+Keep credential entry local, use no unverified replay, and never repeat a
+business action to capture a missing image.

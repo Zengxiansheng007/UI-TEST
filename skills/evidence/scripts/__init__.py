@@ -189,11 +189,18 @@ def _capture_stop(case, step):
         return False
     image = matches[0]
     event = image.get("onsite") or {}
-    return (image.get("stage") == "explore-chrome" and image.get("point") == "pre_submit"
+    original = image.get("point") == "pre_submit" and event.get("decision") == "pause"
+    if image.get("point") == "blocked" and not image.get("path") and not image.get("data_uri"):
+        from ui_test_core.poc_evidence import confirmed_poc
+        poc = image.get("poc")
+        original = (step.get("poc_stop") in ("E_INTERACTIVE_POC_SCOPE", "E_INTERACTIVE_POC_CREDENTIALS")
+                    and confirmed_poc(poc, poc) and event.get("decision") in ("missing", "pause")
+                    and step.get("monitoring", {}).get("source") == "standard")
+    return (image.get("stage") == "explore-chrome" and original
             and image.get("step_id") == step["step_id"] and image.get("full_page") is True
             and all(case.get(k) and image.get(k) == case[k] for k in
                     ("run_id", "case_id", "branch_id", "attempt_ref"))
-            and event.get("decision") == "pause" and image.get("missing_reason")
+            and image.get("missing_reason")
             and event.get("reason") == image["missing_reason"])
 
 

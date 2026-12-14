@@ -51,7 +51,8 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
   const observe=monitorCase(page,shared,linked,poc);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
   const model=modelService || actor==='midscene'
-    ? require('./model_destination.cjs').connection({modelService,decision,outputRoot,page,midsceneRoot}) : null;
+    ? require('./model_destination.cjs').connection({modelService,decision,outputRoot,page,midsceneRoot,
+        validateModelPage:poc?()=>poc.inspect():undefined}) : null;
   let agent;
   for (const [index,s] of steps.entries()) {
     const next = steps[index+1]?.step_id;
