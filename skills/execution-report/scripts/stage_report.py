@@ -74,7 +74,7 @@ def case_pictures(stage, case, anchor, images):
         for number, image in enumerate(step_images(step), 1):
             if image.get("locator_only"):
                 continue  # Raw locator originals stay local to the verified run, outside the report.
-            if image.get("point") in {"pre_submit", "receipt", "final", "query", "author",
+            if image.get("point") in {"pre_submit", "notice", "receipt", "final", "query", "author",
                                       "failure", "blocked", "unknown", "timeout"}:
                 image = {**image, "role": "key"}  # Bound to this capture, independent of the verdict recorded later.
             if (image.get("path") or image.get("data_uri")) and not re.fullmatch(

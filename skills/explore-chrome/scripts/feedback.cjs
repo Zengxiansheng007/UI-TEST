@@ -145,7 +145,7 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
         const at_ms=await handle.evaluate(m=>m.mark());
         if (tool==='take_screenshot') data.image_ms=at_ms;
         else if (tool==='image_received') data.image_end_ms=at_ms;
-        else if (tool==='receipt_start' || tool==='receipt_end') data[tool+'_ms']=at_ms;
+        else if (['receipt_start','receipt_end','notice_start','notice_end'].includes(tool)) data[tool+'_ms']=at_ms;
         else data.actions.push({tool,at_ms});
       } catch { gap(); }
     },

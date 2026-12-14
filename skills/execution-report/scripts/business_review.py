@@ -229,7 +229,7 @@ def snapshot(delivery, *, include_images=False):
             picture["history"] = image["history"]
         if image.get("revisit_of"):
             picture["revisit"] = fields(image["revisit"], "object_ref", "version", "result")
-        if image.get("point") in ("before", "after", "pre_submit", "receipt", "final", "query"):
+        if image.get("point") in ("before", "after", "pre_submit", "notice", "receipt", "final", "query"):
             picture["point"] = image["point"]
         row["images"].append(picture)
         if not image.get("href"):
