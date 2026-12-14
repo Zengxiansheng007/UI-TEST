@@ -28,6 +28,7 @@ async function readChecks(page,checks,phase='after') {
     const timeout={timeout:3000};
     let observed;
     if (kind==='value') observed=await locator.inputValue(timeout);
+    else if (kind==='raw-text') observed=await locator.innerText(timeout);
     else if (kind==='text' || kind==='contains') observed=(await locator.innerText(timeout)).trim();
     else if (kind==='selected') observed=(await locator.getAttribute('aria-selected',timeout))==='true';
     else if (kind==='enabled') observed=await locator.isEnabled(timeout);

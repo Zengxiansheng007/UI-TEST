@@ -68,7 +68,7 @@ function transport(route,midsceneRoot) {
 }
 
 function connection({modelService:service,decision,page,midsceneRoot,outputRoot,requestLimit,validateModelPage,actor,poc}) {
-  let current,stopped;
+  let current,stopped,local;
   const routes=structuredClone(service?.routes || {});
   const fallback=service?.fallback && structuredClone(service.fallback);
   const modelConfig={},slots=new Map();
@@ -94,10 +94,28 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
   }
   function deny(owner,reason,data={}) {
     owner.stopped=stopped=reason;
-    emit(owner,'stop',{reason,last_status:owner.status??'unknown',...data});
+    if (!owner.local) emit(owner,'stop',{reason,last_status:owner.status??'unknown',...data});
     stop(reason);
   }
-  const view=require('./model_viewport.cjs').viewport({page,poc,active:()=>current,deny});
+  const view=require('./model_viewport.cjs').viewport({page,poc,active:()=>current??local,deny});
+  // Midscene captures the current textarea even for a key-only action. Give
+  // this new local capture a page guard, never a model transport owner.
+  async function localEnter(step,invoke) {
+    if (current || local || !poc || step.focused!==true || step.kind!=='press_key' ||
+        step.key!=='Enter' || step.write) stop('LOCAL_ENTER');
+    const grant=decision?.decisions.find(d=>d.allowed && d.step_id===step.step_id);
+    if (!grant) stop('SCOPE');
+    stopped=undefined;
+    const owner=local={step,id:step.id,scope:structuredClone(grant.scope),target:step.intent,local:true};
+    try {
+      currentGrant(owner,'action');
+      await validateModelPage?.();
+      await view.inspect(owner);
+      const result=await invoke();
+      if (owner.stopped) stop(owner.stopped);
+      return result;
+    } finally {local=undefined;}
+  }
   function currentGrant(owner,phase) {
     try {return require('./first_consent.cjs').assertCurrent(decision,owner.step.step_id,phase);}
     catch {deny(owner,'REVOKED');}
@@ -154,7 +172,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
   async function run(step,fn,target=step.intent??step.target) {
     stopped=undefined;
     const granted=decision?.decisions.find(d=>d.step_id===step.step_id && d.allowed);
-    if (!granted || current) {
+    if (!granted || current || local) {
       stopped='SCOPE';
       stop(stopped);
     }
@@ -239,7 +257,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     } catch { /* Site exceptions may include business values. */ }
     deny(current,'HIT');
   }
-  return {run,bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
+  return {run,localEnter,bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
 }
 module.exports={connection};
 

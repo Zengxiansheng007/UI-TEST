@@ -10,6 +10,11 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-523 | scripts-and-validation | changed | 核对关联受理的合并原文与焦点按键的独立本地取图 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-531 | scripts-and-validation | changed | 发送断线后只读对账与独立新数据 | applied |
 
 
@@ -168,6 +173,17 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261215-523 - 核对关联受理的合并原文与焦点按键的独立本地取图
+
+- Section changed: scripts-and-validation
+- Before: 同一表格单元显示名称和编号时只比名称会误停。真实 SDK 处理无需定位的回车仍要在授权页面本地取图。
+- After: 首次关联受理可声明严格斜线分隔的数字编号，整格按原文精确回读。POC 焦点回车单独核对本步许可与页面，继续核实光标，仅供 SDK 本地取图，无网络传输权限。
+- Why: Web 探索执行一致性与阶段报告 T23
+- Impact: 既有运行原件保留。本机合成验证，受控模型回执。实际项目和同版双检单列，不作为独立强制边界。
+- Validation: interactive_name_id.test.cjs、local_enter.test.cjs、受影响的交互与模型入口回归，另见 T23 v11 隔离回环浏览器记录。
+- Detail record: [CR-20261215-523](../entries/2026/2026-12/CR-20261215-523-web-consistency.md)
+
 
 ### CR-20261215-531 - 发送断线后只读对账与独立新数据
 

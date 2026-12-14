@@ -64,7 +64,21 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       if (poc) await poc.clean(proof);
       snapshot.fields[id]=proof;
       requireFact(count===1,'AMBIGUOUS');
-      const [value]=await readChecks(page,[{...field,id,label:id,private:!poc && field.private===true}],phase);
+      const check={...field,id,label:id,private:!poc && field.private===true};
+      // Only the first linked receipt may show a single cell containing both
+      // the original subject and its newly assigned ID. Compare the entire cell.
+      if (field.name_id!==undefined) {
+        const {identifier,delimiter}=field.name_id??{};
+        requireFact(id==='object' && linked && index===0 && after && field.kind==='text' &&
+          delimiter==='/' && !/[\/\r\n\u2028\u2029]/.test(subject) &&
+          typeof identifier==='string' && /^[0-9]+$/.test(identifier),'NAME_ID');
+        check.kind='raw-text';
+        check.expected=subject+delimiter+identifier;
+        const parts={name:subject,delimiter,identifier};
+        if (poc) await poc.clean(parts);
+        if (!check.private) proof.name_id=parts;
+      }
+      const [value]=await readChecks(page,[check],phase);
       if (poc) await poc.clean(value);
       Object.assign(proof,value);
       requireFact(value.passed,'MISMATCH');
