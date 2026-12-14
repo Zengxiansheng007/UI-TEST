@@ -142,6 +142,8 @@ function completeFrame(view,tools) {
     tick(at) && at>=(i?items[i-1].at_ms:start) && at<=end && (items!==view.actions || tool===tools[i])));
 }
 
+const markedActions=actions=>actions.filter(a=>a.evidence || !['skipped','not-dispatched'].includes(a.disposition));
+
 async function beginWindow(h,page,binding,step,host,traffic,poc) {
   const {watchFeedback}=require(join(h.observer,'feedback.cjs'));
   const {beginSignals}=require(join(h.observer,'technical.cjs'));
@@ -191,7 +193,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
   }
   // A write mark can precede an MCP refresh or SDK location. Check the
   // actual invocation in UTC as well as the mark in this document's clock.
-  async function waitReceipt(id,invoked,timeout=4000) {
+  async function waitReceipt(id,invoked,timeout=4000,onNotice) {
     const views=[...marks].filter(([frame,{view}])=>{
       const data=view.current?.();
       return !frame.isDetached() && tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
@@ -204,7 +206,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
         const deadline=performance.now()+timeout;
         changed=()=>{
           if (disposed || blocked || page.isClosed() || performance.now()>deadline) return resolve(null);
-          let component=null;
+          let component=null,notice=null;
           for (const [frame,{view}] of views) {
             const data=view.current();
             if (frame.isDetached() || marks.get(frame)?.view!==view || data.coverage.gap) continue;
@@ -222,9 +224,17 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
               // An unattributed status, message or toast can be background progress.
               // Keep it in the monitor without consuming the one write's receipt window.
               if (!event.source && (kind==='success' || kind==='error')) component??=ref;
+              if (!event.source && (kind==='toast' || kind==='message')) notice??=ref;
             }
           }
-          if (component) resolve(component);
+          if (component) return resolve(component);
+          // A generic flash can disappear before a trusted receipt arrives.
+          // Start one supplemental image, leaving the main window open.
+          if (notice && onNotice) {
+            const notify=onNotice;
+            onNotice=null;
+            notify(notice);
+          }
         };
         changed();
       });
@@ -235,12 +245,12 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
     }
   }
 
-  async function visibleReceipt(signal,phase) {
+  async function visibleReceipt(signal,phase,point='receipt') {
     if (!signal || disposed || blocked || page.isClosed()) return false;
     const view=records[signal.frame_index];
-    await view.mark('receipt_'+phase);
+    await view.mark(point+'_'+phase);
     const data=view.current(),event=data.events[signal.event_index];
-    return !data.coverage.gap && tick(data['receipt_'+phase+'_ms']) &&
+    return !data.coverage.gap && tick(data[point+'_'+phase+'_ms']) &&
       [...marks].some(([frame,m])=>!frame.isDetached() && m.view===view) &&
       !data.events.slice(signal.event_index+1).some(item=>item.node===event.node);
   }
@@ -264,8 +274,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc) {
     if (blocked) findings.push(finding('原生弹框','发生未获准处理的浏览器原生弹框','pending'));
     // Keep occurrence identities and timing. No arbitrary page text is persisted.
     // A tool may report non-dispatch after the pre-dispatch mark.
-    const tools=['observe',...actions.filter(a=>a.evidence ||
-      !['skipped','not-dispatched'].includes(a.disposition)).map(a=>a.kind)];
+    const tools=['observe',...markedActions(actions).map(a=>a.kind)];
     const write=actions.find(action=>action.write);
     for (const view of feedback) {
       if (!completeFrame(view,tools)) gaps.add('网页提示时段或动作标记不完整');
@@ -342,7 +351,7 @@ function orderedReadbacks(actions,checks,preparingWrite=false) {
 // This can annotate a known success only *after* the independent checks
 // and write reconciliation. It never supplies evidence for either one.
 function capturedWriteSuccess(row,item,frame,event,invoked) {
-  const marked=row.actions.filter(a=>a.evidence || ['unknown','dispatched'].includes(a.disposition));
+  const marked=markedActions(row.actions);
   const pos=marked.findIndex(a=>a.write);
   const image=row.images?.find(pic=>pic.point==='receipt' && pic.feedback_ref?.frame_index===item.frame_index &&
     pic.feedback_ref.event_index===item.event_index);

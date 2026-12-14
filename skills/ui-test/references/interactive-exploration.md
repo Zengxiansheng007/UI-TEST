@@ -55,6 +55,8 @@ For both executors, keep the feedback window open around the write. On tool retu
 
 Check the notice and its ancestors for dialog membership independently of channel precedence. Keep dialog and unbound status, message or toast events for anomaly review. For the receipt image, prefer an explicit match to this action among visible candidates. Without attribution only a dedicated success or error component outside dialogs can identify a candidate. Report a gap when no candidate can be verified. Preserve the original event reference and redacted origin (action, other, unbound). For a write followed by navigation, a single success component may be annotated only when tied to the reviewed receipt image between this write and the next action, with one attributed, explicitly accepted completed response, independent same-object checks after the last action, full monitoring and no conflict. Older sealed results retain their original disposition.
 
+For an unbound toast or message outside a dialog during that window, immediately take one additional full-page image (`notice`), tied to the write and to the visible event where available. Inspect the saved image after the primary receipt capture. The supplemental picture cannot establish acceptance, replace the primary receipt or stand in for the stable final result. When the notice disappears, keep the timing gap. Never repeat a write to recover a picture.
+
 ## Confirmed Web POC
 
 For an approved test-data POC, use the selected plan producer and the same

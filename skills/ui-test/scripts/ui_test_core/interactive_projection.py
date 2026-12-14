@@ -539,11 +539,15 @@ def feedback_during_capture(row, image, invoked):
     if not complete_frame(view, ["observe", *(a["kind"] for a in actions)]):
         return False
     mark = next(view["actions"][i]["at_ms"] for i, a in enumerate(actions, 1) if a.get("write"))
-    start, end = view.get("receipt_start_ms"), view.get("receipt_end_ms")
+    point = image["point"]
+    start, end = view.get(point + "_start_ms"), view.get(point + "_end_ms")
     event = events[event_index]
     wall = event.get("wall_ms")
     kind = view["channels"][event["channel"]]["kind"]
-    if "receipt_origin" in event or "in_dialog" in event:
+    if point == "notice":
+        if event.get("in_dialog") is not False or event.get("receipt_origin") != "unbound" or kind not in ("toast", "message"):
+            return False
+    elif "receipt_origin" in event or "in_dialog" in event:
         origin = event.get("receipt_origin")
         if event.get("in_dialog") is not False or not (
                 origin == "action" or origin == "unbound" and kind in ("success", "error")):
@@ -575,8 +579,13 @@ def pages(folder, row, state, write_start):
                 and Path(image["path"]) == file and digest(file.read_bytes()) == image["sha256"], "IMAGE_BYTES")
         raw = receipt.read_bytes()
         state["files"]["images/" + receipt.name] = digest(raw)
-        if image["point"] == "receipt":
+        if image["point"] in ("receipt", "notice"):
             recorded = json.loads(raw)
+            if image["point"] == "notice":
+                require(recorded["point"] == "notice" and row["write"] and image["object_ref"] == row["write"]["subject"]
+                        and image["moment_ref"] == f'notice:{row["step_id"]}:{row["write"]["action_id"]}'
+                        and (image.get("feedback_ref") is None or feedback_during_capture(row, image, write_start)),
+                        "NOTICE_IMAGE")
             require(("feedback_ref" in image) == ("feedback_ref" in recorded)
                     and same(image.get("feedback_ref"), recorded.get("feedback_ref")), "RECEIPT_IMAGE")
         within(image["requested_at"], image["captured_at"], row["ended_at"])
