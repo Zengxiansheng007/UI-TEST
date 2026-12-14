@@ -8,6 +8,11 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-539 | downstream-and-handoff | changed | 按原步骤对照人员、反馈与离线交付 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-713 | downstream-and-handoff | changed | 单列未归属的短暂提示原图 | applied |
 
 
@@ -117,6 +122,17 @@ Record changes to downstream-and-handoff.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261214-539 - 按原步骤对照人员、反馈与离线交付
+
+- Section changed: downstream-and-handoff
+- Before: 盲审图片缺少所核对象，单文件自校验不能核实同版日常原件。
+- After: 盲审按对象和步骤交接原值，保留已封存旧版。便携复核可在交接和收件时只读核对登记阶段的同版正文、内嵌原图、反馈和缺口。冲突按锚点报告。
+- Why: Web 探索执行一致性与阶段报告 T39
+- Impact: 既有运行原件保留。独立代理需另行逐图核实，不以程序比对代替。仅合成材料，真实业务、独立宿主与全局安装另验。
+- Validation: test_dual_review.py 两条路线及五个反例通过。两版交接输入与 T39 运行和校验日志本机留存。
+- Detail record: [CR-20261214-539](../entries/2026/2026-12/CR-20261214-539-web-consistency.md)
+
 
 ### CR-20261214-713 - 单列未归属的短暂提示原图
 

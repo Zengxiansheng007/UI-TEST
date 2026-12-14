@@ -103,7 +103,7 @@ def portable_document(document, report, folder, rows, losses=None):
     return document.replace("</header><nav", note + "</header><nav", 1), len(gaps)
 
 
-def export_portable(stage_record, output):
+def render_portable(stage_record):
     source = local_image_path(stage_record).absolute()
     from .dual_review import _read
     from .portable_review import seal_edition
@@ -120,14 +120,19 @@ def export_portable(stage_record, output):
     except (ValueError, OSError):
         # If a repair cannot be corroborated, no row can stand in for its original.
         rows = [{k: v for k, v in r.items() if k not in ("history", "rejected_original")} for r in index["images"]]
+    losses = {}
+    document, _ = portable_document(document, report, source.parent, rows, losses)
+    return seal_edition(document, delivery, state, index, summary, rows, losses, log)
+
+
+def export_portable(stage_record, output):
+    source = local_image_path(stage_record).absolute()
     path = local_image_path(output).absolute()
     validate_existing_path_containment(path.parent, path)
     target = checked_path(path.resolve())
     if target.suffix.lower() != ".html" or target.is_relative_to(source.parents[2].resolve()):
         raise ValueError("E_STAGE_PORTABLE_OUTPUT")
-    losses = {}
-    document, _ = portable_document(document, report, source.parent, rows, losses)
-    document, result = seal_edition(document, delivery, state, index, summary, rows, losses, log)
+    document, result = render_portable(source)
     encoded = document.encode("utf8")
     try:
         with target.open("xb") as stream:

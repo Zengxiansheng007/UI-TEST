@@ -222,7 +222,13 @@ def snapshot(delivery, *, include_images=False):
     linked = {r["history"]["repair_anchor"] for r in images if r.get("history")}
     for n, image in enumerate(images, 1):
         row = rows[image["anchor"].rsplit("-image-", 1)[0]]
-        picture = fields(image, "captured_at", "full_page")
+        step_anchor = row["anchor"]
+        case = next((item for item in material["cases"] if item["anchor"] == row["owner"]), None)
+        if (not case or any(image.get(k) != case.get(k) for k in ("case_id", "branch_id", "attempt_ref")
+                            if image.get(k) is not None)
+                or image.get("step_id") != row.get("step_id")):
+            raise ValueError("E_BUSINESS_REVIEW_IMAGE_OWNER: " + step_anchor)
+        picture = fields(image, "captured_at", "full_page", "object_ref")
         if image.get("history") or image["anchor"] in linked:
             picture["anchor"] = image["anchor"]
         if image.get("history"):
@@ -250,12 +256,14 @@ def snapshot(delivery, *, include_images=False):
             raise ValueError("E_BUSINESS_REVIEW_IMAGE")
         data = local_io_path(path).read_bytes()
         if digest(data) != image["sha256"].removeprefix("sha256:").lower():
-            raise ValueError("E_BUSINESS_REVIEW_IMAGE")
+            raise ValueError("E_BUSINESS_REVIEW_IMAGE: " + step_anchor)
         suffix = path.suffix.lower()
         name = f"{n:04d}" + (suffix if suffix in {".png", ".jpg", ".jpeg", ".gif", ".webp"} else ".png")
         picture.update(file=name, sha256=digest(data))
         originals[name] = data
     blind = dict(version=current, cases=material["cases"], steps=material["steps"])
+    if scan_sensitive(blind) or scan_sensitive(material["original"]):
+        raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     result = blind, originals, material["original"]
     return (*result, images) if include_images else result
 
@@ -341,6 +349,17 @@ def validate_opinion(input_data, opinion, *, seal=None):
 def verify_input(delivery, folder):
     blind, images, original = snapshot(delivery)
     target = folder / "input"
+    # Previously sealed blind packets omitted image object references. Only
+    # reuse their exact recorded bytes, never downgrade a new first read.
+    seal = folder / "sealed.json"
+    if seal.is_file() and not seal.is_symlink():
+        stored = load_strict_json(seal)
+        if isinstance(stored, dict) and stored.get("input_sha256") != digest(encoded(blind)):
+            for step in blind["steps"]:
+                for image in step["images"]:
+                    image.pop("object_ref", None)
+            if digest(encoded(blind)) != stored.get("input_sha256"):
+                raise ValueError("E_BUSINESS_REVIEW_INPUT")
     expected = dict(images, **{"facts.json": encoded(blind)})
     if (not target.is_dir() or target.is_symlink() or set(p.name for p in target.iterdir()) != set(expected)
             or any((target / name).is_symlink() or local_io_path(target / name).read_bytes() != data
