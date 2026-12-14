@@ -30,3 +30,11 @@
 使用本地已核对且不含认证秘密的 runner，凭据只经批准的登录入口提供。脚本和依赖保持原字节时可自动核验。修改时将独立技术复核的稿件与当前实际文件分开保存。主流程 explore.repair_review 填 ref、previous_ref（上一次实际 dispatch_ref）、executor 为 midscene、reason 和 copies（每个改过的可执行文件或依赖的项目相对路径对应已复核副本的项目相对路径）。复核人须检查实际代码、动作、数据、执行者和依赖。该引用仅解释技术修复，不授予额外业务许可。explore.technical 可记录 locator、layout、wait_ms、browser、login_state 等非敏感条件，须对照执行器实际输入，不得填写账号秘密。独立入口的同名字段放在 consent 下，从当前项目的实际 Node 主脚本启动。
 
 由 scripts/attempt_binding.cjs 记录每次核验的版本和派发引用。按 consent.journal 的 dispatch_ref 查当次文件及 snapshot，核对实际执行记录 started.json、原件和执行报告。核验通过不等于已启动，启动不等于已完成。E_ATTEMPT_UNREVIEWED、E_ATTEMPT_INPUT 或 E_ATTEMPT_FILE 时先查改包来源，再补齐复核或修复。E_ATTEMPT_ALREADY_STARTED 或 E_ATTEMPT_WRITE_RESERVED 时只读查回原记录，不重复派发。不得从恢复副本、历史引用或单独的摘要推定有效授权。
+## Midscene 逐次模型请求
+
+执行前将核对过的非秘密配置作为 modelService 交给 runExplorationStage，交互执行交给 host.modelService。独立交互使用 createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot})，decision 来自本次真实计划的 checkConsent。主流程交互使用已校验的预留信息。提供所用 Midscene 1.17.7 的项目根 midsceneRoot。旧脚本不能借此保留未核实的环境默认值。自定义替身没有真实 SDK 身份，不能用来证明真实模型请求。
+
+- routes.default 是一次完整选择，含 provider、model、destination 和 proxy。destination 填不含查询、认证信息或尾斜杠的 HTTPS API 基址。proxy 填 direct 或明确代理源地址。仅可复位的本机合成测试可用 127.0.0.1 的 HTTP 服务。外部 HTTPS 凭据只由宿主 resolveKey(route) 针对获准服务在内存中提供，禁止将值写入包或回执。
+- 可单列 routes.planning、routes.locate 和 routes.insight。省略时取显式默认值，各槽仍逐次校验。所有槽共用已经核对的 family 和 protocol，缺省为 gpt-6、openai-responses，使用非流式请求。切换保留相同协议和输入格式。模型名不从环境继承。permission.model 为单个模型名或含 default 和分角色模型名的 JSON 文本，某个角色明确为 null 则不允许该角色继承默认配置，服务商、接收方与代理仍须相同。
+- modelService.fallback 是完整备用选择。permission.fallback 为 none、相同接收组合的备用模型名或包含完整备用组合的 JSON 文本。permission.recovery 写明 retry、switch、retry-and-switch 或 none，禁止把未知说明当作允许重试。每个失败请求至多作一次已准恢复。重定向、页面变化、无进展或无法核实去向时停下，未准的差异仅核对停点所列字段。不得借恢复改走另一条操作路线或重复页面写入。
+- 在 consent.journal 按 task_id、run_id、step_id 和 action_id 回看。model_event 为 action 的是业务调用。attempt 是实际模型发送尝试，含角色及默认来源、主备接收方、代理、实际请求摘要、切换原因。逐个 request_id 核对 result 与 stop，回传用量、估算和可查结算分别记录，未回传为 unknown。没有接收端记录不能仅凭尝试推断已收到画面。日志不得保留图文、认证头或服务原始错误。模型故障不会重放网页请求。

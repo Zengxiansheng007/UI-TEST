@@ -226,7 +226,7 @@ async function runInteractive(host) {
     .start(h.attempt,h.project,host.runner,'interactive-midscene');
   emit(startFile,start);
   const records=[],actors=new Map();
-  let stop=null,modelCalls=0,context;
+  let stop=null,modelActions=0,context;
   function protectedAdapter(login) {
     if (!poc) return {};
     const {credentialCall,chooseCredential,resolveCredential}=host;
@@ -261,7 +261,9 @@ async function runInteractive(host) {
     const login=!!step.credential_entry, actorKey=login && poc?'local-credentials':entry;
     if (!actors.has(actorKey)) {
       const api=require(entry);
-      const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot});
+      const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot,
+        modelService:host.modelService,decision:h.model_decision,outputRoot:h.project,
+        requestLimit:h.scope.model_calls,validateModelPage:validate});
       const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{
@@ -360,7 +362,7 @@ async function runInteractive(host) {
     context={guard,async permit(action){
       requireFact(!armed,'REPEATED_ACTION');
       await guard(action);
-      if (!chrome && !step.credential_entry && !action.focused) requireFact(++modelCalls<=h.scope.model_calls,'MODEL_BUDGET');
+      if (!chrome && !step.credential_entry && !action.focused) modelActions++;
       if (action.write) {
         await session.flush();
         requireFact(session.safe(),'LATE_RESPONSE');
@@ -527,7 +529,7 @@ async function runInteractive(host) {
     const file='interactive-'+number(index+1)+'.json';
     emit(join(output,file),row);
     records.push({file,sha256:fileHash(join(output,file))});
-    await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelCalls}));
+    await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelActions}));
   }
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
   emit(join(output,'interactive-end.json'),end);
