@@ -106,6 +106,8 @@ For interrupted linked Chrome work read the selected Chrome child's P0 runtime s
 
 项目复用时由用户主动发起，按所选 explore 的项目许可约定，在 midscene_consent.instruction 中明确 mode 为 explore 及本轮 requested。新任务独立保留 task_id、批准引用、步骤与执行文件。决策的 project_ref 可反查原组合。只查看许可时 workflow 请求给出 suite、project 和 midscene_consent，使用带用户消息引用的 instruction.mode 为 inspect。仍按原规则核对请求摘要，查看 consent.grants 后直接返回，不带计划、浏览器或正式执行。修改和撤销时使用同一请求入口，按所选 explore 的 references/first-consent.md 中“项目许可的差异与撤销”提供 change 指令、原组合编号与用户依据。核对 consent.changes、最新范围、任务停点及已用次数。临时许可仅限原任务，不能扩大执行批准。Chrome 与正式执行仍需原有批准。
 
+Midscene 写入后失联时，保留原任务、实际对象和 dispatch_ref，冻结依赖操作。按所选 explore 的 references/first-consent.md「断线对账与独立新一轮」在已授权页面调用独立只读入口，查看同一 journal 的 reconciliation。已办审核只引用原事实。新任务需要用户明确发起、新指令引用和独立数据，不得通过修改 task_id、换号、换登录身份或补探重做未知写入。
+
 ## Confirmed test-data POC originals
 
 Bind the identical confirmed project in the request scope and every approved

@@ -82,7 +82,8 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     const old=original(step,entry,context);
     const {missing,sources,durable}=authorized?grantFor(scope[i],instruction,consent.answer,recorded,old,project):{missing:[]};
     const target=instruction?.requested?.[id] ?? (old && instruction?.requested?.[old]);
-    const inTask=!project || Object.entries(scope[i].scope).every(([key,value])=>target?.[key]===value);
+    const inTask=(!scope[i]?.business_object || target?.business_object===scope[i].business_object) &&
+      (!project || Object.entries(scope[i].scope).every(([key,value])=>target?.[key]===value));
     fieldSources[id]=sources;
     const group=new Set((step.requires??[]).flatMap(key=>[...plans.get(key).group]));
     group.add(id);
@@ -108,6 +109,7 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     const automatic=old && readOnly(step) && !needed.length && groupSteps.every(s=>plans.get(s.step_id).inTask);
     if(!automatic) items.push({step_id:id,condition:step.condition,action:step.action,expected_result:step.expected_result,
       requires:[...group].filter(key=>key!==id),scope:scope[i].scope,missing,permissions:needed,
+      ...(scope[i].business_object && {business_object:scope[i].business_object}),
       reason:old?'authorization-or-action-change':'new-goal'});
     goals.push({step,entry,group,automatic});
   }
@@ -155,7 +157,8 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     for(const {step:s,required} of members){
       selected.add(s.step_id);
       const plan=plans.get(s.step_id);
-      if(project) requested[s.step_id]=required.scope;
+      if(project) requested[s.step_id]=required.business_object
+        ? {...required.scope,business_object:required.business_object} : required.scope;
       // Let the stage re-read a durable grant immediately before dispatch.
       // Reusing a project decision never manufactures a new explicit one.
       if(!plan.durable) decisions[s.step_id]=required.scope;

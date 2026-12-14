@@ -85,18 +85,48 @@ test('reject alternate objects, unknown prerequisites and linked budget aliases 
 
 // No browser or model. This uses real shared observers with unavailable DOM
 // feedback, a passive response and an isolated page-owned state machine.
-async function execute(t,variant){
-  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'linked-'));
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  const output=path.join(root,'run');
+async function execute(t,variant,existing){
+  const root=existing??fs.mkdtempSync(path.join(require('node:os').tmpdir(),'linked-'));
+  if(!existing)t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const recovery=variant.startsWith('reconcile-');
+  const fresh=variant==='fresh', runId=fresh?'newRun':'run', id=fresh?'T-03':'T-02';
+  const output=path.join(root,runId);
   fs.mkdirSync(output);
-  const cases=fixture();
+  const cases=JSON.parse(JSON.stringify(fixture()).replaceAll('T-02',id));
+  if(fresh) for(const c of cases) Object.assign(c,{approval_ref:'new-test-only',attempt:'2'});
   cases[1].steps[0].confirmation={selector:'#confirm',name:'Confirm',empty_input:'#reason'};
   const {linkedPlan,runPair}=require('../scripts/linked_stage.cjs');
   if(variant==='display') Object.assign(cases[1].steps[0],{display_only:true,expect:{selector:'#notice',text:'normal'}});
-  const plan=linkedPlan(cases,'run',shared);
-  const rows=cases.map(c=>({case_id:c.id,branch_id:c.id,attempt_ref:'1',run_id:'run',steps:[],planned_steps:c.steps}));
-  const values={'#signed':'owner','#id':'T-02','#body':'Hello','#who':'team','#state':'draft',
+  let decision;
+  if(recovery || fresh) {
+    const permissions={},requested={};
+    const runner=path.join(root,'sample.cjs');
+    if(!existing){
+      fs.writeFileSync(runner,'// Substitute page and observer');
+      fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'sample');
+    }
+    cases[0].steps.push({...cases[0].steps[1],step_id:'A13',expect:{selector:'#state',text:'sent'}});
+    for(const item of cases) for(const s of item.steps) {
+      const effect=({A09:'create',B02:'approve',A12:'send'})[s.step_id]??'read';
+      permissions[s.step_id]=s.permission={project:'sample',entry:item.target_url,environment:'test',
+        role:'editor',module:'notices',account:'owner',object:'set:["T-02","T-03"]',recipients:'team',effect,count:1,
+        provider:'local',model:'fixture',fallback:'spare',proxy:'direct',destination:'fixture',
+        cost:'zero',viewport:'sample',data:'test',recovery:'switch',delivery:'local'};
+      s.business_object=id;
+      requested[s.step_id]={...s.permission,business_object:id};
+    }
+    const consent={task_id:fresh?'new-task':'original',instruction:{source:'user',ref:fresh?'second':'first',mode:'explore',
+      text:fresh?'Run a new complete exploration on T-03.':'Approve these combinations for T-02 and T-03. Run T-02 now.',
+      decisions:fresh?{}:permissions,requested}};
+    const input={cases,consent,outputRoot:root,runId};
+    decision=require('../scripts/first_consent.cjs').checkConsent(input);
+    decision.attempt=require('../scripts/attempt_binding.cjs').stageAttempt({
+      ...input,decision,runner,actor:'midscene-substitute'});
+    assert.equal(decision.counts.business,0);
+  }
+  const plan=linkedPlan(cases,runId,shared);
+  const rows=cases.map(c=>({case_id:c.id,branch_id:c.id,attempt_ref:c.attempt??'1',run_id:runId,steps:[],planned_steps:c.steps}));
+  const values={'#signed':'owner','#id':id,'#body':'Hello','#who':'team','#state':'draft',
     '#perm':'Create','#rec0':'none','#rec1':'none','#rec2':'none','#reason':''};
   let origin=1, url=cases[0].target_url;
   const logs=[],clicks=[],controller=new AbortController();
@@ -112,20 +142,125 @@ async function execute(t,variant){
       clicks.push(name);
       if(name==='Approve')return;
       const i=logs.length;
-      const req={url:()=>url+'submit/'+i,method:()=>'POST',frame:()=>page,redirectedFrom:()=>null,postData:()=>'{"id":"T-02"}'};
+      const req={url:()=>url+'submit/'+i,method:()=>'POST',frame:()=>page,redirectedFrom:()=>null,postData:()=>JSON.stringify({id})};
       page.emit('request',req);
       logs.push(i);
-      Object.assign(values,{'#state':['pending','approved','sent'][i],'#perm':['Approve','Send','done'][i],['#rec'+i]:'T-02'});
-      page.emit('response',{request:()=>req,status:()=>200,ok:()=>true,json:async()=>({id:'T-02',accepted:true})});
+      Object.assign(values,{'#state':['pending','approved','sent'][i],'#perm':['Approve','Send','done'][i],['#rec'+i]:id});
+      if(recovery && i===2){
+        page.emit('requestfailed',req);
+        throw Error('connection lost after dispatch');
+      }
+      page.emit('response',{request:()=>req,status:()=>200,ok:()=>true,json:async()=>({id,accepted:true})});
       page.emit('requestfinished',req);
       if(i===1 && variant==='display') values['#notice']='error';
-      else if(i===1){controller.abort();if(variant==='lost')throw Error('lost');}
+      else if(i===1 && !recovery && !fresh){controller.abort();if(variant==='lost')throw Error('lost');}
     }
   }
-  const options={cases,plan,output,shared,page,PlaywrightAgent:Agent,rows,checkpoint:()=>{},authorize:async()=>true,
+  const options={cases,plan,output,shared,page,decision,outputRoot:root,PlaywrightAgent:Agent,rows,checkpoint:()=>{},authorize:async()=>true,
     reviewPage:args=>variant==='capture' && args.image.step_id==='B02' && args.image.point==='pre_submit' ?
       {...args.image,object_ref:'wrong',readable:true,context:'another review'} : reviewPage(args)};
   const paused=await runPair({...options,signal:controller.signal});
+  function receipt() {
+    return {task_id:decision.task_id,runId,id,attempt:rows[0].attempt_ref,dispatch:decision.attempt.dispatch_ref,
+      approval:rows[1].steps[0].claim,send:rows[0].steps.find(s=>s.step_id==='A12').claim};
+  }
+  if(fresh) {
+    assert.deepEqual(logs,[0,1,2]);
+    assert.deepEqual(clicks,['Create','Approve','Confirm','Send']);
+    assert.equal(rows[0].steps.at(-1).status,'passed');
+    assert.equal(rows[1].steps[0].status,'passed');
+    assert.equal(decision.decisions[0].sources.account,'first');
+    return receipt();
+  }
+  if(recovery) {
+    assert.deepEqual(logs,[0,1,2]);
+    assert.equal(rows[0].steps.at(-1).status,'unknown');
+    const {dispatch_ref}=decision.attempt;
+    const before=structuredClone(rows);
+    const consent={task_id:'original',instruction:{source:'user',ref:'after-disconnect',
+      mode:'reconcile',text:'Read only, verify the original message and approval.',
+      run_id:'run',dispatch_ref,object:'T-02',account:'owner',recipients:'team'}};
+    const reenter=runId=>runExplorationStage({consent,outputRoot:root,runId,page,
+      authorize:async request=>request.operation==='read' && request.object==='T-02'});
+    if(variant==='reconcile-unknown') values['#rec2']='none';
+    if(variant==='reconcile-rollback') values['#state']='pending';
+    if(variant==='reconcile-audience') values['#who']='other';
+    if(variant==='reconcile-object') values['#id']='T-03';
+    if(variant==='reconcile-account') values['#signed']='other';
+    if(variant==='reconcile-approval') values['#rec1']='none';
+    if(variant==='reconcile-revoked') {
+      const id=decision.decisions.find(d=>d.scope.effect==='send').project_ref;
+      const revoked=await runExplorationStage({outputRoot:root,consent:{task_id:'original',instruction:{
+        mode:'change',source:'user',ref:'owner-revocation',text:'Stop this send permission',id,action:'revoke'}}});
+      assert.equal(revoked.status,'changed');
+    }
+    const result=await reenter('reopened');
+    if(variant==='reconcile-revoked') {
+      assert.ok(result.cases.every(c=>!c.actual && !c.effects[2].active));
+      assert.ok(fs.readFileSync(decision.journal,'utf8').trim().split('\n').map(s=>JSON.parse(s))
+        .some(r=>r.phase==='resume' && r.consent_event==='revoked' && r.change_ref==='owner-revocation'));
+    }
+    const ok=variant==='reconcile-sent';
+    assert.equal(result.status,ok?'reconciled':'unknown');
+    assert.equal(result.original.dispatch_ref,dispatch_ref);
+    assert.deepEqual(result.cases.map(c=>c.case_id),['A','B']);
+    for(const c of result.cases) {
+      assert.equal(c.verified,ok);
+      assert.deepEqual(c.effects.map(e=>e.remaining),[0,0,0]);
+      assert.equal(c.effects[1].step_id,'B02');
+      assert.equal(c.effects[1].dispatch_ref,dispatch_ref);
+    }
+    if(!ok) assert.match(result.not_executed.find(s=>s.step_id==='A13').reason,/未知/);
+    assert.deepEqual(rows,before);
+    assert.deepEqual(clicks,['Create','Approve','Confirm','Send']);
+    if(ok || variant==='reconcile-unknown') {
+      const runner=path.join(root,'sample.cjs');
+      const rejected=[];
+      for (const change of ['run','model','account','p1','script']) {
+        const retry=structuredClone(cases), requested={};
+        for(const c of retry) for(const s of c.steps) {
+          if(change==='model') s.permission.model='spare';
+          if(change==='account') s.permission.account='reviewer';
+          requested[s.step_id]={...s.permission,business_object:s.business_object};
+        }
+        const prior=decision.attempt;
+        const input={outputRoot:root,cases:retry,runId:'recheck-'+change,
+          consent:{task_id:decision.task_id,instruction:{source:'user',ref:'first',text:'Original sample only',
+            mode:'explore',requested,decisions:requested}}};
+        if(change==='script') {
+          fs.writeFileSync(runner,'// Rechecked substitute runner');
+          fs.copyFileSync(runner,path.join(root,'copy.cjs'));
+          input.consent.repair_review={ref:'technical',previous_ref:prior.dispatch_ref,
+            reason:'read-only technical comparison',executor:'midscene',copies:{'sample.cjs':'copy.cjs'}};
+        }
+        const check=require('../scripts/first_consent.cjs').checkConsent(input);
+        assert.ok(check.allowed);
+        assert.throws(()=>require('../scripts/attempt_binding.cjs').stageAttempt({
+          ...input,decision:check,runner,actor:'midscene-substitute',p1Review:change==='p1'?'review':undefined
+        }),/E_ATTEMPT_WRITE_RESERVED/);
+        rejected.push(change);
+      }
+      const inspection=await runExplorationStage({outputRoot:root,consent:{instruction:{
+        source:'user',ref:'review',text:'View project decisions only',mode:'inspect'}}});
+      assert.equal(inspection.status,'inspection');
+      const after=await reenter('after-review');
+      assert.equal(after.status,result.status);
+      assert.deepEqual(after.cases.map(c=>c.effects),result.cases.map(c=>c.effects));
+      assert.deepEqual(logs,[0,1,2]);
+      assert.deepEqual(clicks,['Create','Approve','Confirm','Send']);
+      console.log(JSON.stringify({variant,rejected,review:after.status,clicks}));
+    }
+    if(ok) {
+      const first=receipt(), second=await execute(t,'fresh',root);
+      for(const k of Object.keys(first)){
+        assert.ok(first[k] && second[k],k);
+        assert.notEqual(first[k],second[k],k);
+      }
+      console.log(JSON.stringify({first,second,counts:decision.counts}));
+    }
+    console.log(JSON.stringify({variant,clicks,logs,result}));
+    return;
+  }
   if(variant==='display') {
     assert.deepEqual(logs,[0,1,2]);
     assert.equal(rows[1].steps[0].status,'failed');
@@ -236,3 +371,6 @@ test('automatic saving on input or blur cannot precede the approved write guard'
     assert.throws(()=>linkedPlan(cases,'run',shared),/E_MIDSCENE_/);
   }
 });
+
+for (const kind of ['sent','unknown','rollback','audience','object','account','approval','revoked'])
+  test('read-only reentry after send: '+kind,t=>execute(t,'reconcile-'+kind));

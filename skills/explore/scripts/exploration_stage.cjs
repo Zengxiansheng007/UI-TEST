@@ -43,6 +43,11 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
+  if (!handoff && consent?.instruction?.mode==='reconcile') {
+    const boundary = poc && require('../../ui-test/scripts/poc_boundary.cjs')
+      .pocBoundary({currentPoc,credentialFree},page,poc);
+    return require('./reconcile.cjs').reconcile({consent,outputRoot,runId,page,authorize,poc:boundary});
+  }
   let requestLimit;
   const expected = handoff && JSON.parse(fs.readFileSync(handoff,'utf8'));
   if (handoff) {

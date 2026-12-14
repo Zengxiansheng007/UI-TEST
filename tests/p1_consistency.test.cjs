@@ -440,3 +440,19 @@ test('P1 scoped '+duration+' permission covers only the effect, never both addit
   assert.equal(result.consent.counts.business,1);
   assert.deepEqual(effects(),none);
 });
+
+test('P1 carries the concrete item selected from an approved finite set into the read-only stage',async t=>{
+  const {root,draft,instruction,actual,run}=scopedFixture(t);
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test');
+  delete actual.page_result;
+  const step=draft.steps[0];
+  step.permission.object='set:["#status","#other"]';
+  instruction.mode='explore';
+  instruction.decisions.seen=step.permission;
+  instruction.requested={seen:{...step.permission,business_object:'#status'}};
+  const result=await run();
+  assert.equal(result.consent.decisions[0].status,'approved');
+  assert.equal(result.consent.decisions[0].business_object,'#status');
+  assert.equal(result.consent.counts.business,0);
+  assert.ok(result.observations);
+});

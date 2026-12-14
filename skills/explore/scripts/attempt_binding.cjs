@@ -58,7 +58,7 @@ function intent(cases) {
       target:s.operation==='read'?undefined:s.target,value:s.value,business_object:s.business_object,
       actions:s.actions,write:s.observe?.write,expected_result:s.expected_result,
       effect_guard:s.effect_guard,autosave:s.autosave,display_only:s.display_only,
-      confirmation:s.confirmation,write_guard:s.write_guard,rebind_to:s.rebind_to,checks:s.checks,
+      confirmation:s.confirmation,write_guard:s.write_guard,recovery_guard:s.recovery_guard,rebind_to:s.rebind_to,checks:s.checks,
       before_checks:s.before_checks,required_for_next:s.required_for_next,takeover:s.takeover,
       expect:s.expect && {...s.expect,selector:undefined}
     }))
@@ -107,8 +107,20 @@ function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
   const last = history.findLast(row=>row.dispatch_ref && row.p1Review===p1Review);
   const previous = last && read(path.join(folder,hash(last.run_id)+'.json'));
   const changed_files = reviewedChanges(root,previous,current,content,repair_review);
-  if (decision.decisions.some(d=>d.allowed && d.scope.effect!=='read' && fs.existsSync(effectFile(folder,d.scope))))
-    throw Error('E_ATTEMPT_WRITE_RESERVED');
+  const writes = decision.decisions.filter(d=>d.allowed && d.scope.effect!=='read');
+  for (const d of writes) {
+    if (fs.existsSync(effectFile(folder,d.scope)) ||
+        mode!=='interactive' && fs.existsSync(projectEffect(folder,d.business_object??d.scope.object,d.scope.effect)))
+      throw Error('E_ATTEMPT_WRITE_RESERVED');
+  }
+  if (writes.length) {
+    const turn = path.join(path.dirname(folder),'turn-'+hash(current.instruction_ref)+'.json');
+    try { emit(turn,{task_id:current.task_id}); }
+    catch (error) {
+      if (error.code!=='EEXIST' || read(turn).task_id!==current.task_id)
+        throw Error('E_ATTEMPT_TASK');
+    }
+  }
   const dispatch_ref = randomUUID();
   const snapshot = path.join(folder,dispatch_ref);
   fs.mkdirSync(snapshot);
@@ -129,7 +141,14 @@ function effectFile(folder,scope) {
   return path.join(folder,'write-'+hash(JSON.stringify([scope.object,scope.effect]))+'.json');
 }
 
-function claimEffect(attempt,stepId) {
+// The concrete business object, not the model, actor, grant, run or step,
+// identifies an already spent effect within this project. Retain the original
+// task ledger too: an unresolved request cannot switch data on its next try.
+function projectEffect(folder,object,effect) {
+  return path.join(path.dirname(folder),'effect-'+hash(JSON.stringify([object,effect]))+'.json');
+}
+
+function claimEffect(attempt,stepId,subject) {
   if (!attempt) return;
   const decision = attempt.decisions.find(d=>d.step_id===stepId && d.allowed);
   if (!decision) throw Error('E_ATTEMPT_SCOPE');
@@ -137,7 +156,12 @@ function claimEffect(attempt,stepId) {
   const {task_id,run_id,dispatch_ref,snapshot} = attempt;
   const file = effectFile(path.dirname(snapshot),decision.scope);
   try {
-    emit(file,{task_id,run_id,dispatch_ref,step_id:stepId,scope:decision.scope,at:new Date().toISOString()});
+    const object = subject ?? decision.business_object ?? decision.scope.object;
+    if (!text(object) || decision.business_object && decision.business_object!==object)
+      throw Error('E_ATTEMPT_SCOPE');
+    const claim={task_id,run_id,dispatch_ref,step_id:stepId,scope:decision.scope,object,at:new Date().toISOString()};
+    emit(file,claim);
+    emit(projectEffect(path.dirname(snapshot),object,decision.scope.effect),claim);
   } catch (error) {
     if (error.code==='EEXIST') throw Error('E_ATTEMPT_WRITE_RESERVED');
     throw error;
@@ -181,4 +205,33 @@ function stageAttempt({handoff,outputRoot,runId,consent,cases,decision,runner,ac
   return attempt;
 }
 
-module.exports = {reserve,stageAttempt,start,claimEffect};
+function originalEffects(outputRoot,task_id,run_id,dispatch_ref) {
+  const root = fs.realpathSync(outputRoot);
+  const journal = fileIn(root,path.join('临时','workflow','midscene-consent',hash(task_id)+'.jsonl'));
+  const folder = journal+'.attempts';
+  const attempt = read(fileIn(root,path.join(folder,hash(run_id)+'.json')));
+  if (attempt.task_id!==task_id || attempt.run_id!==run_id || attempt.dispatch_ref!==dispatch_ref ||
+      attempt.snapshot!==path.join(folder,dispatch_ref)) throw Error('E_RECONCILE_ATTEMPT');
+  const started = read(fileIn(root,path.join(attempt.snapshot,'started.json')));
+  if (started.dispatch_ref!==dispatch_ref || started.task_id!==task_id || started.run_id!==run_id)
+    throw Error('E_RECONCILE_ATTEMPT');
+  const [outer,child] = attempt.intent;
+  const cut = outer.linked_call && outer.steps.findIndex(s=>s.step_id===outer.linked_call.resume_step);
+  const ordered = outer.linked_call ? [...outer.steps.slice(0,cut),...child.steps,...outer.steps.slice(cut)]
+    : attempt.intent.flatMap(item=>item.steps);
+  const effects = [];
+  for (const step of ordered) {
+    const decision = attempt.decisions.find(d=>d.step_id===step.step_id);
+    if (!decision || decision.scope.effect==='read') continue;
+    const file = effectFile(folder,decision.scope);
+    const claim = fs.existsSync(file) ? read(fileIn(root,file)) : null;
+    if (claim && (claim.dispatch_ref!==dispatch_ref || claim.step_id!==step.step_id ||
+        claim.task_id!==task_id || claim.run_id!==run_id || !equal(claim.scope,decision.scope) ||
+        !equal(read(fileIn(root,projectEffect(folder,claim.object,claim.scope.effect))),claim)))
+      throw Error('E_RECONCILE_CLAIM');
+    effects.push({step,decision,claim,case_id:attempt.intent.find(c=>c.steps.includes(step)).id});
+  }
+  return {attempt,journal,effects,ordered};
+}
+
+module.exports = {reserve,stageAttempt,start,claimEffect,originalEffects};

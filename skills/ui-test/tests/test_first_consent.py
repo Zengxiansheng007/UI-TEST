@@ -343,19 +343,36 @@ def project_task(project, run_id, *, grant=False):
 @pytest.mark.parametrize("entry", ["workflow","standalone"])
 def test_project_consent_cross(tmp_path, entry):
     other = "standalone" if entry == "workflow" else "workflow"
-    first, events = start(tmp_path, project_task(tmp_path,"initial",grant=True), entry)
+    # Project authorizes a fixed set. Each new task uses a different concrete object.
+    def fresh(run, obj, grant=False):
+        req = project_task(tmp_path, run, grant=grant)
+        instruction = req["midscene_consent"]["instruction"]
+        instruction["requested"] = {}
+        instruction["text"] = "Run this fixture once on " + obj
+        if grant:
+            instruction["text"] += ". Approve the combinations for item-7 and item-8 only."
+        for step in req["fixture_steps"][0]["steps"]:
+            step["permission"] = dict(step["permission"], object='set:["item-7","item-8"]')
+            step["business_object"] = obj
+            instruction["requested"][step["step_id"]] = dict(step["permission"], business_object=obj)
+            if grant:
+                instruction["decisions"][step["step_id"]] = step["permission"]
+        return req
+
+    first, events = start(tmp_path, fresh("initial", "item-7", True), entry)
     assert events == ["model","write Send"]
     from importlib import import_module
     from ui_test_core.suite import selected_suite
 
     catalog = selected_suite().load_package("run-catalog")
     import_module(catalog.__name__ + ".run_catalog").refresh_catalog(tmp_path)
-    second, events = start(tmp_path, project_task(tmp_path,"next"), other)
+    second, events = start(tmp_path, fresh("next", "item-8"), other)
     assert events == ["model","write Send"] * 2, second
     assert second["consent"]["counts"]["business"] == 0
     assert second["consent"]["decisions"][0]["sources"]["account"] == "turn-initial"
     assert second["consent"]["journal"] != first["consent"]["journal"]
     previous, current = (result["consent"]["attempt"] for result in (first, second))
+    assert [a["decisions"][0]["business_object"] for a in (previous, current)] == ["item-7", "item-8"]
     assert previous["dispatch_ref"] != current["dispatch_ref"]
     assert previous["decisions"][0]["project_ref"] == current["decisions"][0]["project_ref"]
     for attempt in (previous, current):
