@@ -38,8 +38,8 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, m
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
+  const expected = handoff && JSON.parse(fs.readFileSync(handoff,'utf8'));
   if (handoff) {
-    const expected = JSON.parse(fs.readFileSync(handoff,'utf8'));
     if (expected.runId !== runId || path.resolve(expected.outputRoot) !== path.resolve(outputRoot) ||
         !require('node:util').isDeepStrictEqual(expected.cases, cases)) throw Error('E_CONSENT_CHANGED');
     if (poc !== undefined && !require('node:util').isDeepStrictEqual(poc,expected.poc))
@@ -94,6 +94,7 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, m
     encoding:'utf8',windowsHide:true});
   if (validated.status!==0) throw Error(validated.stderr || 'Monitoring configuration unavailable');
   const shared=JSON.parse(validated.stdout);
+  const approvedCases = cases;
   cases = cases.map(item => {
     if (item.steps === undefined) return {...item,steps:undefined}; // Preserve existing callback contracts.
     if (item.run !== undefined || item.plannedSteps !== undefined || item.usesStagePage !== true)
@@ -127,6 +128,17 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, m
     if (!Array.isArray(plan) || plan.some(step => !step || typeof step.step_id !== 'string' ||
       !step.step_id.trim() || typeof step.action !== 'string' || !step.action.trim()) ||
       new Set(plan.map(step => step.step_id)).size !== plan.length) throw new Error('Invalid step plan');
+  }
+  if (decision) {
+    try {
+      const actor = require('./stage_monitor.cjs').agentSource(PlaywrightAgent,midsceneRoot);
+      decision.attempt = require('./attempt_binding.cjs').stageAttempt({
+        handoff:expected,outputRoot,runId,consent,cases:approvedCases,decision,runner:require.main?.filename,actor
+      });
+    } catch (error) {
+      const reason = /^E_ATTEMPT_/.test(error.message) ? error.message : 'E_ATTEMPT_BINDING';
+      return {status:'stopped',reason,consent:{...decision,allowed:false,stop_reason:reason}};
+    }
   }
   const pair=linked && require('./linked_stage.cjs');
   const plan=linked && pair.linkedPlan(cases,runId,shared);
@@ -366,7 +378,7 @@ async function runExplorationStage({ poc, currentPoc, credentialFree, consent, m
   console.log('Midscene exploration report ' + delivery.report_url);
   if (failure) throw Object.assign(new Error('Exploration executor interrupted', failure), { delivery });
   if (decision) {
-    fs.appendFileSync(decision.journal, JSON.stringify({task_id:decision.task_id,run_id:runId,
+    fs.appendFileSync(decision.journal, JSON.stringify({task_id:decision.task_id,run_id:runId,attempt_ref:decision.attempt.dispatch_ref,
       at:new Date().toISOString(),stage_record:delivery.stage_record,
       outcomes:rows.map(row=>({case_id:row.case_id,status:row.status,stopped_before:row.stopped_before,
         steps:row.steps.map(({step_id,status,action_actor,write_state})=>({step_id,status,action_actor,write_state}))}))

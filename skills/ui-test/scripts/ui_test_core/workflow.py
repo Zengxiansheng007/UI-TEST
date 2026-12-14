@@ -281,6 +281,8 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
                     or action["action"] == "assert" and scope.get("effect") != "read"):
                 raise ValueError("E_CONSENT_PACKET")
     data = dict(consent=request.get("midscene_consent"), cases=cases, runId=exp["run_id"], outputRoot=str(project))
+    data["execution"] = dict(plan=request["plan"], explore=exp, scope=request["scope"],
+                             packets=packets, request_sha256=result["request_sha256"])
     script = suite.skill_path("explore") / "scripts/first_consent.cjs"
     try:
         child = subprocess.run([shutil.which("node") or "node", str(script)], cwd=project,
@@ -290,6 +292,10 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
     if child.returncode:
         raise ValueError("E_CONSENT_INPUT")
     result["consent"] = json.loads(child.stdout)
+    if result["consent"].get("stop_reason"):
+        raise ValueError(result["consent"]["stop_reason"])
+    if "attempt" in result["consent"]:
+        data["attempt"] = result["consent"]["attempt"]
     return data
 
 
@@ -393,6 +399,11 @@ def workflow(suite, request_path, approved_sha256):
                    PYTHONPATH=os.pathsep.join([str(suite.root), str(suite.root/"scripts"), os.environ.get("PYTHONPATH", "")]))
         if new:
             publish(trace / "explore-authorization.json", {"request_sha256": fingerprint, "binding_sha256": binding})
+            if consent_data:
+                attempt = consent_data["attempt"]
+                publish(trace / "midscene-attempt.json", attempt)
+                for p in packet if consent_batch else [packet]:
+                    p.setdefault("artifact_refs", []).append("midscene-attempt.json")
             publish(trace / "packet.json", packet)
             if chrome_plan:
                 handoff = chrome.prepare(suite, project, chrome_plan, chrome_sha, poc=poc)
@@ -410,6 +421,8 @@ def workflow(suite, request_path, approved_sha256):
                 publish(handoff, consent_data)
                 env["UI_TEST_CONSENT_FILE"] = str(handoff)
                 env["UI_TEST_EXPLORE_STEPS"] = str(path_in(project, exp["steps"]))
+            if consent_data:
+                verify_files(project, exp["files"], [plan["file"], runner_file, exp["steps"]])
             code = invoke([shutil.which("node") or "node", str(path_in(project, runner_file))], project, env)
             publish(trace / "explore-exit.json", {"exit": code})
         if chrome_plan:
