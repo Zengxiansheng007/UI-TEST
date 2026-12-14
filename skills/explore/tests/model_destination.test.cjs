@@ -139,15 +139,30 @@ test('a normal stage takes its decisions from the consent check and uses the sam
   const main=await receiver(t,ok);
   const role='locate';
   const sample=fixture(t,main,null,[role]);
-  const {runExplorationStage}=require('../scripts/exploration_stage.cjs');
-  const {dimensions,png,reviewPage}=require('../../explore-chrome/tests/page_sample.cjs');
-  const {page,outputRoot,Agent,consent,step,modelService}=sample;
-  Object.assign(page,{context:()=>({}),frames:()=>[],screenshot:async()=>png,
-    mainFrame:()=>({evaluate:async()=>dimensions})});
-  const result=await runExplorationStage({page,PlaywrightAgent:Agent,modelService,outputRoot,consent,
-    runId:'run2',reviewPage,cases:[{id:'case1',usesStagePage:true,steps:[step]}]});
+  // Standalone stages bind a real runner inside the authorized project.
+  const {outputRoot,Agent,consent,step,modelService}=sample;
+  const runner=path.join(outputRoot,'run.cjs');
+  fs.writeFileSync(runner,`
+    const fs=require('node:fs'),assert=require('node:assert/strict');
+    const {runExplorationStage}=require(${JSON.stringify(require.resolve("../scripts/exploration_stage.cjs"))});
+    const {dimensions,png,reviewPage}=require(${JSON.stringify(require.resolve("../../explore-chrome/tests/page_sample.cjs"))});
+    const {consent,step,modelService,roles}=JSON.parse(fs.readFileSync('input.json'));
+    let writes=0;
+    ${Agent.toString()}
+    const page={url:()=>step.permission.entry,context:()=>({}),frames:()=>[],screenshot:async()=>png,
+      locator:()=>({count:async()=>1,isVisible:async()=>!!writes}),
+      mainFrame:()=>({evaluate:async()=>dimensions})};
+    runExplorationStage({page,PlaywrightAgent:Agent,modelService,outputRoot:__dirname,consent,
+      runId:'run2',reviewPage,cases:[{id:'case1',usesStagePage:true,steps:[step]}]})
+      .then(result=>fs.writeFileSync('result.json',JSON.stringify({result,writes})));
+  `);
+  fs.writeFileSync(path.join(outputRoot,'input.json'),JSON.stringify({consent,step,modelService,roles:[role]}));
+  await require('node:util').promisify(require('node:child_process').execFile)(
+    process.execPath,[runner],{cwd:outputRoot,timeout:150000});
+  const {result,writes}=JSON.parse(fs.readFileSync(path.join(outputRoot,'result.json')));
   assert.equal(main.arrivals.length,1);
-  assert.equal(sample.writes(),1);
+  assert.equal(writes,1);
+  assert.equal(result.consent.attempt.runner,'run.cjs');
   assert.equal(result.consent.counts.business,0);
   assert.equal(JSON.parse(fs.readFileSync(result.observations)).cases[0].steps[0].status,'passed');
   assert.equal(entries(sample).find(e=>e.model_event==='attempt').role,'locate');
