@@ -13,6 +13,8 @@ Use Midscene as the first visual exploration layer and preserve what it learns f
 
 ## Operating Rules
 
+执行模型动作前按[逐次模型请求](references/first-consent.md#midscene-逐次模型请求)配置本轮主备组合。复核 [SDK 传输记录](scripts/model_destination.cjs)与实际回读，故障仅在获准的模型请求内处理，不能重放页面动作。
+
 For every live exploration, including one-off callbacks and reused fixtures, follow the shared live browser traffic rules linked in [the delivery contract](references/exploration-delivery.md). Leave HTTP, WebSockets and service workers untouched.
 
 - Execute confirmed P0 business steps through the stage's page-bound Midscene agent. Mark stable setup as preparation. When the menu or login is under test, perform that action this attempt and verify its resulting state.

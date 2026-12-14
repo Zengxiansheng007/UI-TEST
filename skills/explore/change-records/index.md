@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-533 · 逐次核对模型接收组合与恢复尝试](entries/2026/2026-12/CR-20261214-533-web-consistency.md)
+
 - [CR-20261214-526 · Midscene 首次业务许可集中核对](entries/2026/2026-12/CR-20261214-526-web-consistency.md)
 
 - [CR-20261214-523 · 真实页面绑定的单动作执行与定位摘要](entries/2026/2026-12/CR-20261214-523-web-consistency.md)

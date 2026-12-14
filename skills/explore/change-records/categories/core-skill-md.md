@@ -8,6 +8,11 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-533 | core-skill-md | changed | 逐次核对模型接收组合与恢复尝试 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-526 | core-skill-md | changed | Midscene 首次业务许可集中核对 | applied |
 
 
@@ -34,6 +39,17 @@ Record changes to core-skill-md.
 - CR-20261207-102 · Midscene-led exploration
 
 ## Detailed Records
+
+### CR-20261214-533 - 逐次核对模型接收组合与恢复尝试
+
+- Section changed: core-skill-md
+- Before: 阶段只知道业务动作，SDK 实际请求、备用接收方及用量无法分项追查。
+- After: 主流程及独立入口将本次许可交给阶段持有的 SDK 客户端。规划、定位、读取及默认角色在传输前核实接收组合，只在请求层恢复。记录实际去向、使用量和停点。保留未执行与未知结果。
+- Why: Web 探索执行一致性与阶段报告 T33
+- Impact: 既有运行原件保留。本机合成页面和受控模型端。外部服务到达情况、宿主强制边界、全局安装未验。
+- Validation: model_destination.test.cjs、test_first_consent.py 及 T33 本机 Chrome 与官方 SDK 对照，详见验收记录。
+- Detail record: [CR-20261214-533](../entries/2026/2026-12/CR-20261214-533-web-consistency.md)
+
 
 ### CR-20261214-526 - Midscene 首次业务许可集中核对
 
