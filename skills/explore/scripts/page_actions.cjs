@@ -55,7 +55,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     decision?.decisions.some(d=>d.allowed && d.scope.cost && !['zero','approved-unlimited'].includes(d.scope.cost));
   const model=modelService || actor==='midscene' || restricted
     ? require('./model_destination.cjs').connection({modelService,decision,outputRoot,page,midsceneRoot,actor,
-        validateModelPage:poc?()=>poc.inspect():undefined}) : null;
+        poc,validateModelPage:poc?()=>poc.inspect():undefined}) : null;
   let agent;
   for (const [index,s] of steps.entries()) {
     const next = steps[index+1]?.step_id;
@@ -88,11 +88,21 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         await poc.clean(target);
       }
       if (actors[s.operation] === 'midscene') {
-        agent ??= new PlaywrightAgent(page, {...agentOptions,...model?.options,screenshotShrinkFactor:1});
+        if (!agent) {
+          const checked=poc && model;
+          const options={...agentOptions,...model?.options,screenshotShrinkFactor:1};
+          if (checked) Object.assign(options,{generateReport:false,persistExecutionDump:false,autoPrintReportMsg:false,
+            beforeInvokeAction:async(name,param)=>{
+              await agentOptions.beforeInvokeAction?.(name,param);
+              await model.verifyPoint(agent,name,param);
+            }});
+          agent=new PlaywrightAgent(page,options);
+          model?.bind(agent);
+        }
         if (typeof agent[s.operation] !== 'function') throw Error('SDK method unavailable');
       }
       step.action_actor = actors[s.operation]==='midscene' ? actor : actors[s.operation]; // Attribute the attempted call, even if the SDK subsequently throws.
-      if (model && actors[s.operation]==='midscene') return model.run(s,()=>invoke(target,scope));
+      if (model && actors[s.operation]==='midscene') return model.run(s,()=>invoke(target,scope),target);
       return invoke(target,scope);
     }
     async function invoke(target,scope) {
