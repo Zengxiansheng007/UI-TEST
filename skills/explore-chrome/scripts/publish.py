@@ -416,22 +416,28 @@ def validate_plan(raw, approved_sha256, *, archived=False):
     return plan
 
 
-def prepare(suite, project, plan_path, approved_sha256):
+def prepare(suite, project, plan_path, approved_sha256, *, poc=None):
     from ui_test_core.artifact_layout import ProjectLayout
 
     raw = plan_path.read_bytes()
     plan = validate_plan(raw, approved_sha256)
     if suite.load_package("execution-report").scan_sensitive(plan):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
+    original = {}
+    if poc is not None:
+        from ui_test_core.poc_evidence import confirmed_poc
+        if not confirmed_poc(poc, poc):
+            raise ValueError("E_CHROME_POC_SCOPE")
+        original["poc"] = poc
     output = ProjectLayout(project).reserve_run(STAGE, plan["run_id"], exclusive=True)
     source = output / "chrome-plan.json"
     source.write_bytes(raw)
     (output / APPROVAL).write_text(json.dumps({
-        "run_id": plan["run_id"], "plan_sha256": approved_sha256, "approval_ref": plan["approval_ref"],
+        "run_id": plan["run_id"], "plan_sha256": approved_sha256, "approval_ref": plan["approval_ref"], **original,
     }), encoding="utf8")
     return dict(status="prepared", output=str(output), plan=str(source),
                 plan_sha256=approved_sha256, approval_ref=plan["approval_ref"],
-                run_id=plan["run_id"], execution_method=STAGE)
+                run_id=plan["run_id"], execution_method=STAGE, **original)
 
 
 def image_source(output, image):
@@ -1072,6 +1078,8 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
             stop = monitoring["capture_stop"](planned[index], rows[index])
             if stop:
                 item["capture_stop_ref"] = stop
+                if rows[index].get("poc_stop"):
+                    item.update(poc_stop=rows[index]["poc_stop"], dispatch_count=0)
         # A reason and a missing-image note alone do not document a real check.
         if not binding or not (item["action_tool"] or item["locator"] or "candidates" in item
                                or item.get("guard_before") or item.get("verification_actor")
@@ -1343,6 +1351,11 @@ def undispatched(suite, project, output, digest):
     receipt = load("chrome-receipt.json")
     saved = load("observations.json")
     approval = load(APPROVAL)
+    if "poc" in approval:
+        from ui_test_core.poc_evidence import confirmed_poc
+        poc = approval.pop("poc")
+        if not confirmed_poc(poc, poc):
+            raise ValueError("E_CHROME_HISTORY_CONFLICT")
     if (approval != dict(run_id=run, plan_sha256=digest, approval_ref=plan["approval_ref"])
             or receipt.get("run_id") != run
             or build_batch(output, plan, digest, receipt, require_origin=True,

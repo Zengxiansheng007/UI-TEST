@@ -25,30 +25,32 @@ function pageCollector({output,plan_sha256,caseIndex,bound,step,reviewPage,repai
       item.steps.slice(index+1).some(s=>s.action!=='read');
     owner={stage:'explore-chrome',run_id:plan.run_id,case_id,branch_id,attempt_ref,step_id:step.step_id};
   } catch { return; }
+  const {poc}=bound;
+  const masks=poc?[]:step.maskSelectors??[];
   const pages=[];
   let immediate;
   async function collect(point,observation,{row,reveal,missingReason}={}) {
     const object_ref=[step.business_object,step.verify.response?.object?.value,row?.locator?.choice?.name,
       step.target?.name,step.target?.heading,step.intent].find(v=>typeof v==='string' && v.trim());
-    const image={...owner,point,observation,object_ref,full_page:point!=='locator',support:point==='locator'?'context':'direct',
+    const image={...owner,...(poc && {poc:poc.scope}),point,observation,object_ref,full_page:point!=='locator',support:point==='locator'?'context':'direct',
       moment_ref:reveal?'after-scroll':point,role:['ordinary','locator'].includes(point)?'ordinary':'key',
       caption:[object_ref,point,observation].join(' · '),requested_at:new Date().toISOString()};
     const unique=point==='pre_submit' || (protect && !!row && !['failure','timeout','unknown','blocked'].includes(point));
     const original=await require('./onsite.cjs').collect({
       image,images:pages,reviewPage,repairPage,readback:row?.readback,protect:unique,
       rule:row?.status==='passed' && !originalOnly && !bound.frame ? step.revisit:undefined,
-      url:bound.binding.url,masks:step.maskSelectors,reveal,
+      url:bound.binding.url,masks,reveal,
       readFields:fields=>bound.writeSnapshot(fields),
       take:(entry,review)=>!bound.capturePage ?
-        Object.assign(entry,{missing_reason:'未提供同页整页采集能力'}) : bound.capturePage(output,entry,{reveal,masks:step.maskSelectors??[],missingReason,
-        review,requireReview:originalOnly || unique || !!entry.repair_of})});
+        Object.assign(entry,{missing_reason:'未提供同页整页采集能力'}) : bound.capturePage(output,entry,{reveal,masks,missingReason,
+        review,requireReview:!!poc || originalOnly || unique || !!entry.repair_of})});
     if (original.onsite?.decision==='pause') {
       if (row) row.capture_pause='整页待补，保留本例唯一现场，停止后续动作';
       return false;
     }
   }
   return {
-    viewport:()=>collect('locator','动作前本地脱敏视口，与 MCP 定位原件分开'),
+    viewport:()=>collect('locator',poc?'动作前本地业务视口，仅作定位参考':'动作前本地脱敏视口，与 MCP 定位原件分开'),
     before:()=>collect('pre_submit','提交前'),
     returned() {
       // Do not shift the time of action return or consume the readback deadline.
