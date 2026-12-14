@@ -51,8 +51,39 @@ Claim a write inside the observation window before dispatch. A matching request 
 
 If the original Chrome tool receipt explicitly confirms non-dispatch, retain that receipt and the stop even when one or more requests match during the snapshot refresh or a response arrives later. Keep the full matching traffic in both records. Reconcile the claim, the tool receipt and the window before publishing. Mark the matches as unattributed. They cannot establish acceptance or refusal, release the reservation or start a dependent case. Missing dispatch evidence cannot establish non-dispatch from traffic.
 
-For both executors, keep the feedback window open around the write. On tool return, consume the existing same-document stream for up to four seconds. A candidate must be new after the write mark and actual invocation, visibly present, nonempty and distinct from a confirmation dialog. Keep the original event address and bracket the full-page shot before on-site review. Check the masked original for readability and relevance. A notification during capture never proves success. Preserve a separate final result or stop image and independent checks. Keep a reviewed current page when no prompt can be established and report the receipt gap without another write. A lost transient moment cannot be restored later.
+For both executors, keep the feedback window open around the write. On tool return, consume the existing same-document stream for up to four seconds. A candidate must be new after the write mark and actual invocation, visibly present, nonempty and distinct from a confirmation dialog. Keep the original event address and bracket the full-page shot before on-site review. Check the original for readability and relevance under the approved evidence policy. A notification during capture never proves success. Preserve a separate final result or stop image and independent checks. Keep a reviewed current page when no prompt can be established and report the receipt gap without another write. A lost transient moment cannot be restored later.
 
 Check the notice and its ancestors for dialog membership independently of channel precedence. Keep dialog and unbound status, message or toast events for anomaly review. For the receipt image, prefer an explicit match to this action among visible candidates. Without attribution only a dedicated success or error component outside dialogs can identify a candidate. Report a gap when no candidate can be verified. Preserve the original event reference and redacted origin (action, other, unbound). For a write followed by navigation, a single success component may be annotated only when tied to the reviewed receipt image between this write and the next action, with one attributed, explicitly accepted completed response, independent same-object checks after the last action, full monitoring and no conflict. Older sealed results retain their original disposition.
 
 For an unbound toast or message outside a dialog during that window, immediately take one additional full-page image (`notice`), tied to the write and to the visible event where available. Inspect the saved image after the primary receipt capture. The supplemental picture cannot establish acceptance, replace the primary receipt or stand in for the stable final result. When the notice disappears, keep the timing gap. Never repeat a write to recover a picture.
+
+## Confirmed Web POC
+
+For an approved test-data POC, use the selected plan producer and the same
+`scope.poc` in each Packet and the approved interactive request. Match the
+confirmed project group, product, system and test environment, with
+`source` set to `confirmed-test-data`. `business_values: poc-original` and
+`credential_isolation: true` preserve business display names, original stars
+and task text without asserting redaction. Never migrate old evidence by
+changing its flags. The project confirmation supplies no execution permission.
+
+Use the [local boundary checks](../scripts/poc_boundary.cjs) with a frozen
+project adapter. `currentPoc(page)` must re-read the approved project, data
+source and environment from trusted runtime bindings and the actual tab.
+Return `{poc, surface}` with the verified identity and either `business` or
+`credentials`. Report an unknown surface if any frame, recovery prompt,
+non-text content or transient state cannot be isolated. Never derive permission
+from a page label or simply echo the request. `credentialFree(value)` is a
+local-only check against known authentication material. Return true only when
+the given in-memory payload is clear. Never send secrets into page scripts.
+Do not enable browser tracing, raw transport logs or unapproved replay.
+
+For the approved login, supply `resolveCredential(ref)`, `credentialCall`
+and `chooseCredential` on the controlled local path only. Use the bound
+Chrome tools and the ordinary receipt metadata without saving inputs, raw
+snapshots or login text. Never delegate login or recovery to a model. Require
+a visible post-login business read before collecting a result image. Use
+business-only checks and labels. The approved POC ignores legacy business masks
+and private read flags. If the binding or isolation is lost, keep the stopped
+attempt and the missing-evidence reason. Reconfirm the boundary before any
+new attempt. Do not retry an unknown write.

@@ -30,6 +30,7 @@
     "skills/ui-test/tests/test_interactive_publish.py"
   ],
   "screenshots": [
+    "skills/ui-test/tests/test_poc_evidence.py",
     "skills/execution-report/tests/test_daily_images.py",
     "skills/execution-report/tests/test_page_evidence.py",
     "skills/explore-chrome/tests/chrome_capture.test.cjs",
