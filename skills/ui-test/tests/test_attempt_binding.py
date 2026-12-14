@@ -527,9 +527,16 @@ def test_navigation_dispatch_is_not_a_success_or_an_unreached_step(tmp_path,land
     send, read = request["fixture_steps"][0]["steps"]
     navigation = dict(read,step_id="navigate",operation="goto",phase="preparation",target=SCOPE["entry"])
     request["fixture_steps"][0]["steps"] = [send,navigation,read]
-    request["midscene_consent"]["instruction"]["decisions"]["navigate"] = navigation["permission"]
+    grants = request["midscene_consent"]["instruction"]["decisions"]
+    grants["navigate"] = navigation["permission"]
+    # Consent can withhold an entire case at a later, unapproved step.
+    grants["ready"] = read["permission"]
+    request["fixture_steps"].append(dict(id="withheld", usesStagePage=True, dependsOn=[],
+        steps=[dict(read,step_id="ready"),dict(read,step_id="denied")]))
     script = tmp_path / "explore.cjs"
     script.write_text(RUNNER.replace("const cases=", """
+const screen=page.screenshot;
+page.screenshot=async options=>{if(page.url().endsWith('other')) event('wrong screenshot');return screen(options);};
 page.goto=async to=>{
   event("goto");
   page.url=()=>to+'other';
@@ -541,6 +548,7 @@ const cases=""" % landing),encoding="utf8")
     assert events == ["model","write Send","goto"]
     row = json.loads(Path(result["observations"]).read_bytes())["cases"][0]["steps"][-1]
     assert row["status"] == "blocked" and row["step_id"] == "navigate"
+    assert row["images"][0]["missing_reason"] and "path" not in row["images"][0]
     assert row["action_actor"] == "playwright" and row["action_receipt_ref"]
     receipt = result["consent"]["attempt"]
     script.write_text(RUNNER.replace("{page,PlaywrightAgent","{page,authorize:async()=>true,PlaywrightAgent"),
@@ -551,9 +559,23 @@ const cases=""" % landing),encoding="utf8")
     request["explore"]["run_id"] = "reopened"
     recovery, after = start(tmp_path,request,"standalone")
     assert after == events
-    assert [s["step_id"] for s in recovery["not_executed"]] == ["check"]
+    assert [s["step_id"] for s in recovery["not_executed"]] == ["check","ready","denied"]
     assert row["dispatch_outcome"] == ("returned" if landing=="redirect" else "unconfirmed")
     assert recovery["unconfirmed_steps"] == [{"step_id":"navigate","dispatch":"dispatched"}]
+    journal = Path(result["consent"]["journal"])
+    entries = list(map(json.loads,journal.read_text(encoding="utf8").splitlines()))
+    primary, withheld = next(r["outcomes"] for r in entries if "outcomes" in r)
+    assert primary["stopped_before"] == "check" and withheld["stopped_before"] == "denied"
+    script.write_text(RUNNER.replace("{page,PlaywrightAgent",
+        "{page,authorize:async()=>{event('authorize');return true},PlaywrightAgent").replace(
+        "console.error(e);process.exitCode=1",
+        "fs.writeFileSync('stage-output.json',JSON.stringify({error:e.message}))"),encoding="utf8")
+    for case, wrong in [(primary,"navigate"),(primary,"denied"),(withheld,"check"),(withheld,"ready")]:
+        before = case["stopped_before"]
+        case["stopped_before"] = wrong
+        journal.write_text("".join(json.dumps(e)+"\n" for e in entries),encoding="utf8")
+        assert start(tmp_path,request,"standalone") == ({"error":"E_RECONCILE_STEP"},events)
+        case["stopped_before"] = before
 
 
 @pytest.mark.parametrize("damage", ["status","lost"])
@@ -584,8 +606,62 @@ def test_terminal_rejects_conflict_and_loss_of_both_read_witnesses(tmp_path,dama
     allowed, after = recover()
     assert allowed["not_executed"] == [] and after == events + ["authorize"]
     if damage=="status":
+        case = terminal["outcomes"][0]
+        for stop in ("check","send","another-case",None):
+            case["stopped_before"] = stop
+            assert recover() == ({"error":"E_RECONCILE_STEP"},after)
+        del case["stopped_before"]
         summary["status"] = "failed"
     else:
         entries.remove(next(r for r in entries if "step_record" in r and r["step_id"]=="check"))
         read.rename(read.with_suffix(".lost"))
     assert recover() == ({"error":"E_RECONCILE_STEP"},after)
+
+
+@pytest.mark.parametrize("assert_value", [False, True])
+def test_read_reentry_uses_real_control_and_assertion_facts_without_copying_values(tmp_path, assert_value):
+    req = approved(tmp_path)
+    send, read = req["fixture_steps"][0]["steps"]
+    read.pop("expect")
+    grants = req["midscene_consent"]["instruction"]["decisions"]
+    observations = [
+        ("check", dict(observe=dict(control=dict(selector="#check")))),
+        ("with_label", dict(observe=dict(control=dict(selector="#check",label="sample control")))),
+        ("with_value", dict(observe=dict(control=dict(selector="#check",value="")))),
+        ("visible", dict(observe=dict(visible=dict(selector="#check",text="ready")))),
+        ("false_result", dict(expect=dict(selector="#absent",visible=False))),
+        ("empty_value", dict(expect=dict(selector="#check",value=""))),
+        ("missing", dict(observe=dict(control=dict(selector="#absent")))),
+    ]
+    if assert_value:
+        observations[-1][1]["observe"]["control"].update(value="required",timeoutMs=80)
+    steps = [dict(read,step_id=key,**options) for key,options in observations]
+    req["fixture_steps"][0]["steps"] = [send,*steps]
+    grants.update({s["step_id"]:s["permission"] for s in steps})
+    script = tmp_path / "explore.cjs"
+    script.write_text(RUNNER.replace("const cases=", """
+page.locator=selector=>({
+  count:()=>selector==='#absent'?0:1,isVisible:()=>true,innerText:()=> 'ready',inputValue:()=> '',
+  and(){return this;},evaluate:()=>({label:'sample control',state:{checked:false}}),
+  ariaSnapshot:()=>'- checkbox "sample control"'
+});
+const cases="""),encoding="utf8")
+    req["explore"]["files"]["explore.cjs"] = sha(script)
+    result, events = start(tmp_path,req,"standalone")
+    assert events == ["model","write Send"]
+    receipt = result["consent"]["attempt"]
+    case = json.loads(Path(result["observations"]).read_bytes())["cases"][0]
+    assert [s["status"] for s in case["steps"]] == ["passed"]*len(steps)+["failed" if assert_value else "blocked"]
+    script.write_text(RUNNER.replace("{page,PlaywrightAgent","{page,authorize:async()=>true,PlaywrightAgent"),
+                      encoding="utf8")
+    req["midscene_consent"]["instruction"] = dict(
+        source="user", ref="later", text="Only reconcile.", mode="reconcile", run_id=receipt["run_id"],
+        dispatch_ref=receipt["dispatch_ref"], object="item-7", recipients="team-2", account="writer")
+    req["explore"]["run_id"] = "reopened"
+    recovery, after = start(tmp_path,req,"standalone")
+    assert events == after
+    assert [s["step_id"] for s in recovery["not_executed"]] == ["missing"]
+    for i in range(2,len(steps)+2):
+        raw = (evidence_file(receipt["snapshot"]) / f"step-{i:02}.json").read_bytes()
+        assert json.loads(raw)["readback"] is (i<=len(steps))
+        assert b"sample control" not in raw and b"ready" not in raw

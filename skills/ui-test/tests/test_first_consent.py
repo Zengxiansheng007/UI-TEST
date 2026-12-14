@@ -378,33 +378,38 @@ def project_task(project, run_id, *, grant=False):
     return req
 
 
+def project_object(project, run, obj, allowed, *, grant=False, **changes):
+    """One concrete target per task under the same finite project grant."""
+    req = project_task(project, run, grant=grant)
+    instruction = req["midscene_consent"]["instruction"]
+    instruction["requested"] = {}
+    instruction["text"] = "Run this fixture once on " + obj
+    if grant:
+        instruction["text"] += ". Approve combinations for these objects only " + ", ".join(allowed)
+    for step in req["fixture_steps"][0]["steps"]:
+        permission = dict(step["permission"], object="set:"+json.dumps(allowed,separators=(",",":")))
+        if step["step_id"] == "send":
+            permission.update(changes)
+        step["permission"] = permission
+        step["business_object"] = obj
+        instruction["requested"][step["step_id"]] = dict(permission, business_object=obj)
+        if grant:
+            instruction["decisions"][step["step_id"]] = permission
+    return req
+
+
 @pytest.mark.parametrize("entry", ["workflow","standalone"])
 def test_project_consent_cross(tmp_path, entry):
     other = "standalone" if entry == "workflow" else "workflow"
-    # Project authorizes a fixed set. Each new task uses a different concrete object.
-    def fresh(run, obj, grant=False):
-        req = project_task(tmp_path, run, grant=grant)
-        instruction = req["midscene_consent"]["instruction"]
-        instruction["requested"] = {}
-        instruction["text"] = "Run this fixture once on " + obj
-        if grant:
-            instruction["text"] += ". Approve the combinations for item-7 and item-8 only."
-        for step in req["fixture_steps"][0]["steps"]:
-            step["permission"] = dict(step["permission"], object='set:["item-7","item-8"]')
-            step["business_object"] = obj
-            instruction["requested"][step["step_id"]] = dict(step["permission"], business_object=obj)
-            if grant:
-                instruction["decisions"][step["step_id"]] = step["permission"]
-        return req
-
-    first, events = start(tmp_path, fresh("initial", "item-7", True), entry)
+    allowed = ["item-7", "item-8"]
+    first, events = start(tmp_path, project_object(tmp_path,"initial","item-7",allowed,grant=True), entry)
     assert events == ["model","write Send"]
     from importlib import import_module
     from ui_test_core.suite import selected_suite
 
     catalog = selected_suite().load_package("run-catalog")
     import_module(catalog.__name__ + ".run_catalog").refresh_catalog(tmp_path)
-    second, events = start(tmp_path, fresh("next", "item-8"), other)
+    second, events = start(tmp_path, project_object(tmp_path,"next","item-8",allowed), other)
     assert events == ["model","write Send"] * 2, second
     assert second["consent"]["counts"]["business"] == 0
     assert second["consent"]["decisions"][0]["sources"]["account"] == "turn-initial"
@@ -559,19 +564,14 @@ def test_invalid_task_limit_cannot_leave_a_reusable_grant(tmp_path):
     assert not events and not checked["consent"]["grants"]
 
 
-def changed_task(project, name, **fields):
-    req = project_task(project, name)
-    target = dict(SCOPE, **fields)
-    req["fixture_steps"][0]["steps"][0]["permission"] = target
-    req["midscene_consent"]["instruction"]["requested"]["send"] = target
-    return req
-
-
 def test_project_delta_is_one_question_and_partial_choices_survive_reentry(tmp_path):
-    initial, events = start(tmp_path, project_task(tmp_path, "baseline", grant=True), "standalone")
+    def task(run, obj, **fields):
+        return project_object(tmp_path, run, obj, ["item-7","item-8","item-9"], **fields)
+
+    initial, events = start(tmp_path, task("baseline", "item-7", grant=True), "standalone")
     assert events == ["model", "write Send"]
     changed = dict(account="editor-2", recipients="visitor", fallback="new-service")
-    req = changed_task(tmp_path, "difference", **changed)
+    req = task("difference", "item-8", **changed)
     offered, events = start(tmp_path, req, "workflow")
     prompt = offered["consent"]["question"]
     assert [item["missing"] for item in prompt["items"]] == [["account", "recipients", "fallback"]]
@@ -586,12 +586,16 @@ def test_project_delta_is_one_question_and_partial_choices_survive_reentry(tmp_p
     reopened, _ = start(tmp_path, req, "workflow")
     assert not reopened["consent"]["question"] and reopened["consent"]["counts"]["business"] == 1
     assert not reopened["consent"]["allowed"]
-    fresh, _ = start(tmp_path, changed_task(tmp_path, "later", **changed), "standalone")
+    fresh, _ = start(tmp_path, task("later", "item-8", **changed), "standalone")
     assert fresh["consent"]["question"]["items"][0]["missing"] == ["recipients", "fallback"]
-    approved, events = start(tmp_path, changed_task(tmp_path, "account", account="editor-2"), "workflow")
+    approved, events = start(tmp_path, task("account", "item-8", account="editor-2"), "workflow")
     assert approved["consent"]["counts"]["business"] == 0 and events == ["model", "write Send"] * 2
-    original, events = start(tmp_path, project_task(tmp_path, "again"), "standalone")
+    original, events = start(tmp_path, task("again", "item-9"), "standalone")
     assert original["consent"]["counts"]["business"] == 0 and events == ["model", "write Send"] * 3
+    assert [x["consent"]["attempt"]["decisions"][0]["business_object"] for x in
+            (initial, approved, original)] == ["item-7","item-8","item-9"]
+    repeated, after = start(tmp_path, task("repeat", "item-8"), "standalone")
+    assert repeated["reason"] == "E_ATTEMPT_WRITE_RESERVED" and after == events
 
 
 @pytest.mark.parametrize("timing", ["before", "inflight", "independent"])
@@ -684,11 +688,15 @@ def test_exact_navigation_and_original_page_are_guarded(tmp_path):
         "open 2 about:blank","go 2 https://sample.invalid/navigation","close 2"]
 
 
-def test_ambiguous_target_blocks_only_its_dependents(tmp_path):
+@pytest.mark.parametrize("condition", ["ambiguous target","E_CHROME_PRECONDITION"])
+def test_ambiguous_target_blocks_only_its_dependents(tmp_path, condition):
     req = sample(tmp_path)
     primary = req["fixture_steps"][0]
     send, check = primary["steps"]
-    send["interactive"] = dict(selector="section", role="button", name_prefix="Send")
+    if condition=="ambiguous target":
+        send["interactive"] = dict(selector="section", role="button", name_prefix="Send")
+    else:
+        send["observe"] = dict(visible=dict(selector="#state",before_text="idle",text="sent"))
     grants = req["midscene_consent"]["instruction"]["decisions"]
     grants["send"] = SCOPE
     for key, deps in [("waiting", [primary["id"]]), ("independent", [])]:
@@ -707,25 +715,29 @@ runExplorationStage({page,chooseTarget:({candidates})=>({...candidates[0],basis:
     req["explore"]["files"]["explore.cjs"] = sha(script)
     result, events = start(tmp_path,req,"standalone")
     original, dependent, independent = json.loads(Path(result["observations"]).read_bytes())["cases"]
-    assert "ambiguous target" in original["reason"] and original["steps"][0]["images"]
+    assert condition in original["reason"] and original["steps"][0]["images"]
+    assert original["stopped_before"] == "check" and "dispatch_count" not in original["steps"][0]
     assert independent["status"] == "observed"
     assert dependent["status"] == "not-executed" and primary["id"] in dependent["reason"]
     assert independent["browser_window"]["window_id"] == 2
-    assert events == ["read"]
+    assert events == (["read"] if condition=="ambiguous target" else ["read","read"])
 
 
 def test_only_fresh_poc_window_can_bootstrap_its_first_navigation(tmp_path):
     req = sample(tmp_path)
     check = req["fixture_steps"][0]["steps"][1]
     grants = req["midscene_consent"]["instruction"]["decisions"]
-    for name in ("credentials","other","redirect","business"):
+    for name in ("credentials","other","redirect","timeout","business"):
         url = SCOPE["entry"]+name
         scope = grants[name] = dict(check["permission"],entry=url)
         step = dict(check,step_id=name,permission=scope,phase="preparation",operation="goto",target=url,
                     expect=dict(selector="#status",text="ready"))
         req["fixture_steps"].append(dict(id=name,usesStagePage=True,dependsOn=[],target_url=url,steps=[step]))
     script = tmp_path/"explore.cjs"
-    runner = RUNNER.replace("url=to;trace", """url=to.endsWith('redirect')?to+'-wrong':to;trace""").replace(
+    runner = RUNNER.replace("url=to;trace('go '+id+' '+to);", """url=/redirect|timeout/.test(to)?to+'-wrong':to;
+        trace('go '+id+' '+to);
+        if(to.endsWith('timeout')) throw Error('navigation timeout');
+        """).replace(
         "other={...page,", "other={...page,screenshot:async()=>{event('screen '+url);return png},").replace(
         "runExplorationStage({page,", """
 const poc={source:'confirmed-test-data',product:'sample',environment:'test',project_group:'sample',system:'sample'};
@@ -742,9 +754,14 @@ runExplorationStage({page,poc,credentialFree:()=>true,currentPoc:p=>{
     rows = json.loads(Path(result["observations"]).read_bytes())["cases"]
     assert rows[-1]["status"] == "observed"
     assert rows[-1]["steps"][0]["dispatch_count"] == 1
-    assert [r["status"] for r in rows[1:-1]] == ["blocked"]*3
+    assert [r["status"] for r in rows[1:-1]] == ["blocked"]*4
+    for r in rows[1:-1]:
+        stopped = r["steps"][0]
+        assert stopped["dispatched"] and stopped["dispatch_count"] == 1
+        assert stopped["dispatch_outcome"] == ("unconfirmed" if r["case_id"]=="timeout" else "returned")
+        assert stopped["images"][0].get("missing_reason") and "path" not in stopped["images"][0]
     assert events == ["read","screen https://sample.invalid/business"]
     trace = (tmp_path/"windows.txt").read_text().splitlines()
     assert "source" in trace[:trace.index("open 2 about:blank")]
     assert [s for s in trace if s.startswith("go ")] == [
-        "go "+str(i)+" "+SCOPE["entry"]+key for i,key in enumerate(("credentials","other","redirect","business"),2)]
+        "go "+str(i)+" "+SCOPE["entry"]+key for i,key in enumerate(("credentials","other","redirect","timeout","business"),2)]

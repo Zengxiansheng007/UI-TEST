@@ -322,9 +322,13 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
             if ((linked || decision) && first?.operation!=='goto') {
               check('navigation');
               await freshPage.goto(target);
-              if (freshPage.url()!==target) throw Error('E_CONSENT_ENTRY');
+              const checkLanding = () => {
+                check('navigation');
+                if (freshPage.url()!==target) throw Error('E_CONSENT_ENTRY');
+              };
+              checkLanding();
               if (source) await boundaryFor(freshPage).inspect();
-              check('navigation');
+              checkLanding();
             }
           }
         } catch (error) {
