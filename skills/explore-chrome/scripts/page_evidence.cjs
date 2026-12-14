@@ -40,7 +40,7 @@ function problem(bytes,image,extent) {
   return '整页无可辨内容';
 }
 
-async function savePage(page,output,image,{masks=[],missingReason,check,reveal,review,requireReview}={}) {
+async function savePage(page,output,image,{masks=[],missingReason,check,reveal,review,requireReview,sample}={}) {
   image.requested_at=new Date().toISOString();
   const missing=reason=>Object.assign(image,{missing_reason:reason});
   if (missingReason) return missing(missingReason);
@@ -84,9 +84,11 @@ async function savePage(page,output,image,{masks=[],missingReason,check,reveal,r
     const mask=page.frames().flatMap(frame=>selectors.map(s=>frame.locator(s)));
     const style=selectors.map(s=>s+' { visibility:hidden !important }').join('\n');
     operation='capture the current business page';
+    if (sample) await sample('start');
     image.captured_at=new Date().toISOString();
     const bytes=await page.screenshot({fullPage:image.full_page,style,mask,maskColor:'#000000',type:'png',timeout:10000});
     image.completed_at=new Date().toISOString();
+    if (sample) await sample('end');
     await check?.();
     if (extent?.origin!==(await measure())?.origin) return missing('截图前后文档变化');
     if (!Buffer.isBuffer(bytes) || bytes.length<24) return missing('无有效 PNG 画面');

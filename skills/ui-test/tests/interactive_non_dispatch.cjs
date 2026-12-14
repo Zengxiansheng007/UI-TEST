@@ -16,6 +16,19 @@ Object.assign(page,{frames:()=>[],mainFrame:()=>frame,isClosed:()=>false,url:()=
 const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'Ready'};
 let snapshots=0, calls=0, clicks=0;
 const pending=[];
+const delayed=process.argv[3]==='delayed';
+let send;
+if (delayed) {
+  page.frames=()=>[frame];
+  frame.isDetached=()=>false;
+  frame.locator=()=>locator;
+  frame.evaluateHandle=async()=>{
+    const clock=()=>performance.now();
+    const monitor={started_ms:clock(),baseline:[],read:()=>new Promise(resolve=>{send=resolve;}),
+      mark:clock,stop(){send({closed:true,events:[]});return {ended_ms:clock(),limits:[]};}};
+    return {evaluate:async fn=>fn(monitor),dispose:async()=>{}};
+  };
+}
 function request() {
   const req={frame:()=>frame,method:()=>'POST',postData:()=>'sample',url:()=>url};
   page.emit('request',req);
@@ -24,11 +37,17 @@ function request() {
 function call(tool,{pageId}) {
   if (tool==='evaluate_script') return {ref:'identity',text:JSON.stringify(identity)};
   // The first action opens details. The second refresh is inside the write guard.
-  if (tool==='take_snapshot' && ++snapshots===4) {
+  if (tool==='take_snapshot' && ++snapshots===4 && !delayed) {
     request();
     request();
   }
-  const outcome=tool==='click' && ++clicks===2?'not-dispatched':'dispatched';
+  if (tool==='click') clicks++;
+  const outcome=tool==='click' && clicks===2 && !delayed?'not-dispatched':'dispatched';
+  if (delayed && tool==='click' && clicks===2) {
+    const notify=send;
+    setTimeout(()=>notify({events:[{at_ms:performance.now(),wall_ms:Date.now(),node:7,
+      channel:1,text:'Synthetic notice',visible:true,change:'added'}]}),400);
+  }
   const ref='mcp-'+(++calls)+'.json', at=new Date().toISOString();
   const receipt={tool,pageId,ref,run_id:handoff.run_id,outcome,started_at:at,ended_at:at};
   fs.writeFileSync(join(output,ref),JSON.stringify(receipt));
@@ -36,7 +55,7 @@ function call(tool,{pageId}) {
 }
 function reviewPage({image}) {
   // Success arrives after the refusal, while the stop image is being checked.
-  if (image.point==='blocked') {
+  if (!delayed && image.point==='blocked') {
     const req=pending[0];
     page.emit('response',{request:()=>req,status:()=>200,json:async()=>({accepted:true})});
     page.emit('requestfinished',req);
@@ -48,5 +67,7 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
   subject:()=>'Object 025',matchTraffic:()=>'insert',guard:()=>true,validatePage:()=>true,reviewPage,
   read:(_,phase)=>[{id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator}],
-  writeProof:()=>{throw Error('No business proof expected');}
+  writeProof:()=>{
+    if (delayed) return {outcome:'accepted',actual:'Verified next state',transition:'seen'};
+    throw Error('No business proof expected');}
 }).then(end=>console.log(JSON.stringify({stop:end.stop,clicks,snapshots})));

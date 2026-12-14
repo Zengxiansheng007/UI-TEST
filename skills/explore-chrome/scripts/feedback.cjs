@@ -9,7 +9,7 @@ function monitor(channels) {
   const frames=new WeakSet();
   function scan(initial=false) {
     if (closed) return;
-    const at_ms=performance.now();
+    const at_ms=performance.now(),wall_ms=Date.now();
     const current=new Map();
     // No descendant document is searched. Record only the surface type.
     for (const el of document.querySelectorAll('iframe,canvas')) {
@@ -36,7 +36,7 @@ function monitor(channels) {
         const old=previous.get(node);
         const change=!old ? 'added' : old.visible!==visible ? (visible?'shown':'hidden') :
           old.text!==record.text || old.source!==record.source || old.channel!==channel ? 'changed' : null;
-        if (change) events.push({...record,at_ms,change});
+        if (change) events.push({...record,at_ms,wall_ms,change});
       }
     }
     for (const [node,old] of previous) {
@@ -120,18 +120,26 @@ async function watchFeedback(scope,binding,document,frame,step,page) {
     drain=(async()=>{
       for (;;) {
         const part=await handle.evaluate(m=>m.read());
+        // Preserve the strict standard feedback schema outside interactive capture.
+        const changed=step.feedback?.onChange;
+        if (typeof changed!=='function') for (const event of part.events) delete event.wall_ms;
         data.events.push(...part.events);
+        if (typeof changed==='function') changed();
         if (part.closed) return;
       }
     })().catch(gap);
   } catch { gap(); }
   return {
+    // Only the local interactive observer consumes this in-memory stream.
+    // Public records still pass through the caller's normal redaction.
+    current:()=>data,
     async mark(tool) {
       if (coverage.gap) return;
       try {
         const at_ms=await handle.evaluate(m=>m.mark());
         if (tool==='take_screenshot') data.image_ms=at_ms;
         else if (tool==='image_received') data.image_end_ms=at_ms;
+        else if (tool==='receipt_start' || tool==='receipt_end') data[tool+'_ms']=at_ms;
         else data.actions.push({tool,at_ms});
       } catch { gap(); }
     },
