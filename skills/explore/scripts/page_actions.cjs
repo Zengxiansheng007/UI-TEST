@@ -60,12 +60,15 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
   let agent,activeStep;
   for (const [index,s] of steps.entries()) {
     const next = steps[index+1]?.step_id;
+    const bootstrap = index===0 && s.operation==='goto' && poc?.beforeNavigation;
+    const inspectSource = bootstrap || poc?.inspect;
     const step = {step_id:s.step_id,action:s.action,phase:s.phase, operation:s.operation, action_actor:'none',
       verification_actor:'none', expected_result:s.expected_result || JSON.stringify(s.expect || s.observe),
       status:'blocked'};
     const {probe} = require('./step_takeover.cjs');
     let baseline; // Bind the closed control before Midscene attempts the action.
     let point = 'blocked';
+    let caseStop = true;
     const protect=!!linked || steps.slice(index+1).some(next=>!['aiQuery','read'].includes(next.operation));
     const snapshot=(point,observation,extra={})=>capture(page,step,{
       protect:protect && point!=='receipt',revisit:s.revisit,originalOnly:s.evidence_required==='original-page',
@@ -86,8 +89,8 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     async function act(target,scope) {
       activeStep=s;
       if (poc) {
-        await poc.inspect();
         await poc.clean(target);
+        await inspectSource();
       }
       if (actors[s.operation] === 'midscene') {
         if (!agent) {
@@ -104,16 +107,21 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         }
         if (typeof agent[s.operation] !== 'function') throw Error('SDK method unavailable');
       }
+      if (s.operation==='goto' && typeof page.goto!=='function') throw Error('SDK method unavailable');
       const grant=check(s);
       if (grant?.model_calls!==undefined && !model && actors[s.operation]==='midscene')
         throw Error('E_MIDSCENE_MODEL_RETRIES_UNVERIFIED');
-      step.action_actor = actors[s.operation]==='midscene' ? actor : actors[s.operation]; // Attribute the attempted call, even if the SDK subsequently throws.
       if (model && actors[s.operation]==='midscene') return model.run(s,()=>invoke(target,scope),target);
       return invoke(target,scope);
     }
     async function invoke(target,scope) {
       check(s);
       if (!linked && decision?.attempt) require('./attempt_binding.cjs').claimEffect(decision.attempt,s.step_id);
+      if (bootstrap && page.url()!=='about:blank') poc.deny('SCOPE');
+      // The monitor is armed before consent/model checks. Only reaching the
+      // actual tool is a dispatch, even if it subsequently throws.
+      step.action_actor = actors[s.operation]==='midscene' ? actor : actors[s.operation];
+      step.dispatched = true;
       if (s.operation === 'aiTap') await agent.aiTap(target);
       else if (s.operation === 'aiInput') await agent.aiInput(s.target,{value:s.value});
       else if (s.operation === 'aiQuery') {
@@ -121,8 +129,15 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         step.model_observation = await agent.aiQuery(s.target);
       } else if (s.operation === 'click') await scope.locator(s.target).click();
       else {
+        if (bootstrap) delete poc.beforeNavigation;
         await page.goto(s.target);
-        if (decision && page.url()!==s.permission.entry) throw Error('E_CONSENT_ENTRY');
+        step.dispatch_outcome='returned'; // Landing and scope are separate checks.
+        if (decision && page.url()!==s.permission.entry) {
+          if (poc) poc.deny('SCOPE');
+          throw Error('E_CONSENT_ENTRY');
+        }
+        if (poc) await poc.inspect();
+        check(s);
       }
     }
     function describeFailure(error) {
@@ -137,6 +152,10 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         /not found|no (?:matching )?(?:element|target)|cannot (?:locate|find)/i.test(message) ? 'missing target' :
         /SDK method unavailable/i.test(message) ? 'SDK method unavailable' :
         /target closed|page.*closed|context.*closed/i.test(message) ? 'page closed' : 'unclassified failure';
+      // Keep unclassified host, SDK and page-loss failures at batch scope.
+      caseStop = ['ambiguous target','missing target','write precondition revoked','page changed',
+        'timeout','native dialog','E_CONSENT_REVOKED','E_CONSENT_ENTRY'].includes(category) ||
+        category.startsWith('E_MIDSCENE_MODEL_');
       point = category === 'timeout' ? 'timeout':'blocked';
       step.reason = s.operation+' '+(step.verification_actor === 'playwright' ? 'readback' : 'execution')+' · '+category; // Only allowlisted diagnostics leave the SDK boundary.
       step.actual_result = step.reason;
@@ -191,7 +210,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       if (decision && s.operation==='goto' &&
           decision.decisions.find(d=>d.step_id===s.step_id && d.allowed)?.scope.entry!==s.target)
         throw Error('E_CONSENT_ENTRY');
-      if (poc) await poc.inspect();
+      if (poc) await inspectSource();
       baseline = await probe(page,s);
       await observe(s,step,chooseTarget,act,async scope=>{
         if (poc) await poc.inspect();
@@ -199,11 +218,11 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         step.readback = await readExpected(scope,s.expect);
         if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
         step.actual_result = [step.actual_result, JSON.stringify(step.readback)].filter(Boolean).join(' · ');
-      },baseline?recover:undefined,atAction);
+      },baseline?recover:undefined,atAction,inspectSource);
       if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
       point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {
-      if (error?.message==='E_CONSENT_REVOKED' && step.action_actor==='none' && !step.subactions?.length) {
+      if (!step.dispatched && !step.subactions?.length) {
         // A monitor can be armed before the SDK constructor returns. This
         // is a stop before dispatch, not an unknown or completed write.
         for (const key of ['dispatch_count','dispatch_outcome','action_receipt_ref','write_state']) delete step[key];
@@ -224,9 +243,10 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         const write=!!(s.observe?.write && step.dispatch_count);
         for (const key of Object.keys(step)) {
           if (!['step_id','action','phase','operation','action_actor','action_tool','action_receipt_ref',
-                'dispatch_count','dispatch_outcome','expected_result','interval'].includes(key)) delete step[key];
+                'dispatch_count','dispatch_outcome','dispatched','expected_result','interval'].includes(key)) delete step[key];
         }
         if (write) step.write_state='write_outcome_unknown';
+        caseStop=true;
         step.status=point='blocked';
         step.verification_actor='none';
         step.reason=step.actual_result='测试项目或认证边界无法确认，停止采集和后续操作';
@@ -246,7 +266,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     if (decision?.attempt) require('./attempt_binding.cjs').recordStep(decision.attempt,step);
     record(step);
     if (step.capture_pause) { stop(step.capture_pause,next,scene); return; }
-    if (step.status !== 'passed' && !step.continuation) { stop(step.reason || step.actual_result,next,scene); return; }
+    if (step.status !== 'passed' && !step.continuation) { stop(step.reason || step.actual_result,next,scene,caseStop); return; }
   }
 }
 

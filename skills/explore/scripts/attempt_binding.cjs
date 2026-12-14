@@ -284,10 +284,12 @@ function recordStep(attempt,row,receipt) {
   } else {
     // Keep the fact of an independent result, never another copy of its value,
     // screenshot, raw page content or model response in the attempt directory.
-    const {operation,verification_actor,dispatch_count,dispatch_outcome,action_receipt_ref}=row;
+    const {operation,verification_actor,dispatch_count,dispatch_outcome,action_receipt_ref,
+      status,action_actor,write_state}=row;
     const readback=Object.hasOwn(row.readback??{},'actual') ||
       [row.page_result,row.control_result].some(r=>['passed','failed'].includes(r?.status));
-    emit(file,{...identity,operation,verification_actor,readback,dispatch_count,dispatch_outcome,action_receipt_ref});
+    emit(file,{...identity,operation,verification_actor,readback,dispatch_count,dispatch_outcome,action_receipt_ref,
+      status,action_actor,write_state,dispatched:row.dispatched===true});
   }
   const step_record=receipt??{file:path.basename(file),sha256:hash(fs.readFileSync(file))};
   const journal=path.join(directory,hash(task_id)+'.jsonl');
@@ -295,7 +297,7 @@ function recordStep(attempt,row,receipt) {
   fs.appendFileSync(journal,JSON.stringify({...identity,step_record})+'\n',{flush:true});
 }
 
-function executed(attempt,step,row,index) {
+function executionFact(attempt,step,row,index) {
   if (row.step_id!==step.step_id) throw Error('E_RECONCILE_STEP');
   if (attempt.mode==='interactive') {
     const owner=attempt.intent.findIndex(c=>c.steps.includes(step));
@@ -304,19 +306,71 @@ function executed(attempt,step,row,index) {
         row.case_id!==version.case_id || row.branch_id!==version.branch_id || row.attempt_ref!==version.attempt_ref ||
         row.request_sha256!==attempt.request_sha256 || row.plan_sha256!==attempt.files[attempt.steps_file])
       throw Error('E_RECONCILE_STEP');
-    return row.actions.some(a=>a.dispatched && a.disposition==='dispatched' && a.evidence?.receipt?.ref) ||
-      row.checks.some(c=>c.actor==='playwright' && c.phase==='after' && step.checks.includes(c.id) &&
-        Object.hasOwn(c,'actual'));
+    const returned=row.actions.some(a=>a.dispatched && a.disposition==='dispatched' && a.evidence?.receipt?.ref);
+    const unknown=row.actions.filter(a=>a.disposition==='unknown');
+    if (unknown.length) {
+      // An SDK return without verified target evidence cannot prove success.
+      return returned || unknown.some(a=>a.evidence?.receipt?.ref && a.evidence.receipt.returned===true)
+        ? 'dispatched' : 'unknown';
+    }
+    if (returned || row.checks.some(c=>c.actor==='playwright' && c.phase==='after' && step.checks.includes(c.id) &&
+        Object.hasOwn(c,'actual'))) return 'observed';
+    return;
   }
   if (row.operation!==step.operation) throw Error('E_RECONCILE_STEP');
-  if (step.operation==='read') return row.verification_actor==='playwright' && row.readback===true;
-  return !!row.action_receipt_ref && row.dispatch_count>0 && row.dispatch_outcome==='returned';
+  if (step.operation==='read') return row.verification_actor==='playwright' && row.readback===true ? 'observed' : undefined;
+  if (!row.action_receipt_ref || !(row.dispatch_count>0)) return;
+  if (row.dispatch_outcome==='returned' && !['blocked','unknown'].includes(row.status)) return 'observed';
+  if (row.dispatched || row.dispatch_outcome==='returned') return 'dispatched';
+  if (row.dispatched===undefined && row.dispatch_outcome==='unconfirmed') return 'unknown';
+}
+
+// A terminal receipt can contradict a step or establish that evidence is
+// missing. It can never replace the exact bytes registered at execution.
+function checkTerminal(root,attempt,rows,records,steps) {
+  const end=rows.filter(r=>Object.hasOwn(r,'outcomes'));
+  if (attempt.mode==='interactive') {
+    if (end.length) throw Error();
+    const directory=path.dirname(stepFile(root,attempt,0));
+    const file=path.join(directory,'interactive-end.json');
+    if (!fs.existsSync(file)) return; // Interrupted before closure.
+    const terminal=read(fileIn(root,file));
+    const start=fs.readFileSync(fileIn(root,path.join(directory,'interactive-start.json')));
+    if (terminal.start_sha256!==hash(start) || terminal.run_id!==attempt.run_id ||
+        terminal.stage!=='midscene' || terminal.request_sha256!==attempt.request_sha256 ||
+        terminal.plan_sha256!==attempt.files[attempt.steps_file] ||
+        terminal.stop!==steps.get(attempt.order[records.length-1])?.stop ||
+        !equal(terminal.records,records.map(r=>r.step_record)) ||
+        (!terminal.stop && records.length!==attempt.order.length)) throw Error();
+    return;
+  }
+  if (!end.length) return;
+  const outcomes=end[0].outcomes;
+  if (end.length!==1 || !Array.isArray(outcomes) || outcomes.length!==attempt.intent.length) throw Error();
+  for (const [index,item] of attempt.intent.entries()) {
+    const c=outcomes[index];
+    const recorded=item.steps.map(s=>steps.get(s.step_id)).filter(Boolean);
+    if (c.case_id!==item.id || !Array.isArray(c.steps) || c.steps.length!==recorded.length ||
+        !['observed','blocked','not-executed'].includes(c.status) ||
+        c.status==='observed' && (c.steps.length!==item.steps.length ||
+          c.steps.some(s=>['blocked','unknown'].includes(s.status))) ||
+        c.status==='not-executed' && c.steps.length) throw Error();
+    for (const [i,summary] of c.steps.entries()) {
+      const actual=recorded[i];
+      if (summary.step_id!==item.steps[i].step_id || summary.step_id!==actual.step_id ||
+          !['passed','failed','blocked','unknown'].includes(summary.status)) throw Error();
+      if (actual.status!==undefined && ['status','action_actor','write_state'].some(k=>actual[k]!==summary[k]))
+        throw Error();
+      if (['passed','failed'].includes(summary.status) &&
+          executionFact(attempt,item.steps[i],actual)!=='observed') throw Error();
+    }
+  }
 }
 
 function observedSteps(root,attempt,ordered,history) {
   const {task_id,run_id,dispatch_ref}=attempt;
   const rows=history.filter(r=>r.task_id===task_id && r.run_id===run_id && r.attempt_ref===dispatch_ref);
-  const observed=new Set();
+  const observed=new Map();
   if (!attempt.step_records) {
     // Old standard stages retained only their terminal summary.
     const terminal=rows.find(r=>Array.isArray(r.outcomes));
@@ -324,10 +378,11 @@ function observedSteps(root,attempt,ordered,history) {
     for (const c of terminal.outcomes)
       for (const s of c.steps) if (['passed','failed'].includes(s.status) &&
           attempt.intent.some(item=>item.id===c.case_id && item.steps.some(step=>step.step_id===s.step_id)))
-        observed.add(s.step_id);
+        observed.set(s.step_id,'observed');
     return observed;
   }
   const records=rows.filter(r=>r.step_record);
+  const steps=new Map();
   for (const [index,step] of ordered.entries()) {
     const file=stepFile(root,attempt,index);
     const matches=records.filter(r=>r.step_id===step.step_id);
@@ -341,9 +396,15 @@ function observedSteps(root,attempt,ordered,history) {
       const interactive=attempt.mode==='interactive';
       if (!interactive && (saved.task_id!==task_id || saved.run_id!==run_id ||
           saved.attempt_ref!==dispatch_ref || saved.step_id!==step.step_id)) throw Error();
-      if (executed(attempt,step,saved,index)) observed.add(step.step_id);
+      steps.set(step.step_id,saved);
+      const fact=executionFact(attempt,step,saved,index);
+      if (fact) observed.set(step.step_id,fact);
     } catch { throw Error('E_RECONCILE_STEP'); }
   }
+  try {
+    if (records.length!==steps.size) throw Error();
+    checkTerminal(root,attempt,rows,records,steps);
+  } catch { throw Error('E_RECONCILE_STEP'); }
   return observed;
 }
 

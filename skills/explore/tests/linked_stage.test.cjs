@@ -55,6 +55,15 @@ test('a planned navigation cannot request a different URL before or within a lin
 const shared=path.resolve(__dirname,'../../explore-chrome/scripts');
 test('a linked pair and an independent case stop separately before dispatch',async t=>{
   for (const variant of ['A09','B02','C01','withdraw-opening','withdraw-before']) {
+    await runIndependent(t,variant);
+  }
+});
+
+test('revocation during opening stops explicit POC navigation before the first step',async t=>{
+  await runIndependent(t,'withdraw-goto');
+});
+
+async function runIndependent(t,variant) {
     const revoke=variant.startsWith('withdraw');
     const missing=revoke?'B02':variant;
     const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'linked-consent-'));
@@ -68,6 +77,8 @@ test('a linked pair and an independent case stop separately before dispatch',asy
       cases.push({...c,id:'D',packet_id:'P-D',target_url:'http://127.0.0.1/later',
         steps:[{...c.steps[0],step_id:'D01'}]});
     }
+    if (variant==='withdraw-goto')
+      Object.assign(c.steps[0],{operation:'goto',target:c.target_url,phase:'preparation'});
     const decisions={};
     for(const item of cases) for (const s of item.steps){
       const effect=({A09:'create',B02:'approve',A12:'send'})[s.step_id]??'read';
@@ -84,7 +95,7 @@ test('a linked pair and an independent case stop separately before dispatch',asy
     const decision=require('../scripts/first_consent.cjs').checkConsent(input);
     assert.equal(decision.allowed,true,missing);
     assert.deepEqual(decision.blocked_cases.map(c=>c.index),missing==='C01'?[2]:[0,1]);
-    if(missing==='C01') continue;
+    if(missing==='C01') return;
     const runner=path.join(root,'read.cjs');
     input.sameWindow=missing==='A09';
     if(revoke) {
@@ -104,12 +115,16 @@ test('a linked pair and an independent case stop separately before dispatch',asy
           instruction:{mode:'change',source:'user',ref:'cancel',text:'Stop C',id:input.id,action:'revoke'}}});
         if(result.status!=='changed') throw Error('expected withdrawal');
       }
-      let url='about:blank',windows=0;
+      let windows=0;
       const page={context:()=>context,frames:()=>[],url:()=>input.cases[0].target_url,
         screenshot:async()=>png,mainFrame:()=>({evaluate:async()=>dimensions}),
         locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls','wrong');return 'other';}})};
-      const fresh={...page,url:()=>url,goto:async to=>{url=to;fs.appendFileSync('calls',to);},close:async()=>{},
-        locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls',' read');return 'draft';}})};
+      let fresh;
+      function openPage() {
+        let url='about:blank';
+        return {...page,url:()=>url,goto:async to=>{url=to;fs.appendFileSync('calls',to);},close:async()=>{},
+          locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls',' read');return 'draft';}})};
+      }
       const context={
         newCDPSession:async target=>({detach:async()=>{},send:async()=>({
           targetInfo:{targetId:target===page?'first':'next',browserContextId:'same'}})}),
@@ -118,7 +133,8 @@ test('a linked pair and an independent case stop separately before dispatch',asy
               input.when==='withdraw-before') await revoke();
           if(command==='Target.createTarget' && args.newWindow) {
             windows++;
-            if(input.when==='withdraw-opening' && windows===1) await revoke();
+            fresh=openPage();
+            if(['withdraw-opening','withdraw-goto'].includes(input.when) && windows===1) await revoke();
             return {targetId:'next'};
           }
           return {windowId:input.sameWindow || args.targetId==='first'?1:2};
@@ -126,6 +142,11 @@ test('a linked pair and an independent case stop separately before dispatch',asy
         waitForEvent:async(_,opts)=>{if(await opts.predicate(fresh)) return fresh;throw Error('wrong target');}
       };
       class Agent {async aiTap(){fs.appendFileSync('calls','write');}}
+      if(input.when==='withdraw-goto') {
+        const poc={source:'confirmed-test-data',product:'sample',project_group:'fixture',system:'notice',environment:'test'};
+        Object.assign(input,{poc,currentPoc:p=>p.url()==='about:blank'?null:{poc,surface:'business'},
+          credentialFree:()=>true});
+      }
       runExplorationStage({...input,PlaywrightAgent:Agent,page,reviewPage})
         .then(result=>fs.writeFileSync('result.json',JSON.stringify({...result,windows})));
     `);
@@ -141,20 +162,19 @@ test('a linked pair and an independent case stop separately before dispatch',asy
       assert.equal(rows[2].stopped_before,'C01');
       assert.match(rows[2].reason,/E_CONSENT_REVOKED/);
       assert.equal(rows[3].steps[0].status,'passed');
-      continue;
+      return;
     }
     if(input.sameWindow) {
       assert.deepEqual(rows.map(r=>r.steps.length),[0,0,0]);
       assert.match(rows[2].reason,/separate browser window/);
       assert.equal(fs.existsSync(path.join(root,'calls')),false);
-      continue;
+      return;
     }
     assert.deepEqual(rows.map(r=>r.steps.length),[0,0,1]);
     assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),'http://127.0.0.1/independent read');
     assert.deepEqual(rows[2].browser_window,{original_window_id:1,window_id:2});
     assert.equal(rows[2].steps[0].status,'passed');
-  }
-});
+}
 
 function fixture() {
   const field=(key,text)=>({selector:'#'+key,text});
@@ -355,9 +375,11 @@ async function execute(t,variant,existing){
     if(variant==='reconcile-tail') {
       assert.deepEqual(result.not_executed.map(s=>s.step_id),['A13','C01']);
       // A terminal summary alone cannot substitute for the current stage's readback.
+      const previous=fs.readFileSync(decision.journal);
       fs.appendFileSync(decision.journal,JSON.stringify({task_id:'original',run_id:runId,
         attempt_ref:dispatch_ref,outcomes:[{case_id:'C',status:'observed',steps:[{step_id:'C01',status:'passed'}]}]})+'\n');
-      assert.deepEqual((await reenter('summary-only')).not_executed.map(s=>s.step_id),['A13','C01']);
+      await assert.rejects(reenter('summary-only'),/E_RECONCILE_STEP/);
+      fs.writeFileSync(decision.journal,previous); // Restore only the disposable fixture.
       await require('../scripts/page_actions.cjs').runPageSteps({page,shared,decision,steps:cases[2].steps,
         record:s=>assert.equal(s.status,'passed'),capture:async()=>{},stop:assert.fail});
       const terminal=await reenter('after-independent');
@@ -529,3 +551,17 @@ for (const side of ['task','project','both'])
 
 for (const kind of ['sent','unknown','tail','rollback','audience','object','account','approval','revoked'])
   test('read-only reentry after send: '+kind,t=>execute(t,'reconcile-'+kind));
+
+
+test('a missing navigation tool cannot be counted as a dispatch',async()=>{
+  const entry='https://sample.invalid/';
+  const s={step_id:'open',action:'Open',operation:'goto',phase:'preparation',target:entry,
+    expect:{selector:'#title',text:'Ready'}};
+  const seen=[];
+  await require('../scripts/page_actions.cjs').runPageSteps({page:{url:()=>entry},steps:[s],
+    record:step=>seen.push(step),capture:async()=>{},stop:()=>{}});
+  assert.equal(seen[0].status,'blocked');
+  assert.equal(seen[0].action_actor,'none');
+  assert.equal(seen[0].action_receipt_ref,undefined);
+  assert.equal(seen[0].dispatch_count,undefined);
+});

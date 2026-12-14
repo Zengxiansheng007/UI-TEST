@@ -298,7 +298,7 @@ const cases=""").replace("{page,PlaywrightAgent", """{page,poc:req.scope.poc,cre
     assert events == ["model", "write Send", "authorized"]
 
 
-def linked_handoff(tmp_path):
+def linked_handoff(tmp_path, navigation=False):
     from test_interactive import pack
 
     req, plan, _ = interactive(tmp_path)
@@ -314,6 +314,8 @@ def linked_handoff(tmp_path):
                     permission=permission, actions=[action] if effect else [], checks=["seen"], before_checks=["verify"])
 
     caller["steps"] = [step("A09", "create"), step("A10"), step("A11"), step("A12", "send"), step("A13")]
+    if navigation:
+        caller["steps"][2]["actions"] = [dict(id="open-list",kind="click",intent="Open list")]
     child["steps"] = [step("B01"), step("B02", "approve"), step("B03")]
     plan["linked_call"].update(source_step="A09", resume_step="A10")
     plan["order"] = ["A09", "B01", "B02", "B03", "A10", "A11", "A12", "A13"]
@@ -401,10 +403,11 @@ def test_readback_survives_interrupted_publication(tmp_path):
     assert unchanged == events and stopped == {"error":"E_RECONCILE_STEP"}
 
 
-@pytest.mark.parametrize("stop", ["disconnect", "unreached"])
+@pytest.mark.parametrize("stop", ["disconnect", "unreached", "uncertain", "returned", "terminal"])
 def test_interactive_read_receipts_before_disconnect(tmp_path, stop):
     """Run the normal workflow and step loop with a substitute SDK boundary, then reconcile."""
-    handoff, _ = linked_handoff(tmp_path)
+    navigating = stop in {"uncertain", "returned"}
+    handoff, _ = linked_handoff(tmp_path,navigating)
     output = Path(handoff["output"])
     (tmp_path / "run.cjs").write_text(r"""
 const fs=require('node:fs'), {join}=require('node:path'), h=require('./handoff.json');
@@ -423,6 +426,11 @@ actor.createInteractiveAgent=()=>null;
 actor.createInteractiveActor=({beforeDispatch})=>({
   ready(){},close(){},async act(action) {
     await beforeDispatch(action);
+    if(action.id==='open-list') {
+      const at=new Date().toISOString();
+      throw Object.assign(Error('E_MIDSCENE_UNCONFIRMED'),{
+        receipt:{ref:action.id,tool:'aiTap',started_at:at,ended_at:at,verified:false,returned:process.argv[2]==='returned'}});
+    }
     writes.push(action.write);
     const ms=Date.now(), at=new Date(ms).toISOString();
     const req={frame:()=>frame,method:()=>'POST',postData:()=>action.write,url:()=>url};
@@ -440,18 +448,18 @@ runInteractive({handoff:h,runner:h.runner,approvedSha256:h.request_sha256,page,
     identity:'7',recipients:'team-2'}).map(([id,value])=>[id,field(id,value)])),
   writeProof:()=>({outcome:'accepted',actual:'Ready',transition:'seen'}),
   reviewPage:({image})=>({...image,readable:true,context:'sample'}),
-  prepareStep:key=>{if(key==='A11') throw Error('step unavailable');},
+  prepareStep:key=>{if(key==='A11' && ['terminal','unreached'].includes(process.argv[2])) throw Error('step unavailable');},
   progress:({step_id,stop})=>{
     if(stop && step_id!=='A11') throw Error(step_id+': '+stop);
-    if(step_id===(process.argv[2]==='disconnect'?'A10':'A11')) throw Error('disconnect');
+    if(process.argv[2]!=='terminal' && step_id===(process.argv[2]==='disconnect'?'A10':'A11')) throw Error('disconnect');
   }
-}).catch(error=>{
+}).then(()=>console.log(JSON.stringify(writes))).catch(error=>{
   if(error.message!=='disconnect') throw error;
   console.log(JSON.stringify(writes));
 });
 """,encoding="utf8")
     assert json.loads(subprocess.check_output(["node","run.cjs",stop],cwd=tmp_path)) == ["create","approve"]
-    assert not (output/"interactive-end.json").exists()
+    assert (output/"interactive-end.json").exists() == (stop=="terminal")
     for i, key in enumerate(["A09","B01","B02","B03","A10"], 1):
         row = json.loads((output/f"interactive-{i:02}.json").read_bytes())
         assert row["step_id"] == key and row["checks"][-1]["actual"] == "ready"
@@ -473,7 +481,15 @@ runExplorationStage({outputRoot:h.project,runId:'later',consent:{task_id:a.task_
 
     recovery = reconcile()
     assert recovery["status"] == "unknown"
-    assert [s["step_id"] for s in recovery["not_executed"]] == ["A11","A12","A13"]
+    pending = [s["step_id"] for s in recovery["not_executed"]]
+    if navigating:
+        row = json.loads((output/"interactive-06.json").read_bytes())
+        assert row["actions"][0]["disposition"] == "unknown" and not row["checks"]
+        assert pending == ["A12","A13"]
+        assert recovery["unconfirmed_steps"] == [
+            {"step_id":"A11","dispatch":"dispatched" if stop=="returned" else "unknown"}]
+    else:
+        assert pending == ["A11","A12","A13"]
     assert [e["remaining"] for e in recovery["cases"][0]["effects"]] == [0,0,1]
     assert not (output/"interactive-write-03.json").exists()
     # A real step file from another position cannot serve as this step's proof.
@@ -488,6 +504,12 @@ runExplorationStage({outputRoot:h.project,runId:'later',consent:{task_id:a.task_
     import hashlib
     journal = Path(handoff["model_decision"]["journal"])
     entries = list(map(json.loads, journal.read_text(encoding="utf8").splitlines()))
+    if stop=="terminal":
+        target.rename(target.with_suffix(".lost"))
+        journal.write_text("".join(json.dumps(e)+"\n" for e in entries if not
+            ("step_record" in e and e["step_id"]=="A10")),encoding="utf8")
+        assert reconcile() == {"error":"E_RECONCILE_STEP"}
+        return
     claim = next(e for e in entries if e.get("dispatch_ref") == handoff["attempt"]["dispatch_ref"])
     file = evidence_file(claim["file"])
     legacy = json.loads(file.read_bytes())
@@ -497,3 +519,73 @@ runExplorationStage({outputRoot:h.project,runId:'later',consent:{task_id:a.task_
     claim["receipt_sha256"] = hashlib.sha256(raw).hexdigest()
     journal.write_text("".join(json.dumps(e)+"\n" for e in entries if "step_record" not in e),encoding="utf8")
     assert reconcile() == {"error":"E_RECONCILE_STEP"}
+
+
+@pytest.mark.parametrize("landing", ["redirect","lost"])
+def test_navigation_dispatch_is_not_a_success_or_an_unreached_step(tmp_path,landing):
+    request = approved(tmp_path)
+    send, read = request["fixture_steps"][0]["steps"]
+    navigation = dict(read,step_id="navigate",operation="goto",phase="preparation",target=SCOPE["entry"])
+    request["fixture_steps"][0]["steps"] = [send,navigation,read]
+    request["midscene_consent"]["instruction"]["decisions"]["navigate"] = navigation["permission"]
+    script = tmp_path / "explore.cjs"
+    script.write_text(RUNNER.replace("const cases=", """
+page.goto=async to=>{
+  event("goto");
+  page.url=()=>to+'other';
+  if('%s'==='lost') throw Error('navigation timeout');
+};
+const cases=""" % landing),encoding="utf8")
+    request["explore"]["files"]["explore.cjs"] = sha(script)
+    result, events = start(tmp_path,request,"standalone")
+    assert events == ["model","write Send","goto"]
+    row = json.loads(Path(result["observations"]).read_bytes())["cases"][0]["steps"][-1]
+    assert row["status"] == "blocked" and row["step_id"] == "navigate"
+    assert row["action_actor"] == "playwright" and row["action_receipt_ref"]
+    receipt = result["consent"]["attempt"]
+    script.write_text(RUNNER.replace("{page,PlaywrightAgent","{page,authorize:async()=>true,PlaywrightAgent"),
+                      encoding="utf8")
+    request["midscene_consent"]["instruction"] = dict(
+        source="user", ref="later", text="Only reconcile.", mode="reconcile", run_id=receipt["run_id"],
+        dispatch_ref=receipt["dispatch_ref"], object="item-7", recipients="team-2", account="writer")
+    request["explore"]["run_id"] = "reopened"
+    recovery, after = start(tmp_path,request,"standalone")
+    assert after == events
+    assert [s["step_id"] for s in recovery["not_executed"]] == ["check"]
+    assert row["dispatch_outcome"] == ("returned" if landing=="redirect" else "unconfirmed")
+    assert recovery["unconfirmed_steps"] == [{"step_id":"navigate","dispatch":"dispatched"}]
+
+
+@pytest.mark.parametrize("damage", ["status","lost"])
+def test_terminal_rejects_conflict_and_loss_of_both_read_witnesses(tmp_path,damage):
+    result, events = start(tmp_path,approved(tmp_path),"standalone")
+    assert events == ["model","write Send"]
+    decision = result["consent"]
+    receipt = decision["attempt"]
+    journal = Path(decision["journal"])
+    entries = list(map(json.loads,journal.read_text(encoding="utf8").splitlines()))
+    terminal = next(r for r in entries if "outcomes" in r)
+    summary = terminal["outcomes"][0]["steps"][1]
+    assert summary["step_id"] == "check" and summary["status"] == "passed"
+    read = evidence_file(receipt["snapshot"]) / "step-02.json"
+    request = json.loads((tmp_path/"workflow-request.json").read_bytes())
+    request["fixture_steps"] = json.loads((tmp_path/"steps.json").read_bytes())
+    request["midscene_consent"]["instruction"] = dict(
+        source="user", ref="later", text="Only reconcile.", mode="reconcile", run_id=receipt["run_id"],
+        dispatch_ref=receipt["dispatch_ref"], object="item-7", recipients="team-2", account="writer")
+    request["explore"]["run_id"] = "reopened"
+    (tmp_path/"explore.cjs").write_text(RUNNER.replace("{page,PlaywrightAgent",
+        "{page,authorize:async()=>{event('authorize');return true},PlaywrightAgent").replace(
+        "console.error(e);process.exitCode=1",
+        "fs.writeFileSync('stage-output.json',JSON.stringify({error:e.message}))"),encoding="utf8")
+    def recover():
+        journal.write_text("".join(json.dumps(e)+"\n" for e in entries),encoding="utf8")
+        return start(tmp_path,request,"standalone")
+    allowed, after = recover()
+    assert allowed["not_executed"] == [] and after == events + ["authorize"]
+    if damage=="status":
+        summary["status"] = "failed"
+    else:
+        entries.remove(next(r for r in entries if "step_record" in r and r["step_id"]=="check"))
+        read.rename(read.with_suffix(".lost"))
+    assert recover() == ({"error":"E_RECONCILE_STEP"},after)

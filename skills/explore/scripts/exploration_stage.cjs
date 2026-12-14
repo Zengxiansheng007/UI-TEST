@@ -263,7 +263,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     }
     let latestCapture;
     let stopScene;
-    function stop(reason, beforeStep, scene) {
+    function stop(reason, beforeStep, scene, caseStop = false) {
       if (typeof reason !== 'string' || !reason.trim()) throw new Error('Missing stopping point');
       if (beforeStep !== undefined) {
         if (!row.planned_steps.some(step => step.step_id === beforeStep)) throw new Error('Unknown stop boundary');
@@ -271,7 +271,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
       }
       if (scene && scene === latestCapture && ['failure','blocked','timeout'].includes(scene.point) &&
           row.steps.at(-1)?.images?.at(-1) === scene) stopScene = scene; // Accept only the current step's own receipt.
-      if (row.steps.at(-1)?.capture_pause) {
+      if (row.steps.at(-1)?.capture_pause || item.steps && caseStop) {
         pause=new ExplorationStop(reason);
         throw pause;
       }
@@ -300,19 +300,36 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
           if (separate) {
             const checkWindow = () => check('window');
             checkWindow();
+            const source = boundaryFor(page);
+            if (source) await source.inspect();
             const opened = await openContinuationWindow(page,checkWindow);
+            if (opened.page===page) throw Error('E_CONSENT_ENTRY');
             freshPage = opened.page;
             row.browser_window = opened.evidence;
+            check('navigation'); // Opening a window can race revocation.
             // An explicit first navigation runs once, through the ordinary monitored step.
+            if (source) {
+              // A CDP-created blank target is only a starting point. It never
+              // qualifies for a business read, model call or screenshot.
+              const destination = boundaryFor(freshPage);
+              const checkBlank = async () => {
+                await source.inspect();
+                if (freshPage.url()!=='about:blank') destination.deny('SCOPE');
+              };
+              if (first.operation==='goto') destination.beforeNavigation=checkBlank;
+              else await checkBlank();
+            }
             if ((linked || decision) && first?.operation!=='goto') {
               check('navigation');
               await freshPage.goto(target);
               if (freshPage.url()!==target) throw Error('E_CONSENT_ENTRY');
+              if (source) await boundaryFor(freshPage).inspect();
+              check('navigation');
             }
           }
         } catch (error) {
           if (freshPage) await freshPage.close().catch(()=>{});
-          row.reason = /^E_CONSENT_[A-Z_]+$/.test(error.message) ? error.message :
+          row.reason = /^E_(?:CONSENT|INTERACTIVE_POC)_[A-Z_]+$/.test(error.message) ? error.message :
             'Waiting for a verified separate browser window in the authorized context';
           row.stopped_before = first?.step_id;
           blocked = true;
@@ -383,7 +400,7 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
       blocked = true;
       row.status = 'blocked';
       row.reason = pause?.message || (error instanceof ExplorationStop ? error.message : 'Executor interrupted; see last recorded observation');
-      if (pause || error instanceof ExplorationStop && /E_(?:CONSENT_(?:REVOKED|ENTRY)|MIDSCENE_MODEL_REVOKED)/.test(row.reason)) {
+      if (pause && error===pause) {
         waiting.add(item.id);
         continue;
       }

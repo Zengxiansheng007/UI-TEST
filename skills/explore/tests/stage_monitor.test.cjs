@@ -180,3 +180,17 @@ test('unconfirmed SDK timeout during a write preserves coverage and never retrie
   assert.equal(page.eventNames().length,0);
   assert.doesNotMatch(JSON.stringify(s),/DO_NOT_REPORT/);
 });
+
+
+test('fatal host interruption cannot authorize a later independent case',async t=>{
+  const {stage,calls,step}=fixture(t);
+  const cases=[{id:'broken',run(){throw Error('host unavailable');}},
+    {id:'independent',usesStagePage:true,dependsOn:[],steps:[step]}];
+  await assert.rejects(stage(cases),error=>{
+    assert.equal(error.cause.message,'host unavailable');
+    const rows=JSON.parse(fs.readFileSync(error.delivery.observations)).cases;
+    assert.match(rows[1].reason,/Batch stopped/);
+    return true;
+  });
+  assert.deepEqual(calls,[]);
+});
