@@ -28,6 +28,38 @@
 对已核实的 Midscene POC，核对当前用户原始消息和实际项目根目录下的 ui-test.project.yaml。按以下约定区分任务、查询和许可。真实消息与项目身份由调用方核实，不能把复制的请求或历史指令当成本轮新任务。
 
 - 用户明确发起探索才设置 instruction.mode 为 explore。instruction.requested 按本次指令逐步列出本次要做的完整范围，键为 step_id，值使用上文 permission 的字段。它限定本轮意图，不表示同意。只对用户确实批准的字段提供 decisions。用户只要查看业务状态时仅提供读步骤，若混入未要求的发送，相关用例停止。单独只读用例按依赖关系处理。
-- 首次确定的完整组合默认在本项目长期生效，无默认到期日。用户只准本次时，在 instruction 或 answer 中设 duration 为 task。历史无 mode 的提交按原单次规则核对，不能升级。新任务必须有新的 task_id、原始指令引用、本次运行号及独立执行批准引用。更换用例名或步骤号时，同一完整组合仍可查回，不允许拆分不同账号、接收人或动作重新拼接。新增未准动作等待用户。
+- 首次确定的完整组合默认在本项目长期生效，无默认到期日。用户只准本次时，在 instruction 或 answer 中设 duration 为 task。历史无 mode 的提交按原单次规则核对，不能升级。新任务必须有新的 task_id、原始指令引用、本次运行号及独立执行批准引用。项目决定不能代替本次 dispatch_ref。按任务核实 model_calls，次数约束无效时不登记长期许可。更换用例名或步骤号时，同一完整组合仍可查回，不允许拆分不同账号、接收人或动作重新拼接。新增未准动作等待用户。
 - 用户只查看许可时将 instruction.mode 设为 inspect，直接调用 runExplorationStage({consent,outputRoot})。从 consent.grants 核对 scope、sources、at、expires_at 和 id。无须页面、计划或运行号。归档阅读不调用探索，archive 模式不会派发动作。没有用户任务时不主动探索。
 - 每次决策从 decisions 中的 project_ref 追至本项目根下 .midscene-local.jsonl 的 id，再按 sources 对照原始用户消息。任务 journal 保留此次指令引用、限制和运行号。该本地文件不纳入分发或归档，SQLite 与目录索引重建不影响决定。设备、本机用户、实体目录或项目配置校验不符时重新核实，不导入副本记录。该文件是本机协作流程的依据，未提供抵抗本机文件篡改或伪造消息的宿主保证。
+
+## 修复后继续原任务
+
+主入口和独立探索分别用原始用户指令及同一 task_id 复查本次计划。每次新尝试用新运行号，检查原用户决定、项目许可、未用效果及当前准确运行包。首次遗漏的材料按原规则返回。仅扩大接收范围时核对问题中的 missing，待真实答复前不进入对应操作。上级审批若仍缺失，以 host 或 system 事件记录停点，不得使用技术复核代替批准。
+
+使用本地已核对且不含认证秘密的 runner，凭据只经批准的登录入口提供。脚本和依赖保持原字节时可自动核验。修改时将独立技术复核的稿件与当前实际文件分开保存。主流程 explore.repair_review 填 ref、previous_ref（上一次实际 dispatch_ref）、executor 为 midscene、reason 和 copies（每个改过的可执行文件或依赖的项目相对路径对应已复核副本的项目相对路径）。复核人须检查实际代码、动作、数据、执行者和依赖。该引用仅解释技术修复，不授予额外业务许可。explore.technical 可记录 locator、layout、wait_ms、browser、login_state 等非敏感条件，须对照执行器实际输入，不得填写账号秘密。独立入口的同名字段放在 consent 下，从当前项目的实际 Node 主脚本启动。
+
+由 scripts/attempt_binding.cjs 记录每次核验的版本和派发引用。按 consent.journal 的 dispatch_ref 查当次文件及 snapshot，核对实际执行记录 started.json、原件和执行报告。核验通过不等于已启动，启动不等于已完成。E_ATTEMPT_UNREVIEWED、E_ATTEMPT_INPUT 或 E_ATTEMPT_FILE 时先查改包来源，再补齐复核或修复。E_ATTEMPT_ALREADY_STARTED 或 E_ATTEMPT_WRITE_RESERVED 时只读查回原记录，不重复派发。不得从恢复副本、历史引用或单独的摘要推定有效授权。
+## Midscene 逐次模型请求
+
+执行前将核对过的非秘密配置作为 modelService 交给 runExplorationStage，交互执行交给 host.modelService。独立交互使用 createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot})，decision 来自本次真实计划的 checkConsent。主流程交互使用已校验的预留信息。提供所用 Midscene 1.17.7 的项目根 midsceneRoot。旧脚本不能借此保留未核实的环境默认值。自定义替身没有真实 SDK 身份，不能用来证明真实模型请求。
+
+- routes.default 是一次完整选择，含 provider、model、destination 和 proxy。destination 填不含查询、认证信息或尾斜杠的 HTTPS API 基址。proxy 填 direct 或明确代理源地址。仅可复位的本机合成测试可用 127.0.0.1 的 HTTP 服务。外部 HTTPS 凭据只由宿主 resolveKey(route) 针对获准服务在内存中提供，禁止将值写入包或回执。
+- 可单列 routes.planning、routes.locate 和 routes.insight。省略时取显式默认值，各槽仍逐次校验。所有槽共用已经核对的 family 和 protocol，缺省为 gpt-6、openai-responses，使用非流式请求。切换保留相同协议和输入格式。模型名不从环境继承。permission.model 为单个模型名或含 default 和分角色模型名的 JSON 文本，某个角色明确为 null 则不允许该角色继承默认配置，服务商、接收方与代理仍须相同。
+- modelService.fallback 是完整备用选择。permission.fallback 为 none、相同接收组合的备用模型名或包含完整备用组合的 JSON 文本。permission.recovery 写明 retry、switch、retry-and-switch 或 none，禁止把未知说明当作允许重试。每个失败请求至多作一次已准恢复。重定向、页面变化、无进展或无法核实去向时停下，未准的差异仅核对停点所列字段。不得借恢复改走另一条操作路线或重复页面写入。
+- 在 consent.journal 按 task_id、run_id、step_id 和 action_id 回看。model_event 为 action 的是业务调用。attempt 是实际模型发送尝试，含角色及默认来源、主备接收方、代理、实际请求摘要、切换原因。逐个 request_id 核对 result 与 stop，回传用量、估算和可查结算分别记录，未回传为 unknown。没有接收端记录不能仅凭尝试推断已收到画面。日志不得保留图文、认证头或服务原始错误。模型故障不会重放网页请求。
+
+## 同一任务的关联写入
+
+对固定对象，使用关联计划的 session_guard 与 write_guard，逐项将许可的测试入口、当前账号、对象、接收范围和次数与运行前的实际字段对应。每项一次，依次核对送审（create、publish 或 submit）、审核（approve）和可选的手动发送（send）。写入均需明确 recipients。只有按钮和确认弹窗合成同一项审核，其他写入不能挤入确认步骤。领取写入次数前先读当前状态、记录和行归属。同名行经只读消歧仍不唯一时，保留候选及停点。返回后按 call、returned 的 claims 与 remaining 对照原步骤，不另开关联尝试。
+
+使用 display_only 前先确认 expect 只检查独立展示。自然受理回执唯一、同一对象和实际状态已独立核实、其他必要条件均满足时，可保留失败断言和 continuation 依据继续。回滚、结果未知、现场不可替代或余量不足时保留停点，不重试。后续独立例声明 dependsOn 为空，在另一个窗口串行执行。区分界面动作数、业务效果和授权询问，受理不能证明送达。
+
+动态对象或受控人员引用通过主流程的交互宿主核对，不拿引用文本猜页面姓名。可能自动保存的输入或失焦在该步声明 autosave 为 true，使用交互写入。标准关联入口无法处理无写入保护的自动保存，会在执行前停止。
+
+## 模型请求硬上限
+
+用户给本次任务设置最多 N 次请求时，把非负整数写入 consent.instruction.model_calls。主入口也可在 scope.model_calls 声明上限，两处同时出现按较小值执行。交互预留及独立执行都使用同一项目根目录、task_id 及完整的 consent.journal。换运行号、入口、包、步骤、模型或重启后继续累计，不能删除历史、改任务号或通过调大数值续费。全新任务未指定总次数时省略该字段。单步恢复及业务写入限制仍然有效。
+
+- permission.cost 仅在用户明确许可必要费用且没有金额上限时写 approved-unlimited。zero 只适用于本机合成测试服务。保留用户的硬金额限制及币种。当前模型通道无法保证事前最高费用，金额上限或无法核实的计价均停在 COST_UNVERIFIED。可停止、改用经单独核准且可保证价格的通道，或请用户明确重新决定。不得擅改为估算或提醒。
+- 将动作与实际请求分别核对。每次发送前从原日志核对最严格的限制、已用 used 和剩余 remaining，重试、重规划、主备切换及无返回都占一次。结果不明的预留不退还。REQUEST_LIMIT 后停止，不重复页面写入。原记录缺失或锁异常先停，人工对照原始接收端记录与在途情况，不能重建空日志继续。
+- 受限任务只使用已核实的 Midscene 1.17.7 和可逐次核对请求的直接通道。代理内部重试不明、未受控适配器等返回 RETRIES_UNVERIFIED 时停下。可改用获准的可核对通道或请求新决定。日志里的 choices 只是可选方案，不能自动放宽许可。

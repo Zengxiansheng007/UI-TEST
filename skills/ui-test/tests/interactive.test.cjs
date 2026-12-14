@@ -487,3 +487,68 @@ test('an independently verified write receipt precedes later navigation',()=>{
     assert.equal(row.findings[0].status,mode==='valid'?'note':'pending',mode);
   }
 });
+
+test('a consent-bound automatic save cannot claim a write without fresh independent proof',()=>{
+  const output=mkdtempSync(join(tmpdir(),'auto-save-'));
+  const h={stage:'midscene',output,scope:{writes:['edit']},run_id:'isolated',model_decision:{decisions:[]}};
+  assert.throws(()=>claimWrite(h,{kind:'fill',id:'input',write:'edit'},'Draft'),/E_INTERACTIVE_/);
+  assert.deepEqual(require('node:fs').readdirSync(output),[]);
+});
+
+test('link recipient proof by full subject and application time, never by a similar name',async()=>{
+  const {effectGuard}=require('../scripts/effect_guard.cjs');
+  const writes=['submit','approve','send'],subject='Task 007',url='https://example.invalid/';
+  const page={url:()=>url},states=['draft','pending','approved'];
+  const decisions=writes.map((effect,i)=>({step_id:'s'+i,allowed:true,scope:{effect,count:1,environment:'test',
+    entry:url,object:'current-task',account:'operator',recipients:'recipient-ref',project:'sample'}}));
+  const handoff={model_decision:{decisions},scope:{writes,environment:'test'}};
+  for (const variant of ['ok','time','account','recipients','duplicate','rollback','wrong-page','delete']) {
+    const host={subject:()=>subject,effectFields:async({scope,phase})=>{
+      const i=writes.indexOf(scope.effect);
+      function field(id,expected,actual=expected){
+        return {kind:'text',expected,ref:scope[id],source:'sample mapping',
+          locator:{page:()=>i===1 && variant==='wrong-page'?{}:page,
+            count:async()=>variant==='duplicate' && i===1 && id==='object'?2:1,
+            isVisible:async()=>true,innerText:async()=>actual}};
+      }
+      return {object:field('object',subject),account:field('account','Creator',i===1 && variant==='account'?'Other':'Creator'),
+        identity:field('identity','10:02',i===1 && variant==='time'?'10:12':'10:02'),
+        state:field('state',states[i],variant==='rollback' && i===2?'pending':states[i]),
+        ...(!i && {recipients:field('recipients','Group',variant==='recipients'?'Different':'Group')})};
+    }};
+    const guard=effectGuard({handoff,host,page,readChecks,validate:async()=>{},plan:{linked_call:{}}});
+    let claims=0;
+    async function run(){
+      for(const [i,decision] of decisions.entries()){
+        const row={object_ref:subject},action={id:'a'+i,write:variant==='delete' && !i?'delete':writes[i]};
+        const step={step_id:decision.step_id,actions:[action],effect_guard:{state:states[i]},permission:decision.scope};
+        const proof=await guard.verify(row,step,action,'before');
+        if(i) assert.equal(proof.recipients_from,'s0');
+        assert.deepEqual(proof.remaining,writes.slice(i));
+        guard.claim(action.write);
+        claims++;
+        await guard.verify(row,step,action,'before');
+        if(!i) await guard.verify(row,step,action,'after');
+      }
+    }
+    if(variant==='ok') await run();
+    else await assert.rejects(run(),/E_INTERACTIVE_EFFECT_/);
+    assert.equal(claims,variant==='ok'?3:variant==='rollback'?2:['delete','recipients'].includes(variant)?0:1,variant);
+  }
+});
+
+test('refused POC field provenance never enters a partially recorded write check',async()=>{
+  const {effectGuard}=require('../scripts/effect_guard.cjs');
+  const page={url:()=> 'https://example.invalid/'},step_id='draft',subject='Task';
+  const scope={entry:page.url(),effect:'edit',count:1,environment:'test',object:'ref',account:'writer'};
+  const decision={allowed:true,scope,step_id};
+  const handoff={model_decision:{decisions:[decision]},scope:{environment:'test',writes:['edit']}};
+  const action={id:'input',kind:'fill',write:'edit'};
+  const row={object_ref:subject};
+  const host={subject:()=>subject,effectFields:async()=>({object:{locator:{page:()=>page,count:async()=>1},
+    ref:'ref',kind:'text',expected:subject,source:'private-fixture'}})};
+  const poc={async clean(value){if(JSON.stringify(value).includes('private-fixture'))throw Error('E_PROTECTED');}};
+  const guard=effectGuard({handoff,host,page,plan:{},readChecks,poc,validate:async()=>{}});
+  await assert.rejects(guard.verify(row,{step_id,permission:scope,actions:[action]},action,'before'),/E_PROTECTED/);
+  assert.equal(JSON.stringify(row).includes('private-fixture'),false);
+});

@@ -105,3 +105,24 @@ For interrupted linked Chrome work read the selected Chrome child's P0 runtime s
 在首次依赖动作前，将 consent.question 的全部 items 一次展示。将 consent.materials 的资料缺项另列。对照 conversation 中的真实用户答复和中断，把明确决定与原问题引用回填原任务，核对 consent.counts、interruptions 和 stopped_before。未获准项及依赖不派发。仅允许已批准且明确独立的用例继续。后续阶段、Chrome 与正式执行仍核对各自许可。
 
 项目复用时由用户主动发起，按所选 explore 的项目许可约定，在 midscene_consent.instruction 中明确 mode 为 explore 及本轮 requested。新任务独立保留 task_id、批准引用、步骤与执行文件。决策的 project_ref 可反查原组合。只查看许可时 workflow 请求给出 suite、project 和 midscene_consent，使用带用户消息引用的 instruction.mode 为 inspect。仍按原规则核对请求摘要，查看 consent.grants 后直接返回，不带计划、浏览器或正式执行。Chrome 与正式执行仍需原有批准。
+
+## Confirmed test-data POC originals
+
+Bind the identical confirmed project in the request scope and every approved
+Packet, including the Packet inside each Chrome batch item. Keep the original
+Chrome approval and ordered cases. For Midscene use the approved steps and
+consent handoff. Legacy callbacks alone cannot deliver a confirmed POC run.
+
+Apply the [POC boundary](interactive-exploration.md#confirmed-web-poc)
+to both planned and interactive exploration. Supply the trusted local
+currentPoc and credentialFree adapters for standard runs and read-only
+revisits. Preserve original business fields, on-page stars and complete
+feedback. Check the actual document and objects in every full-page image.
+Keep credential entry local, use no unverified replay, and never repeat a
+business action to capture a missing image.
+
+## Midscene 运行包复核
+
+沿用原用户决定和 task_id，用新 run_id 保留修复尝试。更新主 Packet 的 run、实际 steps、runner 和所有依赖的 explore.files，并按上级要求核准本包。先检查真实文件、业务对象、执行者、动作与输入，提交变化说明。没有生效的用户决定或上级要求的审批时不得执行。
+
+将本次流程的 consent.attempt.dispatch_ref 与交互交接中的同一引用、Packet 的 midscene-attempt.json、快照里的 started.json 和实际回执核对。重新打开原执行时保持输入和运行号。执行状态未知先只读对账。若已消费写入，按原命令的允许范围仅核对未完成项。不得通过更新哈希、换运行号、改用旧入口或换任务编号重发。脚本复核字段和停点见所选 explore 的 references/first-consent.md。

@@ -46,7 +46,7 @@ async function choose(scope,step,binding,frame,chooseTarget) {
   return {...selected,basis:result.basis,actor:'interactive'};
 }
 
-function monitorCase(page,shared,linked) {
+function monitorCase(page,shared,linked,poc) {
   const {documentIdentity,childDocument}=require(join(shared,'chrome_page.cjs'));
   const {watchFeedback}=require(join(shared,'feedback.cjs'));
   const {beginSignals}=require(join(shared,'technical.cjs'));
@@ -66,6 +66,7 @@ function monitorCase(page,shared,linked) {
     const {scope,frame}=verify.frame?await childDocument(page,verify.frame):{scope:page};
     let activeDocument=document;
     const check=async()=>{
+      if (poc) await poc.inspect();
       if (frame && (await childDocument(page,frame)).scope!==scope ||
           activeDocument && !equal(activeDocument,await documentIdentity(page))) throw Error('page changed');
     };
@@ -87,7 +88,7 @@ function monitorCase(page,shared,linked) {
         // capture and authorized disclosure. Never stitch disjoint intervals.
         if (!activate) {
           if (page.context?.().newCDPSession) dialogs=await watchDialogs(page,binding,plan);
-          monitor=await watchFeedback(scope,binding,document,frame,plan,page);
+          monitor=await watchFeedback(scope,binding,document,frame,plan,page,!!poc);
         }
         if (dialogs?.record) throw Error('native dialog');
         await monitor.mark(tool);

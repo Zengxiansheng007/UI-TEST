@@ -37,6 +37,10 @@
 
 仅按单次用户决定核实步骤，临时日志无法跨任务授权。 现通过上述入口统一处理，历史交付保留。
 
+## Integration
+
+合入 #146 与 #151 后，查看项目许可不预留派发。真实执行按本次运行包派发，完整组合沿用原项目引用。无效次数限制不得产生可复用决定。跨入口与重建索引、无效额度反例见 test_first_consent.py 和 T27 sync 系列记录。
+
 ## Validation Evidence
 
 | Check | Command or Method | Result | Evidence |

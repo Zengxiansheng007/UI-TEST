@@ -6,11 +6,11 @@ const {openCase,inspect}=require('./chrome_window.cjs');
 
 const sha=data=>createHash('sha256').update(data).digest('hex');
 const now=()=>new Date().toISOString();
-async function check({output,plan_sha256,packet,packet_sha256,run_id,approval_ref}) {
+async function check({output,plan_sha256,packet,packet_sha256,run_id,approval_ref,poc}) {
   const raw=await readFile(join(output,'chrome-plan.json'));
   const approval=JSON.parse(await readFile(join(output,'.chrome-plan-approval.json')));
   const plan=JSON.parse(raw);
-  if (!plan.cases?.length || sha(raw)!==plan_sha256 || sha(await readFile(packet))!==packet_sha256 ||
+  if (!plan.cases?.length || !equal(approval.poc,poc) || sha(raw)!==plan_sha256 || sha(await readFile(packet))!==packet_sha256 ||
       approval.plan_sha256!==plan_sha256 || plan.run_id!==run_id || approval.run_id!==run_id ||
       !approval_ref || approval.approval_ref!==approval_ref || plan.approval_ref!==approval_ref)
     throw Error('E_CHROME_BATCH_AUTHORITY');
@@ -176,6 +176,7 @@ async function runChromeBatch(options) {
       const batchOrigin={proof:structuredClone(proof),started_at:receipt.started_at,packet_sha256:handoff.packet_sha256};
       seal=false;
       const row=await runChromeCase({plan:current,batchOrigin,resume:recovering,signal:options.signal,bound:scene.bound,call:checkedCall,tools,
+        currentPoc:options.currentPoc,credentialFree:options.credentialFree,
         output,plan_sha256,caseIndex:index+1,reviewPage:options.reviewPage,repairPage:options.repairPage,chooseTarget:options.chooseTarget,host:options.host,locateViewport:options.locateViewport});
       if (row.paused) return {run_id,plan_sha256,paused:true,packet_id,attempt_ref,
         timeline:row.linked.trace.timeline};

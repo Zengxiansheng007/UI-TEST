@@ -203,3 +203,20 @@ def test_unbound_plan_never_reserves_a_run(tmp_path, fault):
     result = execute(tmp_path, (plan, packets, scope))
     assert "exploration_handoff" not in result and result["status"] == "stopped"
     assert not list(tmp_path.glob("运行/*"))
+
+@pytest.mark.parametrize("kind", ["fill", "press_key"])
+def test_midscene_autosave_requires_the_write_on_the_input_or_blur(kind):
+    from ui_test_core.interactive_flow import authorized
+
+    plan, packets, scope = example(None, "midscene")
+    step = plan["cases"][0]["steps"][1]
+    packets[0]["steps"][1]["action"] = "fill" if kind == "fill" else "query"
+    item = dict(kind=kind, id="commit", intent="Save the draft", write="edit")
+    item.update({"value_ref": "draft"} if kind == "fill" else {"key": "Tab"})
+    step.update(actions=[item], autosave=True, permission={"effect": "edit"})
+    scope["writes"][0] = "edit"
+    assert authorized(plan, packets, scope, "midscene", plan["run_id"])
+    del item["write"]
+    scope["writes"].pop(0)
+    with pytest.raises(ValueError, match="WRITE"):
+        authorized(plan, packets, scope, "midscene", plan["run_id"])

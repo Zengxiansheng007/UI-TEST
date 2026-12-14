@@ -46,7 +46,10 @@ async function readChecks(page,checks,phase='after') {
 function writeFile(h,index,result=false) {
   return join(h.output,'interactive-'+(result?'result':'write')+'-'+number(index+1)+'.json');
 }
-function claimWrite(h,action,subject) {
+function claimWrite(h,action,subject,proof) {
+  if (h.stage==='midscene' && h.model_decision)
+    requireFact(proof?.verified && proof.phase==='before' && proof.action===action.id &&
+      proof.write===action.write && proof.remaining[0]===action.write,'EFFECT_PROOF');
   const index=h.scope.writes.indexOf(action.write);
   requireFact(index>=0 && text(subject) && text(action.id),'NOT_APPROVED');
   for (let i=0;i<index;i++) {
@@ -93,7 +96,16 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const claim={request_sha256:h.request_sha256,plan_sha256:h.plan_sha256};
   const trace=join(project,'临时','workflow');
   requireFact(equal(read(join(trace,run_id,'explore-claim.json')),claim) &&
-    equal(read(join(trace,'interactive-'+sha(h.scope.approval_ref)+'.json')),claim),'CLAIM');
+    equal(read(join(trace,'interactive-'+sha(h.dispatch_ref ?? h.scope.approval_ref)+'.json')),claim),'CLAIM');
+  if (!chrome && source.midscene_consent) {
+    const attempt=h.attempt;
+    requireFact(text(h.dispatch_ref) && attempt?.dispatch_ref===h.dispatch_ref &&
+      attempt.run_id===run_id && attempt.executor===exp.executor && attempt.mode===exp.mode &&
+      attempt.request_sha256===approvedSha256 && equal(attempt.files,files) &&
+      attempt.task_id===source.midscene_consent.task_id &&
+      equal(read(join(attempt.snapshot,'steps.json')),read(plan).cases) &&
+      fileHash(join(attempt.snapshot,'runner'))===fileHash(runner),'ATTEMPT');
+  }
   const approved=read(plan);
   requireFact(fileHash(plan)===files[exp.steps] && files[exp.steps]===h.plan_sha256 &&
     approved.executor===exp.executor && approved.run_id===run_id,'PLAN');
@@ -213,9 +225,11 @@ async function runInteractive(host) {
   if (!poc) await validate();
   const start={run_id,request_sha256,plan_sha256,stage,binding,started_at:now()};
   const startFile=join(output,'interactive-start.json');
+  if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs'))
+    .start(h.attempt,h.project,host.runner,'interactive-midscene');
   emit(startFile,start);
   const records=[],actors=new Map();
-  let stop=null,modelCalls=0,context;
+  let stop=null,modelActions=0,context;
   function protectedAdapter(login) {
     if (!poc) return {};
     const {credentialCall,chooseCredential,resolveCredential}=host;
@@ -250,7 +264,9 @@ async function runInteractive(host) {
     const login=!!step.credential_entry, actorKey=login && poc?'local-credentials':entry;
     if (!actors.has(actorKey)) {
       const api=require(entry);
-      const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot});
+      const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot,
+        modelService:host.modelService,decision:h.model_decision,outputRoot:h.project,
+        requestLimit:h.scope.model_calls,validateModelPage:validate});
       const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{
@@ -263,6 +279,8 @@ async function runInteractive(host) {
     return actors.get(actorKey);
   }
 
+  const effects=!chrome && h.model_decision && h.scope.writes.length ?
+    require('./effect_guard.cjs').effectGuard({handoff:h,host,page,readChecks,poc,validate,plan}) : null;
   const session=observeTraffic(page,host.matchTraffic);
   try {
     for (const [index,key] of plan.order.entries()) {
@@ -336,8 +354,12 @@ async function runInteractive(host) {
       if (point!=='notice')
         requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
+    const writeIndex=step.actions.findIndex(a=>a.write);
+    const guarding=action=>effects && writeIndex>=0 && step.actions.findIndex(a=>a.id===action.id)<=writeIndex;
+    let proof;
     async function guard(action) {
       await validate(login);
+      if (guarding(action)) proof=await effects.verify(row,step,action,'before');
       requireFact(!ended && active && equal(active,action) && await host.guard(structuredClone(action))===true,'TARGET_CHANGED');
       if (action.write) {
         const observed=await checks('before');
@@ -349,11 +371,13 @@ async function runInteractive(host) {
     context={guard,async permit(action){
       requireFact(!armed,'REPEATED_ACTION');
       await guard(action);
-      if (!chrome && !step.credential_entry && !action.focused) requireFact(++modelCalls<=h.scope.model_calls,'MODEL_BUDGET');
+      if (!chrome && !step.credential_entry && !action.focused) modelActions++;
       if (action.write) {
         await session.flush();
         requireFact(session.safe(),'LATE_RESPONSE');
-        claimWrite(h,action,row.object_ref);
+        if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,key);
+        claimWrite(h,action,row.object_ref,proof);
+        effects?.claim(action.write);
         claimed=action;
         window.traffic.start(action.write);
       }
@@ -387,7 +411,7 @@ async function runInteractive(host) {
       }
       const actor=await actorFor(step);
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
-      active={...action,case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
+      active={...action,...(guarding(action) && {require_hit:true}),case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;
       if (poc && !login) await poc.clean(active);
       const record={...action,dispatched:false,disposition:'not-dispatched',evidence:null};
@@ -460,8 +484,15 @@ async function runInteractive(host) {
           const traffic=window.traffic.writes(claimed.write);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
-          const outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
-          result(outcome,proof?.actual||'缺少写入结果的独立证明',proof?.transition);
+          let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
+          if (effects && plan.linked_call && outcome==='accepted') {
+            if (traffic.length!==1 || traffic[0].accepted!==true || traffic[0].transport!=='finished')
+              outcome='unknown';
+            else if (h.scope.writes.indexOf(claimed.write)===0)
+              await effects.verify(row,step,claimed,'after');
+          }
+          result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
+            proof?.actual||'缺少写入结果的独立证明',proof?.transition);
           if (outcome==='accepted') requireFact(!step.expected_rejection,'UNEXPECTED_WRITE');
           else requireFact(expectedRejection(step,observations,row.write),
             outcome==='rejected'?'WRITE_REJECTED':'WRITE_UNKNOWN');
@@ -515,7 +546,7 @@ async function runInteractive(host) {
     const file='interactive-'+number(index+1)+'.json';
     emit(join(output,file),row);
     records.push({file,sha256:fileHash(join(output,file))});
-    await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelCalls}));
+    await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelActions}));
   }
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
   emit(join(output,'interactive-end.json'),end);

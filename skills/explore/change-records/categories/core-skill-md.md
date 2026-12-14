@@ -13,6 +13,16 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-537 | core-skill-md | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-533 | core-skill-md | changed | 逐次核对模型接收组合与恢复尝试 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-526 | core-skill-md | changed | Midscene 首次业务许可集中核对 | applied |
 
 
@@ -49,6 +59,28 @@ Record changes to core-skill-md.
 - Impact: 既有运行原件保留。隔离样本及模拟主体，实际设备迁移与宿主身份认证未验。
 - Validation: test_first_consent.py、Node CLI 及 T27 隔离验证记录
 - Detail record: [CR-20261214-527](../entries/2026/2026-12/CR-20261214-527-web-consistency.md)
+
+
+### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
+
+- Section changed: core-skill-md
+- Before: 标准入口拒绝获准的测试项目，批次遗漏嵌套范围，页面遮罩和提示截断导致人员及反馈原件不完整。
+- After: 核对逐票项目、原批准与当前业务画面。标准及交互采集保留业务原值和长提示，视口、整页、只读补图和缺口单列。发现凭据或项目变化即停。
+- Why: Web 探索执行一致性与阶段报告 T37
+- Impact: 既有运行原件保留。项目适配器仍负责认证隔离与视觉核查。测试仅用本机样本、官方浏览器工具与受控模型替身。独立双审、真实业务、全局安装另验。
+- Validation: test_standard_originals.py、feedback.test.cjs 与 test_feedback.py 覆盖授权、采集和反馈。隔离双路线各 7 步含预设失败。T37 验收与受控原始日志分列。
+- Detail record: [CR-20261214-537](../entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
+
+### CR-20261214-533 - 逐次核对模型接收组合与恢复尝试
+
+- Section changed: core-skill-md
+- Before: 阶段只知道业务动作，SDK 实际请求、备用接收方及用量无法分项追查。
+- After: 主流程及独立入口将本次许可交给阶段持有的 SDK 客户端。规划、定位、读取及默认角色在传输前核实接收组合，只在请求层恢复。记录实际去向、使用量和停点。保留未执行与未知结果。
+- Why: Web 探索执行一致性与阶段报告 T33
+- Impact: 既有运行原件保留。本机合成页面和受控模型端。外部服务到达情况、宿主强制边界、全局安装未验。
+- Validation: model_destination.test.cjs、test_first_consent.py 及 T33 本机 Chrome 与官方 SDK 对照，详见验收记录。
+- Detail record: [CR-20261214-533](../entries/2026/2026-12/CR-20261214-533-web-consistency.md)
 
 
 ### CR-20261214-526 - Midscene 首次业务许可集中核对

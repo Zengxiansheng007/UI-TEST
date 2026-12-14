@@ -8,6 +8,16 @@
 
 - [CR-20261214-527 · 跨对话复用同一项目的 Midscene 许可](entries/2026/2026-12/CR-20261214-527-web-consistency.md)
 
+- [CR-20261214-530 · 按同一任务核对送审、审批和发送](entries/2026/2026-12/CR-20261214-530-web-consistency.md)
+
+- [CR-20261214-534 · 按任务在模型发送前核对请求和费用上限](entries/2026/2026-12/CR-20261214-534-web-consistency.md)
+
+- [CR-20261214-537 · 两条探索路线逐时点保留已确认 POC 的业务原件](entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
+- [CR-20261214-529 · 按实际运行包复核并绑定 Midscene 每次派发](entries/2026/2026-12/CR-20261214-529-web-consistency.md)
+
+- [CR-20261214-533 · 逐次核对模型接收组合与恢复尝试](entries/2026/2026-12/CR-20261214-533-web-consistency.md)
+
 - [CR-20261214-538 · 正式 Playwright 保留获准 POC 原图并隔离凭据](entries/2026/2026-12/CR-20261214-538-web-consistency.md)
 
 - [CR-20261214-526 · Midscene 首次业务许可集中核对](entries/2026/2026-12/CR-20261214-526-web-consistency.md)

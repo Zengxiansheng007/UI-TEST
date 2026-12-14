@@ -38,7 +38,7 @@ def stamp(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-def verify_events(data):
+def verify_events(data, *, original_business=False):
     """Replay the node transitions to reject invented disappearances or duplicate notices."""
     channels = data["channels"]
     state = {}
@@ -53,7 +53,7 @@ def verify_events(data):
             require(isinstance(item, dict) and set(item) == keys
                     and type(item["channel"]) is int and 0 <= item["channel"] < len(channels)
                     and type(item["node"]) is int and item["node"] > 0
-                    and isinstance(item["text"], str) and len(item["text"]) <= 512
+                    and isinstance(item["text"], str) and (original_business or len(item["text"]) <= 512)
                     and (item["source"] is None or code(item["source"]))
                     and type(item["visible"]) is bool
                     and (item["visible"] or not item["text"] and not item["source"]))
@@ -130,7 +130,11 @@ def verify_scope(plan, row, binding, data):
     if "image_end_ms" in data:
         require("image_ms" in data and stamp(data["image_end_ms"]) and data["image_end_ms"] >= data["image_ms"]
                 and (end is None or data["image_end_ms"] <= end))
-    state = verify_events(data)
+    # New test-data runs have an original-page request on the same sealed row.
+    # Do not reinterpret a historical summary as an original.
+    original = any(image.get("poc") and image.get("request_id") and image["step_id"] == plan["step_id"]
+                   for image in row.get("pages", row.get("images", [])))
+    state = verify_events(data, original_business=original)
     require(not ("status_target" in data and "alert_target" in data))
     target = data.get("status_target", data.get("alert_target"))
     if target is not None:

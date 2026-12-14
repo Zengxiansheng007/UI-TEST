@@ -231,6 +231,7 @@ def test_midscene_interactive_cannot_skip_consent(tmp_path,mismatch):
 
     suite = selected_suite()
     plan, packets, scope = example(tmp_path, "midscene")
+    scope.pop("model_calls")  # No total request cap was specified.
     for packet in packets:
         packet["scope"].update(product="sample",module_path=["notices"])
     grants = {}
@@ -270,6 +271,7 @@ def test_midscene_interactive_cannot_skip_consent(tmp_path,mismatch):
         return
     assert granted["reason"] == "E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED", granted
     assert granted["consent"]["counts"]["business"] == 1
+    assert granted["exploration_handoff"]["model_decision"]["decisions"] == granted["consent"]["decisions"]
 
 
 def test_actual_runner_cannot_swap_a_bound_target(tmp_path):
@@ -306,6 +308,20 @@ def test_read_has_no_write_quantity_and_mismatched_write_is_withheld(tmp_path):
     assert result["consent"]["materials"]==[{"step_id":"send","missing":["effect"]}]
 
 
+def test_main_limit_reaches_independent_stage_on_task_reentry(tmp_path):
+    req = sample(tmp_path)
+    req["scope"]["model_calls"] = 3
+    req["midscene_consent"]["instruction"].update(model_calls=6)
+    first, events = start(tmp_path, req, "workflow")
+    assert not events
+    assert first["consent"]["model_calls"] == 3
+    del req["midscene_consent"]["instruction"]["model_calls"]
+    req["explore"]["run_id"] = "second"
+    second, events = start(tmp_path, req, "standalone")
+    assert not events
+    assert second["consent"]["model_calls"] == 3
+
+
 def project_task(project, run_id, *, grant=False):
     """A new user-initiated task, separate from approval and previous execution."""
     req = sample(project)
@@ -329,11 +345,22 @@ def test_project_consent_cross(tmp_path, entry):
     other = "standalone" if entry == "workflow" else "workflow"
     first, events = start(tmp_path, project_task(tmp_path,"initial",grant=True), entry)
     assert events == ["model","write Send"]
+    from importlib import import_module
+    from ui_test_core.suite import selected_suite
+
+    catalog = selected_suite().load_package("run-catalog")
+    import_module(catalog.__name__ + ".run_catalog").refresh_catalog(tmp_path)
     second, events = start(tmp_path, project_task(tmp_path,"next"), other)
     assert events == ["model","write Send"] * 2, second
     assert second["consent"]["counts"]["business"] == 0
     assert second["consent"]["decisions"][0]["sources"]["account"] == "turn-initial"
     assert second["consent"]["journal"] != first["consent"]["journal"]
+    previous, current = (result["consent"]["attempt"] for result in (first, second))
+    assert previous["dispatch_ref"] != current["dispatch_ref"]
+    assert previous["decisions"][0]["project_ref"] == current["decisions"][0]["project_ref"]
+    for attempt in (previous, current):
+        assert attempt["runner"] == "explore.cjs"
+        assert (Path(attempt["snapshot"])/"started.json").is_file()
     for result, route in ((first,entry),(second,other)):
         report = result["deliveries"]["explore"]["report"] if route == "workflow" else result["report_html"]
         assert Path(report).is_file()
@@ -464,3 +491,14 @@ def test_project_consent_inspect_and_copy(tmp_path):
         observed = check(data)
         print(name, observed)
         assert not observed["allowed"] and observed["counts"]["business"] == 1
+
+
+def test_invalid_task_limit_cannot_leave_a_reusable_grant(tmp_path):
+    req = project_task(tmp_path, "invalid-cap", grant=True)
+    req["scope"]["model_calls"] = -1
+    result, events = start(tmp_path, req, "workflow")
+    assert result["reason"] == "E_CONSENT_INPUT" and not events
+    view = project_task(tmp_path, "lookup")
+    view["midscene_consent"]["instruction"]["mode"] = "inspect"
+    checked, events = start(tmp_path, view, "standalone")
+    assert not events and not checked["consent"]["grants"]

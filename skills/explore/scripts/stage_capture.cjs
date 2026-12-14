@@ -4,6 +4,7 @@ const points = new Set(['pre_submit','receipt','final','timeout','failure','bloc
 function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirname,'../../explore-chrome/scripts'),hooks={}) {
   const {savePage}=require(path.join(shared,'page_evidence.cjs'));
   return async function capture(page, step, moment, missingReason) {
+    const {poc}=hooks;
     const { point, object_ref, observation, reason, fullPage = true, maskSelectors = [] } = moment;
     const { preferred = false, support = 'direct', state_ref, moment_ref, final_goal } = moment;
     const qualifiers = Object.fromEntries(Object.entries({state_ref, moment_ref, final_goal})
@@ -22,7 +23,7 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
       throw new Error('Conflicting capture step identity');
     }
     const caption = [object_ref, point, observation].join(' · ');
-    const image = {stage:'midscene',run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
+    const image = {...(poc && {poc:poc.scope}),stage:'midscene',run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
       step_id:step.step_id,point,object_ref,observation,caption,role:point === 'ordinary' ? 'ordinary' : 'key',
       full_page:fullPage,preferred,support,...qualifiers};
     if (reason) { image.reason = reason; entry.key_reason = reason; }
@@ -35,7 +36,12 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
       rebound.document?.url===doc?.after?.url && rebound.document?.timeOrigin===doc?.after?.timeOrigin;
     if (doc && step.operation!=='goto' && !approved && (!doc.after || doc.before.timeOrigin!==doc.after.timeOrigin ||
         doc.before.url!==doc.after.url)) missingReason ??= '无法确认原业务文档，未借用其他页面';
+    const masks=poc?[]:[...caseMasks,...maskSelectors];
     const check=async()=>{
+      if (poc) {
+        await poc.inspect();
+        await poc.clean({observation,object_ref,readback:step.readback});
+      }
       if (!expected) return;
       const current=await page.evaluate(()=>({url:location.href,timeOrigin:performance.timeOrigin}));
       if (expected.url!==current.url || expected.timeOrigin!==current.timeOrigin) throw Error('page changed');
@@ -51,15 +57,16 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
         values[key]=await target.innerText({timeout:1500});
       }
       await check();
+      if (poc) await poc.clean(values);
       return values;
     };
     return collect({image,images:entry.images,reviewPage:hooks.reviewPage,repairPage:hooks.repairPage,
       readback:{...step.readback,model_observation:step.model_observation},protect,
       rule:step.status==='passed' && !moment.originalOnly && !step.readback?.frame ? moment.revisit:undefined,readFields,
-      url:expected?.url,masks:[...caseMasks,...maskSelectors],reveal:moment.reveal,
+      url:expected?.url,masks,reveal:moment.reveal,
       take:(entry,review)=>savePage(page,output,entry,{check,missingReason,reveal:moment.reveal,
-        review,requireReview:moment.originalOnly || protect || !!entry.repair_of,
-        masks:[...caseMasks,...maskSelectors]})});
+        originalBusiness:!!poc,review,requireReview:!!poc || moment.originalOnly || protect || !!entry.repair_of,
+        masks})});
   };
 }
 

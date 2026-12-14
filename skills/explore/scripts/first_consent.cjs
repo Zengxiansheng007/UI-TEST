@@ -79,7 +79,7 @@ function audit(outputRoot, task_id, run_id) {
     event(row.event);
     hold(row.event);
   }
-  return {file,append,counts,interruptions,waiting,record(item) {
+  return {file,history,append,counts,interruptions,waiting,record(item) {
     if (!Object.hasOwn(counts,item.kind)) return false;
     const first = event(item);
     const before = waiting.has(item.ref);
@@ -89,7 +89,23 @@ function audit(outputRoot, task_id, run_id) {
   }};
 }
 
-function checkConsent({consent,cases,runId,outputRoot}) {
+// A task can span decisions, runs, model routes and fresh execution packages.
+function requestBudget(history,...limits) {
+  let model_calls,used=0;
+  function constrain(value) {
+    if (value===undefined) return;
+    if (!Number.isSafeInteger(value) || value<0) throw Error('E_CONSENT_MODEL_LIMIT');
+    model_calls=model_calls===undefined?value:Math.min(model_calls,value);
+  }
+  limits.forEach(constrain);
+  for (const row of history) {
+    constrain(row.model_calls);
+    if (row.model_event==='attempt') used++;
+  }
+  return {model_calls,used};
+}
+
+function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const {task_id,instruction,answer,events=[]} = consent || {};
   if (instruction?.mode !== undefined && instruction.mode !== 'explore') {
     const inspect = instruction.mode === 'inspect' && userTurn(instruction);
@@ -106,6 +122,8 @@ function checkConsent({consent,cases,runId,outputRoot}) {
   const items = requirements(cases);
   if (!items.length) throw Error('E_CONSENT_PLAN');
   const log = audit(outputRoot,task_id,runId);
+  // Reject malformed limits before recording a durable project grant.
+  const {model_calls}=requestBudget(log.history,requestLimit,instruction.model_calls);
   for (const {kind,ref,reason,pending} of events) log.record({kind,ref,reason,pending});
   const materials = [], pending = [], decisions = [];
   for (const {step_id,scope,materials:absent,purpose} of items) {
@@ -170,16 +188,25 @@ function checkConsent({consent,cases,runId,outputRoot}) {
   const result = {task_id,run_id:runId,decisions,question,materials,stopped_before,counts:log.counts,
     waiting_for:[...log.waiting],
     interruptions:log.interruptions,journal:log.file,blocked_cases,allowed:eligible_cases.length>0};
-  log.append({instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
+  if (model_calls!==undefined) result.model_calls=model_calls;
+  log.append({model_calls,instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
     requested:instruction.requested,decisions,materials,stopped_before,held});
   return result;
 }
 
-module.exports = {checkConsent};
+module.exports = {checkConsent,requestBudget};
 if (require.main === module) {
   const summary = process.argv[2] === '--check';
   const input = JSON.parse(fs.readFileSync(summary ? process.argv[3] : 0,'utf8'));
   const result = checkConsent(input);
-  if (summary) console.log(result.decisions.find(d=>!d.allowed)?.status || (result.allowed ? 'approved' : result.status || 'stopped'));
+  if (result.allowed && input.execution) {
+    try {
+      result.attempt = require('./attempt_binding.cjs').reserve(input,result);
+    } catch (error) {
+      result.allowed = false;
+      result.stop_reason = /^E_ATTEMPT_/.test(error.message) ? error.message : 'E_ATTEMPT_BINDING';
+    }
+  }
+  if (summary) console.log(result.stop_reason || result.decisions.find(d=>!d.allowed)?.status || (result.allowed ? 'approved' : result.status || 'stopped'));
   else process.stdout.write(JSON.stringify(result));
 }

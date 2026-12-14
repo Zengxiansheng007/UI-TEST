@@ -27,7 +27,7 @@ function checkVersion(file,name) {
 
 // Only for an isolated stage process. Resolve the logger from the web package,
 // not a possibly different top-level version. No SDK source or network hooks.
-function createInteractiveAgent({page,midsceneRoot}) {
+function createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot,requestLimit,validateModelPage}) {
   if (!midsceneRoot || !page || page.isClosed() || process.env.DEBUG ||
       process.env.MIDSCENE_DEBUG_MODE || process.env.MIDSCENE_DEBUG_LOG_JSON ||
       process.env.MIDSCENE_DEBUG_MODEL_RESPONSE) reject('RUNTIME');
@@ -49,6 +49,8 @@ function createInteractiveAgent({page,midsceneRoot}) {
   const logging=prepared.get(entry);
   const state={quiet:run=>logging.runWithConsoleLogHandler(()=>{},run),
     sequence:0,busy:false,closed:false,attempted:new Set()};
+  state.model=require('./model_destination.cjs').connection({
+    modelService,decision,outputRoot,page,midsceneRoot,requestLimit,validateModelPage});
   state.hook=async(name,param)=>{
     if (!state.check) reject('HIT');
     await state.check(name,param);
@@ -56,7 +58,7 @@ function createInteractiveAgent({page,midsceneRoot}) {
   try {
     const agent=state.quiet(()=>{
       const {PlaywrightAgent}=loader(entry);
-      return new PlaywrightAgent(page,{cache:false,screenshotShrinkFactor:1,forceSameTabNavigation:false,
+      return new PlaywrightAgent(page,{...state.model.options,cache:false,screenshotShrinkFactor:1,forceSameTabNavigation:false,
         forceChromeSelectRendering:false,generateReport:false,persistExecutionDump:false,
         autoPrintReportMsg:false,beforeInvokeAction:state.hook});
     });
@@ -228,7 +230,9 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       };
       state.attempted.add(action_id);
       try {
-        await state.quiet(()=>agent[tool](...args));
+        const invoke=()=>state.quiet(()=>agent[tool](...args));
+        if (focused || !state.model.active) await invoke();
+        else await state.model.run(action,invoke);
         returned=true;
       } catch { /* Never export SDK exceptions. They may contain the input. */ }
       finally {state.check=undefined;}
@@ -238,7 +242,7 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       const ref='midscene-'+randomUUID()+'.json';
       const summary={run_id:runId,case_id,step_id,action_id,sequence:++state.sequence,actor:'midscene',tool,
         started_at:new Date(start).toISOString(),ended_at:new Date(end).toISOString(),returned,
-        sdk_version:sdkVersion,hit,...evidence};
+        sdk_version:sdkVersion,hit,model_stop:state.model.stopped,...evidence};
       const bytes=JSON.stringify(summary);
       try {fs.writeFileSync(join(output,ref),bytes,{flag:'wx',flush:true});} catch {reject('TRACE');}
       const receipt={...summary,ref,sha256:digest(bytes)};
