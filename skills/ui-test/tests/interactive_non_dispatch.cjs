@@ -1,4 +1,5 @@
 'use strict';
+const {feedbackHandle}=require('./feedback_handle.cjs');
 // Synthetic page, MCP calls and passive events. No browser or network.
 const {EventEmitter}=require('node:events');
 const fs=require('node:fs');
@@ -27,7 +28,7 @@ if (delayed) {
     const clock=()=>performance.now();
     const monitor={started_ms:clock(),baseline:[],read:()=>new Promise(resolve=>{send=resolve;}),
       mark:clock,stop(){send({closed:true,events:[]});return {ended_ms:clock(),limits:[]};}};
-    return {evaluate:async fn=>fn(monitor),dispose:async()=>{}};
+    return feedbackHandle(monitor);
   };
 }
 function request() {

@@ -10,6 +10,11 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-718 | scripts-and-validation | changed | 修正交互反馈测试句柄的收尾参数 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-717 | scripts-and-validation | changed | 收证前复查当步许可并保留撤销停点 | applied |
 
 
@@ -203,6 +208,17 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261215-718 - 修正交互反馈测试句柄的收尾参数
+
+- Section changed: scripts-and-validation
+- Before: 测试句柄遗漏 evaluate 的可选入参，结束扫描时无法传递 selector 和 finalScan，误报提示时段缺失。
+- After: 交互监测、回执窗口与发布样本共用传参正确的测试句柄。回执窗口在正常收尾时另核对观察结束时间。保留延迟回执、瞬时提示独立留图、停止复核与防重原断言。
+- Why: Web 探索执行一致性与阶段报告 T22
+- Impact: 既有运行原件保留。受控样本只覆盖本地交互反馈。完整清单、实际 PR 和现场验收另验。
+- Validation: 节点测试 interactive 22 项、反馈 8 项、撤销与同页导航 7 项，发布回归 7 项。离线 Chromium 正常、检测、撤销 3 组。详见 T22/v11/repair-feedback 的实施与回归记录。
+- Detail record: [CR-20261215-718](../entries/2026/2026-12/CR-20261215-718-web-consistency.md)
+
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
 
