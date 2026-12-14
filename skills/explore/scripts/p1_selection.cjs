@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {createHash}=require('node:crypto');
 const {isDeepStrictEqual:equal}=require('node:util');
 const {sameIntent,evidenceScope,writeAction}=require('./p1_facts.cjs');
-const {requirements,userTurn,audit,p1Sources}=require('./first_consent.cjs');
+const {requirements,userTurn,audit,p1Sources,fieldSource,fieldDuration}=require('./first_consent.cjs');
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const text=s=>typeof s==='string' && !!s.trim();
 
@@ -54,10 +54,10 @@ function grantFor(required,instruction,answer,recorded,old,project) {
   const durable=project?.find(required.scope);
   const sources=Object.create(null),missing=[];
   for(const [key,value] of Object.entries(required.scope)){
-    if(instruction.decisions?.[id]?.[key]===value) sources[key]=instruction.ref;
+    const source=fieldSource(instruction.decisions?.[id],key,value,instruction.ref,durable);
+    if(source) sources[key]=source;
     else if(prior && prior.sources[key]===answer.ref && prior.scope[key]===value &&
             answer.decisions?.[id]?.[key]===value) sources[key]=answer.ref;
-    else if(durable && !Object.hasOwn(instruction.decisions?.[id]??{},key)) sources[key]=durable.sources[key];
     else missing.push(key);
   }
   return {missing,sources,durable};
@@ -75,7 +75,7 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
   const requested=Object.create(null);
   const scope=authorized?requirements([{steps}]):[];
   const recorded=authorized?recordedAnswer(consent,outputRoot,runId):[];
-  const fieldSources=Object.create(null);
+  const fieldSources=Object.create(null),temporary=Object.create(null);
   const predecessors=new Set(steps.flatMap(s=>s.requires??[]));
   for(const [i,step] of steps.entries()){
     const id=step.step_id,entry=entries[i];
@@ -150,7 +150,8 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     if(members.some(({step:s})=>Object.hasOwn(approval.answers,s.step_id) && approval.answers[s.step_id]!=='approve')){
       entry.selection='unselected-prerequisite';continue;
     }
-    if(members.some(({step:s,missing,required})=>missing.some(k=>reply?.permissions?.[s.step_id]?.[k]!==required.scope[k]))){
+    if(members.some(({step:s,missing,required})=>missing.some(k=>
+        reply?.permissions?.[s.step_id]?.[k]!==required.scope[k] || !fieldDuration(reply,s.step_id,k)))){
       entry.selection='missing-permission';continue;
     }
     entry.selection=automatic?'original-gap':'user-selected';
@@ -162,13 +163,14 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
       // Let the stage re-read a durable grant immediately before dispatch.
       // Reusing a project decision never manufactures a new explicit one.
       if(!plan.durable) decisions[s.step_id]=required.scope;
+      temporary[s.step_id]=plan.missing.filter(key=>fieldDuration(reply,s.step_id,key)==='task');
       for(const key of plan.missing) fieldSources[s.step_id][key]=reply.ref;
       plan.entry.permission_sources=fieldSources[s.step_id];
     }
   }
   approval.step_ids=steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id);
   const reviewKey=digest([p0.run_id,p0.id,p0.branch_id,p0.attempt_ref,draft.id,draft.version]);
-  return {selected,approval,stop,reviewKey,consent:{...consent,[p1Sources]:fieldSources,instruction:{...instruction,decisions,...(project && {requested})}}};
+  return {selected,approval,stop,reviewKey,consent:{...consent,[p1Sources]:{sources:fieldSources,temporary},instruction:{...instruction,decisions,...(project && {requested})}}};
 }
 // This internal phase marker cannot be set by a JSON case or a repair packet.
 module.exports={planSelection,reviewKey:Symbol('P1 review')};

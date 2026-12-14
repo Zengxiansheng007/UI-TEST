@@ -42,7 +42,7 @@ p1_answer: {source:'user', ref:replyId, text:replyText, question_ref:question.re
   decisions:{first:'approve', second:'defer'}, permissions:{first:addedFields}}
 ```
 
-只给明确批准的新增目标填 approve。拒绝填 deny，暂缓填 defer，未答项省略。permissions 仅填写用户在本次答复中明确补齐的字段，用 step_id 区分，不因选择目标补齐缺失授权。检查交接中的 approval.answers、question_count、step_ids 与逐步 selection。对已交付的交接重新评审直接打开 p1_handoff，勿换运行号重跑。
+只给明确批准的新增目标填 approve。拒绝填 deny，暂缓填 defer，未答项省略。permissions 仅填写用户在本次答复中明确补齐的字段，用 step_id 区分，不因选择目标补齐缺失授权。期限沿用首次许可规则，整份答复仅本次用 duration 为 task。单字段仅本次用 choices，例如 {first:{object:"task"}}。拒绝或暂缓的字段不执行。检查交接中的 approval.answers、question_count、step_ids 与逐步 selection。对已交付的交接重新评审直接打开 p1_handoff，勿换运行号重跑。
 
 ## 已有逐项批准的旧交接
 

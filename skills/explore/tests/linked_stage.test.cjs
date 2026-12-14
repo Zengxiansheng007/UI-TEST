@@ -34,6 +34,54 @@ test('a pure business read records no SDK action or fabricated dispatch', async(
 });
 
 const shared=path.resolve(__dirname,'../../explore-chrome/scripts');
+test('a linked pair and an independent case stop separately before dispatch',async t=>{
+  for (const missing of ['A09','B02','C01']) {
+    const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'linked-consent-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const cases=fixture();
+    const c={...cases[1],id:'C',packet_id:'P-C',steps:[{...cases[0].steps[1],
+      step_id:'C01',expect:{selector:'#state',text:'draft'}}]};
+    cases.push(c);
+    const decisions={};
+    for(const item of cases) for (const s of item.steps){
+      const effect=({A09:'create',B02:'approve',A12:'send'})[s.step_id]??'read';
+      s.permission={project:'sample',environment:'test',entry:item.target_url,account:'owner',role:'editor',
+        module:'notices',object:'T-02',effect,count:1,recipients:'team',provider:'fixture',model:'sample',
+        fallback:'none',proxy:'direct',destination:'fixture',cost:'zero',viewport:'sample',data:'test',
+        recovery:'stop',delivery:'local'};
+      if (s.step_id!==missing) decisions[s.step_id]=s.permission;
+    }
+    const consent={task_id:'one',instruction:{source:'user',ref:'example',text:'Only selected cases',decisions}};
+    const input={consent,cases,runId:'sample',outputRoot:root};
+    const decision=require('../scripts/first_consent.cjs').checkConsent(input);
+    assert.equal(decision.allowed,true,missing);
+    assert.deepEqual(decision.blocked_cases.map(c=>c.index),missing==='C01'?[2]:[0,1]);
+    if(missing!=='B02') continue;
+    const runner=path.join(root,'read.cjs');
+    fs.writeFileSync(path.join(root,'input.json'),JSON.stringify(input));
+    fs.writeFileSync(runner,`
+      const fs=require('node:fs');
+      const {runExplorationStage}=require(${JSON.stringify(require.resolve('../scripts/exploration_stage.cjs'))});
+      const {png,dimensions,reviewPage}=require(${JSON.stringify(require.resolve('../../explore-chrome/tests/page_sample.cjs'))});
+      const input=require('./input.json');
+      const page={context:()=>({}),frames:()=>[],url:()=>input.cases[2].target_url,
+        screenshot:async()=>png,mainFrame:()=>({evaluate:async()=>dimensions}),
+        locator:()=>({count:()=>1,isVisible:()=>true,innerText:()=>{fs.appendFileSync('calls','read');return 'draft';}})};
+      class Agent {async aiTap(){fs.appendFileSync('calls','write');}}
+      runExplorationStage({...input,PlaywrightAgent:Agent,page,reviewPage})
+        .then(result=>fs.writeFileSync('result.json',JSON.stringify(result)));
+    `);
+    const child=require('node:child_process').spawnSync(process.execPath,[runner],{cwd:root,encoding:'utf8',timeout:120000});
+    assert.equal(child.status,0,child.stderr);
+    const receipt=JSON.parse(fs.readFileSync(path.join(root,'result.json')));
+    assert.ok(receipt.observations,receipt.reason);
+    const rows=JSON.parse(fs.readFileSync(receipt.observations)).cases;
+    assert.deepEqual(rows.map(r=>r.steps.length),[0,0,1]);
+    assert.equal(rows[2].steps[0].status,'passed');
+    assert.equal(fs.readFileSync(path.join(root,'calls'),'utf8'),'read');
+  }
+});
+
 function fixture() {
   const field=(key,text)=>({selector:'#'+key,text});
   const base={usesStagePage:true,dependsOn:[],approval_ref:'isolated',target_url:'http://127.0.0.1/',

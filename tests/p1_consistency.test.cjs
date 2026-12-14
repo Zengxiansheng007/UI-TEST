@@ -416,6 +416,24 @@ test('P1 scoped reuses the verified T26 answer under the original ID and honors 
   assert.deepEqual(effects(),none);
 });
 
+test('P1 scoped a user-selected task-only permission never becomes a durable project decision',async t=>{
+  const {root,draft,run,instruction}=scopedFixture(t);
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test\n');
+  Object.assign(instruction,{mode:'explore',requested:instruction.decisions});
+  const step=draft.steps[0];
+  step.business_object=step.permission.object='#other';
+  const asked=await run();
+  const result=await run({p1_answer:{source:'user',ref:'new-read',text:'Only this task',
+    question_ref:asked.question.ref,decisions:{value:'approve'},permissions:{value:step.permission},
+    choices:{value:{object:'task'}}}});
+  assert.ok(result.observations);
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  const approved=projectConsent(root,'task-status').find(step.permission);
+  assert.equal(approved.sources.object,'new-read');
+  assert.equal(approved.duration,'task');
+  assert.equal(projectConsent(root,'unrelated').find(step.permission),undefined);
+});
+
 for (const duration of ['project','task'])
 test('P1 scoped '+duration+' permission covers only the effect, never both additional goals',async t=>{
   const {root,actual,draft,run,instruction,effects}=scopedFixture(t);

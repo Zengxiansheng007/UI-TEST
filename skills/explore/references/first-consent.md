@@ -21,7 +21,7 @@
 1. 逐项检查返回的 consent。materials 是缺失的执行资料，另列补充，不作为授权问题。question 非空时一次展示所有 items，逐项写清 scope、missing、purpose、duration，请用户答复。原始指令已完整时不追加询问。没有新 question 时检查未完决定与 stopped_before，不重复问。
 2. 原指令不变，将用户答复单独放在 answer 中，含对应 question_ref、source、ref、text 和逐步 decisions。拒绝用 status 为 deny，超时用 source 为 system 和 status 为 timeout。未明确同意的项目不执行。只继续已获准且独立的内容。保留已发生的事实，重新运行前先按原任务核实已产生的效果，未知写入不重试。
 3. 将真实发生的额外中断作为 events 传入，每项含原始消息 ref、原因 reason 和 kind。业务追加批准为 business，宿主为 host，系统权限为 system，验证码为 captcha，异常裁决为 adjudication。未解除时标 pending 为 true，解除后以原 ref 与原因回填 pending 为 false。返回的 question 已按引用统计一次，不重复录入。自动检查、进度提示和应用内普通确认不计。对照真实对话逐条核实，不以脚本零次推断宿主无中断。
-4. 从返回的 journal 查看本机任务的逐次判定、停点与运行号。该记录仅供对照，没有授权效力。核对阶段报告和原始动作回执，独立调用交付后返回。
+4. 从返回的 journal 查看本机任务的逐次判定、停点与运行号。该记录仅供对照，没有授权效力。若尝试或输入原件仍在而任务日志遗失，按 E_CONSENT_JOURNAL 停办，不得重建空日志或换运行号重试。关联调用的两例共用停点，其他明确独立且已获准的用例可以继续。核对阶段报告和原始动作回执，独立调用交付后返回。
 
 ## 项目许可与本次要求
 
