@@ -10,7 +10,7 @@ python tests/run_isolated.py
 
 ## 检查范围
 
-从所选套件的 [ui-test 主流程](../../skills/ui-test/references/selected-workflow.md)、[Midscene](../../skills/explore/references/exploration-delivery.md) 或 [Chrome](../../skills/explore-chrome/references/p0-runtime.md) 的 Special exploration paths 查找动态目标、交互式与关联用例。先核实实际监测、授权和写入保护能力，再选入口。测试不访问业务页面。模型、MCP、页面、网络事件和审阅回执使用合成替身，所选套件的执行、发布、判定与读取代码实际运行。
+从所选套件的 [ui-test 主流程](../../skills/ui-test/references/selected-workflow.md)、[Midscene](../../skills/explore/references/exploration-delivery.md) 或 [Chrome](../../skills/explore-chrome/references/p0-runtime.md) 的 Special exploration paths 查找动态目标、交互式与关联用例。先核实实际监测、授权和写入保护能力，再选入口。测试不访问业务页面。模型、MCP、页面、网页事件和审阅回执使用合成替身，模型出口仅与本机回环接收器交换合成数据，所选套件的执行、发布、判定与读取代码实际运行。
 
 | 组 | 正常和错误对照 |
 | --- | --- |
@@ -26,9 +26,24 @@ python tests/run_isolated.py
 
 [选择方式配对](../../tests/test_entry_parity.py)对 Chrome 的同一业务回读和闪现提示分别走标准、交互式入口。Midscene 对相同目标分别注入无提示、300 毫秒提示和反馈观察不可用。检查独立动作记录、监听状态、原步骤回执与报告统计。300 毫秒为合成事件时刻差，不表示检测上限。无触发、无覆盖、已覆盖却漏检、无事却误报和错归属需要分别检查。没有事件记录不能直接推出未发生异常。
 
+## 授权、原件与复核
+
+先沿上述导航定位实际入口，再按[清单](../../tests/isolated.json)中的完整路径定位场景。主流程与独立启动读取同一任务的授权记录。核对用户指令、需回应的问题、允许的组合和真正发生的动作。查看与自动检查不计入业务追问。宿主审批、系统权限、验证码协助与异常裁决分列。相同问题跨运行、重入和入口只按任务计一次。
+
+| 隔离样本 | 正常与反向核对 |
+| --- | --- |
+| [首次与项目授权](../../skills/ui-test/tests/test_first_consent.py) | 首次缺接收人、视口，合并一次。新增账号、收件人与服务同样一次。已有许可复用为零。附件、未答项、撤销、不同主体和副本不得放行。模拟设备及用户变化。 |
+| [更换运行包](../../skills/ui-test/tests/test_attempt_binding.py)、[关联恢复](../../skills/explore/tests/linked_stage.test.cjs) | 同范围修复与独立新任务不重问。换接收人、脚本错版、结果未知和已用动作不允许重发。 |
+| [出口与限额](../../skills/explore/tests/model_destination.test.cjs)、[可见范围](../../skills/explore/tests/model_viewport.test.cjs) | 本机回环接收器实收合成载荷。通过已批主备切换，第十次失败后无第十一次。不明页面、隐藏文字或撤销后停止。 |
+| [双路线与 P1](../../tests/p1_consistency.test.cjs) | 原范围补读不重问，已覆盖不新跑，两个新目标只提一次并逐项决定。Chrome 与正式执行保留各自授权。 |
+| [探索交接](../../skills/ui-test/tests/test_standard_originals.py)、[正式采集](../../tests/test_offline_originals.py)、[预算与 V5](../../skills/playwright-run/tests/test_formal_budget.py) | 同项目保留业务原值和整页采集参数。异项目、凭据隔离不明或文本有秘密时不存图。正式模拟断言失败和写入未知分别对照 V5 与停点。 |
+| [业务](../../skills/execution-report/tests/test_business_review.py)、[外观](../../skills/execution-report/tests/test_appearance_review.py)及[同版双检](../../skills/execution-report/tests/test_dual_review.py) | 比对日常与离线的图文归属。错图、改文、缺证及意见分歧保留。 |
+
+这些检查使用独立进程与合成指令。跨日新对话、物理设备隔离、真实模型传输、[浏览器像素](../../skills/ui-test/tests/test_formal_originals.py)和两人实际独立审阅另取证。
+
 ## 结果和复查
 
-每个文件在独立进程串行运行。JSON 的 `group`、`file`、`successes`、`failures`、`skipped` 及 `exit` 定位场景。`error` 表示进程或结果读取异常，`not_run` 说明未运行范围。跳过、失败或空运行返回非零。详细断言与临时 JUnit XML 不上传。命令自测在临时目录中制造和还原 Node 与 Python 断言失败，检查进程退码及脱敏结果。
+每个文件在独立进程串行运行。单文件时限由每行的 `timeout_seconds` 标明，当前为 2,400 秒。超时标为 `error: TimeoutExpired`，无正常退出时 `exit` 为 null。整个 PR 作业另有 120 分钟时限。若外层中止而无完整摘要，保留已知停点，未取得结果的文件不能计入通过。JSON 的 `group`、`file`、`successes`、`failures`、`skipped` 及 `exit` 定位场景。`error` 表示进程或结果读取异常，`not_run` 说明未运行范围。跳过、失败或空运行返回非零。详细断言与临时 JUnit XML 不上传。命令自测在临时目录中制造和还原 Node 与 Python 断言失败，检查进程退码及脱敏结果。
 
 需要复查时，在相同提交的干净副本直接对目标文件运行 `node --test <文件>` 或按[入口](../../tests/run_isolated.py)里的导入设置运行 `python -m pytest <文件>`，不要用筛选结果代替统一命令。隔离样本只能证明清单内的行为。全仓、真实模型、官方 MCP 操作、实际业务效果和独立审阅均需另行核实。
 
