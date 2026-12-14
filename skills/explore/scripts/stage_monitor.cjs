@@ -46,7 +46,7 @@ async function choose(scope,step,binding,frame,chooseTarget) {
   return {...selected,basis:result.basis,actor:'interactive'};
 }
 
-function monitorCase(page,shared,linked,poc) {
+function monitorCase(page,shared,linked,poc,checkCurrent) {
   const {documentIdentity,childDocument}=require(join(shared,'chrome_page.cjs'));
   const {watchFeedback}=require(join(shared,'feedback.cjs'));
   const {beginSignals}=require(join(shared,'technical.cjs'));
@@ -95,6 +95,7 @@ function monitorCase(page,shared,linked,poc) {
         dialogs?.mark(tool,activate?2:1);
         finish??=beginSignals(page,scope,verify,pendingWrites,document);
       }
+      checkCurrent?.(s);
       markDispatched?.();
       step.action_tool=tool;
       if (s.operation==='read') return; // Still observe both channels through the independent read.
@@ -130,6 +131,7 @@ function monitorCase(page,shared,linked,poc) {
         if (dialogs?.record) throw Error('native dialog');
         await monitor.mark(tool);
         dialogs?.mark(tool,2);
+        checkCurrent?.(s);
         step.action_receipt_ref=randomUUID();
         step.dispatch_count=2;
         await action(s.confirmation.name);

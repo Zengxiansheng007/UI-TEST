@@ -33,7 +33,7 @@ For a completed P1 draft, call runP1Exploration using [the P1 comparison and han
 
 ## Workflow
 
-1. Read the incoming `ui-test-packet`. 独立发起或承接 POC 时，先按[首次授权与操作清单](references/first-consent.md)核实用户指令、实际动作和分项决定。按同页的项目许可约定核对本机项目，区分查看、当次要求与批准范围。
+1. Read the incoming `ui-test-packet`. 独立发起或承接 POC 时，先按[首次授权与操作清单](references/first-consent.md)核实用户指令、实际动作和分项决定。按同页的项目许可约定核对本机项目，区分查看、当次要求与批准范围。变更许可时按同页的差异和撤销规则办理，派发前核对最新依据。
 2. Convert test intent into concise Midscene prompts with operation, target, constraints, expected visible state, and forbidden actions.
 3. Prefer stage-based exploration: login state, project switch, module entry, page or modal open, form recognition, form fill, submit/result.
 4. Record successful strategy, failed strategy, reason, retry, and fallback candidate.

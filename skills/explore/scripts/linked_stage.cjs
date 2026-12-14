@@ -187,6 +187,7 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
         row.business_target=await confirmTarget(page,s.target,shared,row);
         const key=hash([approval_ref,[s.write_guard.object.text],'click',s.target.name]);
         const claim={run_id,step_id:s.step_id,operation:'click',plan_sha256};
+        require('./first_consent.cjs').assertCurrent(decision,s.step_id);
         if (decision?.attempt) require('./attempt_binding.cjs').claimEffect(decision.attempt,s.step_id);
         await reserveEffect(output,approval_ref,s,claim,key);
         // Preserve the existing per-button ledger in addition to the shared effect.
