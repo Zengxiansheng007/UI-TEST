@@ -16,7 +16,8 @@ Object.assign(page,{frames:()=>[],mainFrame:()=>frame,isClosed:()=>false,url:()=
 const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'Ready'};
 let snapshots=0, calls=0, clicks=0;
 const pending=[];
-const delayed=process.argv[3]==='delayed';
+const flash=process.argv[3]==='flash';
+const delayed=process.argv[3]==='delayed' || flash;
 let send;
 if (delayed) {
   page.frames=()=>[frame];
@@ -43,9 +44,16 @@ function call(tool,{pageId}) {
   }
   if (tool==='click') clicks++;
   const outcome=tool==='click' && clicks===2 && !delayed?'not-dispatched':'dispatched';
-  if (delayed && tool==='click' && clicks===2) {
+  if (delayed && tool==='click' && (clicks===2 || (flash && clicks===4))) {
     const notify=send;
-    setTimeout(()=>notify({events:[{at_ms:performance.now(),wall_ms:Date.now(),node:7,
+    if (flash) {
+      const event=(visible,node=7)=>({at_ms:performance.now(),wall_ms:Date.now(),node,
+        channel:node===7?2:1,text:'Notice',visible,in_dialog:false,change:visible?'added':'removed'});
+      setTimeout(()=>notify({events:[event(true)]}),30);
+      const later=clicks===2;
+      setTimeout(()=>send({events:later?[event(false),event(true,8)]:[event(false)]}),250);
+      if (later) setTimeout(()=>send({events:[event(false,8)]}),600);
+    } else setTimeout(()=>notify({events:[{at_ms:performance.now(),wall_ms:Date.now(),node:7,
       channel:1,text:'Synthetic notice',visible:true,in_dialog:false,change:'added'}]}),400);
   }
   const ref='mcp-'+(++calls)+'.json', at=new Date().toISOString();
@@ -60,7 +68,9 @@ function reviewPage({image}) {
     page.emit('response',{request:()=>req,status:()=>200,json:async()=>({accepted:true})});
     page.emit('requestfinished',req);
   }
-  return {...image,readable:true,context:'Synthetic page'};
+  const review={...image,readable:true,context:'Synthetic page'};
+  if (flash && image.point==='notice') return new Promise(resolve=>setTimeout(()=>resolve(review),700));
+  return review;
 }
 runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,
   page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,

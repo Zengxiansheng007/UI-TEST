@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-713 · 单列未归属的短暂提示原图](entries/2026/2026-12/CR-20261214-713-web-consistency.md)
+
 - [CR-20261214-618 · 按已封存的初审版本核对格式复查](entries/2026/2026-12/CR-20261214-618-web-consistency.md)
 
 - [CR-20261214-513 · 按写动作核对整页回执并保留各步可见内容](entries/2026/2026-12/CR-20261214-513-web-consistency.md)

@@ -8,6 +8,11 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-713 | scripts-and-validation | changed | 单列未归属的短暂提示原图 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-618 | scripts-and-validation | changed | 按已封存的初审版本核对格式复查 | applied |
 
 
@@ -119,6 +124,17 @@ Track report reader behavior and its executable verification.
 The selected report owner reads recorded observations or V5 sessions independently.
 
 ## Detailed Records
+
+### CR-20261214-713 - 单列未归属的短暂提示原图
+
+- Section changed: scripts-and-validation
+- Before: 通用提示只留文字。它可能在正式回执到达或观察结束前消失，等待人工核图还可能错过下一条提示。
+- After: 写入返回后在原观察区间内另拍一张未归属消息或提示。取图与目检分开，记录动作、时点及可见事件。单列补充图，不据此认定受理或替代正式回执和稳定结果。共用监测与离线复核保留旧记录。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。只验证观察器和报告。合成事件不证明实际项目成功。历史时点缺图不补造。
+- Validation: 本地隔离测试对照旧版本漏图与修复后同页补图，覆盖随后明确回执、仅有通用提示、确认框和旧版回执。见 T13 复审的 red-flash-baseline、green-flash2、components 和双路线回归记录。
+- Detail record: [CR-20261214-713](../entries/2026/2026-12/CR-20261214-713-web-consistency.md)
+
 
 ### CR-20261214-618 - 按已封存的初审版本核对格式复查
 

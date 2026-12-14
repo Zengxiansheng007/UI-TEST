@@ -437,12 +437,15 @@ test('receipt selection distinguishes modal membership and background status fro
       if (mode==='generic' || mode==='unbound-toast') add('.toast','Transient');
       if (mode==='bound') add('.message','Reply','approve');
       if (mode==='error') add('.next-message-error','Problem');
-      const pending=window.waitReceipt('approve',invoked,120);
+      const candidates=[];
+      const pending=window.waitReceipt('approve',invoked,mode==='unbound-toast'?120:1500,ref=>candidates.push(ref));
       await new Promise(resolve=>setImmediate(resolve));
       if (['dialog','nested','busy','generic'].includes(mode)) add('.next-message-success','Received');
       const ref=await pending;
       const row=await window.finish(false);
       const events=row.signals.feedback[0].events;
+      assert.deepEqual(candidates,['generic','unbound-toast'].includes(mode)
+        ?[{frame_index:0,event_index:0}]:[],mode);
       if (mode==='unbound-toast') assert.equal(ref,null);
       else assert.deepEqual(ref,{frame_index:0,event_index:events.length-1},mode);
       assert.equal(events[0].in_dialog,['dialog','nested'].includes(mode),mode);
