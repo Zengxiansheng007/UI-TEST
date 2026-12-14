@@ -30,6 +30,7 @@ def test_isolated_status_and_recovery(tmp_path):
 
     green = check(0)
     assert green["passed"] == 2
+    assert all(row["timeout_seconds"] > 600 for row in green["results"])
     assert green["manifest_sha256"] == hashlib.sha256((folder / "isolated.json").read_bytes()).hexdigest()
     assert green["results"][0]["successes"] == ["node fixture"]
     assert green["not_run"] and green["scope"] == "isolated"
@@ -58,6 +59,21 @@ def test_checked_selection():
         "cross-route": ("p1_facts.test.cjs", "p1_consistency.test.cjs"),
         "preservation": ("test_first_delivery.py", "test_v5_cli.py", "test_evidence_history.py"),
     }
+    latest = {
+        "execution": ["skills/ui-test/tests/test_first_consent.py",
+                      "skills/ui-test/tests/test_attempt_binding.py",
+                      "skills/explore/tests/model_destination.test.cjs",
+                      "skills/explore/tests/model_viewport.test.cjs"],
+        "observation": ["skills/explore-chrome/tests/test_feedback.py"],
+        "report": ["skills/execution-report/tests/test_business_review.py",
+                   "skills/execution-report/tests/test_appearance_review.py"],
+        "screenshots": ["skills/ui-test/tests/test_poc_evidence.py",
+                        "skills/ui-test/tests/test_standard_originals.py",
+                        "tests/test_offline_originals.py"],
+        "preservation": ["skills/playwright-run/tests/test_formal_budget.py"],
+    }
+    for group, required in latest.items():
+        assert set(required) <= set(manifest[group]), group
     # The three owners have colliding test file names. Check their full paths.
     assert {
         "skills/ui-test/tests/test_interactive.py",
@@ -80,6 +96,7 @@ def test_pull_request_runs_the_unfiltered_command():
     data = yaml.load(workflow.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
     assert data["on"] == "pull_request"
     job = data["jobs"]["isolated"]
+    assert int(job["timeout-minutes"]) >= 90
     assert "if" not in job and "continue-on-error" not in job
     # UTC timestamps emitted by the actors use the ISO 8601 Z suffix.
     versions = {step.get("uses", "").split("@")[0]: step.get("with", {}) for step in job["steps"]}

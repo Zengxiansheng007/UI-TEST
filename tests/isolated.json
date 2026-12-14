@@ -23,14 +23,17 @@
     "skills/explore-chrome/tests/technical.test.cjs",
     "skills/explore-chrome/tests/feedback.test.cjs",
     "skills/explore-chrome/tests/test_monitoring.py",
-    "skills/explore/tests/takeover_monitor.test.cjs"
+    "skills/explore/tests/takeover_monitor.test.cjs",
+    "skills/explore-chrome/tests/test_feedback.py"
   ],
   "report": [
     "skills/execution-report/tests/test_timeline.py",
     "skills/execution-report/tests/test_batch_reader.py",
     "skills/execution-report/tests/test_dual_review.py",
     "skills/execution-report/tests/test_repair_review.py",
-    "skills/ui-test/tests/test_interactive_publish.py"
+    "skills/ui-test/tests/test_interactive_publish.py",
+    "skills/execution-report/tests/test_business_review.py",
+    "skills/execution-report/tests/test_appearance_review.py"
   ],
   "screenshots": [
     "skills/ui-test/tests/test_poc_evidence.py",
@@ -38,7 +41,9 @@
     "skills/execution-report/tests/test_page_evidence.py",
     "skills/explore-chrome/tests/chrome_capture.test.cjs",
     "skills/explore/tests/capture_page.test.cjs",
-    "skills/ui-test/tests/test_stage_report_images.py"
+    "skills/ui-test/tests/test_stage_report_images.py",
+    "skills/ui-test/tests/test_standard_originals.py",
+    "tests/test_offline_originals.py"
   ],
   "linked": [
     "skills/ui-test/tests/test_chrome_batch.py",
@@ -55,6 +60,7 @@
   "preservation": [
     "skills/run-catalog/tests/test_first_delivery.py",
     "skills/ui-test-execution-report/tests/test_v5_cli.py",
-    "skills/artifact-governance/tests/test_evidence_history.py"
+    "skills/artifact-governance/tests/test_evidence_history.py",
+    "skills/playwright-run/tests/test_formal_budget.py"
   ]
 }
