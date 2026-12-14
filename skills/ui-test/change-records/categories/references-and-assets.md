@@ -8,6 +8,11 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-530 | references-and-assets | changed | 按同一任务核对送审、审批和发送 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-537 | references-and-assets | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
 
 
@@ -101,6 +106,17 @@ Changes affecting references-and-assets.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261214-530 - 按同一任务核对送审、审批和发送
+
+- Section changed: references-and-assets
+- Before: 已授权的组合没有与各次写入的页面字段逐项核对。审批展示失败可能误挡已核实的后续步骤。
+- After: 核对授权对象、账号、接收范围、业务状态和剩余次数。保留同页读值、审批双动作和自然回执。审批结果已核实且仅有展示差异时保留原判继续，结果未知或身份变化立即停止。
+- Why: Web 探索执行一致性与阶段报告 T30
+- Impact: 既有运行原件保留。仅本地受控测试。真实项目、独立宿主控制及安装另验。
+- Validation: linked_stage.test.cjs、interactive.test.cjs、test_interactive.py 与本机受控页面，对照 T30 验收及运行验证日志。
+- Detail record: [CR-20261214-530](../entries/2026/2026-12/CR-20261214-530-web-consistency.md)
+
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
 

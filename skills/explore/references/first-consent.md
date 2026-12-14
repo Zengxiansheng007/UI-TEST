@@ -38,3 +38,11 @@
 - 可单列 routes.planning、routes.locate 和 routes.insight。省略时取显式默认值，各槽仍逐次校验。所有槽共用已经核对的 family 和 protocol，缺省为 gpt-6、openai-responses，使用非流式请求。切换保留相同协议和输入格式。模型名不从环境继承。permission.model 为单个模型名或含 default 和分角色模型名的 JSON 文本，某个角色明确为 null 则不允许该角色继承默认配置，服务商、接收方与代理仍须相同。
 - modelService.fallback 是完整备用选择。permission.fallback 为 none、相同接收组合的备用模型名或包含完整备用组合的 JSON 文本。permission.recovery 写明 retry、switch、retry-and-switch 或 none，禁止把未知说明当作允许重试。每个失败请求至多作一次已准恢复。重定向、页面变化、无进展或无法核实去向时停下，未准的差异仅核对停点所列字段。不得借恢复改走另一条操作路线或重复页面写入。
 - 在 consent.journal 按 task_id、run_id、step_id 和 action_id 回看。model_event 为 action 的是业务调用。attempt 是实际模型发送尝试，含角色及默认来源、主备接收方、代理、实际请求摘要、切换原因。逐个 request_id 核对 result 与 stop，回传用量、估算和可查结算分别记录，未回传为 unknown。没有接收端记录不能仅凭尝试推断已收到画面。日志不得保留图文、认证头或服务原始错误。模型故障不会重放网页请求。
+
+## 同一任务的关联写入
+
+对固定对象，使用关联计划的 session_guard 与 write_guard，逐项将许可的测试入口、当前账号、对象、接收范围和次数与运行前的实际字段对应。每项一次，依次核对送审（create、publish 或 submit）、审核（approve）和可选的手动发送（send）。写入均需明确 recipients。只有按钮和确认弹窗合成同一项审核，其他写入不能挤入确认步骤。领取写入次数前先读当前状态、记录和行归属。同名行经只读消歧仍不唯一时，保留候选及停点。返回后按 call、returned 的 claims 与 remaining 对照原步骤，不另开关联尝试。
+
+使用 display_only 前先确认 expect 只检查独立展示。自然受理回执唯一、同一对象和实际状态已独立核实、其他必要条件均满足时，可保留失败断言和 continuation 依据继续。回滚、结果未知、现场不可替代或余量不足时保留停点，不重试。后续独立例声明 dependsOn 为空，在另一个窗口串行执行。区分界面动作数、业务效果和授权询问，受理不能证明送达。
+
+动态对象或受控人员引用通过主流程的交互宿主核对，不拿引用文本猜页面姓名。可能自动保存的输入或失焦在该步声明 autosave 为 true，使用交互写入。标准关联入口无法处理无写入保护的自动保存，会在执行前停止。

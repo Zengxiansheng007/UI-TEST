@@ -12,6 +12,7 @@ function validateSteps(steps) {
         (s.phase === 'test' && actors[s.operation] === 'playwright') ||
         (s.operation === 'aiInput' && typeof s.value !== 'string'))
       throw Error('Invalid action, phase or step identity');
+    if (s.autosave && !s.write_guard) throw Error('E_MIDSCENE_AUTOSAVE_GUARD');
     if (s.operation==='read' && (s.observe?.response || s.observe?.write || s.takeover))
       throw Error('A pure read cannot dispatch a business action');
     if (s.operation==='aiQuery' && s.phase==='test')
@@ -211,7 +212,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     if (scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
     record(step);
     if (step.capture_pause) { stop(step.capture_pause,next,scene); return; }
-    if (step.status !== 'passed') { stop(step.reason || step.actual_result,next,scene); return; }
+    if (step.status !== 'passed' && !step.continuation) { stop(step.reason || step.actual_result,next,scene); return; }
   }
 }
 
