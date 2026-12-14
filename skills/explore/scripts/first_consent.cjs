@@ -45,6 +45,7 @@ function requirements(cases) {
   });
 }
 
+const p1Sources = Symbol('verified P1 field sources');
 const userTurn = turn => turn?.source === 'user' && present(turn.ref) && present(turn.text);
 
 function audit(outputRoot, task_id, run_id) {
@@ -149,7 +150,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     const missing = [];
     for (const [key,value] of Object.entries(scope)) {
       if (absent.includes(key)) continue;
-      if (given?.[key] === value) sources[key] = instruction.ref;
+      if (given?.[key] === value) sources[key] = consent[p1Sources]?.[step_id]?.[key] ?? instruction.ref;
       else if (prior && !Object.hasOwn(given ?? {},key)) sources[key] = prior.sources[key];
       else missing.push(key);
     }
@@ -204,7 +205,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   return result;
 }
 
-module.exports = {checkConsent,requestBudget};
+module.exports = {checkConsent,requestBudget,requirements,userTurn,audit,p1Sources};
 if (require.main === module) {
   const summary = process.argv[2] === '--check';
   const input = JSON.parse(fs.readFileSync(summary ? process.argv[3] : 0,'utf8'));

@@ -65,7 +65,7 @@ function intent(cases) {
   }));
 }
 
-function reserve({outputRoot,runId,cases,consent,execution},decision) {
+function reserve({outputRoot,runId,cases,consent,execution},decision,p1Review) {
   const root = fs.realpathSync(outputRoot);
   const {explore:exp,plan,scope,packets,request_sha256} = execution;
   const {runner,files,executor='midscene',technical={},mode='standard',repair_review} = exp;
@@ -89,7 +89,7 @@ function reserve({outputRoot,runId,cases,consent,execution},decision) {
   const file = path.join(folder,hash(runId)+'.json');
   const versions = actual.map(c=>({case_id:c.case_id ?? c.id,branch_id:c.branch_id,
     case_version:c.case_version ?? hash(JSON.stringify(c)),attempt_ref:c.attempt_ref ?? c.attempt ?? '1'}));
-  const current = {task_id:decision.task_id,run_id:runId,executor,mode,runner,files,versions,technical,
+  const current = {...(p1Review && {p1Review}),task_id:decision.task_id,run_id:runId,executor,mode,runner,files,versions,technical,
     plan_file:plan.file,steps_file:exp.steps,scope,instruction_ref:consent.instruction.ref,
     decisions:decision.decisions,intent:JSON.parse(JSON.stringify(intent(actual)))};
   const content_sha256 = hash(JSON.stringify({current,packets,cases,repair_review}));
@@ -103,7 +103,8 @@ function reserve({outputRoot,runId,cases,consent,execution},decision) {
     return old;
   }
   const history = fs.readFileSync(decision.journal,'utf8').trim().split('\n').map(line=>JSON.parse(line));
-  const last = history.findLast(row=>row.dispatch_ref);
+  // Compare repairs within a phase, while sharing task-level effects and request usage.
+  const last = history.findLast(row=>row.dispatch_ref && row.p1Review===p1Review);
   const previous = last && read(path.join(folder,hash(last.run_id)+'.json'));
   const changed_files = reviewedChanges(root,previous,current,content,repair_review);
   const writes = decision.decisions.filter(d=>d.allowed && d.scope.effect!=='read');
@@ -130,7 +131,7 @@ function reserve({outputRoot,runId,cases,consent,execution},decision) {
     previous_ref:previous?.dispatch_ref,repair_review,at:new Date().toISOString()};
   emit(file,receipt);
   const {task_id,run_id} = receipt;
-  fs.appendFileSync(decision.journal,JSON.stringify({task_id,run_id,dispatch_ref,content_sha256,file})+'\n');
+  fs.appendFileSync(decision.journal,JSON.stringify({task_id,run_id,dispatch_ref,content_sha256,file,p1Review})+'\n');
   return read(file);
 }
 
@@ -189,14 +190,14 @@ function start(attempt,root,runner,actor) {
   }
 }
 
-function stageAttempt({handoff,outputRoot,runId,consent,cases,decision,runner,actor}) {
+function stageAttempt({handoff,outputRoot,runId,consent,cases,decision,runner,actor,p1Review}) {
   const root = fs.realpathSync(outputRoot);
   const file = fileIn(root,runner);
   const name = path.relative(root,file);
   const attempt = handoff?.attempt ?? reserve({outputRoot,runId,consent,cases,execution:{
     explore:{run_id:runId,mode:'standalone',runner:name,files:{[name]:hash(fs.readFileSync(file))},
       technical:consent.technical,repair_review:consent.repair_review},plan:{},packets:cases
-  }},decision);
+  }},decision,p1Review);
   if (attempt.run_id!==runId || attempt.task_id!==decision.task_id ||
       !equal(cases,read(path.join(attempt.snapshot,'steps.json'))) ||
       !equal(attempt.decisions,JSON.parse(JSON.stringify(decision.decisions)))) throw Error('E_ATTEMPT_INPUT');
