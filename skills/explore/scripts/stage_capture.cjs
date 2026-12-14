@@ -4,7 +4,18 @@ const points = new Set(['pre_submit','receipt','final','timeout','failure','bloc
 function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirname,'../../explore-chrome/scripts'),hooks={}) {
   const {savePage}=require(path.join(shared,'page_evidence.cjs'));
   return async function capture(page, step, moment, missingReason) {
-    const {poc}=hooks;
+    const {poc,decision}=hooks;
+    // The stage also captures interrupted and unknown results outside the
+    // step callback. Recheck those against their own step, never the last URL.
+    let stopped=false;
+    const permit=moment.permit ?? (decision && (()=>{
+      if (stopped) return false;
+      try { require('./first_consent.cjs').assertCurrent(decision,step.step_id,'capture');return true; }
+      catch { stopped=true; return false; }
+    }));
+    const authorize=()=>{
+      if (permit && !permit()) throw Error('E_CAPTURE_PERMISSION');
+    };
     if (step.navigation_unverified) missingReason='导航未返回或未能核实许可、入口与业务面，未采集页面';
     else if (moment.permissionDenied) missingReason='许可失效，未采集页面';
     const { point, object_ref, observation, reason, fullPage = true, maskSelectors = [] } = moment;
@@ -40,11 +51,14 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
         doc.before.url!==doc.after.url)) missingReason ??= '无法确认原业务文档，未借用其他页面';
     const masks=poc?[]:[...caseMasks,...maskSelectors];
     const check=async()=>{
+      authorize();
       if (poc) {
-        await poc.inspect();
+        await poc.inspect(false,permit);
+        authorize();
         await poc.clean({observation,object_ref,readback:step.readback});
       }
       if (!expected) return;
+      authorize();
       const current=await page.evaluate(()=>({url:location.href,timeOrigin:performance.timeOrigin}));
       if (expected.url!==current.url || expected.timeOrigin!==current.timeOrigin) throw Error('page changed');
     };
@@ -54,19 +68,29 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
       await check();
       const values={};
       for (const [key,selector] of Object.entries(fields)) {
+        authorize();
         const target=page.locator(selector);
-        if (await target.count()!==1 || !await target.isVisible()) throw Error('ambiguous field');
+        if (await target.count()!==1) throw Error('ambiguous field');
+        authorize();
+        if (!await target.isVisible()) throw Error('ambiguous field');
+        authorize();
         values[key]=await target.innerText({timeout:1500});
       }
       await check();
+      authorize();
       if (poc) await poc.clean(values);
+      authorize();
       return values;
     };
-    return collect({image,images:entry.images,reviewPage:hooks.reviewPage,repairPage:hooks.repairPage,
+    const guarded=callback=>callback && ((...args)=>{
+      authorize();
+      return callback(...args);
+    });
+    return collect({image,images:entry.images,reviewPage:guarded(hooks.reviewPage),repairPage:guarded(hooks.repairPage),
       readback:{...step.readback,model_observation:step.model_observation},protect,
       rule:step.status==='passed' && !moment.originalOnly && !step.readback?.frame ? moment.revisit:undefined,readFields,
       url:expected?.url,masks,reveal:moment.reveal,
-      take:(entry,review)=>savePage(page,output,entry,{check,missingReason,reveal:moment.reveal,
+      take:(entry,review)=>savePage(page,output,entry,{authorize,check,missingReason,reveal:moment.reveal,
         originalBusiness:!!poc,review,requireReview:!!poc || moment.originalOnly || protect || !!entry.repair_of,
         masks})});
   };

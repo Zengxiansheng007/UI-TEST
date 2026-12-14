@@ -88,17 +88,47 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
     let point = 'blocked';
     let caseStop = true;
     const protect=!!linked || steps.slice(index+1).some(next=>!['aiQuery','read'].includes(next.operation));
-    const snapshot=(point,observation,extra={})=>capture(page,step,{
+    // A receipt for a previous read cannot authorize a later image. Share
+    // the live decision with each capture, including takeover and retakes.
+    let captureError;
+    function permit() {
+      if (captureError || denied || step.navigation_unverified) return false;
+      try {
+        if (protectedNavigation) checkLanding(s);
+        else check(s);
+        return true;
+      } catch (error) {
+        captureError=error;
+        if (protectedNavigation) step.navigation_unverified=true;
+        return false;
+      }
+    }
+    function noteStop() {
+      if (!captureError || step.write_state==='write_outcome_unknown') return;
+      describeFailure(captureError);
+      delete step.continuation;
+    }
+    async function take(item,moment) {
+      if (decision) {
+        // Keep the callback local, outside the serializable observation.
+        Object.defineProperty(moment,'permit',{value:permit});
+        if (!permit()) moment.permissionDenied=true;
+      }
+      const image=await capture(page,item,moment);
+      if (decision && !permit()) noteStop();
+      return image;
+    }
+    const snapshot=(point,observation,extra={})=>take(step,{
       protect:protect && point!=='receipt',revisit:s.revisit,originalOnly:s.evidence_required==='original-page',
       point,object_ref:[s.business_object,s.observe?.response?.object?.value,step.action_target,s.target].find(nonempty),
-      observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra,
-      ...(denied && {permissionDenied:true})});
+      observation,moment_ref:point+'-'+(step.dispatch_count||0),...extra});
     const atAction=async (when,document)=>{
       if (when==='before' && s.capture_viewport===true && s.operation.startsWith('ai'))
         await snapshot('ordinary',poc?'动作前本地业务视口，不代表实际模型输入':'动作前本地脱敏视口，不代表实际模型输入',
           {fullPage:false,support:'context',moment_ref:'locator',document});
       if (s.observe?.write && (when!=='before' || !s.confirmation || step.dispatch_count===1)) {
         const image=await snapshot(when==='before'?'pre_submit':'receipt',when==='before'?'提交前':'动作返回时画面，回执内容待核对',{document});
+        if (when==='before' && captureError) throw captureError;
         if (when==='before' && image?.onsite?.decision==='pause') {
           step.capture_pause='提交前整页待补，保留本例唯一现场';
           throw Error('capture interrupted');
@@ -193,8 +223,9 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         no_effect:{selector:s.expect.selector,visible:false}};
       // The capture cache merges the first snapshot with the final outcome.
       // Keep its diagnostic and failed read in the first attempt only.
-      await capture(page,{...step,reason:undefined,readback:undefined},
+      await take({...step,reason:undefined,readback:undefined},
         {point,object_ref:step.action_target || s.target,observation:first.actual_result,moment_ref:'first-attempt'});
+      if (captureError) throw captureError;
       delete step.readback;
       const takeover=step.takeover={action_actor:'none',operation:s.takeover.kind,selector:s.takeover.selector,
         basis:'Step permission, low risk, same identified control and panel still closed',status:'denied'};
@@ -255,13 +286,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         step.status='blocked';
       } else describeFailure(error);
     }
-    if (protectedNavigation && !step.navigation_unverified) {
-      try { checkLanding(s); }
-      catch (error) {
-        step.navigation_unverified=true;
-        describeFailure(error);
-      }
-    }
+    if (!permit()) noteStop();
     if (poc) {
       // A later independent window may consult this same boundary as its
       // source. Never let a failed navigation supply that business surface.
@@ -269,7 +294,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       const landingReason=lostLanding && step.reason;
       try {
         if (lostLanding) poc.deny('SCOPE');
-        if (!denied && !step.navigation_unverified) await poc.inspect();
+        if (permit()) await poc.inspect(false,permit);
         await poc.clean(step);
       } catch {
         const write=step.write_state==='write_outcome_unknown' || !!(s.observe?.write && step.dispatch_count);
@@ -284,7 +309,8 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         step.reason=step.actual_result=landingReason || '测试项目或认证边界无法确认，停止采集和后续操作';
       }
     }
-    if (linked && !denied && !step.navigation_unverified && !poc?.stopped()) await linked.after(step);
+    if (linked && !poc?.stopped() && permit()) await linked.after(step);
+    if (!permit()) noteStop();
     if (step.interval?.termination==='timeout') point='timeout';
     if (step.write_state==='write_outcome_unknown') {step.status='unknown';point='unknown';}
     if (point==='ordinary' && s.observe?.write) point='final';
@@ -294,7 +320,7 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       scene=await snapshot(point,step.actual_result,{moment_ref:'after-scroll',reveal:s.reveal});
     if (baseline) await baseline.dispose().catch(()=>{});
 
-    if (caseStop && !step.navigation_unverified && scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
+    if (caseStop && !denied && !step.navigation_unverified && scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
     if (decision?.attempt) require('./attempt_binding.cjs').recordStep(decision.attempt,step);
     record(step);
     if (step.capture_pause) { stop(step.capture_pause,next,scene); return; }

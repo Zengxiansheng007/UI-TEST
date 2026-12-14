@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261215-717 · 收证前复查当步许可并保留撤销停点](entries/2026/2026-12/CR-20261215-717-web-consistency.md)
+
 - [CR-20261215-714 · 核实导航落点、当例前提和标准恢复证据](entries/2026/2026-12/CR-20261215-714-web-consistency.md)
 
 - [CR-20261215-713 · 区分独立例停点、实际派发和对账缺证](entries/2026/2026-12/CR-20261215-713-web-consistency.md)
