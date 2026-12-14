@@ -13,6 +13,11 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-532 | references-and-assets | changed | P1 原目标只读补查与新增目标集中选择 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-527 | references-and-assets | changed | 跨对话复用同一项目的 Midscene 许可 | applied |
 
 
@@ -120,6 +125,17 @@ Track references-and-assets decisions for exploration.
 - Impact: 既有运行原件保留。本地项目、受控模型和页面替身。真实项目、独立宿主约束及安装另验。
 - Validation: test_first_consent.py、model_destination.test.cjs 和 T28 本地证据
 - Detail record: [CR-20261215-528](../entries/2026/2026-12/CR-20261215-528-web-consistency.md)
+
+
+### CR-20261215-532 - P1 原目标只读补查与新增目标集中选择
+
+- Section changed: references-and-assets
+- Before: Midscene 只按显式步骤清单补探，原范围缺证也需重新选择。
+- After: 对照封存计划与原始观察，已准的原目标读值仅做必要抵达和补查。新增目标及缺少的许可一次列出，逐项核对选择和许可。保留原失败、监测缺口与待审事实。重开复用交接。Chrome 逐项批准和异常决定继续独立。
+- Why: Web 探索执行一致性与阶段报告 T32
+- Impact: 既有运行原件保留。合成页面、受控替身。正式业务、外部模型和独立宿主边界另验。
+- Validation: tests/p1_consistency.test.cjs 及 P1 双路线、授权和尝试回归。详见本地 T32 验收。
+- Detail record: [CR-20261215-532](../entries/2026/2026-12/CR-20261215-532-web-consistency.md)
 
 
 ### CR-20261214-527 - 跨对话复用同一项目的 Midscene 许可

@@ -23,7 +23,7 @@ Midscene 分项授权、撤销和派发前复查
 
 | File | Section | Change Summary |
 |---|---|---|
-| SKILL.md、references/first-consent.md、scripts/exploration_stage.cjs、scripts/first_consent.cjs、scripts/interactive.cjs、scripts/linked_stage.cjs、scripts/model_destination.cjs、scripts/page_actions.cjs、scripts/project_consent.cjs、scripts/stage_monitor.cjs、scripts/step_takeover.cjs、tests/model_destination.test.cjs | T28 | Midscene 分项授权、撤销和派发前复查 |
+| SKILL.md、references/first-consent.md、scripts/exploration_stage.cjs、scripts/first_consent.cjs、scripts/interactive.cjs、scripts/linked_stage.cjs、scripts/model_destination.cjs、scripts/page_actions.cjs、scripts/p1_selection.cjs、scripts/project_consent.cjs、scripts/stage_monitor.cjs、scripts/step_takeover.cjs、tests/model_destination.test.cjs | T28 | Midscene 分项授权、撤销和派发前复查 |
 
 ## Decision And Alternatives
 
@@ -42,6 +42,7 @@ Midscene 分项授权、撤销和派发前复查
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
 | 行为 | 本地隔离回归 | 见分票验收 | test_first_consent.py、model_destination.test.cjs 和 T28 本地证据 |
+| 同任务 P1 复用 | tests/p1_consistency.test.cjs | 同任务与项目范围均只问新目标 | green11.log |
 | 结构与记录 | validate_create_skill.py skills/explore --require-change-records | 见分票验收 | T28 结构验证日志 |
 
 ## Safety And Privacy

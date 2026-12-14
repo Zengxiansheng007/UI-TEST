@@ -293,6 +293,14 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
   const journal=path.join(dir,'p1-review.json'), lock=path.join(dir,'.review-lock');
   const method=h.execution_method??MIDSCENE; // Earlier Midscene producers omitted the marker.
   if(![MIDSCENE,'explore-midscene',CHROME].includes(method)) fail('Unknown P1 exploration execution method');
+  // A failed P0 observation is useful history, never the proof for a new read.
+  for(const entry of h.entries){
+    const ref=entry.prior_ref;
+    if(!ref) continue;
+    if(!['run_id','attempt_ref','branch_id','observations','observations_sha256'].every(k=>ref[k]===h.p0[k]) ||
+        ref.case_id!==h.p0.id || !entry.p0_step_ids.includes(ref.step_id) ||
+        evidence(ref).archive.stage!==ref.stage) fail('Prior observation outside handoff scope');
+  }
   const hash=digest(original);
   const validateChrome=plan=>checkChromePlan(plan,python,chromeDir);
   const release=await ownReview(lock,python);
