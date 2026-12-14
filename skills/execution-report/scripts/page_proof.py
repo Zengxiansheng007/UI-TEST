@@ -79,7 +79,7 @@ def page_proof(step, entries, *, gaps=None):
     elif step.get("status") in {"failed", "error", "unknown", "blocked"} and not (
             {"timeout", "failure", "unknown", "blocked"} & set(usable)):
         reason = "缺少失败或停点整页"
-    elif set(usable) <= {"pre_submit", "receipt"} and not any(
+    elif set(usable) <= {"pre_submit", "notice", "receipt"} and not any(
             image.get("final_goal") and available and image.get("full_page") is True
             for _, _, image, _, _, available in entries):
         reason = "缺少稳定结果整页"
