@@ -10,6 +10,11 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-531 | safety-and-governance | changed | 发送断线后只读对账与独立新数据 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-527 | safety-and-governance | changed | 跨对话复用同一项目的 Midscene 许可 | applied |
 
 
@@ -131,6 +136,17 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261215-531 - 发送断线后只读对账与独立新数据
+
+- Section changed: safety-and-governance
+- Before: 原任务写入预留不能独立核实跨任务同对象重发或解释断线后状态。
+- After: 按原包和当前同页记录逐例对账，原任务和项目实际对象的写入次数均保留。明确新任务使用许可内的新数据。
+- Why: Web 探索执行一致性与阶段报告 T31
+- Impact: 既有运行原件保留。本机隔离合成样本。项目原件需完整保留，动态引用不明时停止。未验证全局宿主强制边界。
+- Validation: 本地 T31 的 green1、green2、green4、cross-exit 及当前候选复验日志。
+- Detail record: [CR-20261215-531](../entries/2026/2026-12/CR-20261215-531-web-consistency.md)
+
 
 ### CR-20261214-527 - 跨对话复用同一项目的 Midscene 许可
 

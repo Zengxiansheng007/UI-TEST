@@ -56,7 +56,7 @@ function linkedPlan(cases,runId,shared) {
     for (const [i,s] of effects.entries()) {
       const {permission:p,write_guard:g}=s;
       if (!p || p.environment!=='test' || p.entry!==outer.target_url ||
-          p.account!==outer.session_guard.text || p.object!==g.object.text ||
+          p.account!==outer.session_guard.text || (p.object?.startsWith('set:')?s.business_object:p.object)!==g.object.text ||
           p.recipients!==g.audience.text || p.count!==1 ||
           !(i===0 ? ['create','publish','submit'].includes(p.effect) :
             i===1 ? p.effect==='approve' : i===2 && p.effect==='send')) fail();

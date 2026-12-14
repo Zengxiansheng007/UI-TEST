@@ -224,3 +224,51 @@ def test_precondition_change_is_not_a_locator_repair(tmp_path):
     stopped = prepare_attempt(tmp_path, req, plan, packets, "different")
     assert stopped["reason"] == "E_ATTEMPT_INPUT"
     assert "exploration_handoff" not in stopped
+
+
+def test_cross_entry_cannot_send_the_same_object_in_a_renamed_task(tmp_path):
+    from test_first_consent import project_task
+
+    first, events = start(tmp_path, project_task(tmp_path, "initial", grant=True), "workflow")
+    assert events == ["model", "write Send"]
+    repeated = project_task(tmp_path, "different")
+    result, events = start(tmp_path, repeated, "standalone")
+    assert events == ["model", "write Send"]
+    assert result["reason"] == "E_ATTEMPT_WRITE_RESERVED"
+    assert result["consent"]["counts"]["business"] == 0
+
+
+def test_workflow_disconnect_then_standalone_read_only(tmp_path):
+    from test_first_consent import project_task
+
+    request = project_task(tmp_path, "original", grant=True)
+    step = request["fixture_steps"][0]["steps"][0]
+    step["recovery_guard"] = {
+        "account": {"selector": "#account", "text": "writer"},
+        "object": {"selector": "#object", "text": "item-7"},
+        "audience": {"selector": "#recipient", "text": "team-2"},
+        "state": {"selector": "#state", "after": "sent"},
+        "records": {"selector": "#sent-record"},
+    }
+    script = tmp_path / "explore.cjs"
+    script.write_text(RUNNER.replace("event('write '+target)", "event('write '+target);throw Error('lost')"),
+                      encoding="utf8")
+    request["explore"]["files"]["explore.cjs"] = sha(script)
+    original, events = start(tmp_path, request, "workflow")
+    assert events == ["model", "write Send"]
+    attempt = original["consent"]["attempt"]
+    script.write_text(RUNNER.replace("const cases=", """
+const values={'#account':'writer','#object':'item-7','#recipient':'team-2','#state':'sent','#sent-record':'item-7'};
+page.evaluate=async (fn,arg)=>arg?Object.fromEntries(Object.entries(arg).map(([k,v])=>[k,values[v]])):
+  {url:page.url(),timeOrigin:1};
+const cases=""").replace("{page,PlaywrightAgent", "{page,authorize:async q=>q.operation==='read',PlaywrightAgent"),
+                      encoding="utf8")
+    rerun(tmp_path, request, "fresh-conversation")
+    request["midscene_consent"]["instruction"] = dict(
+        source="user", ref="next-turn", text="Read back the original only", mode="reconcile",
+        run_id="original", dispatch_ref=attempt["dispatch_ref"], object="item-7", recipients="team-2", account="writer")
+    recovery, events = start(tmp_path, request, "standalone")
+    print("recovery", json.dumps(recovery))
+    assert recovery["status"] == "reconciled"
+    assert recovery["cases"][0]["effects"][0]["remaining"] == 0
+    assert events == ["model", "write Send"]

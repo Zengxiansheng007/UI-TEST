@@ -28,11 +28,19 @@ function requirements(cases) {
       const verb = typeof write === 'string' ? write : write?.effect;
       const effect = ({insert:'create',update:'edit'})[verb] || verb;
       if (effect && scope.effect !== effect && !materials.includes('effect')) materials.push('effect');
-      if (step.business_object && scope.object && step.business_object !== scope.object ||
+      // Only an explicit, finite set authorizes distinct test data. Never infer
+      // a pattern from a prior title, the plan, or a previous successful run.
+      const grouped = typeof scope.object==='string' && scope.object.startsWith('set:');
+      if (grouped) {
+        const objects = JSON.parse(scope.object.slice(4));
+        if (!Array.isArray(objects) || !objects.every(present) || !objects.includes(step.business_object))
+          throw Error('E_CONSENT_EFFECT');
+      }
+      if (!grouped && step.business_object && scope.object && step.business_object !== scope.object ||
           step.observe?.write && scope.effect === 'read' ||
           operation === 'read' && scope.effect !== 'read')
         throw Error('E_CONSENT_EFFECT');
-      return {step_id, scope, materials, purpose:step.action};
+      return {step_id, scope, materials, purpose:step.action, ...(grouped && {business_object:step.business_object})};
     });
   });
 }
@@ -126,12 +134,13 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const {model_calls}=requestBudget(log.history,requestLimit,instruction.model_calls);
   for (const {kind,ref,reason,pending} of events) log.record({kind,ref,reason,pending});
   const materials = [], pending = [], decisions = [];
-  for (const {step_id,scope,materials:absent,purpose} of items) {
+  for (const {step_id,scope,materials:absent,purpose,business_object} of items) {
     if (absent.length) materials.push({step_id,missing:absent});
     const sources = {};
     const given = instruction.decisions?.[step_id];
     const requested = instruction.requested?.[step_id];
-    const inTask = !project || Object.entries(scope).every(([key,value]) => requested?.[key] === value);
+    const inTask = (!business_object || requested?.business_object===business_object) &&
+      (!project || Object.entries(scope).every(([key,value]) => requested?.[key] === value));
     const prior = inTask && project?.find(scope);
     if (!inTask) {
       decisions.push({step_id,scope,sources,missing:[],absent,excluded:true});
@@ -145,7 +154,8 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
       else missing.push(key);
     }
     if (missing.length) pending.push({step_id,scope,missing:[...missing],purpose,duration:project && [undefined,'project'].includes(instruction.duration) ? 'project' : task_id});
-    decisions.push({step_id,scope,sources,missing,absent,project_ref:prior?.id});
+    decisions.push({step_id,scope,sources,missing,absent,project_ref:prior?.id,
+      ...(business_object && {business_object})});
   }
   const ref = hash(JSON.stringify([task_id,instruction?.ref,pending]));
   const prompt = {ref,kind:'business',reason:'首次探索授权缺项',items:pending};

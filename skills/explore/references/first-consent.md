@@ -39,6 +39,14 @@
 使用本地已核对且不含认证秘密的 runner，凭据只经批准的登录入口提供。脚本和依赖保持原字节时可自动核验。修改时将独立技术复核的稿件与当前实际文件分开保存。主流程 explore.repair_review 填 ref、previous_ref（上一次实际 dispatch_ref）、executor 为 midscene、reason 和 copies（每个改过的可执行文件或依赖的项目相对路径对应已复核副本的项目相对路径）。复核人须检查实际代码、动作、数据、执行者和依赖。该引用仅解释技术修复，不授予额外业务许可。explore.technical 可记录 locator、layout、wait_ms、browser、login_state 等非敏感条件，须对照执行器实际输入，不得填写账号秘密。独立入口的同名字段放在 consent 下，从当前项目的实际 Node 主脚本启动。
 
 由 scripts/attempt_binding.cjs 记录每次核验的版本和派发引用。按 consent.journal 的 dispatch_ref 查当次文件及 snapshot，核对实际执行记录 started.json、原件和执行报告。核验通过不等于已启动，启动不等于已完成。E_ATTEMPT_UNREVIEWED、E_ATTEMPT_INPUT 或 E_ATTEMPT_FILE 时先查改包来源，再补齐复核或修复。E_ATTEMPT_ALREADY_STARTED 或 E_ATTEMPT_WRITE_RESERVED 时只读查回原记录，不重复派发。不得从恢复副本、历史引用或单独的摘要推定有效授权。
+
+## 断线对账与独立新一轮
+
+- 派发前按任务和实际对象各留一份预留。交互入口用本页已核实的实际对象。换运行号、账号、模型、脚本或 P1 评审均不能释放预留。保留项目原目录下的任务 journal、同目录 effect-*.json 与 turn-*.json，以及 journal 对应的 .attempts 目录。预留只能说明可能已经发出，不能证明受理或送达。历史材料没有相应原件时，先人工只读核对，不能另建空项目重试。
+- 用户要求核对原任务时，沿用原任务 task_id。用已批准的同一业务页调用 runExplorationStage({outputRoot,runId,page,consent,authorize})。使用新核对编号 runId，原始用户消息放在 consent.instruction，含 source 为 user、ref、text、mode 为 reconcile、原 run_id、原 dispatch_ref、当前核对的 object、account 和 recipients。authorize 由获准宿主在每个用例只读前核实当前页面、身份、对象和读取范围，仅允许 operation 为 read。POC 仍须提供原获准的 poc、currentPoc 和 credentialFree。不得为查看报告启动此操作。
+- 关联双方按原包的 session_guard 和写入各步 write_guard 独立核对。普通发送需要在首次执行前确认 recovery_guard，包括 account、object、audience 的 selector 和 text、state 的 selector 和 after、records 的 selector。记录应唯一显示原业务对象。不得事后用推测的字段补齐原包。动态对象的业务引用无法直接对应原页值或原包没有独立可见记录时，保持未知，交由获准的只读核验处理。
+- 从同一 journal 的 reconciliation 逐项核实 original、cases 内的 actual、changed、effects、remaining 和 not_executed。只读结果 reconciled 表示本页记录及业务状态已核实，仍须保留原停点，不能推断接收方送达。unknown、原件缺失、许可失效或无法唯一确定对象时，依赖项停止。核对入口没有执行后续步骤或重提写入的权限。
+- 只有用户明确发起独立任务才能使用未用数据。用新的指令引用、task_id、运行号、批准与尝试。固定对象只按原值匹配。项目明确批准有限数据集合时，可把 permission.object 和原决定中的 object 写成字符串 set:["item-7","item-8"]，并将本次明确选定的一项同时写入实际步骤的 business_object 和 instruction.requested 对应步骤的 business_object。当前对象必须属于同一已准集合，不能自动换对象，不能从历史名称猜测可用范围。交互动态对象仍由宿主核实实际身份。
 ## Midscene 逐次模型请求
 
 执行前将核对过的非秘密配置作为 modelService 交给 runExplorationStage，交互执行交给 host.modelService。独立交互使用 createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot})，decision 来自本次真实计划的 checkConsent。主流程交互使用已校验的预留信息。提供所用 Midscene 1.17.7 的项目根 midsceneRoot。旧脚本不能借此保留未核实的环境默认值。自定义替身没有真实 SDK 身份，不能用来证明真实模型请求。

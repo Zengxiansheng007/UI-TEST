@@ -375,7 +375,7 @@ async function runInteractive(host) {
       if (action.write) {
         await session.flush();
         requireFact(session.safe(),'LATE_RESPONSE');
-        if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,key);
+        if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,key,row.object_ref);
         claimWrite(h,action,row.object_ref,proof);
         effects?.claim(action.write);
         claimed=action;
