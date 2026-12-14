@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-527 · 跨对话复用同一项目的 Midscene 许可](entries/2026/2026-12/CR-20261214-527-web-consistency.md)
+
 - [CR-20261214-536 · 核对本次获准的模型视口和唯一操作对象](entries/2026/2026-12/CR-20261214-536-web-consistency.md)
 
 - [CR-20261214-530 · 按同一任务核对送审、审批和发送](entries/2026/2026-12/CR-20261214-530-web-consistency.md)

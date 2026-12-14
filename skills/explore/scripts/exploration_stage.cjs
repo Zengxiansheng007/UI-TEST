@@ -35,6 +35,10 @@ function planDependencies(item, root) {
 }
 
 async function runExplorationStage({ poc, currentPoc, credentialFree, consent, modelService, runId, outputRoot, cases, page, PlaywrightAgent, agentOptions, chooseTarget, reviewPage, repairPage, midsceneRoot, nativeReplay, signal, resume = false, authorize, python = 'python' }) {
+  if (!process.env.UI_TEST_CONSENT_FILE && consent?.instruction?.mode === 'inspect') {
+    const view = require('./first_consent.cjs').checkConsent({consent,outputRoot});
+    return {status:view.status,consent:view};
+  }
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId) || typeof runId !== 'string')
     throw new Error('Invalid exploration run ID');
   const handoff = process.env.UI_TEST_CONSENT_FILE;
