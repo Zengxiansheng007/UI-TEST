@@ -13,6 +13,11 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-527 | safety-and-governance | changed | 跨对话复用同一项目的 Midscene 许可 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-14 | CR-20261214-536 | safety-and-governance | changed | 核对本次获准的模型视口和唯一操作对象 | applied |
 
 
@@ -122,6 +127,17 @@ Track safety-and-governance decisions for exploration.
 - Impact: 既有运行原件保留。合成页面、受控替身。正式业务、外部模型和独立宿主边界另验。
 - Validation: tests/p1_consistency.test.cjs 及 P1 双路线、授权和尝试回归。详见本地 T32 验收。
 - Detail record: [CR-20261215-532](../entries/2026/2026-12/CR-20261215-532-web-consistency.md)
+
+
+### CR-20261214-527 - 跨对话复用同一项目的 Midscene 许可
+
+- Section changed: safety-and-governance
+- Before: 仅按单次用户决定核实步骤，临时日志无法跨任务授权。
+- After: 两个入口按设备、本机用户与实际项目核对完整组合。用户本次要求限制动作，查询与归档不执行。旧单次决定仍按原范围使用。
+- Why: Web 探索执行一致性与阶段报告 T27
+- Impact: 既有运行原件保留。隔离样本及模拟主体，实际设备迁移与宿主身份认证未验。
+- Validation: test_first_consent.py、Node CLI 及 T27 隔离验证记录
+- Detail record: [CR-20261214-527](../entries/2026/2026-12/CR-20261214-527-web-consistency.md)
 
 
 ### CR-20261214-536 - 核对本次获准的模型视口和唯一操作对象

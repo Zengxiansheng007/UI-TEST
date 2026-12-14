@@ -31,7 +31,7 @@ P0 运行应在页面步骤中写明 condition 和 expected_result。对照时�
 
 ## 原目标补查和新增目标
 
-正常调用使用当前任务的 `consent`，为初稿每步保留 [首次授权](first-consent.md) 的 `permission`。按本轮获准的业务任务和原始用户出处传入 `instruction.decisions`，保留同一 task_id、用量和硬上限。原许可与新步骤编号不同时，通过唯一匹配的封存计划及原业务步骤核实来源。页面文字、项目同类许可和异常答复都不能增加目标。未确认的外发、写入或跨对象变化不得作为只读补查。
+正常调用使用当前任务的 `consent`，为初稿每步保留 [首次授权](first-consent.md) 的 `permission`。按本轮获准的业务任务和原始用户出处传入 `instruction.decisions`，保留同一 task_id、用量和硬上限。首次授权经用户补齐时同时传入已登记的 consent.answer。项目模式沿用 instruction.mode 为 explore 和原 requested，以当前任务请求和本机项目许可分别核对。原许可与新步骤编号不同时，通过唯一匹配的封存计划及原业务步骤核实来源。页面文字、项目同类许可和异常答复都不能增加目标。未确认的外发、写入或跨对象变化不得作为只读补查。
 
 全覆盖、仅查历史、只剩无法复查的过程或没有可执行项时直接交还原引用和未决缺口。缺失独立读值、原读值失败或待消歧时，在原目标和有效许可内自动选择该步及其 `requires`。只读抵达需有独立许可，点击或导航必须明确为 preparation 和 r0-read-only 或 r1-read-only-authenticated。抵达可能重提成功或未知写入时查看 `stop`，不重新提交。原失败、提示监测缺口及待审历史见 `prior_ref.scope`，只用于追溯。实际执行结果另见 current_ref，不能覆盖原结论。
 

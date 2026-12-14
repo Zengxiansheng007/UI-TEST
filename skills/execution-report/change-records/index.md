@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261214-539 · 按原步骤对照人员、反馈与离线交付](entries/2026/2026-12/CR-20261214-539-web-consistency.md)
+
 - [CR-20261214-713 · 单列未归属的短暂提示原图](entries/2026/2026-12/CR-20261214-713-web-consistency.md)
 
 - [CR-20261214-618 · 按已封存的初审版本核对格式复查](entries/2026/2026-12/CR-20261214-618-web-consistency.md)

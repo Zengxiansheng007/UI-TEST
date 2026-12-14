@@ -285,6 +285,11 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
         data["requestLimit"] = request["scope"]["model_calls"]
     data["execution"] = dict(plan=request["plan"], explore=exp, scope=request["scope"],
                              packets=packets, request_sha256=result["request_sha256"])
+    evaluate_consent(suite, project, data, result)
+    return data
+
+
+def evaluate_consent(suite, project, data, result):
     script = suite.skill_path("explore") / "scripts/first_consent.cjs"
     try:
         child = subprocess.run([shutil.which("node") or "node", str(script)], cwd=project,
@@ -298,7 +303,6 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
         raise ValueError(result["consent"]["stop_reason"])
     if "attempt" in result["consent"]:
         data["attempt"] = result["consent"]["attempt"]
-    return data
 
 
 def workflow(suite, request_path, approved_sha256):
@@ -312,6 +316,11 @@ def workflow(suite, request_path, approved_sha256):
         project = Path(request["project"]).resolve(strict=True)
         if not Path(request["project"]).is_absolute() or Path(request["suite"]).resolve() != suite.root:
             raise ValueError("E_WORKFLOW_SELECTED_INSTALLATION")
+        consent = request.get("midscene_consent")
+        if (isinstance(consent, dict) and isinstance(consent.get("instruction"), dict)
+                and consent["instruction"].get("mode") == "inspect"):
+            evaluate_consent(suite, project, {"consent": consent, "outputRoot": str(project)}, result)
+            return dict(result, status=result["consent"]["status"])
         if not isinstance(request["scope"], dict) or not request["scope"].get("approval_ref"):
             raise ValueError("E_WORKFLOW_AUTHORIZATION_SCOPE")
         exp = request["explore"]

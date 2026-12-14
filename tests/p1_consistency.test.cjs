@@ -415,3 +415,27 @@ test('P1 scoped reuses the verified T26 answer under the original ID and honors 
   assert.equal(result.consent.counts.business,1);
   assert.deepEqual(effects(),none);
 });
+
+test('P1 scoped project permission covers only the effect, never both additional goals',async t=>{
+  const {root,actual,draft,run,instruction,effects}=scopedFixture(t);
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test\n');
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const original={...draft.steps[0],step_id:'seen'};
+  Object.assign(instruction,{mode:'explore',requested:instruction.decisions});
+  const consent={task_id:'task-status',instruction};
+  const initial=checkConsent({outputRoot:root,runId:'old',cases:[{id:'P0',steps:[original]}],consent});
+  assert.ok(initial.decisions[0].project_ref);
+  instruction.decisions={};
+  instruction.ref='later-stage';
+  delete actual.page_result;
+  for (const id of ['other','last']) draft.steps.push({...original,step_id:id,condition:'only '+id});
+  consent.events=[{kind:'host',ref:'paused',reason:'Waiting for host',pending:true}];
+  const asked=await run({consent});
+  assert.deepEqual(asked.question.items.map(i=>[i.step_id,i.missing]),[['other',[]],['last',[]]]);
+  const result=await run({consent,p1_answer:{source:'user',ref:'choice',text:'Only other',question_ref:asked.question.ref,
+    decisions:{other:'approve',last:'deny'}}});
+  assert.deepEqual(result.consent.decisions.map(d=>[d.step_id,d.status,d.sources.object]),
+    [['value','interrupted','original-request'],['other','interrupted','original-request']]);
+  assert.equal(result.consent.counts.business,1);
+  assert.deepEqual(effects(),none);
+});

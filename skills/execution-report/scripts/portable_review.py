@@ -97,8 +97,10 @@ def seal_edition(doc, delivery, state, index, summary, rows, losses, log):
     return doc + f"<!--portable-version:{version}-->", dict(review_version=version, business_reused=reuse, missing=missing)
 
 
-def _read(path):
+def _read(path, *, stage_record=None):
     doc = Path(path).read_bytes().decode()
+    if stage_record is not None:
+        _compare_daily(doc, stage_record)
     stamps, indices = STAMP.findall(doc), INDEX.findall(doc)
     if len(stamps) != 1 or len(indices) != 1 or stamps[0] != _version(doc) or len(STATUS.findall(doc)) != 1:
         raise ValueError("E_PORTABLE_VERSION")
@@ -113,9 +115,41 @@ def inspect_portable(path):
     return _read(path)[1]
 
 
-def _task(path, folder, *, create=False):
+def _compare_daily(doc, stage_record):
+    """Compare the delivered bytes against the same export path, without publishing anything."""
+    from .portable_report import render_portable
+    expected, _ = render_portable(stage_record)
+    if expected == doc:
+        return
+    # Name the affected steps even when someone refreshed the portable digest
+    # or damaged a picture before the embedded index could be decoded.
+    def parts(text):
+        marker = r'(?:id="|href="#)(case-\d+-step-\d+(?:-image-\d+)?)"'
+        chunks = re.split(marker, text.split('<pre id="portable-index">', 1)[0])
+        result = {}
+        for key, body in zip(chunks[1::2], chunks[2::2]):
+            result.setdefault(key, []).append(body)
+        return result
+
+    before, after = parts(expected), parts(doc)
+    affected = {key for key in before if before[key] != after.get(key)}
+    references, embedded = INDEX.findall(expected), INDEX.findall(doc)
+    if len(embedded) == 1:
+        origin = loads_strict(html.unescape(references[0]))
+        actual = loads_strict(html.unescape(embedded[0]))
+        for name in ("steps", "images"):
+            rows = actual.get(name) if isinstance(actual, dict) else None
+            for i, row in enumerate(origin[name]):
+                if not isinstance(rows, list) or i >= len(rows) or rows[i] != row:
+                    affected.add(row["anchor"])
+    if affected:
+        raise ValueError("E_PORTABLE_STEP_MISMATCH: " + ", ".join(sorted(affected)))
+    raise ValueError("E_PORTABLE_EDITION_MISMATCH")
+
+
+def _task(path, folder, *, create=False, stage_record=None):
     path, folder = Path(path).resolve(strict=True), Path(folder).resolve()
-    doc, data, pixels = _read(path)
+    doc, data, pixels = _read(path, stage_record=stage_record)
     if STATUS.findall(doc) != [PENDING]:
         raise ValueError("E_PORTABLE_REVIEWED")
     template = Path(__file__).resolve().parents[1] / "references" / "appearance-task.md"
@@ -124,6 +158,8 @@ def _task(path, folder, *, create=False):
              "原图请看随本清单按导出件实际字节提取的 embedded_file，逐张与弹窗实见对照。"
              "历史缺图有 history 时核对原请求、补拍时点和关联，确认后仅历史行填 ok、repair_anchor，"
              "original 和 viewer 均填 null，comparison 填 unseen。未证实填 unseen，冲突或无图填 source。")
+    if scan_sensitive(data):
+        raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     if create:
         folder.mkdir(parents=True, exist_ok=False)
     for image in data["images"]:
@@ -135,19 +171,21 @@ def _task(path, folder, *, create=False):
             if target.is_symlink() or target.read_bytes() != raw:
                 raise ValueError("E_PORTABLE_IMAGE")
             image["embedded_file"] = str(target)
-    return dict(instructions=text, review_protocol="portable-appearance-v1", report_html=str(path),
+    paired = {"daily_version": data["daily_version"]} if stage_record is not None else {}
+    return dict(instructions=text, review_protocol="portable-appearance-v1", report_html=str(path), **paired,
                 version=data["review_version"], **{k: data[k] for k in ("cases", "steps", "images", "missing")})
 
 
-def prepare_portable_review(path, folder):
-    task = _task(path, folder, create=True)
+def prepare_portable_review(path, folder, *, stage_record=None):
+    task = _task(path, folder, create=True, stage_record=stage_record)
     target = Path(folder) / "appearance-input.json"
     write_new(target, encoded(task))
-    return dict(input=str(target), version=task["version"])
+    return dict(input=str(target), version=task["version"],
+                **({"daily_version": task["daily_version"]} if stage_record is not None else {}))
 
 
-def receive_portable_review(path, folder, opinion, output, *, context, dispatch):
-    task = _task(path, folder)
+def receive_portable_review(path, folder, opinion, output, *, context, dispatch, stage_record=None):
+    task = _task(path, folder, stage_record=stage_record)
     directory = Path(folder)
     packet = directory / "appearance-input.json"
     if packet.is_symlink() or packet.read_bytes() != encoded(task):

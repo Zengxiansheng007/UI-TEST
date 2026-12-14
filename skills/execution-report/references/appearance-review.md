@@ -25,3 +25,13 @@
 保持同版图片索引原序。history 只表示经原始投影、采集回执、请求及同版证据核实的历史采集故障。核对原步骤、分支、尝试、时点和 repair_anchor 的补拍图。same-document 只用于原地修复，stable-result 只补足可复核的稳定状态。原时点要求、消失的提示及未补图仍保留缺口。不能凭相邻图片或同状态解除。
 
 只有确认关系后，历史行才能回传 ok 和清单中匹配的 repair_anchor，basis 说明查回过程，original 与 viewer 为 null，comparison 为 unseen。对应补图仍必须独立完成原图与弹窗核对。未核实关系用 unseen，实有错配用 source。coverage.images 只计实际图片检查，reviewed_repairs 另列核对过的原请求锚点。rejected_original 是原阶段已拒绝的文件，必须另行查看，在 original 说明所见，无法确认时填 null，保留 source 或 unseen。仅当采集器已认定整页过窄、实际像素尺寸也证实该故障，且同请求有合规补拍时，可以在人工核实后按 history 处理。此时需在 original.head 与 tail 分别记录上部与下部实见内容，viewer 为 null，comparison 为 unseen。被拒原图计入 reviewed_rejected，补图仍须另行核对并计入 coverage.images。真实错图、错对象和未查看的补图不得通过。
+
+## 交付日常链接与断网单文件的同版复核
+
+明确要求核对成对交付时，在登记任何新意见前，以原阶段 stage 取得 delivery，准备日常清单并调用
+`engine.prepare_portable_review(path, fresh_folder, stage_record=stage)`。
+日常 version 必须等于返回的 daily_version，单文件另有自己的 version。此模式只在内存重建同一次导出并与实交文件逐字节核对。发现换图、错绑、遮挡或反馈丢失时按报错中的步骤或图片锚点核对原件。整版有差异而无法定位时保留冲突，核对实际批次和导出时点。未提供阶段时只做独立单文件阅读，不能据此声明与日常版实查一致。
+
+格式代理分别按两份清单的 instructions 打开真实链接，在断网条件下逐一核对两版原图与各自弹窗、任务号、发起人与审核人原值、接收人、长反馈全文及缺图原因。确认每条都归到同一分支、尝试、步骤与时点。程序比较不能代替实看。正文遮挡、错绑或反馈缺失时在对应 steps 和 images 的 basis 指出差异。分开保存两份原始意见。
+
+先用 `engine.receive_portable_review(path, fresh_folder, opinion, new_html, context=context_id, dispatch=dispatch_ref, stage_record=stage)` 核实交付未变，另存新副本。再按日常入口登记获准的日常意见。只读原件时改用 complete_appearance_review 保存独立结果，不登记日常报告。原版、修订版及两份意见分开保留。只读副本没有页面执行权，归档或重开不重办、不代发。只完成用例、仅比对文件或尚缺任一角色意见时不能判双检通过。

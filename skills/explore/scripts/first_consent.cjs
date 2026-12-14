@@ -108,29 +108,45 @@ function requestBudget(history,...limits) {
 
 function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const {task_id,instruction,answer,events=[]} = consent || {};
+  if (instruction?.mode !== undefined && instruction.mode !== 'explore') {
+    const inspect = instruction.mode === 'inspect' && userTurn(instruction);
+    return {allowed:false,question:null,decisions:[],status:inspect ? 'inspection' : 'no-task',
+      grants:inspect ? require('./project_consent.cjs').projectConsent(outputRoot).rows : []};
+  }
   if (!present(runId)) throw Error('E_CONSENT_TASK');
   if (!present(task_id) || !userTurn(instruction)) {
     const missing = userTurn(instruction) ? 'task_id' : 'user_instruction';
     return {allowed:false,run_id:runId,materials:[{missing:[missing]}],question:null,
       stopped_before:cases.map(c=>c.steps[0].step_id),decisions:[]};
   }
+  const project = instruction.mode === 'explore' ? require('./project_consent.cjs').projectConsent(outputRoot) : null;
   const items = requirements(cases);
   if (!items.length) throw Error('E_CONSENT_PLAN');
   const log = audit(outputRoot,task_id,runId);
+  // Reject malformed limits before recording a durable project grant.
+  const {model_calls}=requestBudget(log.history,requestLimit,instruction.model_calls);
   for (const {kind,ref,reason,pending} of events) log.record({kind,ref,reason,pending});
   const materials = [], pending = [], decisions = [];
   for (const {step_id,scope,materials:absent,purpose} of items) {
     if (absent.length) materials.push({step_id,missing:absent});
     const sources = {};
     const given = instruction.decisions?.[step_id];
+    const requested = instruction.requested?.[step_id];
+    const inTask = !project || Object.entries(scope).every(([key,value]) => requested?.[key] === value);
+    const prior = inTask && project?.find(scope);
+    if (!inTask) {
+      decisions.push({step_id,scope,sources,missing:[],absent,excluded:true});
+      continue;
+    }
     const missing = [];
     for (const [key,value] of Object.entries(scope)) {
       if (absent.includes(key)) continue;
       if (given?.[key] === value) sources[key] = consent[p1Sources]?.[step_id]?.[key] ?? instruction.ref;
+      else if (prior && !Object.hasOwn(given ?? {},key)) sources[key] = prior.sources[key];
       else missing.push(key);
     }
-    if (missing.length) pending.push({step_id,scope,missing:[...missing],purpose,duration:task_id});
-    decisions.push({step_id,scope,sources,missing,absent});
+    if (missing.length) pending.push({step_id,scope,missing:[...missing],purpose,duration:project && [undefined,'project'].includes(instruction.duration) ? 'project' : task_id});
+    decisions.push({step_id,scope,sources,missing,absent,project_ref:prior?.id});
   }
   const ref = hash(JSON.stringify([task_id,instruction?.ref,pending]));
   const prompt = {ref,kind:'business',reason:'首次探索授权缺项',items:pending};
@@ -149,10 +165,13 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
         return false;
       });
     }
-    d.status = held ? 'interrupted' : d.absent.length ? 'materials' : denied ? 'deny' : timeout ? 'timeout'
+    d.status = d.excluded ? 'outside-task' : held ? 'interrupted' : d.absent.length ? 'materials' : denied ? 'deny' : timeout ? 'timeout'
       : d.missing.length ? (reply ? 'partial' : 'pending') : 'approved';
     d.allowed = d.status==='approved';
     if (!d.allowed) stopped_before.push(d.step_id);
+    else if (project && !d.project_ref && [instruction.duration,reply ? answer.duration : undefined].every(term => term === undefined || term === 'project')) {
+      d.project_ref = project.grant(d,task_id,runId).id;
+    }
   }
   // An unanswered combination only pauses its own case and dependent ones.
   // Linked pairs cannot be split. A later case must explicitly declare independence.
@@ -170,10 +189,9 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const result = {task_id,run_id:runId,decisions,question,materials,stopped_before,counts:log.counts,
     waiting_for:[...log.waiting],
     interruptions:log.interruptions,journal:log.file,blocked_cases,allowed:eligible_cases.length>0};
-  const {model_calls}=requestBudget(log.history,requestLimit,instruction.model_calls);
   if (model_calls!==undefined) result.model_calls=model_calls;
   log.append({model_calls,instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
-    decisions,materials,stopped_before,held});
+    requested:instruction.requested,decisions,materials,stopped_before,held});
   return result;
 }
 
@@ -190,6 +208,6 @@ if (require.main === module) {
       result.stop_reason = /^E_ATTEMPT_/.test(error.message) ? error.message : 'E_ATTEMPT_BINDING';
     }
   }
-  if (summary) console.log(result.stop_reason || result.decisions.find(d=>!d.allowed)?.status || 'approved');
+  if (summary) console.log(result.stop_reason || result.decisions.find(d=>!d.allowed)?.status || (result.allowed ? 'approved' : result.status || 'stopped'));
   else process.stdout.write(JSON.stringify(result));
 }

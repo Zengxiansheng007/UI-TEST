@@ -48,17 +48,19 @@ function recordedAnswer(consent,outputRoot,runId) {
     r.answer_ref===answer.ref && r.decisions)?.decisions??[];
 }
 
-function grantFor(required,instruction,answer,recorded,old) {
+function grantFor(required,instruction,answer,recorded,old,project) {
   const id=Object.hasOwn(instruction.decisions??{},required.step_id) ? required.step_id : old??required.step_id;
   const prior=recorded.find(d=>d.step_id===id && d.allowed);
+  const durable=project?.find(required.scope);
   const sources=Object.create(null),missing=[];
   for(const [key,value] of Object.entries(required.scope)){
     if(instruction.decisions?.[id]?.[key]===value) sources[key]=instruction.ref;
     else if(prior && prior.sources[key]===answer.ref && prior.scope[key]===value &&
             answer.decisions?.[id]?.[key]===value) sources[key]=answer.ref;
+    else if(durable && !Object.hasOwn(instruction.decisions?.[id]??{},key)) sources[key]=durable.sources[key];
     else missing.push(key);
   }
-  return {missing,sources};
+  return {missing,sources,durable};
 }
 
 function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,directory,p0}) {
@@ -68,7 +70,9 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
   const approval={step_ids:[],question_count:0,answers:{}};
   const plans=new Map();
   let stop;
-  const authorized=userTurn(instruction) && text(task_id);
+  const authorized=userTurn(instruction) && text(task_id) && [undefined,'explore'].includes(instruction.mode);
+  const project=authorized && instruction.mode==='explore' ? require('./project_consent.cjs').projectConsent(outputRoot) : null;
+  const requested=Object.create(null);
   const scope=authorized?requirements([{steps}]):[];
   const recorded=authorized?recordedAnswer(consent,outputRoot,runId):[];
   const fieldSources=Object.create(null);
@@ -76,11 +80,13 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
   for(const [i,step] of steps.entries()){
     const id=step.step_id,entry=entries[i];
     const old=original(step,entry,context);
-    const {missing,sources}=authorized?grantFor(scope[i],instruction,consent.answer,recorded,old):{missing:[]};
+    const {missing,sources,durable}=authorized?grantFor(scope[i],instruction,consent.answer,recorded,old,project):{missing:[]};
+    const target=instruction?.requested?.[id] ?? (old && instruction?.requested?.[old]);
+    const inTask=!project || Object.entries(scope[i].scope).every(([key,value])=>target?.[key]===value);
     fieldSources[id]=sources;
     const group=new Set((step.requires??[]).flatMap(key=>[...plans.get(key).group]));
     group.add(id);
-    plans.set(id,{step,entry,group,missing,required:scope[i]});
+    plans.set(id,{step,entry,group,missing,required:scope[i],durable,inTask});
     if (entry.classification==='reference') continue;
     if (!authorized || scope[i].materials.length || step.evidence_required==='error-free-process' ||
         ['case-version-mismatch','review-history-conflict','review-history-unverified','process-monitoring-gap','process-not-proven'].includes(entry.reason)){
@@ -99,7 +105,7 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     }
     const needed=groupSteps.map(s=>plans.get(s.step_id)).filter(p=>p.missing.length)
       .map(p=>({step_id:p.step.step_id,scope:p.required.scope,missing:p.missing}));
-    const automatic=old && readOnly(step) && !needed.length;
+    const automatic=old && readOnly(step) && !needed.length && groupSteps.every(s=>plans.get(s.step_id).inTask);
     if(!automatic) items.push({step_id:id,condition:step.condition,action:step.action,expected_result:step.expected_result,
       requires:[...group].filter(key=>key!==id),scope:scope[i].scope,missing,permissions:needed,
       reason:old?'authorization-or-action-change':'new-goal'});
@@ -148,15 +154,18 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     entry.selection=automatic?'original-gap':'user-selected';
     for(const {step:s,required} of members){
       selected.add(s.step_id);
-      decisions[s.step_id]=required.scope;
       const plan=plans.get(s.step_id);
+      if(project) requested[s.step_id]=required.scope;
+      // Let the stage re-read a durable grant immediately before dispatch.
+      // Reusing a project decision never manufactures a new explicit one.
+      if(!plan.durable) decisions[s.step_id]=required.scope;
       for(const key of plan.missing) fieldSources[s.step_id][key]=reply.ref;
       plan.entry.permission_sources=fieldSources[s.step_id];
     }
   }
   approval.step_ids=steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id);
   const reviewKey=digest([p0.run_id,p0.id,p0.branch_id,p0.attempt_ref,draft.id,draft.version]);
-  return {selected,approval,stop,reviewKey,consent:{...consent,[p1Sources]:fieldSources,instruction:{...instruction,decisions}}};
+  return {selected,approval,stop,reviewKey,consent:{...consent,[p1Sources]:fieldSources,instruction:{...instruction,decisions,...(project && {requested})}}};
 }
 // This internal phase marker cannot be set by a JSON case or a repair packet.
 module.exports={planSelection,reviewKey:Symbol('P1 review')};

@@ -100,9 +100,11 @@ For interrupted linked Chrome work read the selected Chrome child's P0 runtime s
 
 ## Midscene first consent
 
-从所选 explore 包读取 references/first-consent.md，对照用户原指令和实际执行文件逐步确认。本次业务授权放在 workflow 请求顶层 midscene_consent，不能从用例或网页取得。explore.steps 使用实际执行计划并列入 explore.files。标准入口用有序 cases 数组，runner 只从 UI_TEST_EXPLORE_STEPS 读该数组并保留 UI_TEST_CONSENT_FILE。交互入口用原 plan.cases 和 actions，两者在各自实际步骤上列出 permission。保持已有准确摘要校验、scope.approval_ref 与宿主所需审批。
+从所选 explore 包读取 references/first-consent.md 的项目许可和首次确认规则，对照用户原指令和实际执行文件逐步确认。本次业务授权放在 workflow 请求顶层 midscene_consent，不能从用例或网页取得。explore.steps 使用实际执行计划并列入 explore.files。标准入口用有序 cases 数组，runner 只从 UI_TEST_EXPLORE_STEPS 读该数组并保留 UI_TEST_CONSENT_FILE。交互入口用原 plan.cases 和 actions，两者在各自实际步骤上列出 permission。保持已有准确摘要校验、scope.approval_ref 与宿主所需审批。
 
 在首次依赖动作前，将 consent.question 的全部 items 一次展示。将 consent.materials 的资料缺项另列。对照 conversation 中的真实用户答复和中断，把明确决定与原问题引用回填原任务，核对 consent.counts、interruptions 和 stopped_before。未获准项及依赖不派发。仅允许已批准且明确独立的用例继续。后续阶段、Chrome 与正式执行仍核对各自许可。
+
+项目复用时由用户主动发起，按所选 explore 的项目许可约定，在 midscene_consent.instruction 中明确 mode 为 explore 及本轮 requested。新任务独立保留 task_id、批准引用、步骤与执行文件。决策的 project_ref 可反查原组合。只查看许可时 workflow 请求给出 suite、project 和 midscene_consent，使用带用户消息引用的 instruction.mode 为 inspect。仍按原规则核对请求摘要，查看 consent.grants 后直接返回，不带计划、浏览器或正式执行。Chrome 与正式执行仍需原有批准。
 
 ## Confirmed test-data POC originals
 
