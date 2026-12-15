@@ -6,6 +6,26 @@ Record changes to core-skill-md.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-524 | core-skill-md | changed | 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-521 | core-skill-md | changed | 从三个入口核对动态目标、交互选择与关联用例的适用能力 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-505 | core-skill-md | changed | 在原批次调用审核并接续同一对象 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-503 | core-skill-md | changed | 交互式 Chrome 步骤沿用标准执行和来源核对 | applied |
+
+
 - 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
 
 - 2026-12-13 · CR-20261213-405 · Native dialogs · changed · applied
@@ -18,6 +38,7 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-501 | core-skill-md | fixed | 按原用例核实双通道监测与缺口 | validated |
 | 2026-12-12 | CR-20261212-101 | Guarded read-only checks | changed | Allow verified display mismatches to continue within the original read-only scope. Reject missing, repeated and out-of-order proof. | applied |
 
 - 2026-12-12 · CR-20261212-099 · Distinguish scoped icons and canvas targets · applied
@@ -35,6 +56,50 @@ Record changes to core-skill-md.
 - CR-20261209-089 · Offline P1 evidence comparison
 
 ## Detailed Records
+
+### CR-20261214-524 - 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作
+
+- Section changed: core-skill-md
+- Before: 原关联流程仅适用于固定可见字段与已声明的动作组合，无法表达通用的多动作选择与业务行切换。
+- After: 保留原批次与单步入口，新增所选套件的交互执行器。逐动作验证同页身份、当前快照和业务行，等待授权并重新核验后才可调用官方工具。回传脱敏引用，结果未知时停止。
+- Why: Web 探索执行一致性与阶段报告 T24
+- Impact: 既有运行原件保留。此执行器依赖主工作流核准范围、监测、写入预留、独立回读和登记。受控替身不计入真实业务验收。
+- Validation: 本地合成测试 interactive_actor.test.cjs 及原入口定向回归，详见 T24 实现目录。
+- Detail record: [CR-20261214-524](../entries/2026/2026-12/CR-20261214-524-web-consistency.md)
+
+
+### CR-20261213-521 - 从三个入口核对动态目标、交互选择与关联用例的适用能力
+
+- Section changed: core-skill-md
+- Before: 套件目录没有列出三类触发条件。原执行器已支持对应处理，使用者缺少按当前动作判断覆盖与停点的共同入口。
+- After: 通过所选套件目录及各包入口导航到原执行器，动作前逐项核对监测、写入保护、同页核验和登记。区分辅助缺口、安全后续、必验不足与不派发条件。保留独立交付边界。
+- Why: Web 探索执行一致性与阶段报告 T21
+- Impact: 既有运行原件保留。合成页适配器，不接触真实业务或模型。新对话发现与集成复核另验。
+- Validation: 隔离阶段 scope21 两例只读，普通附注继续，必验无报错缺证。pytest test_exploration_navigation.py 及双路线回归见 T21 实现与回归。
+- Detail record: [CR-20261213-521](../entries/2026/2026-12/CR-20261213-521-web-consistency.md)
+
+
+### CR-20261213-505 - 在原批次调用审核并接续同一对象
+
+- Section changed: core-skill-md
+- Before: 原批次按整例串行，未核实关联计划，跨例的连续状态无法验证。
+- After: 主入口核对双方批准的关联声明。原调用者、审核方共用已验证对象、会话与前序写入记录，交接和返回均独立回读。原始顺序与两例索引指向同一尝试。
+- Why: Web 探索执行一致性与阶段报告 T05
+- Impact: 既有运行原件保留。覆盖相邻且同页的关联计划。中断恢复、报告筛选与真实项目分别验收。
+- Validation: test_linked_batch.py、test_linked.py 和 linked.test.cjs 核实原计划、同一对象、撤权和真实顺序。定向回归及现场证据见 T05 验收。
+- Detail record: [CR-20261213-505](../entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
+
+### CR-20261213-503 - 交互式 Chrome 步骤沿用标准执行和来源核对
+
+- Section changed: core-skill-md
+- Before: 动态选择未接入原步骤执行。再次整理的观察材料可凭自述获得标准监测标记。
+- After: 主入口与独立入口使用当前官方快照选择、同页复核和原动作监测。按本轮计划及每步执行摘要核对采集来源，报告重建复核封存投影。人工与缺口另列。
+- Why: Web 探索执行一致性与阶段报告 T03
+- Impact: 既有运行原件保留。本机一致性检查。正式工具联验按所用提交单列。未证明宿主防篡改或安装状态。
+- Validation: T03/实现与回归.md，interactive.test.cjs、test_interactive.py、test_delivery_origin.py 和分票验证日志
+- Detail record: [CR-20261213-503](../entries/2026/2026-12/CR-20261213-503-web-consistency.md)
+
 
 ### CR-20261212-403 - Chrome transient feedback
 
@@ -161,3 +226,13 @@ Record changes to core-skill-md.
 - Impact: Scoped Chrome plans and offline daily reports.
 - Validation: Controlled checks, package validation and isolated sample comparison tracked in T06.
 - Detail record: [Coverage and recovery](../entries/2026/2026-12/CR-20261213-406-coverage-recovery.md)
+
+### CR-20261213-501 - 按原用例核实双通道监测与缺口
+
+- Section changed: core-skill-md
+- Before: 计划缺省与无回执都可能被判为无异常。
+- After: 按获准原件校验必验范围，分列两通道来源、已知事件和缺口。
+- Why: 区分零事件、未观察及整理材料。
+- Impact: Chrome 探索及统一报告，保留封存原件。
+- Validation: T01 合成样本、首份报告、历史只读与定向回归。
+- Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)

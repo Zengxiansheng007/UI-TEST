@@ -171,3 +171,32 @@ def test_different_attempts_and_unstarted_case_remain_distinguishable(tmp_path):
     group, = result["groups"]
     assert group["case_ids"] == ["C1"] and group["count"] == 2
     assert [r["attempt_ref"] for r in group["members"]] == ["1", "2"]
+
+
+def test_delayed_response_in_another_packet_uses_its_actual_attempt(tmp_path):
+    a = sample(1, source="迟到自然响应", source_packet_id="A", observed_packet_id="B",
+               request_index=0, offset_ms=3)
+    b = sample(2)
+    # Deliberately identical step IDs, distinct receiving Packet and attempt.
+    b["attempt_ref"] = "2"
+    left, right = a["steps"][0], b["steps"][0]
+    left.update(sequence=1, action_receipt_ref="mcp-1")
+    right.update(sequence=2, findings=[])
+    def side(case, packet):
+        return {**{k: case[k] for k in ("case_id", "branch_id", "attempt_ref")}, "packet_id": packet}
+    link = dict(caller=side(a, "A"), callee=side(b, "B"))
+    a["linked_call"] = dict(index=0, role="caller")
+    b["linked_call"] = dict(index=0, role="callee")
+    ref = dict(link["caller"], run_id="B1", action_receipt_ref="mcp-1")
+    right["technical"] = dict(late_responses=[dict(source_ref=ref, source_step_id="Q1", request_index=0, offset_ms=3)])
+    document = dict(stage="explore-chrome", run_id="B1", cases=[a, b], linked_calls=[link])
+    source = tmp_path / "observations.json"
+    source.write_text(json.dumps(document), "utf8")
+    member, = review(source)["groups"][0]["members"]
+    assert member["case_id"] == "C1"
+    basis, = member["evidence"]
+    assert basis["observed_case_id"] == "C2" and basis["observed_attempt_ref"] == "2"
+    assert basis["event_pointer"] == "/cases/1/steps/0/technical/late_responses/0"
+    ref["action_receipt_ref"] = "other"
+    source.write_text(json.dumps(document), "utf8")
+    assert invoke(source).returncode != 0

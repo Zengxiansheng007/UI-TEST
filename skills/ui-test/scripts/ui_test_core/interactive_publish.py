@@ -1,0 +1,135 @@
+"""Reconcile the reserved interactive attempt before the shared stage publisher sees it."""
+import runpy
+import json
+import re
+
+from .interactive_flow import require
+from .strict_json import loads_strict
+from .workflow import digest
+from .interactive_projection import attribute_late, link_cases, owner, project, same, text, within
+from .suite import selected_suite
+
+
+def original(folder, name, hashes):
+    require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,159}", name), "REF")
+    path = folder / name
+    require(not path.is_symlink() and path.is_file() and path.resolve().parent == folder.resolve()
+            and name.lower() not in hashes, "SOURCE")
+    data = path.read_bytes()
+    hashes[name.lower()] = digest(data)
+    return loads_strict(data.decode("utf8"))
+
+
+def reconcile(folder, plan, steps, stage, claim, scope):
+    try:
+        return _reconcile(folder, plan, steps, stage, claim, scope)
+    except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as exc:
+        raise ValueError("E_INTERACTIVE_MATERIAL") from exc
+
+
+def _reconcile(folder, plan, steps, stage, claim, scope):
+    hashes = {}
+    read = lambda name: original(folder, name, hashes)
+    reservation = read("interactive-reservation.json")
+    start, end = read("interactive-start.json"), read("interactive-end.json")
+    keys = dict(run_id=plan["run_id"], stage=stage, **claim)
+    require(same(reservation["scope"], scope) and reservation["output"] == str(folder)
+            and all(reservation.get(k) == v for k, v in keys.items()), "RESERVATION")
+    binding = start["binding"]
+    if stage == "midscene":
+        require(text(binding["page_ref"]), "PAGE")
+    if stage == "explore-chrome" or scope.get("credential_entry"):
+        require(type(binding["pageId"]) is int and binding["pageId"] >= 0 and text(binding["targetId"]), "PAGE")
+    keys["binding"] = binding
+    require(same(start, dict(keys, started_at=end["started_at"]))
+            and all(same(v, end[k]) for k, v in start.items())
+            and end["start_sha256"] == hashes["interactive-start.json"], "START")
+    lower, upper = start["started_at"], end["ended_at"]
+    within(lower, lower, upper)
+    within(lower, upper, upper)
+    records, order, stop = end["records"], plan["order"], end["stop"]
+    require(isinstance(records, list) and 0 < len(records) <= len(order)
+            and (stop is None and len(records) == len(order) or text(stop) and re.fullmatch("E_[A-Z0-9_]+", stop)),
+            "PREFIX")
+    batch = dict(keys, started_at=lower, ended_at=upper, stop=stop, cases=[], timeline=[], source_files=hashes,
+                 observation_version=1)
+    cases = {}
+    for spec in plan["cases"]:
+        planned = [dict(step_id=s["step_id"], action=s["intent"], expected_result=s["expected_result"],
+                        case_version=spec["case_version"]) for s in spec["steps"]]
+        case = dict(owner(spec), run_id=plan["run_id"], steps=[], planned_steps=planned, dispatch_count=0)
+        for k in ("start_module", "topic"):
+            if k in spec:
+                case[k] = spec[k]
+        batch["cases"].append(case)
+        cases[spec["case_id"]] = case
+
+    source = selected_suite().skill_path("explore-chrome") / "scripts" / "monitoring.py"
+    resolve = runpy.run_path(str(source))["required_steps"]
+    required = {s["step_id"]: s["no_error_basis"] for c in plan["cases"]
+                for s in resolve(c) if "no_error_basis" in s}
+    require(required == reservation["required_steps"], "REQUIRED")
+    state = dict(files=hashes, sdk=0, tasks=set(), images=set(), writes=0)
+    indexed = {}
+    for n, (key, ref) in enumerate(zip(order, records), 1):
+        filename = f"interactive-{n:02}.json"
+        row = read(filename)
+        spec, step = steps[key]
+        case = cases[spec["case_id"]]
+        expected = dict(keys, **owner(spec), sequence=n, step_id=key)
+        require(ref == dict(file=filename, sha256=hashes[filename])
+                and all(same(row[k], v) for k, v in expected.items())
+                and row["stop"] == (stop if n == len(records) else None), "STEP")
+        begin = within(lower, row["started_at"], upper)
+        lower = within(begin, row["ended_at"], upper)
+        require(text(row["object_ref"]) and text(row["actual_result"]), "OBSERVATION")
+        item = project(folder, row, spec, step, scope, required.get(key), state, read)
+        item["source_record"] = ref
+        indexed[key] = item
+        case.update(browser_binding=binding, case_version=spec["case_version"])
+        case["steps"].append(item)
+        case["dispatch_count"] += item["dispatch_count"]
+        batch["timeline"].append(dict(owner(spec), step_id=key, sequence=n, started_at=begin, ended_at=lower))
+    require(all(file.name.lower() in hashes for file in folder.iterdir()
+                if re.fullmatch(r"interactive-(?:(?:write|result)-)?\d+\.json", file.name, re.I)), "UNTRACKED")
+    attribute_late(indexed, steps, plan["run_id"])
+    if "linked_call" in plan:
+        link_cases(batch, plan, indexed)
+    for case in batch["cases"]:
+        rows, planned = case["steps"], case["planned_steps"]
+        next_id = planned[len(rows)]["step_id"] if len(rows) < len(planned) else None
+        progress = "not_started" if not rows else "interrupted" if next_id or rows[-1]["stop"] else "complete"
+        passed = progress == "complete" and all(
+            s["status"] == "passed" and s["monitoring"].get("verdict") != "insufficient"
+            and all(f["status"] == "note" for f in s["findings"]) for s in rows)
+        case.update(stopped_before=next_id, attempt_progress=progress, progress=progress, final_passed=passed,
+                    status="not-executed" if not rows else "observed" if passed else "blocked",
+                    reason=None if passed else stop or "本次独立核验未通过")
+    batch["summary"] = dict(total=len(cases), completed=sum(c["progress"] == "complete" for c in cases.values()),
+                            passed=sum(c["final_passed"] for c in cases.values()))
+    return batch
+
+
+def seal(folder, batch, *, create):
+    name = ".midscene-projection.sha256" if batch["stage"] == "midscene" else ".chrome-projection.sha256"
+    stamp = folder / name
+    expected = digest(json.dumps(batch, sort_keys=True).encode()).encode()
+    if create and not stamp.exists():
+        with stamp.open("xb") as file:
+            file.write(expected)
+    require(not stamp.is_symlink() and stamp.read_bytes() == expected, "PROJECTION")
+    if not create or (folder / "observations.json").exists():
+        require(same(original(folder, "observations.json", {}), batch), "SEALED")
+
+
+def finish(suite, project, output, plan, steps, stage, claim, scope):
+    batch = reconcile(output, plan, steps, stage, claim, scope)
+    reporter = suite.load_package("execution-report")
+    require(not reporter.scan_sensitive(batch), "SENSITIVE")
+    seal(output, batch, create=True)
+    return reporter.deliver_observations(suite, batch, output, archived=(output / "observations.json").is_file())
+
+
+def verify_sealed(output, plan, steps, stage, claim, scope):
+    batch = reconcile(output, plan, steps, stage, claim, scope)
+    seal(output, batch, create=False)

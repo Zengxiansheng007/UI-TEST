@@ -1,6 +1,45 @@
 # Midscene batch delivery
 
+### Special exploration paths
+
+**实际入口。** `explore/scripts/exploration_stage.cjs` 导出 `runExplorationStage`。从所选主包执行 `python scripts/ui_test_suite.py resolve explore`。独立调用从结果的绝对 `skill` 目录加载 `require(path.join(skill, 'scripts/exploration_stage.cjs'))`（`path` 为 Node 的 `node:path` 模块）。工作流 runner 则用 `require(process.env.UI_TEST_EXPLORE_ENTRY)`。仅对已获准的整批调用一次，不拆出关联写入。详见 [页面步骤](#run-a-confirmed-page-action)。
+
+**先判断能否绑定。** 批准前能按规则生成的完整名称，在核实本轮日期、范围和唯一性后写入计划并冻结。绑定页面后可用本次可见来源的编号、名称和状态只读消歧。关联写入用 `business_target` 校验行或唯一按钮，不允许用 `interactive` 或接管替换。关联计划的 `linked_call.object` 必须预先确定，且每步 `write_guard.object.text` 与 `observe.response.object.value` 相同。仅当完整名称本身就是这一稳定标识，页面、自然请求、响应及写入记录均能按它核实时，才可这样绑定。
+
+若唯一必需的写入编号在提交后才产生，当前入口不支持回填封存计划。整批依赖它时在首个写入前停止，不能猜编号试点。已有独立获准的创建时，只读核实原结果，交回原件、次数及剩余范围，不重复创建或补做未知写入。
+
+在 [批次入口](../scripts/exploration_stage.cjs) 将获准的有序 `steps` 交给 `runExplorationStage`。先按 [监测与同页回读](#shared-monitoring-in-the-stage-entry) 核实原用例、当前页、模型可见范围及实际执行者。P1 仅对获准补探执行这些步骤。
+
+- **动态目标**（如结果中刚生成的条目）用本轮回读的唯一业务标识与状态核实对象，保留原预期和实际定位依据。不能仅凭同名、排序或模型判断派发。
+- **交互式**选择在获准 `aiTap` 上设置 `interactive`。由 `chooseTarget` 只返回当前候选的 uid 与依据。歧义、失效或不能重验时停止。由绑定该页的 Midscene 操作，Playwright 独立回读同页、文档与框架。
+- **关联用例**按 [关联审核、接续与纯读](#关联审核接续与纯读) 绑定 `linked_call`、`authorize`、原证据及接续点。清单中的同次审核只办一次。返回后核实当前对象、结果、权限与余量。
+
+派发前核实网页反馈与技术异常两通道、写入授权和防重记录、同页核验、登记及阶段报告能力。对象、授权或写入余量与防重无法核实，先停相关动作。结果未知保留原尝试，停止依赖项且不重发。仅缺辅助监测，记录原步骤、通道、时段、原因和影响，必验充分可附注继续。必验缺证不得判通过，保留独立安全后续。缺同页核验或登记能力则说明停点，不能用回调或事后成功文字补标准覆盖。
+
+交付本次 observations、步骤证据、阶段登记与报告，列明实际覆盖、缺口和停点。独立调用交付即返回，下一阶段由主入口决定。
+
+## Interactive actor
+
+在主流程的受控交互运行中，保留原步骤及执行顺序。由标准宿主逐个下发获准动作，在同一次观察内完成同页回读、整页取证和阶段交付。用所选包的 [交互适配器](../scripts/interactive.cjs) 或批次入口的同名导出。只读步骤由宿主独立核验。原有 `runExplorationStage` 的静态计划、关联身份和恢复约束保持不变。
+
+- 独立进程中，在加载 SDK 之前调用 `createInteractiveAgent({page,midsceneRoot})`。使用本机批准的运行目录，网页端及实际依赖 core、shared 适配版本为 1.17.7。原视口须已获准，禁止携带登录凭据、隐藏状态、调试输出和额外上传。登录在获准的无模型准备阶段处理。通过 SDK 自身的进程内文件日志目录和控制台回调隔离敏感输出，保留主流程审计及动作摘要。模型定位和实际动作均由该页面代理完成。
+- `createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit})` 绑定已有运行目录及本页。调用 `ready()` 校验，按序 `await actor.act(action)`，最终 `await actor.close()`。只传非敏的步骤号和本轮唯一动作号。动作提供 `step_id`、`id`、单目标 `intent` 和 `kind`。支持 click、hover、fill、press_key。fill 使用获准的非敏字符串 value 或由 resolveInput 按 value_ref 读取的获准内容，press_key 使用 key。
+- 由宿主核实可见范围、批准、当前对象、监测及写入额度，`beforeDispatch(action)` 不允许时必须返回 false 或抛错。写入标注 write，其他关键目标可加 require_hit。SDK 执行前由宿主 `verifyHit(action,{x,y})` 只读确认 CSS 坐标命中当前唯一可操作目标，严格返回 true 才执行。核对后页面仍可能变化，结果未知保留停点，不重提。代理只防当前实例内重复动作号，跨页和重启沿用主流程防重记录。
+- 多行输入按同一代理、运行号、case_id 与 step_id 传入连续的 fill、press_key（focused 为 true 且 key 为 Enter）、type_text 三个唯一动作。回车只沿用紧邻成功填写的定位，由 SDK 对当前焦点按键一次。此时 verifyHit 接收 {focused:true}，宿主须在授权和命中核验时确认仍是同一可编辑控件、预期内容、光标位于末尾且没有选区。随后 type_text 仅接受非凭据、单行、非空的 value_ref 输入，禁用 write，不额外指定 key 或明文。SDK 再次按语义定位，verifyHit 按 CSS 坐标核对同一字段、焦点、实际换行和末尾光标。采用 typeOnly 继续输入，不能用整段覆盖或将回车标作新定位。
+
+- 保存 receipt.ref 对应的逐动作摘要和 sha256。保留本轮定位、调用时段、命中与实际执行痕迹，不落原始 SDK 录像、输入和回执正文。出错时保留可用的 error.receipt。工具返回与业务生效独立判定，SDK 身份和耗时不足以证明真实模型来源，需另核对本轮批准范围、模型来源与观察原件。
+
 For live runs follow the [shared browser traffic rules](../../ui-test/references/browser-traffic.md).
+
+### Shared monitoring in the stage entry
+
+The main workflow runner loads the current UI_TEST_EXPLORE_ENTRY. A standalone call uses the selected explore package's same runExplorationStage. Both resolve the observers and classification rules in explore-chrome from the selected suite before running. No Chrome MCP action is dispatched by this adapter.
+
+- Pass cases[].original_case with case_id, optional expected_result, and the original ordered steps containing step_id and expected_result. A case-wide no-error requirement applies even if the individual page step has no feedback setting. Use feedback.channels for approved selectors, kind and severity and feedback.source for a stable action ID. Unspecified channels use the suite defaults.
+- For interactive aiTap supply interactive with selector, role and name_prefix. The stage sends chooseTarget a copy of the current step, binding, frame and visible candidates. Return one current uid and a nonempty basis. A changed document, ambiguous name or missing selection stops the step. The selected name goes to the bound agent. The chooser never supplies the action, readback or verdict.
+- Pass observe.visible, observe.control, observe.frame, observe.response and observe.write as applicable. A write needs one approved aiTap, the natural response for the same object and the planned level. For a negative branch use level rejected and required ["unchanged"] with a fresh rejection message and accepted=false. An unknown outcome stops dependent actions. A later response can be attributed to the original step only while the same request and document are identifiable. Preserve the original timeout.
+- action_actor identifies the executor. midscene means the constructor matched the loaded @midscene/web/playwright export resolved from the caller or midsceneRoot. It proves neither remote inference nor model authorization. Other injected adapters are midscene-substitute. aiQuery has observation_actor and no action actor. A legacy callback supplies external facts only. Inspect original model evidence separately before accepting the route.
+- Inspect monitoring.feedback and monitoring.technical, readback.document, observed page or control values, findings and attempt_progress in observations. A safe successful read may continue despite a process finding. Never repeat an uncertain write. The stage summary describes this sample only. A digest checks consistency of the local projection, without attesting a trusted host. Screenshot proof and the model viewport are separate.
 
 ### Run a confirmed page action
 
@@ -21,9 +60,31 @@ await runExplorationStage({page, PlaywrightAgent, runId, outputRoot, cases:[{
 
 Start a menu test with the menu closed. Pick a postcondition that becomes true because of this action. For field tests with a verified starting route, a `goto` or `click` may be a separate `preparation` step. A scripted comparison click uses `phase:'control'`. An `aiQuery` observation can follow it as a separate step. The report keeps that click attributed to Playwright. Use `aiTap` or `aiInput` for tested actions. Each `expect` has a unique CSS selector and exactly one expected `visible` boolean, `value` or visible `text` string. For passive evidence add `observe` with the control, visible result or required response for this step. An `observe.visible` or `observe.response` assertion can stand alone. Its listener is established before the single authorized action. For submissions or unknown writes retain the existing explicit write-state callback contract below.
 
+### 关联审核、接续与纯读
+
+在同一次 `runExplorationStage` 调用中按调用方、被调用方、后续独立例的顺序列出实际用例。前两例均使用 `usesStagePage:true`、`dependsOn:[]`、唯一的 `id` 和 `packet_id`，保留原 `branch_id` 与 `attempt`。提供同一 `target_url`、`session_guard`（当前身份的 `selector,text`）及 `approval_ref`。在调用方给出关联约定。下面是合成示例，按钮、对象、范围和状态应取自本次已批计划。
+
+```json
+{
+  "linked_call": {
+    "packet_id": "P-B",
+    "resume_step": "A10",
+    "object": {"selector":"#id","text":"T-02"},
+    "state": {"selector":"#state","text":"待审核","after":"已审核"},
+    "permission": {"selector":"#permission","text":"审核通过","after":"发送"}
+  }
+}
+```
+
+- 主例先执行到接续步骤之前，再执行清单中的被调例。只有同一对象、真实前序记录、身份、状态、授权和接续证据均得到核实时才执行接续步骤。只核对页面事实时用 `operation:"read"` 配合 `expect` 或 `observe.visible`，无需模型动作。
+- 关联写入沿用本套件 Chrome 的 `write_guard`、单次业务额度 `max_actions:1` 和 `risk_level:"r2-ui-write-test"`。将原 `verify` 作为 `observe`，原按钮定义作为 `business_target`，用 `phase:"test",operation:"aiTap"`，`target` 填按钮名称。业务行先核对来源和唯一行，再用本轮可见区域、对象、状态与按钮作为 SDK 定位提示。禁止将脚本定位结果代为点击。保持 SDK 截图原尺度，原页面和提示都须在允许披露的范围内。
+- 审核中先点通过再确认时，在同一写入步骤设置 `confirmation:{selector:"#confirm",name:"确认审核",empty_input:"#reason"}`。每个界面动作各自记录回执，确认前独立核实原约束、空原因和唯一确认按钮。任一回执不明均保留原额度并停止依赖发送。仅 `write_guard.display` 显示不符而业务已核实时保留差异，允许继续。
+- 同一页内受批的非写入 `aiTap` 切换文档时，提供明确的同源绝对地址 `rebind_to`。页面变更后先核对当前文档与身份、原对象和前序事实，再独立读值。切换到不同浏览器目标、不可识别的地址或无法核实的对象时停止。
+- 传入只读的 `authorize({run_id,approval_ref,plan_sha256,object,step_id})`，由获准调用方核对原范围及剩余额度。恢复与边界核对时可能没有当前步骤。只有明确返回布尔值 true 才继续。该回调不授予许可。中断用 `signal`，收到 `paused:true` 后保留原目录、浏览器目标及运行号，用原计划、有效授权、未触发的信号和 `resume:true` 重入。先只读核对，再接续未执行部分。已封存报告只读。缺少有效回执时禁止补点确认、另立新运行或改名重提。后续独立只读例声明 `dependsOn:[]` 与明确同源 `target_url`，在新顶层窗口执行。
+
 ### Callback compatibility
 
-Wrap the approved batch inside its normal Midscene Playwright fixture. Supply the existing Python runtime, the governed output root, a fresh run ID and the complete ordered checklist. One callback corresponds to one case. Choose the page and context per the approved packet. Specialized explorations supply their own case callbacks to the same entry.
+Use callback compatibility only for clearly labelled external observations. A callback cannot establish standard monitoring, operator identity or a passed standard exploration. For a new approved exploration, use ordered page steps above. Wrap a legacy batch inside its normal Midscene Playwright fixture. Supply the existing Python runtime, the governed output root, a fresh run ID and the complete ordered checklist. One callback corresponds to one case. Choose the page and context per the approved packet. Specialized explorations supply their own case callbacks to the same entry.
 
 For a batch containing writes, provide `page` from the fixture's authorized Playwright BrowserContext. Give every case `dependsOn` (earlier case IDs, or an empty array for independent cases) and `usesStagePage: true`. Implement `run(record, stop, capture, page)`; bind locators and Midscene operations to that invocation's page. Never capture a prior page or agent in this callback. Existing closed-over read-only callbacks remain supported for uninterrupted batches.
 
@@ -58,7 +119,7 @@ Use distinct `attempt` strings for separately authorized attempts at one case. F
 
 To redeliver an archived exploration, run `python scripts/publish_observations.py --archive <run-directory>/observations.json` from this skill. When publication stopped after saving the observations, this command derives the missing step index from the saved attempts before returning the report. It preserves the original observations and reuses an existing index. Return the URL and step index from the delivery.
 
-Call the third callback argument at the actual observation on the authorized Playwright page. Use `pre_submit` after checking the filled fields, `receipt` after observing a meaningful acknowledgement and `final` after verifying the target result. Capture `timeout` when a wait ends without the expected result. Use `failure`, `blocked`, or `unknown` for the actual observed exception scene, leaving earlier routine views ordinary. A synchronous UI may expose only the final state. For `author`, supply a nonempty `reason`. Repeat calls with the same step ID and action to keep multiple pictures on that step. Use `ordinary` for routine navigation. Configure the case's `maskSelectors` for sensitive text, fields and images in the approved page; password, marked sensitive, payment number and one-time-code fields get standard masks. Only pass reviewed, nonsensitive object labels and observations. Set `fullPage: true` for explicit cross-screen review. A missing masked capture carries a reason.
+Call the third callback argument at the actual observation on the authorized Playwright page. Use `pre_submit` after checking the filled fields, `receipt` after observing a meaningful acknowledgement and `final` after verifying the target result. Capture `timeout` when a wait ends without the expected result. Use `failure`, `blocked`, or `unknown` for the actual observed exception scene, leaving earlier routine views ordinary. A synchronous UI may expose only the final state. For `author`, supply a nonempty `reason`. Repeat calls with the same step ID and action to keep multiple pictures on that step. Use `ordinary` for routine navigation. Configure the case's `maskSelectors` for sensitive text, fields and images in the approved page; password, marked sensitive, payment number and one-time-code fields get standard masks. Only pass reviewed, nonsensitive object labels and observations. By default each recorded observation captures a locally masked full document. Explicit fullPage false is supplementary only. A missing masked capture carries a reason.
 
 同一尝试中的截图以对象、观察时点和业务状态归组。同一动作留下多图时，显式传入相同的 `object_ref`、`point`、`state_ref`（默认用 `observation`）；区分同类事件的多次发生时传 `moment_ref`。作者实际核对画面后可用 `preferred` 指定本组代表图。能读出对象与状态的图标 `support="direct"`（默认）；只提供上下文的图标 `support="context"`，保留在索引。只有回执本身满足用例目标且画面足以证明时，才给该图填写 `final_goal`，记录具体目标。后续状态变化另行记录。
 
@@ -70,7 +131,7 @@ Call the third callback argument at the actual observation on the authorized Pla
 {"takeover":{"permitted":true,"step_id":"open","risk":"low","kind":"expand_control","selector":"#options","no_effect":{"selector":"#panel","visible":false}}}
 ```
 
-`expand_control` 适用于关联面板已存在、控件有 `aria-controls` 和 `aria-expanded` 的按钮或组合框。原生 details 的 summary 使用 `expand_details`。两类都要求唯一控件和唯一面板，且在原动作前和受阻后均观察到关闭状态。超时、控件变更、风险或写入结果不明时停止依赖步骤。提交、值未知的选项和需要接口响应核验的操作均不接手。首次现场和接手后回读在同一步中分别保留。
+`expand_control` 适用于关联面板已存在、控件有 `aria-controls` 和 `aria-expanded` 的按钮或组合框。原生 details 的 summary 使用 `expand_details`。两类都要求唯一控件和唯一面板，且在原动作前和受阻后均观察到关闭状态。超时、控件变更、风险或写入结果不明时停止依赖步骤。提交、值未知的选项和需要接口响应核验的操作均不接手。首次现场和接手后回读在同一步中分别保留。首次回读、截图、接手前核验、低风险展开及最终回读沿用原观察区间。核对 first_attempt 与 takeover 的执行方、两次调用回执、独立回读和反馈动作时间。若监听中断，保留缺口，不能仅凭面板最终可见判定全程无异常。
 
 ## 同一步的字段、页面和接口核对
 
@@ -96,3 +157,29 @@ if (observed.status !== 'passed') stop(observed.actual_result);
 Use Midscene on the approved business page with its full, unmodified viewport. Keep the screenshot shrink factor at 1. The model receives everything visible in that viewport. Confirm that the entire view is in scope before calling the model. Report masks apply only to the local Playwright capture. Never send the local masked PNG, a cropped locator image or a reconstructed page to the model. A local capture receipt proves what the report displays. On an approved public sample, compare the hash of the SDK screenshot bytes with the image digest from the selected model request. Keep request bodies and authentication out of reports.
 
 For failure, blockage or timeout, record the observed state and capture the same step on its bound page before teardown. Pass the next unexecuted step to `stop` when known. If the callback unwinds unexpectedly, the stage attempts a fresh viewport capture before it closes a continuation window. An interruption with no identified business step gets its own entry. When the page is already closed or capture fails, retain the observation and the specific capture limitation. Earlier routine images remain ordinary.
+
+### 本地整页与定位视口
+
+在获准取证的同一业务页运行。步骤可用 `business_object` 指明非敏感对象。页面内滚动容器需要露出目标时，仅在确认滚动安全且允许的计划内提供 `reveal` 的唯一选择器。先保留现场，再滚动补图。每次核对原步骤、对象、尝试、时点、字段与整页上下文。操作返回时的画面不能直接当作最终成功。失败或超时保留停点，缺证按原原因单列，未执行不取图，不重复发送。
+
+已确认使用测试数据的 Web POC 保留业务原图、实际值、预期和反馈原文，含网页自带星号。每个时点均核对完整任务、人员、接收人、邻行与屏外内容。发生附加遮挡、裁剪、错时点或对象不可辨时，拒绝当前画面的核验。审核人和发起人同名时，以记录号和可用身份依据区分，没有依据则标明不足。按原时点保存已消失提示的原文与缺图记录。只读补拍限原授权的同对象、同版本、同结果，保留原缺口。
+
+标准入口在已批准的实际页面上提供本地适配器 currentPoc(page) 和 credentialFree(value)。前者独立复查项目、测试来源和环境，返回 {poc, surface: 'business'}。后者在本机检查业务文字、读值和提示，只有与认证材料隔离时才返回 true。先在获准的本地登录路径完成认证。页面来源或认证隔离不明即停，不得外送、记录原始认证信息或重提结果未知的写入。每张业务整页都需 reviewPage 复查。受控原图与图文只用于许可内的交付和复核。
+
+由工作流交接或在独立 runExplorationStage 中提供已核对的 poc、consent 与当前页步骤。仅在模型可见范围获准时提供当前业务视口和必要输入。业务原图不应用用例级或项目遮罩。 只读补拍 revisitStable 也需提供上述适配器。历史材料保留当时可证事实与遮挡。未声明 POC 的旧项目继续遮盖标准敏感字段，其他敏感内容须在计划中设置 `maskSelectors`（Midscene 用例级，Chrome 步骤级）。仅在对应视口另有许可时设置 `capture_viewport: true`。Chrome 的 MCP 原视口保留其独立工具回执，适用安全画面限制。Midscene 的本地辅助视口不证明模型实际接收内容。模型输入仍用获准的原始视口和既有范围，不向模型提供整页。若原视口包含未授权数据，停止对应调用。报告里的整页标识只表示来源和初步完整性，实际内容需看图复核。
+
+### 整页故障与当前用例停点
+
+使用标准运行入口，在有下一步操作或提交前提供本机 reviewPage。回调接收按本次证据范围采集的原图 original、图像身份 image、日志 metadata 及独立 business.observation 与 business.readback，禁止把业务字段展开到日志参数。现场查看原图，逐项对照同页回读、实际对象、时点及可辨内容。返回核对过的 capture_id、sha256、step_id、object_ref、point、readable 与简短脱敏的画面依据 context。只有布尔结论、尺寸或摘要不足以放行。定位视口单列。任何回调均不得触发业务动作、扩大可见范围或向外发送原图。
+
+若本步出错，repairPage 可在原页暂停期间修复本地采集配置并返回简短脱敏的 repair 依据。执行器在同一文档内重新采集一次，保留原件、原故障、修复时间和新图，复查仍不满足即停。弹窗确认前也要保留原现场，瞬时回执不得以后图替代。写入次数、授权与原读值单独保留，不得通过重复派发补图。已完成独立核验的读值不会因截图故障而撤销。
+
+只有原计划允许只读重访的稳定详情才能给步骤声明 revisit。提供既有许可的 permission_ref，并用 object、version、result 各自唯一的 selector 与确切 text 核对对象、版本及结果。对象值须等于 business_object。仍须同页独立核实这三个可见值。可安全重访时保持截图待补和报告质量缺口，允许继续。否则在破坏唯一现场前暂停本例，依赖项等待，明确独立项在新窗口串行执行。未经证实的未知写入优先按原流程停止，不得重提。
+
+### 离页后只读补拍
+
+只对已获准安全重访的稳定详情声明上述 revisit。对象、版本、结果各用唯一可见的 CSS 选择器。原时点专属或瞬时画面不得声明重访。原用例或步骤的 evidence_required 为 original-page 时，该时点画面是唯一必验证据，应在原页完成画面核对。缺失即证据不足，回读值另存。对短暂提示、回执、原时点画面、未执行步骤、不可核实的版本和未知写入不作替代。
+
+现场已离开且采集问题已修复时，仅执行方从 [exploration_stage.cjs](../scripts/exploration_stage.cjs) 调用 revisitStable。输入 output 为原运行目录，repair 为修复依据，python 为当前套件解释器，reviewPage 沿用原图核查，另传 grant 与 openReadOnly。宿主必须先查验当前身份和原只读授权仍有效，核准同一详情 URL 不产生业务写入。grant 传 role 为 executor、原始 permission_ref、url、stage、run_id、case_id、branch_id、attempt_ref、step_id 和缺图 request_id。字段不是授权本身。openReadOnly 只可按核对后的地址，以对应执行路线打开一次同许可详情并返回其 Playwright Page。不提供提交、操作重放或主动业务请求。禁止以报告或独立校验方身份操作。重访器只支持原地址的主文档，页面需保持可核对。同页读值、原图和画面核查任一不符即保留缺口。
+
+新图、回执和 revisit-请求号.json 追加到原阶段，保留 observations.json 和首次交付。交回 execution-report 以保存的原件重建，核查新版本、首次缺图、修复、实际补拍时间和适用范围。重建后需重新双检，不把补拍时刻作为原时点。

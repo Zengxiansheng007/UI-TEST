@@ -1,10 +1,10 @@
-"""Read pending Chrome occurrences independently of business step success."""
+"""Read pending exploration occurrences independently of business step success."""
 import hashlib
 import json
 from pathlib import Path
 import re
 
-from ui_test_core.artifact_layout import run_leaf
+from ui_test_core.artifact_layout import EXPLORATION_METHODS, run_leaf
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.stage_origin import report_path
 from ui_test_core.strict_json import load_strict_json, loads_strict
@@ -58,6 +58,42 @@ def _basis(item, row, observed):
     return labels, basis
 
 
+def _linked_observer(document, records, row, item):
+    """Resolve the approved receiving Packet, even when both cases use the same step ID."""
+    def require(ok):
+        if not ok:
+            raise ValueError("E_REVIEW_OCCURRENCE_CONFLICT")
+
+    case = document["cases"][int(row["pointer"].split("/")[2])]
+    call = case.get("linked_call") or {}
+    index, links = call.get("index"), document.get("linked_calls", [])
+    require(type(index) is int and 0 <= index < len(links))
+    link = links[index]
+    source = link.get(call.get("role"))
+    owner = {k: row[k] for k in ("case_id", "branch_id", "attempt_ref")}
+    require(source == dict(owner, packet_id=item.get("source_packet_id")) and item["source"] == "迟到自然响应")
+    matches = [link[role] for role in ("caller", "callee")
+               if link[role]["packet_id"] == item.get("observed_packet_id")]
+    require(len(matches) == 1)
+    target = matches[0]
+    observed = records.get((row["run_id"], target["case_id"], target["branch_id"],
+                            target["attempt_ref"], item.get("observed_step_id")))
+    require(observed and observed["record"].get("sequence", 0) > row["record"].get("sequence", 0))
+    peer = document["cases"][int(observed["pointer"].split("/")[2])]
+    peer_link = peer.get("linked_call") or {}
+    require(peer_link.get("index") == index and link.get(peer_link.get("role")) == target)
+    ref = dict(source, run_id=row["run_id"], action_receipt_ref=row["record"].get("action_receipt_ref"))
+    events = observed["record"].get("technical", {}).get("late_responses", [])
+    indices = [i for i, event in enumerate(events)
+               if event.get("source_ref") == ref and event.get("source_step_id") == row["step_id"]
+               and event.get("request_index") == item.get("request_index")
+               and event.get("offset_ms") == item.get("offset_ms")]
+    require(ref["action_receipt_ref"] and len(indices) == 1)
+    return observed, dict(observed_packet_id=target["packet_id"], observed_case_id=target["case_id"],
+                          observed_branch_id=target["branch_id"], observed_attempt_ref=target["attempt_ref"],
+                          event_pointer=observed["pointer"] + f"/technical/late_responses/{indices[0]}")
+
+
 def _collect(document, index, evidence):
     records, gaps = {}, []
     for row in index["steps"]:
@@ -83,14 +119,20 @@ def _collect(document, index, evidence):
                 gaps.append(dict(pointer=ref, reason="missing-occurrence-id"))
                 continue
             occurrence = evidence.safe_identity(identity)
-            observed = records.get((*owner[:-1], item.get("observed_step_id", row["step_id"])))
+            extra = {}
+            if "observed_packet_id" in item or "source_packet_id" in item:
+                observed, extra = _linked_observer(document, records, row, item)
+            else:
+                observed = records.get((*owner[:-1], item.get("observed_step_id", row["step_id"])))
             if not observed or any(item.get(k, row[k]) != row[k] for k in evidence.IDENTITY):
                 raise ValueError("E_REVIEW_OCCURRENCE_CONFLICT")
             labels, basis = _basis(item, row, observed)
+            basis.update(extra)
             if occurrence in occurrences:
                 prior = occurrences[occurrence]
                 if (any(prior[k] != row[k] for k in evidence.IDENTITY)
-                        or prior["labels"] != labels or prior["observed_step_id"] != observed["step_id"]):
+                        or prior["labels"] != labels or prior["observed_step_id"] != observed["step_id"]
+                        or prior["evidence"][0]["observed_pointer"] != observed["pointer"]):
                     raise ValueError("E_REVIEW_OCCURRENCE_CONFLICT")
                 member = prior
             else:
@@ -127,7 +169,7 @@ def _from_report(source):
     validate_existing_path_containment(root, source)
     ref = source.relative_to(root).as_posix()
     matches = []
-    for path in (root / "运行").glob("x*/stage.json"):
+    for path in (root / "运行").glob("[xm]*/stage.json"):
         validate_existing_path_containment(root, path)
         try:
             record = load_strict_json(path)
@@ -146,7 +188,7 @@ def _from_report(source):
     stage, record, owner = matches[0]
     if not owner.get("sha256"):
         raise ValueError("E_REVIEW_REPORT_UNSEALED")
-    target = report_path(stage.parent, "explore-chrome", record["stage_id"])
+    target = report_path(stage.parent, record["stage_type"], record["stage_id"])
     if not target.is_file():
         raise ValueError("E_REVIEW_REPORT_MISSING")
     if target != source:
@@ -175,8 +217,8 @@ def _original(source):
         validate_existing_path_containment(folder, stage)
         record = load_strict_json(stage)
         run = record["stage_id"]
-        if (record["stage_type"] != "explore-chrome" or not run or
-                (folder.parent.name == "运行" and folder.name != run_leaf("explore-chrome", run))):
+        if (record["stage_type"] not in EXPLORATION_METHODS or not run or
+                (folder.parent.name == "运行" and folder.name != run_leaf(record["stage_type"], run))):
             raise ValueError("E_REVIEW_STAGE_IDENTITY")
     return original, run
 
@@ -188,10 +230,12 @@ def original_view(source):
     document = loads_strict(raw.decode("utf8"))
     if expected and document.get("run_id") != expected:
         raise ValueError("E_REVIEW_STAGE_IDENTITY")
-    if document.get("stage") != "explore-chrome":
-        raise ValueError("E_REVIEW_CHROME_REQUIRED")
+    if document.get("stage") not in EXPLORATION_METHODS:
+        raise ValueError("E_REVIEW_EXPLORATION_REQUIRED")
+    if expected and load_strict_json(source.parent / "stage.json")["stage_type"] != document["stage"]:
+        raise ValueError("E_REVIEW_STAGE_IDENTITY")
     evidence = selected_suite().load_package("evidence")
-    index = evidence.build_index(source)
+    index = evidence.build_index(source, allow_empty_attempts=document["stage"] == "midscene")
     digest = hashlib.sha256(raw).hexdigest()
     if index["source_sha256"] != digest:
         raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
@@ -202,6 +246,8 @@ def indexed_view(document, index, evidence):
     digest = index["source_sha256"]
     members, gaps = _collect(document, index, evidence)
     groups = _groups(document["run_id"], members)
-    return dict(schema_version="ui-test.chrome-anomaly-review.v1", run_id=document["run_id"],
+    schema = ("ui-test.chrome-anomaly-review.v1" if document["stage"] == "explore-chrome"
+              else "ui-test.midscene-anomaly-review.v1")
+    return dict(schema_version=schema, stage=document["stage"], run_id=document["run_id"],
                 source_sha256=digest, groups=groups, group_count=len(groups),
                 occurrence_count=len(members), gaps=gaps), document

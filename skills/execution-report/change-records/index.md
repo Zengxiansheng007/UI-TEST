@@ -2,6 +2,45 @@
 
 ## Latest Changes
 
+- [CR-20261214-539 · 按原步骤对照人员、反馈与离线交付](entries/2026/2026-12/CR-20261214-539-web-consistency.md)
+
+- [CR-20261214-713 · 单列未归属的短暂提示原图](entries/2026/2026-12/CR-20261214-713-web-consistency.md)
+
+- [CR-20261214-618 · 按已封存的初审版本核对格式复查](entries/2026/2026-12/CR-20261214-618-web-consistency.md)
+
+- [CR-20261214-513 · 按写动作核对整页回执并保留各步可见内容](entries/2026/2026-12/CR-20261214-513-web-consistency.md)
+
+- [CR-20261214-520 · 同一运行的日常重建、离线复核与原件查回（含预期修订可读性和两类答复）](entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
+- [CR-20261214-519 · 日常报告同版独立校验与逐项裁决](entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+- [CR-20261213-515 · 在执行方只读重访稳定结果并独立统计整页缺口](entries/2026/2026-12/CR-20261213-515-web-consistency.md)
+
+- [CR-20261213-518 · 独立格式复核、渲染内容核对与原件修正复查](entries/2026/2026-12/CR-20261213-518-web-consistency.md)
+
+- [CR-20261213-514 · 保留采集故障并在离开唯一现场前复查整页](entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
+- [CR-20261213-508 · Midscene 关联审核、原对象重核和中断接续](entries/2026/2026-12/CR-20261213-508-web-consistency.md)
+
+- [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
+- [CR-20261213-513 · 两条探索路线按原步骤留存整页](entries/2026/2026-12/CR-20261213-513-web-consistency.md)
+
+- [CR-20261213-517 · 独立业务初判封存后再对照执行原判](entries/2026/2026-12/CR-20261213-517-web-consistency.md) 盲审按白名单补齐两路线的交互事实，展示和修图复核共用批次标记校验。 首轮按原序号补齐迟到事件关联的只读请求，去重并保留响应与终态时点。 盲审单列明确未派发写动作的匹配请求，保留时点和原序号。
+
+- [CR-20261213-607 · 在原步骤内连续观察获准接手及其回读](entries/2026/2026-12/CR-20261213-607-monitored-disclosure.md)
+
+- [CR-20261213-507 · 两条探索路线共用反馈与技术异常判定](entries/2026/2026-12/CR-20261213-507-web-consistency.md)
+
+- [CR-20261213-516 · 按原时间线筛选业务步骤和查回阶段证据](entries/2026/2026-12/CR-20261213-516-web-consistency.md)
+
+- [CR-20261213-504 · 核对行内操作、拒绝提示、可读性与迟到响应](entries/2026/2026-12/CR-20261213-504-web-consistency.md)
+
+- [CR-20261213-503 · 交互式 Chrome 步骤沿用标准执行和来源核对](entries/2026/2026-12/CR-20261213-503-web-consistency.md)
+
+- [CR-20261213-511 · 首次交付绑定原尝试版本](entries/2026/2026-12/CR-20261213-511-first-delivery.md)
+- [CR-20261213-501 · 按原用例核实双通道监测与缺口](entries/2026/2026-12/CR-20261213-501-monitoring.md)
+- [CR-20261213-512 · 正式执行按步骤保留整页和现场时点](entries/2026/2026-12/CR-20261213-512-web-consistency.md)
+
 - [CR-20261213-417 · 复核后区分当前裁决与原始建议](entries/2026/2026-12/CR-20261213-417-batch-handoff.md) · 标题使用当前复核结论，步骤保留明确标注的原始建议。其他未决事项、独立失败与历史答复继续按原范围呈现。
 
 - [CR-20261213-413 · 重发保留复核登记](entries/2026/2026-12/CR-20261213-413-review-catalog.md)
@@ -53,6 +92,8 @@
 - [Core Skill](categories/core-skill-md.md)
 
 - [Scripts and validation](categories/scripts-and-validation.md)
+
+- [References and assets](categories/references-and-assets.md)
 
 ## Open Risks
 

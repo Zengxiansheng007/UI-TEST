@@ -1,6 +1,9 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
-const {submit,accepted,refused}=require('./write_sample.cjs');
+const {submit:submitSample,accepted,refused}=require('./write_sample.cjs');
+// The monitored interval includes local reservation I/O. These cases check
+// attribution, while observation_deadline.test.cjs exercises short deadlines.
+const submit = options => submitSample({...options,responseTimeout:1500});
 
 test('natural POST after return is attributed, contradictory replies never pass from first receipt or page',async()=>{
   const {row}=await submit({feedback:'T-02 已受理',repeats:2,duplicate:refused,delay:35});
@@ -43,4 +46,13 @@ test('console duplication retains channels and repeated occurrences but no raw t
   assert.ok(!JSON.stringify(row).includes('sensitive'));
   assert.equal(row.technical.signals.length,3);
   assert.deepEqual(row.technical.signals.map(e=>e.channels),[['warning'],['error','pageerror'],['error','pageerror']]);
+});
+
+test('page-wide console text cannot identify the source frame on a multi-frame page',async()=>{
+  const {row}=await submit({signal:page=>{
+    page.frames=()=>[page,{}];
+    page.emit('console',{type:()=>'error',text:()=>'T-02'});
+  }});
+  assert.equal(row.technical.signals[0].linked,false);
+  assert.equal(row.status,'passed');
 });

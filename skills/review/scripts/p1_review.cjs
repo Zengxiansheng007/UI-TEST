@@ -64,7 +64,7 @@ function checkReference(h,step,entry,source,producer,context){
     if(!equal(ref.fact,controlFact(step,prior,selected[0],actual,row,chrome))) fail('Evidence fact mismatch');
     return true;
   }
-  return chrome && actual.status==='failed' && verifiedResult(step,actual);
+  return actual.status==='failed' && verifiedResult(step,actual);
 }
 // Business success is independent of the verdict for newly observed anomalies.
 // Rebuild this list from the original on re-entry, including older journals.
@@ -284,7 +284,7 @@ function closeChromePoint(state, result, root){
   }
   point.delivery=delivery;
 }
-async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAgent,python,agentOptions,maskSelectors,captureUnknown,
+async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAgent,python,agentOptions,maskSelectors,captureUnknown,reviewPage,repairPage,
   exploreDir=defaultExplore,chromeDir=defaultChrome,approval_ref,chrome_result}){
   const file=fs.realpathSync(p1_handoff),original=fs.readFileSync(file),h=JSON.parse(original);
   if(h.schema!=='ui-test.p1-handoff.v1' || h.draft?.status!=='complete' || path.basename(file)!=='p1-handoff.json' ||
@@ -293,6 +293,14 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
   const journal=path.join(dir,'p1-review.json'), lock=path.join(dir,'.review-lock');
   const method=h.execution_method??MIDSCENE; // Earlier Midscene producers omitted the marker.
   if(![MIDSCENE,'explore-midscene',CHROME].includes(method)) fail('Unknown P1 exploration execution method');
+  // A failed P0 observation is useful history, never the proof for a new read.
+  for(const entry of h.entries){
+    const ref=entry.prior_ref;
+    if(!ref) continue;
+    if(!['run_id','attempt_ref','branch_id','observations','observations_sha256'].every(k=>ref[k]===h.p0[k]) ||
+        ref.case_id!==h.p0.id || !entry.p0_step_ids.includes(ref.step_id) ||
+        evidence(ref).archive.stage!==ref.stage) fail('Prior observation outside handoff scope');
+  }
   const hash=digest(original);
   const validateChrome=plan=>checkChromePlan(plan,python,chromeDir);
   const release=await ownReview(lock,python);
@@ -348,13 +356,21 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
         exploration_handoff=openChromePoint(dir,journal,state,p,runId,approval_ref,root,validateChrome);
         break;
       }
+      const {checkProposal,reserveWrites}=require(path.join(exploreDir,'scripts/p1_exploration.cjs'));
+      const stop=checkProposal(root,h.p0,p.step,p.target_url ?? h.draft.target_url);
+      if(stop){
+        state.stop=stop;
+        Object.assign(p,{status:'blocked',reason:stop.reason});
+        break;
+      }
       if(!page?.context || p.step.operation.startsWith('ai') && typeof PlaywrightAgent!=='function') fail('Supply an authorized stage page and required agent');
       Object.assign(p,{status:'attempt-claimed',decision:'approve',run_id:runId});save(journal,state);
+      reserveWrites(dir,runId,p.target_url ?? h.draft.target_url,[p.step],true);
       let delivery;
       try{
         delivery=await require(path.join(exploreDir,'scripts/exploration_stage.cjs')).runExplorationStage({
           outputRoot:root,runId,cases:[{id:h.draft.id,steps:[p.step],usesStagePage:true,maskSelectors,captureUnknown}],
-          page,PlaywrightAgent,python,agentOptions});
+          page,PlaywrightAgent,python,agentOptions,reviewPage,repairPage});
       }catch(err){
         if(!err.delivery){Object.assign(p,{status:'outcome-unknown',reason:'Stage did not return an archive'});save(journal,state);break;}
         delivery=err.delivery;

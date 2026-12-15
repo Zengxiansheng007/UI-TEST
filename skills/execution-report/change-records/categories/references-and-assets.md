@@ -1,0 +1,117 @@
+# References and assets
+
+## Purpose
+
+Track changes to offline presentation and reader interaction.
+
+## Outline
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-539 | references-and-assets | changed | 按原步骤对照人员、反馈与离线交付 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-513 | references-and-assets | changed | 按写动作核对整页回执并保留各步可见内容 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-519 | references-and-assets | changed | 日常报告同版独立校验与逐项裁决 | applied |
+| 2026-12-13 | CR-20261213-515 | references-and-assets | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-518 | references-and-assets | changed | 独立格式复核与原件修正复查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-517 | references-and-assets | changed | 独立业务初判封存后再对照执行原判 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-516 | references-and-assets | changed | 按原时间线筛选业务步骤和查回阶段证据 | applied |
+
+
+## Detailed Records
+
+### CR-20261214-539 - 按原步骤对照人员、反馈与离线交付
+
+- Section changed: references-and-assets
+- Before: 盲审图片缺少所核对象，单文件自校验不能核实同版日常原件。
+- After: 盲审按对象和步骤交接原值，保留已封存旧版。便携复核可在交接和收件时只读核对登记阶段的同版正文、内嵌原图、反馈和缺口。冲突按锚点报告。
+- Why: Web 探索执行一致性与阶段报告 T39
+- Impact: 既有运行原件保留。独立代理需另行逐图核实，不以程序比对代替。仅合成材料，真实业务、独立宿主与全局安装另验。
+- Validation: test_dual_review.py 两条路线及五个反例通过。两版交接输入与 T39 运行和校验日志本机留存。
+- Detail record: [CR-20261214-539](../entries/2026/2026-12/CR-20261214-539-web-consistency.md)
+
+
+### CR-20261214-513 - 按写动作核对整页回执并保留各步可见内容
+
+- Section changed: references-and-assets
+- Before: 工具返回时可能尚无回执。通用图注导致跨步借图，空原因和换行改变了读者看到的内容。
+- After: 使用同页被动提示、写入标记、调用及取图时点，独立保留结果。无确认时说明缺口。按动作归组并保留原图索引，跨步复用需共同状态依据。省略空原因，读值与图注保留空白并转义。历史原件及封存字段不改。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。仅隔离合成回归。真实执行、可读性和效果由现场另验，不改变写入许可。
+- Validation: 本地 T13 集成复审 b2e08795，交互等待、投影、标准反馈、登记重开、报告重建及格式对照。见该轮实施记录与对应日志。
+- Detail record: [CR-20261214-513](../entries/2026/2026-12/CR-20261214-513-web-consistency.md)
+
+
+### CR-20261214-519 - 日常报告同版独立校验与逐项裁决
+
+- Section changed: references-and-assets
+- Before: 两路独立判定缺少同版展示、恢复和用户处理入口。
+- After: 沿用已选套件登记、业务两轮封存、格式逐图验收与批末答复约束。原链接保存进度、覆盖、争议及答复。更正材料重新双检。
+- Why: Web 探索执行一致性与阶段报告 T19
+- Impact: 既有运行原件保留。程序核对同版身份和范围，实际独立上下文及其操作仍须宿主核验。无业务重放或安装。
+- 实查补验：复判保留待审依据，必验通过与最终暂缓分列，核对执行原件与报告索引。
+- Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
+- Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
+### CR-20261213-515 - 在执行方只读重访稳定结果并独立统计整页缺口
+
+- Section changed: references-and-assets
+- Before: 离页前可保留稳定状态，但无法关联新图，唯一必验整页缺失时可能误计通过。
+- After: 在原许可下分路线验证标准来源、原页面、对象、版本与稳定结果，采集时重新核对，回执只追加。报告读取补拍原件，保留原缺口并分开列出业务和页面质量。
+- Why: Web 探索执行一致性与阶段报告 T15
+- Impact: 既有运行原件保留。本机候选。宿主负责核准当前身份、只读重访许可和实际画面。未执行外部模型或全局安装。
+- Validation: revisit.test.cjs、test_original_page.py、test_revisit.py 和本机隔离演练见 T15 验收。
+- 同版复核用原请求和采集回执核对补拍。历史无图关系须单列，保留被拒原件和未补缺口。
+- Detail record: [CR-20261213-515](../entries/2026/2026-12/CR-20261213-515-web-consistency.md)
+
+
+### CR-20261213-518 - 独立格式复核与原件修正复查\n\n- Follow-up: 实际审阅任务随清单提供，原文件与放大查看器各自记录头尾内容。未核实的图片不计作通过，保留旧意见。
+
+- Section changed: references-and-assets
+- Before: 业务交接已绑定版本，但没有实际页面和原图的独立格式交接、受影响范围及修正复查。
+- After: 交付时向独立格式代理提供同版正文、摘要、时间线和原图索引。按每个锚点核对原序与覆盖，区分呈现问题、原件缺口和未查。仅对原件可核对的呈现意见重新生成离线副本，关联前版意见并重新复核。
+- Why: Web 探索执行一致性与阶段报告 T18
+- Impact: 既有运行原件保留。宿主负责真实身份、权限和独立调度。程序验证交接、覆盖及版本，不自行证明看图或判读正确。未授权业务操作、模型调用或全局安装。
+- Validation: test_appearance_review.py、业务复判、页面整图和时间线隔离回归，真实交付复核按 T18 分票记录。
+- Detail record: [CR-20261213-518](../entries/2026/2026-12/CR-20261213-518-web-consistency.md)
+
+
+### CR-20261213-517 - 独立业务初判封存后再对照执行原判
+
+- Section changed: references-and-assets
+- Before: 统一报告可读，但交付正文、摘要和执行原件都含原判，缺少只读独立判断和同版交回的接口。
+- After: 统一生成器返回版本，证据索引保存最小事实和原判。首轮只投影原预期、身份时点、回读、自然响应及改名原图。按步骤和整例核对依据后封存原始意见，仅向同一代理释放对照，复查版本、原图、尝试、覆盖与同一意见。旧意见不能覆盖现版。 盲审按白名单补齐两路线的交互事实，展示和修图复核共用批次标记校验。 首轮按原序号补齐迟到事件关联的只读请求，去重并保留响应与终态时点。 盲审单列明确未派发写动作的匹配请求，保留时点和原序号。
+- Why: Web 探索执行一致性与阶段报告 T17
+- Impact: 既有运行原件保留。程序校验绑定和覆盖。宿主负责独立调度、权限、范围和真实回传，不据本地摘要认证身份。未调用客户系统或外部模型，双检汇总与安装资格另验。
+- Validation: test_business_review.py、test_timeline.py 及统一交付回归。独立上下文用五例隔离样本实查十个锚点，两项相反差异、两项一致和一项缺证。见 T17 本地分票记录。
+- Detail record: [CR-20261213-517](../entries/2026/2026-12/CR-20261213-517-web-consistency.md)
+
+
+### CR-20261213-516 - 按原时间线筛选业务步骤和查回阶段证据
+
+- Section changed: references-and-assets
+- Before: 用例分段展示会把接续步骤排在关联审批之前，无法按原顺序筛选，缺少统一的待校验与来源概览。
+- After: 从同一批次索引核对原步骤与尝试。按实际序号渲染唯一正文，保留调用、返回、未执行项及历史缺口。离线切换用例和尝试，问题跳转自动显示目标。原件区保留停点、版本与步骤入口。
+- Why: Web 探索执行一致性与阶段报告 T16
+- Impact: 既有运行原件保留。本地隔离证据。实际双路线、两项独立校验与安装另验。
+- Validation: test_timeline 通过。标准交付离线检查覆盖完整与中断批次、历史无回执、窄屏和跨例跳转。另运行原报告、复核、登记及监测回归。
+- Detail record: [CR-20261213-516](../entries/2026/2026-12/CR-20261213-516-web-consistency.md)

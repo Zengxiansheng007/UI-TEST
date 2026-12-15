@@ -1,4 +1,5 @@
 from collections import Counter
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -23,21 +24,96 @@ def verify_capture(image, owner, output):
     except (OSError, ValueError):
         raise ValueError("E_EXPLORATION_IMAGE_RECEIPT") from None
     expected = {**owner, "sha256": image["sha256"]}
+    if image.get("full_page") or receipt.get("full_page"):
+        for key in ("full_page", "point", "object_ref", "moment_ref", "captured_at", "completed_at", "capture_id",
+                    "missing_reason", "width", "height", "support", "revealed", "request_id", "repair_of", "visual_review", "original_origin", "feedback_ref"):
+            if receipt.get(key) != image.get(key) and ("full_page" in receipt or image.get("captured_at")):
+                raise ValueError("E_EXPLORATION_IMAGE_IDENTITY")
     if receipt.get("branch_id") != image.get("branch_id") or any(
             image.get(k) != v or receipt.get(k) != v for k, v in expected.items()):
         raise ValueError("E_EXPLORATION_IMAGE_IDENTITY")
     if image.get("path"):
-        path = (output / local_image_path(image["path"])).resolve()
-        recorded = (output / local_image_path(receipt["path"])).resolve()
+        candidate = local_image_path(image["path"])
+        if candidate.is_absolute() and not candidate.is_relative_to(output):
+            from ui_test_core.suite import selected_suite
+            evidence = selected_suite().load_package("evidence")
+            path = evidence.relocated_capture(output, owner, image).resolve()
+            recorded = path  # The resolver checked the sealed receipt path and original index.
+        else:
+            path = (output / candidate).resolve()
+            recorded = (output / local_image_path(receipt["path"])).resolve()
         if image.get("data_uri") or path != recorded or not path.is_relative_to(output.resolve()):
             raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
         image = {**image, "path": str(path)}
     pixels, _ = read_bitmap(image)
     if image.get("data_uri") and pixels is None:
         raise ValueError("E_EXPLORATION_IMAGE_SOURCE")
+    return image.get("path")
+
+
+def projection_matches(batch, output):
+    """No marker, an unreadable marker and an incorrect digest all withhold trust."""
+    names = {"midscene": ".midscene-projection.sha256", "explore-chrome": ".chrome-projection.sha256"}
+    stamp = output / names[batch["stage"]]
+    try:
+        return (not stamp.is_symlink() and stamp.is_file()
+                and stamp.read_bytes() == hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest().encode())
+    except OSError:
+        return False
+
+
+def verified_coverage(batch, output):
+    """Downgrade unverified imported projections for both exploration methods."""
+    if batch["stage"] not in ("explore-chrome", "midscene"):
+        return batch
+    if projection_matches(batch, output):
+        return batch
+    cases = []
+    changed = False
+    for case in batch["cases"]:
+        # Keep malformed attempts intact for the existing material diagnostics.
+        if not isinstance(case.get("steps"), list) or any(not isinstance(s, dict) for s in case["steps"]):
+            cases.append(case)
+            continue
+        steps = []
+        affected = False
+        for step in case["steps"]:
+            if "monitoring" in step:
+                missing = dict(status="missing", events=None, reason="未核实本次标准执行来源")
+                monitoring = dict(source="conflict", feedback=missing, technical=missing,
+                                  kind="read" if step.get("operation") == "read" else "action",
+                                  verdict="insufficient")
+                step = {k: v for k, v in step.items() if k not in ("technical", "feedback")}
+                step["monitoring"] = monitoring
+                if batch["stage"] == "midscene":
+                    for key in ("action_actor", "observation_actor", "verification_actor"):
+                        if key in step:
+                            step[key] = "external"
+                    step.pop("action_receipt_ref", None)
+                if "findings" in step:
+                    step["findings"] = [dict(item, impact="未核实来源 · " + item.get("impact", ""))
+                                        for item in step["findings"]]
+                affected = True
+            steps.append(step)
+        if affected:
+            case = dict(case, steps=steps, final_passed=False, status="blocked",
+                        reason=case.get("reason") or "未核实本次标准执行来源")
+            changed = True
+        cases.append(case)
+    if not changed:
+        return batch
+    result = dict(batch, cases=cases)
+    if "summary" in result:
+        result["summary"] = dict(result["summary"], passed=sum(
+            c.get("final_passed") is True for c in cases))
+    return result
 
 
 def observation_cases(batch, output):
+    return _observation_cases(verified_coverage(batch, output), output)
+
+
+def _observation_cases(batch, output):
     run_id = batch["run_id"]
     stage = batch["stage"]
     cases = batch["cases"]
@@ -53,6 +129,7 @@ def observation_cases(batch, output):
         cases = [case if evidence.chrome_case_attempted(case, f"/cases/{i}/steps")
                  else dict(case, status="not_executed", attempt_progress="not_started")
                  for i, case in enumerate(cases)]
+    remapped = {}
     identities = set()
     legacy_owners = Counter((case["case_id"], case["attempt_ref"]) for case in cases)
     for case in cases:
@@ -69,11 +146,40 @@ def observation_cases(batch, output):
                 expected = dict(owner)
                 if "branch_id" in image or legacy_owners[case["case_id"], case["attempt_ref"]] > 1:
                     expected["branch_id"] = identity[1]
-                verify_capture(image, expected, output)
-    cases = [project_case(case) for case in cases]
+                resolved = verify_capture(image, expected, output)
+                if resolved and local_image_path(image["path"]).is_absolute() and resolved != image["path"]:
+                    remapped[id(image)] = dict(image, path=resolved)
+    from .revisit_evidence import project_revisits
+    cases = project_revisits(batch, [project_case(case) for case in cases], output)
+    if remapped:
+        def relocated(step):
+            if step.get("images"):
+                return dict(step, images=[remapped.get(id(i), i) for i in step["images"]])
+            if id(step.get("ui_evidence")) in remapped:
+                return dict(step, ui_evidence=remapped[id(step["ui_evidence"])])
+            return step
+        cases = [dict(c, steps=[relocated(s) for s in c["steps"]]) for c in cases]
+    from .timeline import bind_timeline
+    bind_timeline(batch, cases)
     if stage == "explore-chrome":
         from .chrome_order import project_orders
         project_orders(cases, output)
+        if output.parent.name == "运行":
+            project = output.parent.parent
+            catalog = selected_suite().load_package("run-catalog")
+            plans = catalog.chrome_bindings(project, dict(stage_type=stage, stage_id=run_id), batch=batch)
+            for case in cases:
+                if batch.get("plan_sha256"):
+                    # Only the approved file and the observed identity establish the actual plan.
+                    case.pop("binding", None)
+                    case.pop("version", None)
+                if case["status"] in {"not_executed", "not-executed"}:
+                    continue
+                identity = (case["case_id"], case.get("branch_id"), case["attempt_ref"],
+                            source.relative_to(project).as_posix())
+                binding = plans.get(identity)
+                if binding:
+                    case.update(binding=binding, version=binding["version"])
     for case in cases:
         case.update(execution_source=str(source), evidence_source=str(source))
         ref_key = "planned_attempt_ref" if case.get("attempt_progress") == "not_started" else "attempt_ref"
@@ -93,6 +199,11 @@ def project_case(case):
             if beyond_stop:
                 raise ValueError("E_EXPLORATION_PLAN_CONFLICT")
             continue
+        if step.get("reference_only") is True:
+            steps.append(dict(step_id=step["step_id"], action=step["action"], reference_only=True,
+                              expected_result=step.get("expected_result"), recorded=False,
+                              status="referenced", reason="只引用已有事实，无本步新动作"))
+            continue
         steps.append(dict(step_id=step["step_id"], action=step["action"],
                           expected_result=step.get("expected_result"), recorded=False,
                           status="not_executed" if beyond_stop else "unknown",
@@ -106,9 +217,12 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
 
     stage, run_id = batch["stage"], batch["run_id"]
     source, steps = output / "observations.json", output / "step-evidence.json"
-    cases = observation_cases(batch, output)
     if archived and source.is_file() and json.loads(source.read_bytes()) != batch:
         raise ValueError("E_EXPLORATION_ARCHIVE_CONFLICT")
+    verified = verified_coverage(batch, output)
+    imported = verified is not batch
+    batch = verified
+    cases = _observation_cases(batch, output)
     if not archived:
         # The original is immutable. Index and report publication can be recovered from it.
         with source.open("x", encoding="utf8") as stream:
@@ -122,7 +236,7 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
             add_order_evidence(index, cases)
         publish(steps, index)
     view = None
-    if stage == "explore-chrome" and all("attempt_progress" in c for c in batch["cases"]):
+    if not imported and all("attempt_progress" in c for c in batch["cases"]):
         from .review_report import project_review
         view = suite.load_package("review").review_anomalies(source)
         if view.get("sync_required"):
@@ -137,6 +251,11 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
     if output.parent.name == "运行":
         from ui_test_core.catalog_delivery import catalog_delivery
 
+        if view:
+            delivery["review_summary"] = view["summary"]
+            if view["groups"]:
+                delivery["review_handoff"] = dict(skill="review", report=delivery["report_html"],
+                                                  revision=view["revision"])
         if view and view.get("registration"):
             delivery["anomaly_review"] = view["registration"]
         stopped = {"blocked", "not_executed", "not-executed"} if stage == "explore-chrome" else {"blocked"}

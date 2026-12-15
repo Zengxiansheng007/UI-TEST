@@ -8,6 +8,86 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-539 | downstream-and-handoff | changed | 按原步骤对照人员、反馈与离线交付 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-713 | downstream-and-handoff | changed | 单列未归属的短暂提示原图 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-618 | downstream-and-handoff | changed | 按已封存的初审版本核对格式复查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-513 | downstream-and-handoff | changed | 按写动作核对整页回执并保留各步可见内容 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-520 | downstream-and-handoff | changed | 同一运行的日常重建、离线复核与原件查回（含预期修订可读性和两类答复） | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-519 | downstream-and-handoff | changed | 日常报告同版独立校验与逐项裁决 | applied |
+| 2026-12-13 | CR-20261213-515 | downstream-and-handoff | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-518 | downstream-and-handoff | changed | 独立格式复核与原件修正复查 | applied |
+| 2026-12-13 | CR-20261213-514 | downstream-and-handoff | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-508 | downstream-and-handoff | changed | Midscene 关联审核、原对象重核和中断接续 | applied |
+| 2026-12-13 | CR-20261213-509 | downstream-and-handoff | changed | 两条探索路线按批复核与限定引用 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-513 | downstream-and-handoff | changed | 两条探索路线按原步骤留存整页 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-517 | downstream-and-handoff | changed | 独立业务初判封存后再对照执行原判 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-607 | downstream-and-handoff | fixed | 在原步骤内连续观察获准接手及其回读 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-507 | downstream-and-handoff | changed | 两条探索路线共用反馈与技术异常判定 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-516 | downstream-and-handoff | changed | 按原时间线筛选业务步骤和查回阶段证据 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-503 | downstream-and-handoff | changed | 交互式 Chrome 步骤沿用标准执行和来源核对 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-511 | downstream-and-handoff | fixed | 首次交付绑定原尝试版本 | applied |
+| 2026-12-13 | CR-20261213-501 | downstream-and-handoff | fixed | 按原用例核实双通道监测与缺口 | validated |
+| 2026-12-13 | CR-20261213-512 | downstream-and-handoff | changed | 正式执行按步骤保留整页和现场时点 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-417 | downstream-and-handoff | fixed | 复核后区分当前裁决与原始建议 | validated |
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -42,6 +122,205 @@ Record changes to downstream-and-handoff.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261214-539 - 按原步骤对照人员、反馈与离线交付
+
+- Section changed: downstream-and-handoff
+- Before: 盲审图片缺少所核对象，单文件自校验不能核实同版日常原件。
+- After: 盲审按对象和步骤交接原值，保留已封存旧版。便携复核可在交接和收件时只读核对登记阶段的同版正文、内嵌原图、反馈和缺口。冲突按锚点报告。
+- Why: Web 探索执行一致性与阶段报告 T39
+- Impact: 既有运行原件保留。独立代理需另行逐图核实，不以程序比对代替。仅合成材料，真实业务、独立宿主与全局安装另验。
+- Validation: test_dual_review.py 两条路线及五个反例通过。两版交接输入与 T39 运行和校验日志本机留存。
+- Detail record: [CR-20261214-539](../entries/2026/2026-12/CR-20261214-539-web-consistency.md)
+
+
+### CR-20261214-713 - 单列未归属的短暂提示原图
+
+- Section changed: downstream-and-handoff
+- Before: 通用提示只留文字。它可能在正式回执到达或观察结束前消失，等待人工核图还可能错过下一条提示。
+- After: 写入返回后在原观察区间内另拍一张未归属消息或提示。取图与目检分开，记录动作、时点及可见事件。单列补充图，不据此认定受理或替代正式回执和稳定结果。共用监测与离线复核保留旧记录。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。只验证观察器和报告。合成事件不证明实际项目成功。历史时点缺图不补造。
+- Validation: 本地隔离测试对照旧版本漏图与修复后同页补图，覆盖随后明确回执、仅有通用提示、确认框和旧版回执。见 T13 复审的 red-flash-baseline、green-flash2、components 和双路线回归记录。
+- Detail record: [CR-20261214-713](../entries/2026/2026-12/CR-20261214-713-web-consistency.md)
+
+
+### CR-20261214-618 - 按已封存的初审版本核对格式复查
+
+- Section changed: downstream-and-handoff
+- Before: 追加格式指导后，重新按最新提示计算旧任务会拒绝已封存且来源未变的初审。
+- After: 仅对已交回且摘要绑定的旧版 appearance-v2 核验已知说明摘要、完整任务及原意见。历史补图条件、交付来源和版本仍按原件重算。独立新副本沿用最新指导，不修改历史材料。
+- Why: Web 探索执行一致性与阶段报告 T18
+- Impact: 既有运行原件保留。仅合成意见验证交接。独立看图由现场另行实施。不接纳未知旧说明。
+- Validation: 本地 #117 集成复审 995021c7，格式、补图与双检回归 49 项。含正确、改字、未知、摘要冲突、事实变动和来源变动六例。见 report.log。
+- Detail record: [CR-20261214-618](../entries/2026/2026-12/CR-20261214-618-web-consistency.md)
+
+
+### CR-20261214-513 - 按写动作核对整页回执并保留各步可见内容
+
+- Section changed: downstream-and-handoff
+- Before: 工具返回时可能尚无回执。通用图注导致跨步借图，空原因和换行改变了读者看到的内容。
+- After: 使用同页被动提示、写入标记、调用及取图时点，独立保留结果。无确认时说明缺口。按动作归组并保留原图索引，跨步复用需共同状态依据。省略空原因，读值与图注保留空白并转义。历史原件及封存字段不改。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。仅隔离合成回归。真实执行、可读性和效果由现场另验，不改变写入许可。
+- Validation: 本地 T13 集成复审 b2e08795，交互等待、投影、标准反馈、登记重开、报告重建及格式对照。见该轮实施记录与对应日志。
+- Detail record: [CR-20261214-513](../entries/2026/2026-12/CR-20261214-513-web-consistency.md)
+
+
+### CR-20261214-520 - 同一运行的日常重建、离线复核与原件查回（含预期修订可读性和两类答复）
+
+- Section changed: downstream-and-handoff
+- Before: 补拍、历史摘要及搬移图片缺少同链接重建和单文件独立校验。
+- After: 核对原运行、回执和原图。重建保留旧版及决定，预期修订单列。按同版复用业务意见，导出件独立核验。
+- Why: Web 探索执行一致性与阶段报告 T20
+- Impact: 既有运行原件保留。只在本地合成副本验证。真实审阅、授权和安装由宿主独立核实。
+- Validation: test_report_lifecycle.py、test_portable_report.py；本机隔离样本核对历史摘要、补拍与负例。
+- Follow-up: 在普通正文和实际步骤展示复核预期、原判和依据，原异常与复判裁决分列。用 test_review_display.py 和迁移副本离线核查。
+- Detail record: [CR-20261214-520](../entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
+
+### CR-20261214-519 - 日常报告同版独立校验与逐项裁决
+
+- Section changed: downstream-and-handoff
+- Before: 两路独立判定缺少同版展示、恢复和用户处理入口。
+- After: 沿用已选套件登记、业务两轮封存、格式逐图验收与批末答复约束。原链接保存进度、覆盖、争议及答复。更正材料重新双检。
+- Why: Web 探索执行一致性与阶段报告 T19
+- Impact: 既有运行原件保留。程序核对同版身份和范围，实际独立上下文及其操作仍须宿主核验。无业务重放或安装。
+- 独立读取补验：仅在登记更新时载入原子写入依赖，报告独立搬移后可离线查阅。
+- 实查补验：复判保留待审依据，必验通过与最终暂缓分列，核对执行原件与报告索引。
+- Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
+- Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
+### CR-20261213-515 - 在执行方只读重访稳定结果并独立统计整页缺口
+
+- Section changed: downstream-and-handoff
+- Before: 离页前可保留稳定状态，但无法关联新图，唯一必验整页缺失时可能误计通过。
+- After: 在原许可下分路线验证标准来源、原页面、对象、版本与稳定结果，采集时重新核对，回执只追加。报告读取补拍原件，保留原缺口并分开列出业务和页面质量。
+- Why: Web 探索执行一致性与阶段报告 T15
+- Impact: 既有运行原件保留。本机候选。宿主负责核准当前身份、只读重访许可和实际画面。未执行外部模型或全局安装。
+- Validation: revisit.test.cjs、test_original_page.py、test_revisit.py 和本机隔离演练见 T15 验收。
+- 同版复核用原请求和采集回执核对补拍。历史无图关系须单列，保留被拒原件和未补缺口。
+- Detail record: [CR-20261213-515](../entries/2026/2026-12/CR-20261213-515-web-consistency.md)
+
+
+### CR-20261213-518 - 独立格式复核与原件修正复查\n\n- Follow-up: 实际审阅任务随清单提供，原文件与放大查看器各自记录头尾内容。未核实的图片不计作通过，保留旧意见。
+
+- Section changed: downstream-and-handoff
+- Before: 业务交接已绑定版本，但没有实际页面和原图的独立格式交接、受影响范围及修正复查。
+- After: 交付时向独立格式代理提供同版正文、摘要、时间线和原图索引。按每个锚点核对原序与覆盖，区分呈现问题、原件缺口和未查。仅对原件可核对的呈现意见重新生成离线副本，关联前版意见并重新复核。
+- Why: Web 探索执行一致性与阶段报告 T18
+- Impact: 既有运行原件保留。宿主负责真实身份、权限和独立调度。程序验证交接、覆盖及版本，不自行证明看图或判读正确。未授权业务操作、模型调用或全局安装。
+- Validation: test_appearance_review.py、业务复判、页面整图和时间线隔离回归，真实交付复核按 T18 分票记录。
+- Detail record: [CR-20261213-518](../entries/2026/2026-12/CR-20261213-518-web-consistency.md)
+
+### CR-20261213-514 - 保留采集故障并在离开唯一现场前复查整页
+
+- Section changed: downstream-and-handoff
+- Before: 提交前无效原图不会阻止操作，独立回读与补拍记录缺少现场处置依据。
+- After: 本机核对原图、对象和时点，故障及独立读值分开保存。只允许同页补拍，原许可下核实稳定详情后允许带缺口继续。报告呈现首次故障、修复与补拍，留存原结论。网页反馈缺时段时显示缺失的时间，实际零值保留，缺口与业务原判不变。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。本机候选。执行方负责现场看图。原始证据不发布，实际模型与安装另验。
+- Validation: onsite.test.cjs、onsite_mid.test.cjs、test_page_evidence.py、恢复回归和隔离现场见 T14 验收。
+- Detail record: [CR-20261213-514](../entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
+
+### CR-20261213-508 - Midscene 关联审核、原对象重核和中断接续
+
+- Section changed: downstream-and-handoff
+- Before: 标准入口依次执行各用例，没有建立关联调用与一次性写入约束，也不能在原步骤保留纯读与二次确认。
+- After: 标准主入口和独立探索入口复用同一已选套件的关联时间线、接续对账和写入账。每步重读当前页面事实和权限。纯读不产生点击，双确认保留两次 SDK 调用但只登记一项业务写入。失败或未知时停止依赖步骤，独立例另开窗口。 新旧子动作回执均可在报告中查看。旧版只展示能核实的字段，来源冲突时不采信自动操作。
+- Why: Web 探索执行一致性与阶段报告 T08
+- Impact: 既有运行原件保留。隔离样本使用明确标识的替代执行器，未调用真实模型、访问客户系统或更新安装。目标由真实 SDK 自行定位，运行后还需独立核实业务效果。
+- Validation: node --test skills/explore/tests/linked_stage.test.cjs 及本机合成页对照。工作区工单 T08 验收记录另列各组实测。 test_timeline.py、test_business_review.py 回归及已采集原件只读恢复。
+- Detail record: [CR-20261213-508](../entries/2026/2026-12/CR-20261213-508-web-consistency.md)
+
+### CR-20261213-509 - 两条探索路线按批复核与限定引用
+
+- Section changed: downstream-and-handoff
+- Before: Chrome 独有的阶段查回导致 Midscene 待审组无法通过已登记报告、项目和主入口查回。原引用未核对回读冲突。
+- After: 依登记身份定位本批，重放逐次答复和有效统计，按原件与当前报告版本刷新。仅明确记住且环境、预期、证据均相符时提供跨批参考。
+- Why: Web 探索执行一致性与阶段报告 T09
+- Impact: 既有运行原件保留。仅隔离合成输入，未接入客户业务或安装到全局。
+- Validation: T09/实现与回归.md。双路线四例、单例多项、重开、目录查回、跨批正反例及报告版本。
+- Detail record: [CR-20261213-509](../entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
+
+### CR-20261213-513 - 两条探索路线按原步骤留存整页
+
+- Section changed: downstream-and-handoff
+- Before: 探索交付仅有视口或缺图，纯读与停点不能逐步核对整页。
+- After: 按原步骤保留本地脱敏整页及独立定位视口。提交前、操作返回、最终读值、失败和获准滚动分别绑定同一对象与时点。报告按尝试核对回执和缺图，保留原判。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。本机合成材料，内容仍需看图核实。不表示模型验收或安装许可。
+- Validation: capture_page、chrome_capture、page_faults、test_page_evidence 及时间线和接手回归，详见 T13 本机验收。
+- Detail record: [CR-20261213-513](../entries/2026/2026-12/CR-20261213-513-web-consistency.md)
+
+
+### CR-20261213-517 - 独立业务初判封存后再对照执行原判
+
+- Section changed: downstream-and-handoff
+- Before: 统一报告可读，但交付正文、摘要和执行原件都含原判，缺少只读独立判断和同版交回的接口。
+- After: 统一生成器返回版本，证据索引保存最小事实和原判。首轮只投影原预期、身份时点、回读、自然响应及改名原图。按步骤和整例核对依据后封存原始意见，仅向同一代理释放对照，复查版本、原图、尝试、覆盖与同一意见。旧意见不能覆盖现版。 盲审按白名单补齐两路线的交互事实，展示和修图复核共用批次标记校验。 首轮按原序号补齐迟到事件关联的只读请求，去重并保留响应与终态时点。 盲审单列明确未派发写动作的匹配请求，保留时点和原序号。
+- Why: Web 探索执行一致性与阶段报告 T17
+- Impact: 既有运行原件保留。程序校验绑定和覆盖。宿主负责独立调度、权限、范围和真实回传，不据本地摘要认证身份。未调用客户系统或外部模型，双检汇总与安装资格另验。
+- Validation: test_business_review.py、test_timeline.py 及统一交付回归。独立上下文用五例隔离样本实查十个锚点，两项相反差异、两项一致和一项缺证。见 T17 本地分票记录。
+- Detail record: [CR-20261213-517](../entries/2026/2026-12/CR-20261213-517-web-consistency.md)
+
+
+### CR-20261213-607 - 在原步骤内连续观察获准接手及其回读
+
+- Section changed: downstream-and-handoff
+- Before: 首次尝试后观察已关闭，接手动作缺少异常观察，末次回读覆盖页面身份。
+- After: 同一步保留两次回执及独立读值，在同一观察区间内分级。
+- Why: Web 探索执行一致性与阶段报告 T07
+- Impact: 保留既有低风险接手条件。未知写入不可重试。
+- Validation: 离线阶段回归与接手结果矩阵。
+- Detail record: [CR-20261213-607](../entries/2026/2026-12/CR-20261213-607-monitored-disclosure.md)
+
+
+### CR-20261213-507 - 两条探索路线共用反馈与技术异常判定
+
+- Section changed: downstream-and-handoff
+- Before: Midscene 普通动作只在声明观察时回读，交互选择未传到执行器，注入构造器一律显示为模型动作。
+- After: 在单独和主入口共用的阶段内核对原预期，绑定页面与子文档，按唯一交互候选执行，记录实际执行方、独立回读、两个观察区间、正负向结果与迟到归属。外部回调不能提供标准覆盖。保留旧报告和正式执行来源。
+- Why: Web 探索执行一致性与阶段报告 T07
+- Impact: 既有运行原件保留。本机构造器匹配只证明加载的 SDK 导出身份，替身不证明模型运行。真实路线、模型授权和安装另验。
+- Validation: stage_monitor.test.cjs 六项受控样本、Chrome 关联回归和阶段报告验证。来源、工作树增量扫描与各包结构检查见 T07 本地验证记录。
+- Detail record: [CR-20261213-507](../entries/2026/2026-12/CR-20261213-507-web-consistency.md)
+
+
+### CR-20261213-516 - 按原时间线筛选业务步骤和查回阶段证据
+
+- Section changed: downstream-and-handoff
+- Before: 用例分段展示会把接续步骤排在关联审批之前，无法按原顺序筛选，缺少统一的待校验与来源概览。
+- After: 从同一批次索引核对原步骤与尝试。按实际序号渲染唯一正文，保留调用、返回、未执行项及历史缺口。离线切换用例和尝试，问题跳转自动显示目标。原件区保留停点、版本与步骤入口。
+- Why: Web 探索执行一致性与阶段报告 T16
+- Impact: 既有运行原件保留。本地隔离证据。实际双路线、两项独立校验与安装另验。
+- Validation: test_timeline 通过。标准交付离线检查覆盖完整与中断批次、历史无回执、窄屏和跨例跳转。另运行原报告、复核、登记及监测回归。
+- Detail record: [CR-20261213-516](../entries/2026/2026-12/CR-20261213-516-web-consistency.md)
+
+
+### CR-20261213-503 - 交互式 Chrome 步骤沿用标准执行和来源核对
+
+- Section changed: downstream-and-handoff
+- Before: 动态选择未接入原步骤执行。再次整理的观察材料可凭自述获得标准监测标记。
+- After: 主入口与独立入口使用当前官方快照选择、同页复核和原动作监测。按本轮计划及每步执行摘要核对采集来源，报告重建复核封存投影。人工与缺口另列。
+- Why: Web 探索执行一致性与阶段报告 T03
+- Impact: 既有运行原件保留。本机一致性检查。正式工具联验按所用提交单列。未证明宿主防篡改或安装状态。
+- Validation: T03/实现与回归.md，interactive.test.cjs、test_interactive.py、test_delivery_origin.py 和分票验证日志
+- Detail record: [CR-20261213-503](../entries/2026/2026-12/CR-20261213-503-web-consistency.md)
+
+
+### CR-20261213-512 - 正式执行按步骤保留整页和现场时点
+
+- Section changed: downstream-and-handoff
+- Before: 正式采集默认只留视口，视口外内容无法从原图查回。
+- After: 在已授权的步骤上默认采集遮罩整页。按原步骤记录单独的采集时间和标识，可在同页确认唯一对象后补充滚动画面。读取器保留 V5 判定与原件，说明整页和待补依据。
+- Why: Web 探索执行一致性与阶段报告 T12
+- Impact: 既有运行原件保留。真实页面适读性仍需独立审阅。内层滚动只在调用方核实操作安全后使用。
+- Validation: test_formal_pages.py、test_stage_capture.py、test_stage_report_images.py、test_stage_report_attempts.py、test_daily_images.py 及本地 V5 双例对照
+- Detail record: [CR-20261213-512](../entries/2026/2026-12/CR-20261213-512-web-consistency.md)
+
 
 ### CR-20261213-417 - 复核后区分当前裁决与原始建议
 
@@ -203,3 +482,23 @@ Record changes to downstream-and-handoff.
 - Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
 - Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
 - Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261213-511 - 首次交付绑定原尝试版本
+
+- Section changed: downstream-and-handoff
+- Before: Chrome 报告只按文件名链接计划，无法区分缺少绑定和已核对的版本。
+- After: 按原件生成每次尝试的计划版本和入口，传入同一阶段登记。重发从原件位置解析，缺少版本依据时说明缺口。
+- Why: T11 / N11 要求首次登记能定位实际版本和原尝试。
+- Impact: 正常交付、重建和离线查阅。原观察与 V5 不变。
+- Validation: 隔离原件、目录和报告回归，见本次变更详情。
+- Detail record: [CR-20261213-511](../entries/2026/2026-12/CR-20261213-511-first-delivery.md)
+
+### CR-20261213-501 - 按原用例核实双通道监测与缺口
+
+- Section changed: downstream-and-handoff
+- Before: 计划缺省与无回执都可能被判为无异常。
+- After: 按获准原件校验必验范围，分列两通道来源、已知事件和缺口。
+- Why: 区分零事件、未观察及整理材料。
+- Impact: Chrome 探索及统一报告，保留封存原件。
+- Validation: T01 合成样本、首份报告、历史只读与定向回归。
+- Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)

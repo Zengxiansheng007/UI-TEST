@@ -1,9 +1,14 @@
 """Public report interface for stage producers and read-only offline rebuilds."""
 from pathlib import Path
 from .generate_report import scan_sensitive
+from .appearance_review import prepare_appearance_recheck, complete_appearance_review, prepare_appearance_review
+from .business_review import complete_business_review, prepare_business_review, seal_business_review
 from .module_report import correct_module
-from .review_report import refresh_review
+from .dual_review import review_status, review_delivery, review_unavailable, receive_review, decide_review
+from .review_report import project_review, refresh_review, registered_review_version
 from .portable_report import export_portable
+from .portable_review import inspect_portable, prepare_portable_review, receive_portable_review
+from .daily_lifecycle import rebuild_daily, refresh_status
 from .observations import deliver_observations, observation_cases
 from .stage_report import publish_stage_report
 from ui_test_core.strict_json import load_strict_json
@@ -70,7 +75,9 @@ def rebuild_batch(task, batch_id, destination):
 def rebuild(observations, session, destination):
     if (observations is None) == (session is None):
         raise ValueError("E_STAGE_SELECT_ONE_SOURCE")
+    from ui_test_core.artifact_layout import ProjectLayout
     source = Path(observations or session).resolve(strict=True)
+    project = view = None
     destination = Path(destination).resolve()
     if observations is not None:
         if source.name != "observations.json":
@@ -78,11 +85,28 @@ def rebuild(observations, session, destination):
         batch = load_strict_json(source)
         cases = observation_cases(batch, source.parent)
         stage, run_id, evidence_root = batch["stage"], batch["run_id"], source.parent
+        if evidence_root.parent.name == "运行":
+            layout = ProjectLayout(evidence_root.parent.parent)
+            if layout.run_dir(stage, run_id) == evidence_root:
+                project = layout
+                if (evidence_root / "stage.json").is_file() and all("attempt_progress" in c for c in batch["cases"]):
+                    from ui_test_core.suite import selected_suite
+                    view = selected_suite().load_package("review").catalog_review(evidence_root / "stage.json")
+                    if view["unsynced"]:
+                        raise ValueError("E_REVIEW_SYNC_REQUIRED")
+                    if view["history"]:
+                        view["registration"] = load_strict_json(evidence_root / "stage.json")["anomaly_review"]
+                    project_review(cases, view)
     else:
         from ui_test_core.stage_delivery import formal_cases
         cases = formal_cases(source)
+        project = ProjectLayout.from_evidence(source)
         stage, run_id, evidence_root = "playwright", source.stem, source.parent.parent
     if destination.is_relative_to(evidence_root):
         raise ValueError("E_STAGE_OUTPUT_OVERLAPS_ORIGINAL: " + str(destination))
     destination.mkdir(parents=True, exist_ok=False)
-    return publish_stage_report(stage, run_id, cases, destination, source_root=evidence_root)
+    # Version entries are relative to the original project. Captures belong to the stage.
+    return publish_stage_report(stage, run_id, cases, destination,
+                                anomaly_review=view, observation_source=source if observations is not None else None,
+                                source_root=project.root if project else evidence_root,
+                                original_folder=project.run_dir(stage, run_id) if project else None)

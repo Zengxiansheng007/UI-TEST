@@ -8,6 +8,47 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-539 | safety-and-governance | changed | 按原步骤对照人员、反馈与离线交付 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-713 | safety-and-governance | changed | 单列未归属的短暂提示原图 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-618 | safety-and-governance | changed | 按已封存的初审版本核对格式复查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-513 | safety-and-governance | changed | 按写动作核对整页回执并保留各步可见内容 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-520 | safety-and-governance | changed | 同一运行的日常重建、离线复核与原件查回 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-519 | safety-and-governance | changed | 日常报告同版独立校验与逐项裁决 | applied |
+| 2026-12-13 | CR-20261213-515 | safety-and-governance | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-518 | safety-and-governance | changed | 独立格式复核与原件修正复查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-517 | safety-and-governance | changed | 独立业务初判封存后再对照执行原判 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-417 | safety-and-governance | fixed | 复核后区分当前裁决与原始建议 | validated |
 
 - 2026-12-13 · CR-20261213-406 · Coverage and recovery · changed · applied
@@ -36,6 +77,105 @@ Record changes to safety-and-governance.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261214-539 - 按原步骤对照人员、反馈与离线交付
+
+- Section changed: safety-and-governance
+- Before: 盲审图片缺少所核对象，单文件自校验不能核实同版日常原件。
+- After: 盲审按对象和步骤交接原值，保留已封存旧版。便携复核可在交接和收件时只读核对登记阶段的同版正文、内嵌原图、反馈和缺口。冲突按锚点报告。
+- Why: Web 探索执行一致性与阶段报告 T39
+- Impact: 既有运行原件保留。独立代理需另行逐图核实，不以程序比对代替。仅合成材料，真实业务、独立宿主与全局安装另验。
+- Validation: test_dual_review.py 两条路线及五个反例通过。两版交接输入与 T39 运行和校验日志本机留存。
+- Detail record: [CR-20261214-539](../entries/2026/2026-12/CR-20261214-539-web-consistency.md)
+
+
+### CR-20261214-713 - 单列未归属的短暂提示原图
+
+- Section changed: safety-and-governance
+- Before: 通用提示只留文字。它可能在正式回执到达或观察结束前消失，等待人工核图还可能错过下一条提示。
+- After: 写入返回后在原观察区间内另拍一张未归属消息或提示。取图与目检分开，记录动作、时点及可见事件。单列补充图，不据此认定受理或替代正式回执和稳定结果。共用监测与离线复核保留旧记录。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。只验证观察器和报告。合成事件不证明实际项目成功。历史时点缺图不补造。
+- Validation: 本地隔离测试对照旧版本漏图与修复后同页补图，覆盖随后明确回执、仅有通用提示、确认框和旧版回执。见 T13 复审的 red-flash-baseline、green-flash2、components 和双路线回归记录。
+- Detail record: [CR-20261214-713](../entries/2026/2026-12/CR-20261214-713-web-consistency.md)
+
+
+### CR-20261214-618 - 按已封存的初审版本核对格式复查
+
+- Section changed: safety-and-governance
+- Before: 追加格式指导后，重新按最新提示计算旧任务会拒绝已封存且来源未变的初审。
+- After: 仅对已交回且摘要绑定的旧版 appearance-v2 核验已知说明摘要、完整任务及原意见。历史补图条件、交付来源和版本仍按原件重算。独立新副本沿用最新指导，不修改历史材料。
+- Why: Web 探索执行一致性与阶段报告 T18
+- Impact: 既有运行原件保留。仅合成意见验证交接。独立看图由现场另行实施。不接纳未知旧说明。
+- Validation: 本地 #117 集成复审 995021c7，格式、补图与双检回归 49 项。含正确、改字、未知、摘要冲突、事实变动和来源变动六例。见 report.log。
+- Detail record: [CR-20261214-618](../entries/2026/2026-12/CR-20261214-618-web-consistency.md)
+
+
+### CR-20261214-513 - 按写动作核对整页回执并保留各步可见内容
+
+- Section changed: safety-and-governance
+- Before: 工具返回时可能尚无回执。通用图注导致跨步借图，空原因和换行改变了读者看到的内容。
+- After: 使用同页被动提示、写入标记、调用及取图时点，独立保留结果。无确认时说明缺口。按动作归组并保留原图索引，跨步复用需共同状态依据。省略空原因，读值与图注保留空白并转义。历史原件及封存字段不改。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。仅隔离合成回归。真实执行、可读性和效果由现场另验，不改变写入许可。
+- Validation: 本地 T13 集成复审 b2e08795，交互等待、投影、标准反馈、登记重开、报告重建及格式对照。见该轮实施记录与对应日志。
+- Detail record: [CR-20261214-513](../entries/2026/2026-12/CR-20261214-513-web-consistency.md)
+
+
+### CR-20261214-520 - 同一运行的日常重建、离线复核与原件查回
+
+- Section changed: safety-and-governance
+- Before: 补拍、历史摘要及搬移图片缺少同链接重建和单文件独立校验。
+- After: 核对原运行、回执和原图。重建保留旧版及决定，预期修订单列。按同版复用业务意见，导出件独立核验。
+- Why: Web 探索执行一致性与阶段报告 T20
+- Impact: 既有运行原件保留。只在本地合成副本验证。真实审阅、授权和安装由宿主独立核实。
+- Validation: test_report_lifecycle.py、test_portable_report.py；本机隔离样本核对历史摘要、补拍与负例。
+- Detail record: [CR-20261214-520](../entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
+
+### CR-20261214-519 - 日常报告同版独立校验与逐项裁决
+
+- Section changed: safety-and-governance
+- Before: 两路独立判定缺少同版展示、恢复和用户处理入口。
+- After: 沿用已选套件登记、业务两轮封存、格式逐图验收与批末答复约束。原链接保存进度、覆盖、争议及答复。更正材料重新双检。
+- Why: Web 探索执行一致性与阶段报告 T19
+- Impact: 既有运行原件保留。程序核对同版身份和范围，实际独立上下文及其操作仍须宿主核验。无业务重放或安装。
+- Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
+- Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
+### CR-20261213-515 - 在执行方只读重访稳定结果并独立统计整页缺口
+
+- Section changed: safety-and-governance
+- Before: 离页前可保留稳定状态，但无法关联新图，唯一必验整页缺失时可能误计通过。
+- After: 在原许可下分路线验证标准来源、原页面、对象、版本与稳定结果，采集时重新核对，回执只追加。报告读取补拍原件，保留原缺口并分开列出业务和页面质量。
+- Why: Web 探索执行一致性与阶段报告 T15
+- Impact: 既有运行原件保留。本机候选。宿主负责核准当前身份、只读重访许可和实际画面。未执行外部模型或全局安装。
+- Validation: revisit.test.cjs、test_original_page.py、test_revisit.py 和本机隔离演练见 T15 验收。
+- 同版复核用原请求和采集回执核对补拍。历史无图关系须单列，保留被拒原件和未补缺口。
+- Detail record: [CR-20261213-515](../entries/2026/2026-12/CR-20261213-515-web-consistency.md)
+
+
+### CR-20261213-518 - 独立格式复核与原件修正复查\n\n- Follow-up: 实际审阅任务随清单提供，原文件与放大查看器各自记录头尾内容。未核实的图片不计作通过，保留旧意见。
+
+- Section changed: safety-and-governance
+- Before: 业务交接已绑定版本，但没有实际页面和原图的独立格式交接、受影响范围及修正复查。
+- After: 交付时向独立格式代理提供同版正文、摘要、时间线和原图索引。按每个锚点核对原序与覆盖，区分呈现问题、原件缺口和未查。仅对原件可核对的呈现意见重新生成离线副本，关联前版意见并重新复核。
+- Why: Web 探索执行一致性与阶段报告 T18
+- Impact: 既有运行原件保留。宿主负责真实身份、权限和独立调度。程序验证交接、覆盖及版本，不自行证明看图或判读正确。未授权业务操作、模型调用或全局安装。
+- Validation: test_appearance_review.py、业务复判、页面整图和时间线隔离回归，真实交付复核按 T18 分票记录。
+- Detail record: [CR-20261213-518](../entries/2026/2026-12/CR-20261213-518-web-consistency.md)
+
+
+### CR-20261213-517 - 独立业务初判封存后再对照执行原判
+
+- Section changed: safety-and-governance
+- Before: 统一报告可读，但交付正文、摘要和执行原件都含原判，缺少只读独立判断和同版交回的接口。
+- After: 统一生成器返回版本，证据索引保存最小事实和原判。首轮只投影原预期、身份时点、回读、自然响应及改名原图。按步骤和整例核对依据后封存原始意见，仅向同一代理释放对照，复查版本、原图、尝试、覆盖与同一意见。旧意见不能覆盖现版。 盲审按白名单补齐两路线的交互事实，展示和修图复核共用批次标记校验。 首轮按原序号补齐迟到事件关联的只读请求，去重并保留响应与终态时点。 盲审单列明确未派发写动作的匹配请求，保留时点和原序号。
+- Why: Web 探索执行一致性与阶段报告 T17
+- Impact: 既有运行原件保留。程序校验绑定和覆盖。宿主负责独立调度、权限、范围和真实回传，不据本地摘要认证身份。未调用客户系统或外部模型，双检汇总与安装资格另验。
+- Validation: test_business_review.py、test_timeline.py 及统一交付回归。独立上下文用五例隔离样本实查十个锚点，两项相反差异、两项一致和一项缺证。见 T17 本地分票记录。
+- Detail record: [CR-20261213-517](../entries/2026/2026-12/CR-20261213-517-web-consistency.md)
+
 
 ### CR-20261213-417 - 复核后区分当前裁决与原始建议
 

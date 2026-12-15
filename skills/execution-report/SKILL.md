@@ -21,7 +21,9 @@ The [daily image resolver](scripts/daily_images.py) reuses durable originals in 
 
 ## Validation
 
-Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. On Chrome, read each feedback window and its findings alongside the business result. A later screenshot does not prove an earlier transient message. A pending review or failed expectation prevents a final pass. Return those three artifacts and finish.
+When reading Chrome coverage, keep the original execution and projection digests with the batch. The [observation reader](scripts/observations.py) separates an unverified import from a standard observation. For an interactive step inspect both the choice and the fresh dispatched target alongside the same-page result. An edited summary or copied source label cannot establish coverage.
+
+Read the returned HTML, execution summary and evidence index. Verify the stage ID, case identities and recorded attempts against the supplied original. For Chrome, compare completed cases and final passes with the original attempts and check each display difference, continuation basis and stop. Keep unstarted plans separate from attempts. On Chrome, check page feedback and technical coverage separately for each attempted step. Compare zero events, gaps and known events against the original requirement. Exclude references and unexecuted steps. Preserve the stated origin of manual and conflicting materials. A later screenshot does not prove an earlier transient message. A pending review or failed expectation prevents a final pass. Return those three artifacts and finish.
 
 ## Safety and escalation
 
@@ -37,7 +39,7 @@ For missing, ambiguous or conflicting inputs, return the diagnostic and request 
 
 ## 核对人工复核
 
-Chrome 探索在原阶段通过 $review 记录答复。复核后从同一日常链接核对原始回读、步骤的原判与当前判断、历次答复、整例结果和有效统计。按 stage.json 的 anomaly_review.revision、summary 与 execution-summary.json 对照。状态未同步时回到原运行复核入口，不把旧快照当成当前结论。已有便携副本保持原时点，不通过改写 observations.json 更新结论。单独离线重建仅使用提交给它的原件。
+Midscene 和 Chrome 探索在原阶段通过 $review 记录答复。复核后从同一日常链接核对原始回读、步骤的原判与当前判断、历次答复、整例结果和有效统计。按 stage.json 的 anomaly_review.revision、summary 与 execution-summary.json 对照。状态未同步时回到原运行复核入口，不把旧快照当成当前结论。已有便携副本保持原时点，不通过改写 observations.json 更新结论。离线重建已登记探索时同时核实同批答复和有效统计。改判后按新版 review_version 重新校验，不能沿用旧意见。
 
 ## 跨模块批次
 
@@ -54,3 +56,38 @@ Chrome 探索在原阶段通过 $review 记录答复。复核后从同一日常�
 ### 混批首版与原步骤
 
 首次交付和复核共用原件判定。按用例与分支核对完整、中断、未启动和最终通过数，从待审组及各类问题进入对应尝试的原步骤。保留原始图片或缺图原因。 交付中断时仅核对本批原件后重发，禁止重新派发。
+
+### 核对实际顺序与证据来源
+
+先看[验收概览](scripts/acceptance.py)。分别核对执行完整度、步骤原判、整例结果、写入未知、待确认和双通道缺口。校验状态待定时不得据此宣称独立校验通过。整理材料或历史缺回执只保留原判与缺口，不能记成自动检出。
+
+有批次时间索引时按[实际时间线](scripts/timeline.py)核对步骤原序号，使用[离线筛选](assets/timeline.js)切换用例或尝试。筛选只改变步骤可见范围，概览仍是全批统计。保留关联对象、调用、返回及未接续状态，未执行计划项不占实际序号。点页首问题或末尾[阶段原件](scripts/stage_footer.py)的原步骤链接，跨例跳转时恢复全部用例。无时间索引时沿用原件的用例与尝试顺序，不推测穿插时点。时间索引与原步骤冲突时核对同一批次的原始观察，禁止手工改序后冒充原件。
+
+### 交给独立业务代理
+
+交付后保留本次返回的 `review_version` 和完整交付引用。读[业务复判交接](references/business-review.md)和[两轮校验入口](scripts/business_review.py)，从同版原件整理最小首轮包。由协调者启动不继承执行对话的新上下文，封存其真实首轮意见后再交给同一位代理对照原判。第一轮禁止分享报告、原判、对话和其他代理意见。只读已获准证据，禁止重办业务。未授权、缺代理、缺证、版本不符和未完成要分别报告，不自行代填或改判。
+
+### 交给独立格式代理
+
+按[格式复核交接](references/appearance-review.md)和[同版收件及复查](scripts/appearance_review.py)准备实际交付。另请一位不继承对话的代理离线核对页面、原图、原序、筛选、焦点和索引。只交付已获准材料，要求按清单中的[审阅任务原文](references/appearance-task.md)操作。逐图分列原文件和放大弹窗的实际可见内容。核对未查项，不能把文件可读或可滚动计为展示已查。原图错误或归属不明时交采集方。仅当正确原件唯一时，由生成器另存修正副本，保留首轮意见与新版复查。不得改写原判、重做业务或用自检代替独立意见。
+
+### 同一链接的双检和裁决
+
+每次正式或探索日常报告先返回待校验链接。按[同版收件](references/review-progress.md)使用所选套件的[收件与登记](scripts/dual_review.py)及[统计与版本投影](scripts/review_panel.py)。协调者用两个互不继承的全新上下文，先封存双方独立意见再展示。业务代理首判后才能查看原判对照。缺角色、无宿主分派证据、未完成或有问题均不得宣告双检合格。对业务疑点按本批展示范围收件，改判重查新版。只读查看与刷新进度不重复派发。
+
+### 只读查看补拍与报告质量
+
+执行方修复并只读重访后，按原 observations.json 重建。通过[补拍证据读取](scripts/revisit_evidence.py)核对原运行、尝试、步骤、请求、对象、版本、稳定结果和真实采集时间。只接受执行方新留存的回执和原图。来源冲突时保留原版报告并退回查证。生成方与两位独立校验方均不得打开业务页补图。
+
+查看 execution-summary.json 的 page_quality 和原始执行结果。按用例与分支统计截图待补，同例多次尝试按例去重，缺图步骤另计。缺图时报告质量未通过，图片齐全仍待双检。回读独立充分时保留业务通过数。原时点画面是唯一必验项而缺证时，不计为通过。稳定结果补图保留首次失败和对应 request_id，在新版索引查 revisit_of。重新双检实际 review_version，不修改旧版副本。
+
+按[补拍关联核对](scripts/review_repairs.py)区分已补足的历史采集故障与当前缺口。格式审阅逐行核对 history 指向的原请求、原步骤和实际补拍图，实际图片和已核对的历史关系分别计数。业务复判的同版材料也保留该关联。已拒绝的原文件单列，不能作为可用结果证据。
+
+### 查回、重建与单文件复核
+
+通过所选套件的 execution-report 包操作。先按原运行和登记识别唯一正文。产品不明保留原件先核实，模块待归类时仍可从其他已登记模块查回。重发已交付副本须另存新文件，不能覆盖当时版本。
+
+- 查看用 review_status(stage)，只刷新当前校验进度用 refresh_status(stage)。二者均不重新派发。状态未同步时先核实原件，原异常已答复但尚未同步时从 $review 原入口恢复。
+- [日常重建](scripts/daily_lifecycle.py)仅在确需重建的已登记探索上调用 rebuild_daily(stage)，stage 是原 stage.json 路径。补拍只能由执行方按原请求追加。获准修订审阅预期时另传 amendment 对象，四个字段为上版 version、原步骤 anchor、确认后的 expected_result 和 basis。保留执行原预期、原判、历史意见和旧版快照。业务复判按最新审阅预期独立判断，封存后才对照执行原判。改判仍从原裁决入口办理。每次变化后重新取得 review_delivery(stage)，按新 review_version 准备两份独立审阅。一方暂不可用时分别标明。不改写 V5、原图、观察或已发便携文件。
+- 对显式导出的新单文件使用[便携复核](scripts/portable_review.py)。inspect_portable(path) 离线查日常版本、内嵌逐图摘要、业务复判沿用情况及缺口。核对未修改的原版业务意见、实际授权和来源，旧版格式意见不能代表导出件。成对核验时按[同版交接](references/appearance-review.md)把原阶段 stage_record 传入便携审阅入口，分别收取两份格式意见。缺失历史绑定先查回原件，不能追认。
+- 调用 prepare_portable_review(path, folder) 向独立新格式上下文交付清单和清单所列材料，核查实际导出件、每张提取原图与弹窗。收取真实答复后调用 receive_portable_review(path, folder, opinion, output, context=实际上下文, dispatch=实际分派引用)，output 为新 HTML 路径。待审原件保持不变。登记后逐图核对新文件内容版本和文件摘要。验签、图像摘要及程序替身均不能代替独立目视核验，未通过或有缺件时交付实际缺口。

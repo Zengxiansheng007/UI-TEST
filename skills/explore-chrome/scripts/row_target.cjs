@@ -81,20 +81,38 @@ function inspectActions(target) {
 
 // Use the complete current accessibility tree. A flattened list of button
 // names cannot establish ownership, even when its order matches the table.
-function snapshotActions(lines,name) {
+function snapshotActions(lines,name,target,candidate,actual) {
   const stack = [], matches = [];
   for (const line of lines) {
     const node = snapshotNode(line);
     if (!node) continue;
     while (stack.at(-1)?.depth >= node.depth) stack.pop();
+    if (node.role==='row') {
+      node.cells=[];
+      node.region=stack.findLast(item=>item.role==='region');
+    }
+    if (stack.at(-1)?.role==='row') stack.at(-1).cells.push(node);
     if (node.role === 'button' && node.name === name) {
       const row = stack.findLast(item=>item.role === 'row');
-      matches.push({uid:node.uid,ownerName:row?.name,
-        snapshot_excerpt:[row?.line,node.line].filter(Boolean).join('\n')});
+      matches.push({node,row,parent:stack.at(-1)});
     }
     stack.push(node);
   }
-  return matches;
+  // Verbose Chrome snapshots can expose a nameless row. Use only a
+  // complete row in the approved region, never a flattened ordinal.
+  return matches.map(({node,row,parent})=>{
+    const basic={uid:node.uid,ownerName:row?.name,
+      snapshot_excerpt:[row?.line,node.line].filter(Boolean).join('\n')};
+    if (!row || row.name || !actual || candidate.association!=='same-row' ||
+        row.region?.name!==target.scope || parent!==row.cells.at(-1)) return basic;
+    const values=[...actual,name];
+    if (row.cells.length!==values.length || row.cells.some((cell,i)=>
+        cell.role!=='cell' || !values[i] || cell.name!==values[i])) return basic;
+    const nodes=[row.region,row,...row.cells,node];
+    if (new Set(nodes.map(n=>n.uid)).size!==nodes.length) return basic;
+    return {uid:node.uid,ownerName:values.join(' '),
+      snapshot_excerpt:nodes.map(n=>' '.repeat(n.depth)+n.line).join('\n')};
+  });
 }
 
 function identify(target,attempt) {
@@ -149,7 +167,7 @@ async function resolveButton({bound,step,call,evidence,arm,cancel,lines}) {
     const snap = await call('take_snapshot',{pageId,...(target.strategy==='row' && {verbose:true})});
     if (!snap?.ref || snap.error || typeof snap.text !== 'string') return reject('当前控件快照不可用');
     attempt.snapshot_receipt_ref = snap.ref;
-    const actions = snapshotActions(lines(snap.text),target.name);
+    const actions = snapshotActions(lines(snap.text),target.name,target,candidate,actual);
     const matches = actions.filter(item=>target.strategy==='unique' || item.ownerName === candidate.ownerName);
     if (matches.length !== 1) {
       reject('快照无法唯一确认业务对象和操作归属');

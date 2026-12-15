@@ -8,10 +8,58 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-537 | downstream-and-handoff | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-520 | downstream-and-handoff | changed | 同一运行的日常重建、离线复核与原件查回 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-514 | downstream-and-handoff | changed | 保留封存的截图故障和未进入的关联用例 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-416 | downstream-and-handoff | changed | 按归档对象核对原图 | applied |
 | 2026-12-12 | CR-20261212-102 | 混批步骤证据与缺口 | fixed | 核查已绑定的步骤材料，缺少核对证据时指出原件内的具体缺口。 | applied |
 
 ## Detailed Records
+
+### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
+
+- Section changed: downstream-and-handoff
+- Before: 标准入口拒绝获准的测试项目，批次遗漏嵌套范围，页面遮罩和提示截断导致人员及反馈原件不完整。
+- After: 核对逐票项目、原批准与当前业务画面。标准及交互采集保留业务原值和长提示，视口、整页、只读补图和缺口单列。发现凭据或项目变化即停。
+- Why: Web 探索执行一致性与阶段报告 T37
+- Impact: 既有运行原件保留。项目适配器仍负责认证隔离与视觉核查。测试仅用本机样本、官方浏览器工具与受控模型替身。独立双审、真实业务、全局安装另验。
+- Validation: test_standard_originals.py、feedback.test.cjs 与 test_feedback.py 覆盖授权、采集和反馈。隔离双路线各 7 步含预设失败。T37 验收与受控原始日志分列。
+- Detail record: [CR-20261214-537](../entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
+
+### CR-20261214-520 - 同一运行的日常重建、离线复核与原件查回
+
+- Section changed: downstream-and-handoff
+- Before: 补拍、历史摘要及搬移图片缺少同链接重建和单文件独立校验。
+- After: 核对原运行、回执和原图。重建保留旧版及决定，预期修订单列。按同版复用业务意见，导出件独立核验。
+- Why: Web 探索执行一致性与阶段报告 T20
+- Impact: 既有运行原件保留。只在本地合成副本验证。真实审阅、授权和安装由宿主独立核实。
+- Validation: test_report_lifecycle.py、test_portable_report.py；本机隔离样本核对历史摘要、补拍与负例。
+- Detail record: [CR-20261214-520](../entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
+
+### CR-20261213-514 - 保留封存的截图故障和未进入的关联用例
+
+- Section changed: downstream-and-handoff
+- Before: 真实采集在点击前停住时，缺少成功截图和业务动作，证据索引拒绝登记该停点。上例受阻时未执行的关联用例带有关系标识，也不能被原有索引识别。
+- After: 采信有对应原始请求和缺图理由的提交前停点，核对原步骤和原尝试。只接收序号、角色均有效的关联标识。未启动下游不计执行，原停点不计成功或写入。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_linked.py 对照原始采集失败、篡改、无原件、重新发布和下游未执行。test_chrome_receipts.py 核对既有占位拒绝。
+- Detail record: [CR-20261213-514](../entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
 
 ### CR-20261212-102 - 混批步骤证据与缺口
 

@@ -8,6 +8,103 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-717 | scripts-and-validation | changed | 收证前复查当步许可并保留撤销停点 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-716 | scripts-and-validation | changed | 撤销后停止页面提示与回读请求 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-715 | scripts-and-validation | changed | 导航落地核验期间暂停网页提示取值 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-537 | scripts-and-validation | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-535 | scripts-and-validation | changed | 已确认测试 POC 留存业务原文并隔离认证画面 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-713 | scripts-and-validation | changed | 单列未归属的短暂提示原图 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-613 | scripts-and-validation | changed | 按对话框归属和写入时段核对即时提示 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-513 | scripts-and-validation | changed | 按写动作核对整页回执并保留各步可见内容 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-524 | scripts-and-validation | changed | 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-514 | scripts-and-validation | changed | 使用本批批准计划和目录核对合成联调回执 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-515 | scripts-and-validation | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-510 | scripts-and-validation | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-514 | scripts-and-validation | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-513 | scripts-and-validation | changed | 两条探索路线按原步骤留存整页 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-507 | scripts-and-validation | changed | 两条探索路线共用反馈与技术异常判定 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-506 | scripts-and-validation | changed | 原批次关联中断只读对账并共享写入次数 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-505 | scripts-and-validation | changed | 在原批次调用审核并接续同一对象 | applied |
+| 2026-12-13 | CR-20261213-504 | scripts-and-validation | changed | 核对行内操作、拒绝提示、可读性与迟到响应 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-503 | scripts-and-validation | changed | 交互式 Chrome 步骤沿用标准执行和来源核对 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-502 | scripts-and-validation | changed | 稳定隔离检查中合成请求的归因样本 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-501 | scripts-and-validation | fixed | 按原用例核实双通道监测与缺口 | validated |
 | 2026-12-13 | CR-20261213-420 | scripts-and-validation | fixed | 核实预留后受阻的写入是否已派发 | validated |
 
 
@@ -74,6 +171,225 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
+
+- Section changed: scripts-and-validation
+- Before: 普通步骤可在最后身份读取返回时撤销许可，原先仅检查已有错误，收证仍可能继续查询、截图、复核或补拍。
+- After: 普通及关联步骤把实时许可检查交给收证器。异步检查后的每次取图、复核、修复和重访字段读取均按当前范围判定。项目来源判定完成后复核再读各框架。异常停点和未知结果也核对当步许可。拒绝时保留已获回执并记录缺图。未绑定许可的其他入口沿用原流程。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。本机离线浏览器与合成许可，未验真实项目、外部模型、独立宿主或实际 PR。
+- Validation: CR-20261215-717。capture_page.test.cjs 核对授权撤销和正常回退，21364ab1 复审的 candidate-browser.log 记录本机 Chromium 同页读取、关联与补图对照。另见 POC 来源、关联回归及各包结构检查。
+- Detail record: [CR-20261215-717](../entries/2026/2026-12/CR-20261215-717-web-consistency.md)
+
+
+### CR-20261215-716 - 撤销后停止页面提示与回读请求
+
+- Section changed: scripts-and-validation
+- Before: 回读结束时撤销许可，原观察器仍能读到变化后的提示。宿主也会发出下一次队列读取、身份查询或回读重试，普通截图包装可能漏传停点。
+- After: 有许可约束的标准步骤在页面变化时只通知宿主。每次收取、复扫或回读前核实许可，未确认的异步结果不交付。收尾释放句柄，保留原派发与在途写入未知。普通和关联阶段使用同一停点信息跳过失效截图。未接入该许可的 Chrome 入口保留原行为。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。本机离线浏览器和合成许可，短于主机复核往返的瞬时提示可能不可见。不验证客户场景、外部模型、独立宿主或 PR。
+- Validation: CR-20261215-716。linked_stage.test.cjs 覆盖异步变化、重试、派发前撤销和截图包装。aff32c69 复审的 capture-browser.log、capture-dialog.log、capture-poc.log 与 capture-withdraw.log 核对真实同文档回调、弹窗和跨入口撤销。
+- Detail record: [CR-20261215-716](../entries/2026/2026-12/CR-20261215-716-web-consistency.md)
+
+
+### CR-20261215-715 - 导航落地核验期间暂停网页提示取值
+
+- Section changed: scripts-and-validation
+- Before: 同文档导航可能沿用原监听器，变更通知和收尾扫描会读取未核准的提示。延迟关闭弹窗还会改写中断回执。
+- After: 原页基线后暂停网页提示，许可、入口与业务面核实后恢复。收尾复查许可和入口，未通过时断开监听并回收句柄，保留缺口和原有 POC 裁剪。弹窗中断后不补读或改写派发结果。普通监听与 Chrome 路线保持原行为。
+- Why: Web 探索执行一致性与阶段报告 #117 集成复审
+- Impact: 既有运行原件保留。仅本机合成页及受控授权样本。未验真实项目、外部模型、独立宿主或实际 PR。
+- Validation: CR-20261215-715。linked_stage.test.cjs 覆盖撤销、超时、正常恢复与回读后撤销。8a29dbb0 复审的 browser-verified.log 与 poc-verified.log 记录离线 Chromium 同文档跳转及弹窗。
+- Detail record: [CR-20261215-715](../entries/2026/2026-12/CR-20261215-715-web-consistency.md)
+
+
+### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
+
+- Section changed: scripts-and-validation
+- Before: 标准入口拒绝获准的测试项目，批次遗漏嵌套范围，页面遮罩和提示截断导致人员及反馈原件不完整。
+- After: 核对逐票项目、原批准与当前业务画面。标准及交互采集保留业务原值和长提示，视口、整页、只读补图和缺口单列。发现凭据或项目变化即停。
+- Why: Web 探索执行一致性与阶段报告 T37
+- Impact: 既有运行原件保留。项目适配器仍负责认证隔离与视觉核查。测试仅用本机样本、官方浏览器工具与受控模型替身。独立双审、真实业务、全局安装另验。
+- Validation: test_standard_originals.py、feedback.test.cjs 与 test_feedback.py 覆盖授权、采集和反馈。隔离双路线各 7 步含预设失败。T37 验收与受控原始日志分列。
+- Detail record: [CR-20261214-537](../entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
+
+### CR-20261214-535 - 已确认测试 POC 留存业务原文并隔离认证画面
+
+- Section changed: scripts-and-validation
+- Before: 计划一律要求打码，现场读数可被替换，采集可能遮蔽业务名或保存登录画面。
+- After: 计划与已批准请求核对同一测试项目和来源，登录专用本机路径与业务回读分离，采集前后复查边界，无法隔离则记录缺证停点。历史标记保持。
+- Why: Web 探索执行一致性与阶段报告 T35
+- Impact: 既有运行原件保留。首例只读交互路径。实际服务输入与其他取图入口分别验收。未作安装。
+- Validation: test_poc_evidence.py 覆盖 16 项，瞬时失效另见 green-transient.log。原计划、交互与 Packet 回归见 T35 的 green-plan.log、green-runtime.log。受控页面另验。
+- Detail record: [CR-20261214-535](../entries/2026/2026-12/CR-20261214-535-web-consistency.md)
+
+
+### CR-20261214-713 - 单列未归属的短暂提示原图
+
+- Section changed: scripts-and-validation
+- Before: 通用提示只留文字。它可能在正式回执到达或观察结束前消失，等待人工核图还可能错过下一条提示。
+- After: 写入返回后在原观察区间内另拍一张未归属消息或提示。取图与目检分开，记录动作、时点及可见事件。单列补充图，不据此认定受理或替代正式回执和稳定结果。共用监测与离线复核保留旧记录。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。只验证观察器和报告。合成事件不证明实际项目成功。历史时点缺图不补造。
+- Validation: 本地隔离测试对照旧版本漏图与修复后同页补图，覆盖随后明确回执、仅有通用提示、确认框和旧版回执。见 T13 复审的 red-flash-baseline、green-flash2、components 和双路线回归记录。
+- Detail record: [CR-20261214-713](../entries/2026/2026-12/CR-20261214-713-web-consistency.md)
+
+
+### CR-20261214-613 - 按对话框归属和写入时段核对即时提示
+
+- Section changed: scripts-and-validation
+- Before: 通用提示可能抢先占用回执图，确认框可重叠匹配多个通道，后续导航还会使已核实的写入反馈失去时段归属。
+- After: 共用监测保留对话框归属和异常，交互选择及离线核对区分本次动作、其他动作和无来源提示。核实同对象回读、唯一受理响应及单一成功事件与本次已核图一致，才允许在后续导航前的该时段作为附注。旧封存保持原判。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。本地合成回归。实际页面效果与图像内容另验，不新增写入或业务权限。
+- Validation: 本地 #117 集成复审 995021c7，交互及标准事件 26 项、双路线投影 16 项。见 green4.log、green3.log。
+- Detail record: [CR-20261214-613](../entries/2026/2026-12/CR-20261214-613-web-consistency.md)
+
+
+### CR-20261214-513 - 按写动作核对整页回执并保留各步可见内容
+
+- Section changed: scripts-and-validation
+- Before: 工具返回时可能尚无回执。通用图注导致跨步借图，空原因和换行改变了读者看到的内容。
+- After: 使用同页被动提示、写入标记、调用及取图时点，独立保留结果。无确认时说明缺口。按动作归组并保留原图索引，跨步复用需共同状态依据。省略空原因，读值与图注保留空白并转义。历史原件及封存字段不改。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。仅隔离合成回归。真实执行、可读性和效果由现场另验，不改变写入许可。
+- Validation: 本地 T13 集成复审 b2e08795，交互等待、投影、标准反馈、登记重开、报告重建及格式对照。见该轮实施记录与对应日志。
+- Detail record: [CR-20261214-513](../entries/2026/2026-12/CR-20261214-513-web-consistency.md)
+
+
+### CR-20261214-524 - 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作
+
+- Section changed: scripts-and-validation
+- Before: 原关联流程仅适用于固定可见字段与已声明的动作组合，无法表达通用的多动作选择与业务行切换。
+- After: 保留原批次与单步入口，新增所选套件的交互执行器。逐动作验证同页身份、当前快照和业务行，等待授权并重新核验后才可调用官方工具。回传脱敏引用，结果未知时停止。
+- Why: Web 探索执行一致性与阶段报告 T24
+- Impact: 既有运行原件保留。此执行器依赖主工作流核准范围、监测、写入预留、独立回读和登记。受控替身不计入真实业务验收。
+- Validation: 本地合成测试 interactive_actor.test.cjs 及原入口定向回归，详见 T24 实现目录。
+- Detail record: [CR-20261214-524](../entries/2026/2026-12/CR-20261214-524-web-consistency.md)
+
+
+### CR-20261214-514 - 使用本批批准计划和目录核对合成联调回执
+
+- Section changed: scripts-and-validation
+- Before: 原测试在临时目录执行后修改运行身份，导致同一张图片被归到另一运行。写入反馈样本将未获授权的定位视口提示当作整页报告内容。
+- After: 两个入口均先预留，再在同一批准计划和目录执行受控测试。检查图像原件、摘要、观察封存、归属拒绝、原视口未授权记录，以及提交前、操作返回和最终整页的报告引用。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。只调整本包受控测试及其变更记录。未改产品运行入口或报告逻辑，未进行真实浏览器、模型或安装验收。
+- Validation: Node step_actions.test.cjs 7 项及 pytest test_step_actions.py 5 项通过，明细见本机 T14 联调补验。
+- Detail record: [CR-20261214-514](../entries/2026/2026-12/CR-20261214-514-web-consistency.md)
+
+
+### CR-20261213-515 - 在执行方只读重访稳定结果并独立统计整页缺口
+
+- Section changed: scripts-and-validation
+- Before: 离页前可保留稳定状态，但无法关联新图，唯一必验整页缺失时可能误计通过。
+- After: 在原许可下分路线验证标准来源、原页面、对象、版本与稳定结果，采集时重新核对，回执只追加。报告读取补拍原件，保留原缺口并分开列出业务和页面质量。
+- Why: Web 探索执行一致性与阶段报告 T15
+- Impact: 既有运行原件保留。本机候选。宿主负责核准当前身份、只读重访许可和实际画面。未执行外部模型或全局安装。
+- Validation: revisit.test.cjs、test_original_page.py、test_revisit.py 和本机隔离演练见 T15 验收。
+- Detail record: [CR-20261213-515](../entries/2026/2026-12/CR-20261213-515-web-consistency.md)
+
+
+### CR-20261213-510 - 按原始事实引用双路线 P0 并限定 P1 补探
+
+- Section changed: scripts-and-validation
+- Before: 原来只重放 Chrome 答复，部分独立读值无法跨路线复用。改名后的写入和评审提议缺少一致的历史核对。
+- After: 两包独立核实原计划、同次读值、原图指针、差异和两种复核历史。新提议和初稿按已批准项、必要抵达与预留记录限制派发。
+- Why: Web 探索执行一致性与阶段报告 T10
+- Impact: 既有运行原件保留。隔离样本，仅验证候选入口。执行者仍需核对真实身份、动作及本轮批准。
+- Validation: T10/验收.md。四种组合、终态与禁错、改判、只读复入、暂缓、局部批准与跨路线禁重提。
+- Detail record: [CR-20261213-510](../entries/2026/2026-12/CR-20261213-510-web-consistency.md)
+
+
+### CR-20261213-514 - 保留采集故障并在离开唯一现场前复查整页
+
+- Section changed: scripts-and-validation
+- Before: 提交前无效原图不会阻止操作，独立回读与补拍记录缺少现场处置依据。
+- After: 本机核对原图、对象和时点，故障及独立读值分开保存。只允许同页补拍，原许可下核实稳定详情后允许带缺口继续。报告呈现首次故障、修复与补拍，留存原结论。把零派发的提交前暂停关联到同版步骤观察和原始截图请求。缺少步骤封存、尝试或请求不一致时拒绝仅凭说明登记。正常合成页补齐截图与复核能力，保留缺能力对照。语义回执测试使用独立观察窗，产品时限和短时限测试保持原值。
+- Why: Web 探索执行一致性与阶段报告 T14
+- Impact: 既有运行原件保留。本机候选。执行方负责现场看图。原始证据不发布，实际模型与安装另验。
+- Validation: onsite.test.cjs、onsite_mid.test.cjs、test_page_evidence.py、恢复回归和隔离现场见 T14 验收。
+- Detail record: [CR-20261213-514](../entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
+
+### CR-20261213-513 - 两条探索路线按原步骤留存整页
+
+- Section changed: scripts-and-validation
+- Before: 探索交付仅有视口或缺图，纯读与停点不能逐步核对整页。
+- After: 按原步骤保留本地脱敏整页及独立定位视口。提交前、操作返回、最终读值、失败和获准滚动分别绑定同一对象与时点。报告按尝试核对回执和缺图，保留原判。
+- Why: Web 探索执行一致性与阶段报告 T13
+- Impact: 既有运行原件保留。本机合成材料，内容仍需看图核实。不表示模型验收或安装许可。
+- Validation: capture_page、chrome_capture、page_faults、test_page_evidence 及时间线和接手回归，详见 T13 本机验收。
+- Detail record: [CR-20261213-513](../entries/2026/2026-12/CR-20261213-513-web-consistency.md)
+
+
+### CR-20261213-507 - 两条探索路线共用反馈与技术异常判定
+
+- Section changed: scripts-and-validation
+- Before: Midscene 普通动作只在声明观察时回读，交互选择未传到执行器，注入构造器一律显示为模型动作。
+- After: 在单独和主入口共用的阶段内核对原预期，绑定页面与子文档，按唯一交互候选执行，记录实际执行方、独立回读、两个观察区间、正负向结果与迟到归属。外部回调不能提供标准覆盖。保留旧报告和正式执行来源。
+- Why: Web 探索执行一致性与阶段报告 T07
+- Impact: 既有运行原件保留。本机构造器匹配只证明加载的 SDK 导出身份，替身不证明模型运行。真实路线、模型授权和安装另验。
+- Validation: stage_monitor.test.cjs 六项受控样本、Chrome 关联回归和阶段报告验证。来源、工作树增量扫描与各包结构检查见 T07 本地验证记录。
+- Detail record: [CR-20261213-507](../entries/2026/2026-12/CR-20261213-507-web-consistency.md)
+
+
+### CR-20261213-506 - 原批次关联中断只读对账并共享写入次数
+
+- Section changed: scripts-and-validation
+- Before: 按按钮名预留可能在另一入口重复办理。关联中断后无法核对原进度。
+- After: 按批准对象和状态迁移共享独占预留。保留原批和原步骤，恢复先在原窗口独立核对最新状态与已用次数。未知停止依赖操作，独立例另开顶层窗口。
+- Why: Web 探索执行一致性与阶段报告 T06
+- Impact: 既有运行原件保留。只在原项目和同一文档恢复。封存批次仅供只读查询。
+- Validation: recovery.test.cjs、linked.test.cjs、write_chain.test.cjs 与 chrome_batch.test.cjs 通过定向回归。实测及变更记录检查见工单验收。
+- Detail record: [CR-20261213-506](../entries/2026/2026-12/CR-20261213-506-web-consistency.md)
+
+
+### CR-20261213-505 - 在原批次调用审核并接续同一对象
+
+- Section changed: scripts-and-validation
+- Before: 原批次按整例串行，未核实关联计划，跨例的连续状态无法验证。
+- After: 主入口核对双方批准的关联声明。原调用者、审核方共用已验证对象、会话与前序写入记录，交接和返回均独立回读。原始顺序与两例索引指向同一尝试。
+- Why: Web 探索执行一致性与阶段报告 T05
+- Impact: 既有运行原件保留。覆盖相邻且同页的关联计划。中断恢复、报告筛选与真实项目分别验收。
+- Validation: test_linked_batch.py、test_linked.py 和 linked.test.cjs 核实原计划、同一对象、撤权和真实顺序。定向回归及现场证据见 T05 验收。 联合检查同编号跨例迟到回执和无名行证据。
+- Detail record: [CR-20261213-505](../entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
+### CR-20261213-504 - 核对行内操作、拒绝提示、可读性与迟到响应
+
+- Section changed: scripts-and-validation
+- Before: 详细快照缺少行名称时会误停，零蓝色通道会被判为透明。已证实的负向拒绝提示会误报，跨步迟到的原请求缺少归属。
+- After: 保留区域、逐格身份及按钮层级，核实原节点与未写入证据，分开颜色和透明度。仅以同次绑定的原请求对象补充观察，报告区分观察时段和来源步骤。过期断言保持原样，前提失效时不派发。
+- Why: Web 探索执行一致性与阶段报告 T04
+- Impact: 既有运行原件保留。未覆盖观察窗口之外的事件。真实 MCP 对照由开发主会话独立验收，不含安装。
+- Validation: 离线行归属、可读性、技术信号和计划与交互式迟到回归。复查预留计划、P1 手工回执和批次交接反例。详见 #121 的分票记录。
+- Detail record: [CR-20261213-504](../entries/2026/2026-12/CR-20261213-504-web-consistency.md)
+
+
+### CR-20261213-503 - 交互式 Chrome 步骤沿用标准执行和来源核对
+
+- Section changed: scripts-and-validation
+- Before: 动态选择未接入原步骤执行。再次整理的观察材料可凭自述获得标准监测标记。
+- After: 主入口与独立入口使用当前官方快照选择、同页复核和原动作监测。按本轮计划及每步执行摘要核对采集来源，报告重建复核封存投影。人工与缺口另列。
+- Why: Web 探索执行一致性与阶段报告 T03
+- Impact: 既有运行原件保留。本机一致性检查。正式工具联验按所用提交单列。未证明宿主防篡改或安装状态。
+- Validation: T03/实现与回归.md，interactive.test.cjs、test_interactive.py、test_delivery_origin.py 和分票验证日志
+- Detail record: [CR-20261213-503](../entries/2026/2026-12/CR-20261213-503-web-consistency.md)
+
+
+### CR-20261213-502 - 稳定隔离检查中合成请求的归因样本
+
+- Section changed: scripts-and-validation
+- Before: 技术事件归因样本包含派发前的本地写入预留。180 ms 观察窗可能在合成事件发生前结束。
+- After: 仅 technical.test.cjs 复用合成样本的 responseTimeout 参数，在本组使用 1500 ms。保持事件归属、冲突回执和脱敏断言。生产设置与专用超时测试不变。
+- Why: Web 探索执行一致性与阶段报告 T02
+- Impact: 既有运行原件保留。本次仅调整合成测试。真实环境、模型与 PR 运行均另验。
+- Validation: python tests/run_isolated.py，包含 3 项技术事件归因检查及独立超时反例，详见 T02 两份干净副本回执。
+- Detail record: [CR-20261213-502](../entries/2026/2026-12/CR-20261213-502-web-consistency.md)
+
 
 ### CR-20261213-420 - 核实预留后受阻的写入是否已派发
 
@@ -357,3 +673,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 保留原尝试和正式阶段权限边界。
 - Validation: T15 定向受控回归，双入口隔离核对。6024c72 集成失败后隔离两步样本，防重提与纯读互不干扰。本票全文件 9/9，旧提议 3/3。
 - Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)
+
+### CR-20261213-501 - 按原用例核实双通道监测与缺口
+
+- Section changed: scripts-and-validation
+- Before: 计划缺省与无回执都可能被判为无异常。
+- After: 按获准原件校验必验范围，分列两通道来源、已知事件和缺口。
+- Why: 区分零事件、未观察及整理材料。
+- Impact: Chrome 探索及统一报告，保留封存原件。
+- Validation: T01 合成样本、首份报告、历史只读与定向回归。
+- Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)

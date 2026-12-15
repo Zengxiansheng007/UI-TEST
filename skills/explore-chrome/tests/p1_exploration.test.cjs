@@ -216,26 +216,51 @@ test('finish accepts only a matching archived Chrome attempt and keeps arrival a
   assert.deepEqual(ok(call('finish', 'ROUND', delivery)), result);
 });
 
-test('the selected gap can use the normal publisher and existing P1 review reader', async t => {
-  const {root, prepare, call} = fixture(t, [step('reference'), step('gap', 'Pickup paused')], {approved_step_ids:['gap']});
+for (const standard of [true,false]) test('the selected gap uses the publisher and P1 review with '+
+    (standard?'adapter evidence':'a manual receipt'), async t => {
+  const gap=step('gap', 'Pickup paused');
+  gap.chrome.target={strategy:'snapshot',selector:'#pickup',role:'textbox',name:'Pickup location'};
+  const {root, prepare, call} = fixture(t, [step('reference'), gap], {approved_step_ids:['gap']});
   const start = ok(prepare());
   const chrome = path.resolve(__dirname, '..');
   const suite = path.join(chrome, '..', 'ui-test');
   const publisher = (...args) => spawnSync(process.env.UI_TEST_PYTHON || 'python',
     ['-B', path.join(chrome, 'scripts/publish.py'), '--project', root, '--suite', suite, ...args],
     {encoding: 'utf8', timeout: 45000});
-  ok(publisher('prepare', start.chrome_plan, '--approved-sha256', start.plan_sha256));
-
-  // Controlled receipt for exercising publication and review. A live MCP action is checked separately.
-  const binding = {pageId: 1, targetId: 'controlled-tab', timeOrigin: 1000, url: 'http://127.0.0.1:8000/'};
-  const receipt = path.join(root, 'receipt.json');
-  write(receipt, {run_id: 'ROUND', plan_sha256: start.plan_sha256, binding,
-    started_at: '2026-12-09T12:00:00+00:00', ended_at: '2026-12-09T12:00:01+00:00',
-    steps: [{step_id: 'gap', status: 'passed', action_tool: 'fill',
-      locator: {pageId: 1, uid: '1_2', snapshot_excerpt: '1_2 textbox "Pickup location"'},
-      readback: {binding, status: 'passed', verification_actor: 'playwright', actual_result: 'Pickup location: Locker 17',
-        control_result: {status: 'passed', actual: {selector: '#pickup', label: 'Pickup location', value: 'Locker 17'}}},
-    }]});
+  const ready=ok(publisher('prepare', start.chrome_plan, '--approved-sha256', start.plan_sha256));
+  const binding={pageId:1,targetId:'controlled-tab',timeOrigin:1000,url:'http://127.0.0.1:8000/'};
+  const receipt=path.join(root,'receipt.json');
+  let evidence;
+  if (standard) {
+    // Real plan, adapter and publisher. Only the field and MCP boundary are simulated.
+    const {runChromeCase}=require('../scripts/chrome_step.cjs');
+    const {observeStep}=require('../../explore/scripts/step_observation.cjs');
+    let value;
+    const field={count:()=>1,isVisible:()=>true,and:()=>field,inputValue:()=>value,
+      evaluate:()=>({label:'Pickup location'}),ariaSnapshot:()=>'- textbox "Pickup location"'};
+    const bound={binding,assertCurrent:async()=>{},assertTarget:async target=>target.selector==='#pickup',
+      begin:async spec=>({cancel:async()=>{},finish:async()=>({
+        ...await observeStep({locator:()=>field},spec,async()=>{}),binding
+      })})};
+    const invoke=async(tool,args)=>{
+      if(tool==='take_snapshot')return {ref:'snapshot',text:'uid=1_2 textbox "Pickup location"'};
+      assert.equal(tool,'fill');
+      assert.deepEqual(args,{pageId:1,uid:'1_2',value:'Locker 17'});
+      value=args.value;
+      return {ref:'fill'};
+    };
+    evidence=await runChromeCase({bound,output:ready.output,plan_sha256:start.plan_sha256,
+      call:invoke,tools:['take_snapshot','fill']});
+    assert.equal(evidence.steps[0].status,'passed',evidence.steps[0].reason);
+  } else {
+    evidence={binding,steps:[{step_id:'gap',status:'passed',action_tool:'fill',action_receipt_ref:'fill',
+      locator:{pageId:1,uid:'1_2',selector:'#pickup',snapshot_receipt_ref:'snapshot',
+        snapshot_excerpt:'uid=1_2 textbox "Pickup location"'},
+      readback:{binding,status:'passed',verification_actor:'playwright',actual_result:'Pickup location: Locker 17',
+        control_result:{status:'passed',actual:{selector:'#pickup',label:'Pickup location',value:'Locker 17'}}}}]};
+  }
+  write(receipt,{run_id:'ROUND',plan_sha256:start.plan_sha256,...evidence,
+    started_at:'2026-12-09T12:00:00+00:00',ended_at:'2026-12-09T12:00:01+00:00'});
   const originals = ok(publisher('publish', receipt));
   const delivery = path.join(root, 'delivery.json');
   write(delivery, originals);
@@ -244,7 +269,10 @@ test('the selected gap can use the normal publisher and existing P1 review reade
   assert.equal(read(final.stage_record).stage_type, 'explore-chrome');
   const {reviewP1} = require('../../review/scripts/p1_review.cjs');
   const review = await reviewP1({p1_handoff: final.p1_handoff});
-  assert.equal(review.next_action, 'deliver');
+  assert.equal(review.next_action, standard?'deliver':'ask-user');
+  const current=read(originals.observations).cases[0].steps[0];
+  assert.equal(current.monitoring.source,standard?'standard':'external');
+  if (!standard) assert.ok(review.unresolved.some(item=>item.step_id==='gap' && item.current_anomaly));
   assert.deepEqual(review.entries.map(item => [item.step_id, item.classification, item.execution]),
     [['reference', 'reference', 'not-executed'], ['gap', 'insufficient-evidence', 'gap']]);
 });

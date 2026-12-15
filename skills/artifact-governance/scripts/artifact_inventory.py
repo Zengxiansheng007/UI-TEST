@@ -367,8 +367,11 @@ class ProjectInventory:
             candidate = path.parent/name
             if candidate in self.files:
                 self.bind(path.parent,name,owner,role)
-        if stage["stage_type"] == "explore-chrome":
+        if stage["stage_type"] in EXPLORATION_STAGES:
             self.review_dependencies(path.parent, stage, owner)
+        if native and path.name == "stage.json":
+            from .evidence_history import register_history
+            register_history(self, path.parent, stage, owner)
         for candidate in self.related[path.parent]:
             self.bind(candidate.parent, candidate.name, owner, "related")
             self.bind(candidate.parent,load_strict_json(self.source(candidate)).get("source"),owner,"related")
@@ -391,9 +394,11 @@ class ProjectInventory:
         registration = stage.get("anomaly_review")
         batch = load_strict_json(self.source(source)) if source in self.files else {}
         required = {}
-        if registration or journal in self.files or batch.get("plan_sha256"):
+        chrome = stage["stage_type"] == "explore-chrome"
+        if registration or journal in self.files or (chrome and batch.get("plan_sha256")):
             required["observations.json"] = "异常原判"
-            required["chrome-plan.json"] = "当时计划"
+            if chrome:
+                required["chrome-plan.json"] = "当时计划"
             if registration or journal in self.files or any("attempt_progress" in c for c in batch.get("cases", [])):
                 required["step-evidence.json"] = "步骤证据"
             required["execution-summary.json"] = "有效统计"
@@ -476,9 +481,13 @@ class ProjectInventory:
     def build(self):
         self.scan()
         self.check_named_batches()
+        from .evidence_history import historical
+        self.history_files = defaultdict(list)
         self.events = defaultdict(list)
         self.contexts = defaultdict(list)
         for path in self.files:
+            if historical(path.name):
+                self.history_files[path.parent].append(path.name)
             if path.parent.name == "events" and path.suffix == ".json":
                 self.events[path.parent.parent].append(path)
             if path.name == "execution-context.json":

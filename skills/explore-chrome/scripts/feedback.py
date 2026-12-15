@@ -38,7 +38,7 @@ def stamp(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-def verify_events(data):
+def verify_events(data, *, original_business=False):
     """Replay the node transitions to reject invented disappearances or duplicate notices."""
     channels = data["channels"]
     state = {}
@@ -53,7 +53,7 @@ def verify_events(data):
             require(isinstance(item, dict) and set(item) == keys
                     and type(item["channel"]) is int and 0 <= item["channel"] < len(channels)
                     and type(item["node"]) is int and item["node"] > 0
-                    and isinstance(item["text"], str) and len(item["text"]) <= 512
+                    and isinstance(item["text"], str) and (original_business or len(item["text"]) <= 512)
                     and (item["source"] is None or code(item["source"]))
                     and type(item["visible"]) is bool
                     and (item["visible"] or not item["text"] and not item["source"]))
@@ -95,7 +95,7 @@ def verify_scope(plan, row, binding, data):
     spec = plan.get("feedback", {})
     validate_spec(spec)
     required = {"step_id", "binding", "frame", "document", "channels", "coverage", "baseline", "events", "actions"}
-    require(isinstance(data, dict) and required <= set(data) <= required | {"image_ms", "image_end_ms", "status_target"}
+    require(isinstance(data, dict) and required <= set(data) <= required | {"image_ms", "image_end_ms", "status_target", "alert_target"}
             and data["step_id"] == plan["step_id"] and data["binding"] == binding and binding
             and data["channels"] == spec.get("channels", DEFAULTS))
     readback = row.get("readback") or {}
@@ -130,8 +130,13 @@ def verify_scope(plan, row, binding, data):
     if "image_end_ms" in data:
         require("image_ms" in data and stamp(data["image_end_ms"]) and data["image_end_ms"] >= data["image_ms"]
                 and (end is None or data["image_end_ms"] <= end))
-    state = verify_events(data)
-    target = data.get("status_target")
+    # New test-data runs have an original-page request on the same sealed row.
+    # Do not reinterpret a historical summary as an original.
+    original = any(image.get("poc") and image.get("request_id") and image["step_id"] == plan["step_id"]
+                   for image in row.get("pages", row.get("images", [])))
+    state = verify_events(data, original_business=original)
+    require(not ("status_target" in data and "alert_target" in data))
+    target = data.get("status_target", data.get("alert_target"))
     if target is not None:
         require(isinstance(target, dict) and set(target) == {"node", "selector"}
                 and type(target["node"]) is int and state.get(target["node"], {}).get("visible")
@@ -155,8 +160,7 @@ def collect_feedback(planned, rows, steps, binding, identity):
     for plan, row, step in zip(planned, rows, steps):
         require("findings" not in row)
         if "feedback" not in row:
-            require("feedback" not in plan or not row.get("action_tool")
-                    and not any(c.get("claim") for c in row.get("subactions", [])))
+            # Absence is a visible coverage gap, never evidence of a quiet page.
             continue
         status_target = verify_scope(plan, row, binding, row["feedback"])
         spec = plan.get("feedback", {})
@@ -186,11 +190,17 @@ def collect_feedback(planned, rows, steps, binding, identity):
             status, advice = "pending", "请复核该提示是否为额外缺陷"
             page = step.get("page_result", {})
             visible = plan["verify"].get("visible", {})
-            if (event is status_target and not gap and severity == "unknown"
+            write = step.get("write_result") or {}
+            rejection = (step["status"] == "passed" and write.get("level") == "rejected"
+                         and write.get("acceptance") == "rejected"
+                         and write.get("required", {}).get("unchanged") == "passed")
+            if (event is status_target and not gap
+                    and (rejection or "status_target" in data and severity == "unknown")
                     and page.get("status") == "passed" and page.get("selector") == visible.get("selector")
                     and event["text"] == page.get("actual") == visible.get("text")
                     and event["source"] in (None, spec.get("source"))):
-                status, advice = "note", "同一状态节点与独立回读均符合原预期"
+                status = "note"
+                advice = "同一对象按预期拒绝且已核实未写入" if rejection else "同一状态节点与独立回读均符合原预期"
             elif severity == "info":
                 status, advice = "note", "保留信息类提示"
             elif severity == "error" and expectation == "no-error":

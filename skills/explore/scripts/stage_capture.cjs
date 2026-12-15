@@ -1,13 +1,24 @@
 /** Capture the live page only at the observation reported by the authorized case. */
-const fs = require('node:fs');
 const path = require('node:path');
-const { createHash, randomUUID } = require('node:crypto');
 const points = new Set(['pre_submit','receipt','final','timeout','failure','blocked','unknown','query','author','ordinary']);
-const standardMask = 'input[type=password], [data-ui-sensitive], [autocomplete=cc-number], [autocomplete=one-time-code]';
-
-function caseCapture(row, output, caseMasks = []) {
+function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirname,'../../explore-chrome/scripts'),hooks={}) {
+  const {savePage}=require(path.join(shared,'page_evidence.cjs'));
   return async function capture(page, step, moment, missingReason) {
-    const { point, object_ref, observation, reason, fullPage = false, maskSelectors = [] } = moment;
+    const {poc,decision}=hooks;
+    // The stage also captures interrupted and unknown results outside the
+    // step callback. Recheck those against their own step, never the last URL.
+    let stopped=false;
+    const permit=moment.permit ?? (decision && (()=>{
+      if (stopped) return false;
+      try { require('./first_consent.cjs').assertCurrent(decision,step.step_id,'capture');return true; }
+      catch { stopped=true; return false; }
+    }));
+    const authorize=()=>{
+      if (permit && !permit()) throw Error('E_CAPTURE_PERMISSION');
+    };
+    if (step.navigation_unverified) missingReason='导航未返回或未能核实许可、入口与业务面，未采集页面';
+    else if (moment.permissionDenied) missingReason='许可失效，未采集页面';
+    const { point, object_ref, observation, reason, fullPage = true, maskSelectors = [] } = moment;
     const { preferred = false, support = 'direct', state_ref, moment_ref, final_goal } = moment;
     const qualifiers = Object.fromEntries(Object.entries({state_ref, moment_ref, final_goal})
       .filter(([, value]) => value !== undefined));
@@ -25,44 +36,63 @@ function caseCapture(row, output, caseMasks = []) {
       throw new Error('Conflicting capture step identity');
     }
     const caption = [object_ref, point, observation].join(' · ');
-    const image = {stage:'midscene',run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
+    const image = {...(poc && {poc:poc.scope}),stage:'midscene',run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
       step_id:step.step_id,point,object_ref,observation,caption,role:point === 'ordinary' ? 'ordinary' : 'key',
       full_page:fullPage,preferred,support,...qualifiers};
     if (reason) { image.reason = reason; entry.key_reason = reason; }
     entry.actual_result = observation;
-    (entry.images ||= []).push(image);
-    if (missingReason) return Object.assign(image, {missing_reason: missingReason});
-    if (!page) return Object.assign(image, {missing_reason:'No authorized page was bound for this capture'});
-    if (page.isClosed?.()) return Object.assign(image, {missing_reason:'Business page was already closed before screenshot capture'});
-    const directory = path.join(output,'images');
-    let operation = 'create the local image directory';
-    try {
-      fs.mkdirSync(directory,{recursive:true});
-      if (fs.realpathSync(directory) !== path.join(fs.realpathSync(output),'images'))
-        throw Object.assign(new Error('Invalid capture directory'),{code:'E_CAPTURE_ESCAPE'});
-      const masks = [standardMask,...caseMasks,...maskSelectors];
-      operation = 'prepare the configured local screenshot masks';
-      const mask = page.frames().flatMap(frame => masks.map(selector => frame.locator(selector)));
-      operation = 'capture the current business viewport';
-      const bytes = await page.screenshot({fullPage,mask,maskColor:'#000000',type:'png',timeout:10000});
-      operation = 'write the local image and its capture receipt';
-      const captureId = randomUUID();
-      const file = path.join(directory,captureId+'.png');
-      fs.writeFileSync(file,bytes,{flag:'wx'});
-      const receipt = {stage:image.stage,run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
-        step_id:step.step_id,path:file,sha256:createHash('sha256').update(bytes).digest('hex')};
-      fs.writeFileSync(path.join(directory,captureId+'.json'),JSON.stringify(receipt),{flag:'wx'});
-      Object.assign(image,{path:file,sha256:receipt.sha256,capture_id:captureId,
-        width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)});
-    } catch (error) {
-      if (error.code === 'E_CAPTURE_ESCAPE') throw error;
-      // Avoid putting Playwright's call log, page URL or locator text into the report.
-      image.missing_reason = page.isClosed?.() ? 'Business page closed during screenshot capture'
-        : error.name === 'TimeoutError' ? 'Playwright timed out while capturing the business viewport'
-        : ['EACCES','EPERM','ENOSPC','EROFS'].includes(error.code) ? 'Local screenshot storage failed (' + error.code + ')'
-        : 'Unable to ' + operation;
-    }
-    return image;
+    entry.images ||= [];
+    const doc=step.readback?.document;
+    const expected=moment.document || doc?.after;
+    const rebound=step.new_document;
+    const approved=!!doc?.after && step.operation==='aiTap' && rebound?.verification_actor==='playwright' &&
+      rebound.document?.url===doc?.after?.url && rebound.document?.timeOrigin===doc?.after?.timeOrigin;
+    if (doc && step.operation!=='goto' && !approved && (!doc.after || doc.before.timeOrigin!==doc.after.timeOrigin ||
+        doc.before.url!==doc.after.url)) missingReason ??= '无法确认原业务文档，未借用其他页面';
+    const masks=poc?[]:[...caseMasks,...maskSelectors];
+    const check=async()=>{
+      authorize();
+      if (poc) {
+        await poc.inspect(false,permit);
+        authorize();
+        await poc.clean({observation,object_ref,readback:step.readback});
+      }
+      if (!expected) return;
+      authorize();
+      const current=await page.evaluate(()=>({url:location.href,timeOrigin:performance.timeOrigin}));
+      if (expected.url!==current.url || expected.timeOrigin!==current.timeOrigin) throw Error('page changed');
+    };
+    const {collect}=require(path.join(shared,'onsite.cjs'));
+    const protect=moment.protect===true || point==='pre_submit';
+    const readFields=async fields=>{
+      await check();
+      const values={};
+      for (const [key,selector] of Object.entries(fields)) {
+        authorize();
+        const target=page.locator(selector);
+        if (await target.count()!==1) throw Error('ambiguous field');
+        authorize();
+        if (!await target.isVisible()) throw Error('ambiguous field');
+        authorize();
+        values[key]=await target.innerText({timeout:1500});
+      }
+      await check();
+      authorize();
+      if (poc) await poc.clean(values);
+      authorize();
+      return values;
+    };
+    const guarded=callback=>callback && ((...args)=>{
+      authorize();
+      return callback(...args);
+    });
+    return collect({image,images:entry.images,reviewPage:guarded(hooks.reviewPage),repairPage:guarded(hooks.repairPage),
+      readback:{...step.readback,model_observation:step.model_observation},protect,
+      rule:step.status==='passed' && !moment.originalOnly && !step.readback?.frame ? moment.revisit:undefined,readFields,
+      url:expected?.url,masks,reveal:moment.reveal,
+      take:(entry,review)=>savePage(page,output,entry,{authorize,check,missingReason,reveal:moment.reveal,
+        originalBusiness:!!poc,review,requireReview:!!poc || moment.originalOnly || protect || !!entry.repair_of,
+        masks})});
   };
 }
 

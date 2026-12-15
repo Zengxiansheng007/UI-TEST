@@ -2,6 +2,18 @@
 
 ## Latest Changes
 
+- [CR-20261215-532 · P1 原目标只读补查与新增目标集中选择](entries/2026/2026-12/CR-20261215-532-web-consistency.md)
+
+- [CR-20261214-520 · 同一运行的日常重建、离线复核与原件查回](entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
+- [CR-20261214-519 · 日常报告同版独立校验与逐项裁决](entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
+- [CR-20261213-510 · 按原始事实引用双路线 P0 并限定 P1 补探](entries/2026/2026-12/CR-20261213-510-web-consistency.md)
+
+- [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
+- [CR-20261213-505 · 查回关联用例实际观察到的迟到回执](entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
 - [CR-20261213-420 · 向 Chrome 补探核对传入本次批准](entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
 
 - [CR-20261213-418 · 核验原件版本与引用](entries/2026/2026-12/CR-20261213-418-review-fixes.md)

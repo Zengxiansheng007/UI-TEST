@@ -14,3 +14,21 @@ figure{margin:12px 0}.steps figure .ui-image-thumb{width:100%;max-width:none;hei
 .steps figure .ui-image-trigger{padding:0;overflow:hidden}.steps figure .ui-image-trigger span{display:none}figcaption{color:#526765;font-size:.85rem;margin:4px 0}
 .thumbnails{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}.thumbnails .ui-image-evidence{width:min(240px,100%)}.sources pre{white-space:pre-wrap;background:#f3f6f5;padding:12px}
 @media(max-width:650px){.report{padding:12px 10px 32px}.hero,nav,section,.sources{padding:16px}.steps{padding-left:1.25rem}}
+
+/* Offline review. Numbered records keep their actual sequence when filtered. */
+.quick{display:flex;gap:1.4rem;flex-wrap:wrap;margin:0;border:0;background:transparent;padding:14px 4px}
+.quick+#acceptance{margin-top:0}
+#acceptance p,#anomaly-review p,footer p{margin-top:.4rem}
+#validation-status,.sequence{color:#11605c;font-size:.9rem;font-weight:600}
+.sequence{font-variant-numeric:tabular-nums;margin-bottom:.4rem}
+#timeline .steps{list-style:none;padding:0}
+.steps>li:target{box-shadow:inset 4px 0 #247e72;background:#f3faf7;padding-inline:14px}
+.case-switch{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin:12px 0}
+.case-switch select{font:inherit;max-width:100%;padding:.4rem .7rem;background:white;color:#16423d;border:1px solid #769f98;border-radius:5px}
+.linked-call,.late-response{padding:10px 14px;border-left:3px solid #468679;background:#eff7f4}
+.late-response{background:#fff6de;border-color:#b26b13;color:#633d07}
+.sources pre{overflow-wrap:anywhere}
+footer{padding:24px 4px}
+footer h3{margin-top:1.25rem;border-top:1px solid #cbd9d5;padding-top:.8rem}
+@media(max-width:650px){section header,.step-head{flex-wrap:wrap;gap:.3rem}dl{grid-template-columns:minmax(4rem,29%) 1fr;gap:.3rem .55rem}.quick{gap:.8rem}}
+dd,figcaption{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}

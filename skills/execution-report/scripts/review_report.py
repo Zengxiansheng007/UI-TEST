@@ -1,10 +1,11 @@
-"""Refresh the registered Chrome report without creating another run or attempt."""
+"""Refresh the registered exploration report without creating another run or attempt."""
 import hashlib
 from html import escape
 
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json, loads_strict
 
+from .business_review import review_version
 from .daily_images import DailyImages
 from .module_report import owner_label, registered_report, stage_location
 from .observations import observation_cases
@@ -58,7 +59,10 @@ def review_section(view, cases):
     for number, answer in enumerate(view["history"], 1):
         selected = "、".join(answer["selected"])
         displayed = "、".join(answer["displayed"])
+        before, after = view["summary_history"][number - 1:number + 1]
         rows.append(f'<li>第 {number} 次 · {LABELS[answer["decision"]]} · {escape(answer["basis"])}'
+                    f'<br>最终通过 {before["passed"]} → {after["passed"]} · 待确认次数 '
+                    f'{before["pending_occurrences"]} → {after["pending_occurrences"]}'
                     f'<br>本次答复 {escape(selected)} · 当时展示 {escape(displayed)}</li>')
     history = (f'<details><summary>历次答复与当时范围</summary><ol>{"".join(rows)}</ol></details>' if rows else "")
     return (f'<section id="anomaly-review"><h2>{heading}</h2>'
@@ -77,7 +81,23 @@ def project_review(cases, view):
         case.update(final_passed=result["final_passed"], progress=result["progress"])
 
 
-def refresh_review(original, view, registration):
+def registered_review_version(original, registration):
+    """Read the same evidence-bound version as the first delivery after a human correction."""
+    from ui_test_core.stage_origin import report_path
+
+    folder, root = stage_location(original.parent / "stage.json")
+    summary = folder / "execution-summary.json"
+    index = folder / "evidence-index.json"
+    for path in (summary, index):
+        validate_existing_path_containment(root, path)
+    saved = load_strict_json(summary)
+    if saved.get("anomaly_review") != registration or saved.get("summary") != registration["summary"]:
+        raise ValueError("E_REVIEW_SYNC_REQUIRED")
+    report = report_path(folder, saved["stage"], saved["run_id"])
+    return review_version(report.read_bytes().decode("utf8"), load_strict_json(index), saved)
+
+
+def refresh_review(original, view, registration, *, amendment=None):
     """Caller holds .report.lock. A retry may see the newly rendered bytes before stage.json."""
     from ui_test_core.codex_dispatch_state import publish
 
@@ -90,28 +110,49 @@ def refresh_review(original, view, registration):
     if hashlib.sha256(raw).hexdigest() != view["source_sha256"]:
         raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
     batch = loads_strict(raw.decode("utf8"))
-    if (record["stage_type"], record["stage_id"]) != ("explore-chrome", view["run_id"]):
+    if (record["stage_type"], record["stage_id"]) != (view["stage"], view["run_id"]):
         raise ValueError("E_STAGE_REPORT_IDENTITY")
     cases = observation_cases(batch, folder)
     project_review(cases, view)
     images = DailyImages(target.parent, folder, folder)
-    document = render_stage_html("explore-chrome", view["run_id"], cases, folder=target.parent, stage_folder=folder,
+    document = render_stage_html(view["stage"], view["run_id"], cases, folder=target.parent, stage_folder=folder,
                                  source_root=root, images=images, original_folder=folder, anomaly_review=view)
     document = document.replace("</header><nav", owner_label(owner) + "</header><nav", 1)
-    digest = hashlib.sha256(document.encode("utf8")).hexdigest()
-    if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() not in (owner["sha256"], digest):
-        raise ValueError("E_STAGE_REPORT_DIGEST")
     summary = load_strict_json(folder / "execution-summary.json")
-    if (summary["stage"], summary["run_id"]) != ("explore-chrome", view["run_id"]) or len(summary["cases"]) != len(cases):
+    if (summary["stage"], summary["run_id"]) != (view["stage"], view["run_id"]) or len(summary["cases"]) != len(cases):
         raise ValueError("E_STAGE_REPORT_IDENTITY")
     for row, case in zip(summary["cases"], cases):
         if any(row.get(k) != case[k] for k in ("case_id", "branch_id", "attempt_ref")):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         row.update(progress=case["progress"], final_passed=case["final_passed"])
-    summary.update(summary=view["summary"], anomaly_review=registration)
+    summary.update(summary=view["summary"], page_quality=images.page_quality)
+    if registration:
+        summary["anomaly_review"] = registration
+    index = load_strict_json(folder / "evidence-index.json")
+    from .daily_lifecycle import with_expectations
+    if amendment:
+        index.setdefault("expectation_history", []).append(amendment)
+    document = with_expectations(document, index)
+    # A restored project can be on a different volume. Match the actual observation
+    # used to render this edition, not a stale diagnostic path from the former host.
+    index["cases"] = [case["evidence_index"] for case in cases]
+    index["images"] = images.entries
+    from .review_panel import correction_constraints
+    summary.pop("correctable_steps", None)
+    if constraints := correction_constraints(cases, view):
+        summary["correctable_steps"] = constraints
+    from .dual_review import render_registered
+    document = render_registered(document, folder, target, index, summary)
+    digest = hashlib.sha256(document.encode("utf8")).hexdigest()
+    if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() not in (owner["sha256"], digest):
+        raise ValueError("E_STAGE_REPORT_DIGEST")
+    if load_strict_json(folder / "evidence-index.json") != index:
+        publish(folder / "evidence-index.json", index)
     publish(folder / "execution-summary.json", summary)
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_text(target, document)
     owner["sha256"] = digest
-    record["anomaly_review"] = registration
+    if registration:
+        record["anomaly_review"] = registration
     publish(stage, record)
+    return review_version(document, load_strict_json(folder / "evidence-index.json"), summary)

@@ -31,7 +31,9 @@ def build(source):
         schema_version="3.0", packet_type="ui-test-packet", state="plan", next_action="explore",
         risk_level=scope.get("risk_level") if isinstance(scope, dict) else None,
         artifact_refs=source.get("artifact_refs", []),
-        evidence_policy={"screenshot_on_ui_change": True, "redaction_required": True},
+        evidence_policy=({"screenshot_on_ui_change": True, "business_values": "poc-original",
+                          "credential_isolation": True} if isinstance(scope, dict) and "poc" in scope else
+                         {"screenshot_on_ui_change": True, "redaction_required": True}),
         retry_policy={"max_attempts": 0, "fallback_allowed": False},
         handoff={"action": "review", "constraints": source["constraints"],
                  "history_status": source["history_status"],

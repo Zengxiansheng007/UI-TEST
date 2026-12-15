@@ -6,6 +6,16 @@ Record changes to references-and-assets.
 
 ## Outline
 
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-15 | CR-20261215-532 | references-and-assets | changed | P1 原目标只读补查与新增目标集中选择 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-510 | references-and-assets | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
+
+
 - 2026-12-13 · CR-20261213-415 · P1 获准抵达、异常证据和防重提 · changed · validated
 
 - 2026-12-13 · CR-20261213-414 · P1 引用原判和复核历史 · changed · validated
@@ -17,6 +27,28 @@ Record changes to references-and-assets.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261215-532 - P1 原目标只读补查与新增目标集中选择
+
+- Section changed: references-and-assets
+- Before: Midscene 只按显式步骤清单补探，原范围缺证也需重新选择。
+- After: 对照封存计划与原始观察，已准的原目标读值仅做必要抵达和补查。新增目标及缺少的许可一次列出，逐项核对选择和许可。保留原失败、监测缺口与待审事实。重开复用交接。Chrome 逐项批准和异常决定继续独立。
+- Why: Web 探索执行一致性与阶段报告 T32
+- Impact: 既有运行原件保留。合成页面、受控替身。正式业务、外部模型和独立宿主边界另验。
+- Validation: tests/p1_consistency.test.cjs 及 P1 双路线、授权和尝试回归。详见本地 T32 验收。
+- Detail record: [CR-20261215-532](../entries/2026/2026-12/CR-20261215-532-web-consistency.md)
+
+
+### CR-20261213-510 - 按原始事实引用双路线 P0 并限定 P1 补探
+
+- Section changed: references-and-assets
+- Before: 原来只重放 Chrome 答复，部分独立读值无法跨路线复用。改名后的写入和评审提议缺少一致的历史核对。
+- After: 两包独立核实原计划、同次读值、原图指针、差异和两种复核历史。新提议和初稿按已批准项、必要抵达与预留记录限制派发。
+- Why: Web 探索执行一致性与阶段报告 T10
+- Impact: 既有运行原件保留。隔离样本，仅验证候选入口。执行者仍需核对真实身份、动作及本轮批准。
+- Validation: T10/验收.md。四种组合、终态与禁错、改判、只读复入、暂缓、局部批准与跨路线禁重提。
+- Detail record: [CR-20261213-510](../entries/2026/2026-12/CR-20261213-510-web-consistency.md)
+
 
 - [CR-20261209-591](../entries/2026/2026-12/CR-20261209-591-p1-review-route.md) · P1 review dispatches the approved point on its own route.
 

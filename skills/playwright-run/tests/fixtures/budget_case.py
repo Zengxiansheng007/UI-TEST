@@ -40,3 +40,27 @@ def test_b(ui_test_execution_context):
 @pytest.mark.case_id("CASE-C")
 def test_c(ui_test_execution_context):
     os._exit(23)  # Simulate a worker interruption before it records the outcome.
+
+
+@pytest.mark.case_id("CASE-STAGES")
+def test_failed_check(ui_test_execution_context):
+    ctx = ui_test_execution_context
+    root = Path(os.environ["CONTROLLED_UI_EVIDENCE"]) / "runs" / ctx.run_id
+    budget = ctx.config_summary["stage_write_budget"]
+    state = session(root, budget, ctx.run_id)
+    boundary = dict(run_id=ctx.run_id, case_id=ctx.case_id, environment=ctx.environment,
+                    allowed_action=ctx.branch_id, channel="visible-ui", max_submit_count=1)
+    approval = dict(boundary, schema_version="ui-test.r2-approval-record.v3", approval_id=ctx.run_id+"-approval",
+                    approval_source=ctx.approval_source, node_id=ctx.node_id, branch_id=ctx.branch_id,
+                    decision="approved", boundary_hash=canonical_hash(boundary), credential_values_persisted=False,
+                    reusable_across_runs=False, risk_level=ctx.risk_level, runner_digest=ctx.runner_digest,
+                    stage_write_budget=budget)
+    (root/"approval.json").write_text(json.dumps(approval))
+    state.authorize_business_write("save").consume()
+    Path("saved.once").touch(exist_ok=False)
+    outcome = os.environ["CONTROLLED_OUTCOME"]
+    state.record_business_write_result("save", outcome)
+    steps = [dict(step_id="inspect", action="Read receipt", status="failed", actual_result="No delivery proof")]
+    (root/"observed.json").write_text(json.dumps(dict(write_state=outcome, submit_count=1,
+                                                   phase_results=state.phase_results, steps=steps)))
+    pytest.fail("No delivery proof")

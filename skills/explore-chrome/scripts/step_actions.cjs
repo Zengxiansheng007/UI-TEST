@@ -60,14 +60,16 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
   if (plan.cases && current.depends_on?.length)
     await checkDependencies(output,plan,caseIndex,plan_sha256);
   const result = {binding:bound.binding,steps:[]};
-  checkPlan(current.steps);
+  if (plan.cases?.some(c=>c.linked_call && c.linked_call.packet_id===current.packet_id))
+    throw Error('E_CHROME_LINK_ORDER');
+  if (!current.linked_call) checkPlan(current.steps);
   const context = {
-    history:[],
+    history:[],pendingWrites:new WeakMap(),
     async authorized() {
       try {
         const file=await readFile(join(output,'chrome-plan.json'));
         const now=JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
-        return sha(file)===plan_sha256 && equal(approval,now);
+        return !options.signal?.aborted && sha(file)===plan_sha256 && equal(approval,now);
       } catch {return false;}
     },
     async reserve(step,operation,identity) {
@@ -76,12 +78,30 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
       const name = step.target.name;
       const key = sha(JSON.stringify([plan.approval_ref,identity,operation,name]));
       const claim = {run_id:plan.run_id,step_id:step.step_id,operation,plan_sha256};
+      if (step.verify?.write) {
+        const {reserveEffect}=require('./linked_recovery.cjs');
+        await reserveEffect(output,plan.approval_ref,step,claim,key);
+      }
       await writeFile(join(dirname(output),'.chrome-'+key+'.json'),JSON.stringify(claim),{flag:'wx'});
       return key;
     },
   };
+  if (current.linked_call) {
+    const {runLinked}=require('./linked_case.cjs');
+    return runLinked({plan,caseIndex,context,bound,result,options,run:async(item,steps,index,record)=>{
+      await runSegment({...item,steps},{...options,caseIndex:index},context,record,execute,runGuardedReads);
+    }});
+  }
+  if (current.read_guard && !singleStep && current.steps.every(s=>s.action==='read'))
+    return runGuardedReads({...options,readContext:context,
+      plan:{...current,target_url:current.target_url??plan.target_url}});
   if (current.steps.some(step=>Object.hasOwn(step,'navigation_recovery')))
     return navigate(current,options,context,execute,result);
+  return runSegment(current,options,context,result,execute,runGuardedReads);
+}
+
+async function runSegment(current,options,context,result,execute,runGuardedReads) {
+  const {bound}=options;
   for (const step of current.steps) {
     if (step.step_id===current.stopped_before) {
       if (!result.steps.length) delete result.binding;
@@ -90,7 +110,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     }
     if (current.read_guard && step.action==='read') {
       // Preserve the existing before/after object check and display-only rule.
-      const read=await runGuardedReads({...options,plan:{...current,steps:[step],
+      const read=await runGuardedReads({...options,readContext:context,plan:{...current,steps:[step],
         target_url:bound.binding.url,stopped_before:null}});
       result.steps.push(...read.steps);
       if (read.reason) {result.reason=read.reason;break;}
@@ -99,6 +119,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     }
     const row = await execute({...options,step},context);
     result.steps.push(row);
+    if (row.capture_pause) { result.reason=row.capture_pause;break; }
     if (row.status!=='passed') {result.reason=row.reason;break;}
     if (step.write_guard) {
       const issue=reason(row.guard_after);
@@ -299,6 +320,7 @@ async function navigate(plan,options,context,execute,result) {
       }
       result.reason=row.reason;break;
     }
+    if (row.capture_pause) { result.reason=row.capture_pause;break; }
     const page=row.readback?.page_result;
     if (step!==first) break;
     const doc={url:bound.binding.url,timeOrigin:bound.binding.timeOrigin};

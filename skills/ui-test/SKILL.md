@@ -1,9 +1,11 @@
 ---
 name: ui-test
-description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 核对页面自然请求的证据, or 沉淀回归脚本.
+description: Plan, execute, review, repair, and stabilize Agent-driven Web UI tests using Codex orchestration, Midscene-first exploration, Playwright verification, Solution D evidence, failure attribution, governed execution-experience capture and Playwright/Hybrid regression assets. Use when the user asks to 运行或设计 UI 测试, 使用 Midscene/Playwright 测试真实页面, 分析 UI 测试失败, 生成测试报告, 沉淀或消费 checkpoint/UI 测试经验, 核对页面自然请求的证据, or 沉淀回归脚本. 主流程按本轮路线核对动态目标、交互式选择和关联用例。
 ---
 
 # UI Test
+
+本轮遇到[动态目标、交互式选择或关联用例](references/selected-workflow.md#special-exploration-paths)，先按该说明核对适用能力和停点。
 
 真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。
 
@@ -184,7 +186,7 @@ Midscene 探索、Playwright 正式脚本编写中的页面验证、提交前资
 - Read [references/reporting-and-promotion.md](references/reporting-and-promotion.md) when creating reports or deciding whether to promote a flow.
 - Require evidence of upstream or downstream completion when a business assertion depends on it.
 - If the required model is unavailable, mark the affected exploration step blocked. Only an eligible per-step takeover may proceed. Separately requested deterministic regression keeps its existing route.
-- Pass the complete draft and the selected P0 originals to the current executor's P1 entry and return `p1_handoff` to review. Compare conditions, business object, action, input data, expected result and actual readback. Run only missing evidence, new branches and their required arrival steps. If every step is covered, proceed directly to review using the original references. Ask the user before exploring any newly introduced, unverified point from review.
+- Pass the complete draft and the selected P0 originals to the current executor's P1 entry and return `p1_handoff` to review. Compare conditions, business object, action, input data, expected result and actual readback. For Midscene pass the current task consent and each step's permission to runP1Exploration. Use the selected explore Skill's P1 contract for automatic authorized read gaps and necessary safe arrival. Present new goals and missing permissions together once, bind p1_answer to that question and resume with the same draft and run ID. Preserve prior_ref separately from the new result. Chrome still requires explicit approval for each step including arrival. An anomaly ruling grants neither route permission to act. If every step is covered, proceed directly to review using the original references. Ask the user before exploring any newly introduced, unverified point from review.
 - Stop after three repetitions of the same unresolved failure and request the missing requirement, access, data, or environment change.
 - A reviewed POST signature can select a bounded sample of redacted evidence. Requests with an unknown or exhausted signature still reach the server normally.
 
@@ -206,11 +208,15 @@ Before declaring success, confirm:
 
 ## Escalation
 
-Ask before private-page model export, any R2 write, global Skill installation, dependency installation, production access, or destructive migration. Block R3, API business creation, credential persistence, unapproved external disclosure, and any run whose project config, approval record, path plan, or sensitive scan is invalid. 2.2及更早配置不可用于新正式执行；未指定用例或缺少 `transaction-v1` 能力必须在 BrowserContext 前失败。
+For confirmed Midscene POCs, verify prior approval for private-page model export and every R2 write. Outside this scope, ask before either action. Ask before global Skill installation, dependency installation, production access, or destructive migration. Block R3, API business creation, credential persistence, unapproved external disclosure, and any run whose project config, approval record, path plan, or sensitive scan is invalid. 2.2及更早配置不可用于新正式执行；未指定用例或缺少 `transaction-v1` 能力必须在 BrowserContext 前失败。
 
 ## Complete UI workflow
 
+本轮选择 Midscene 时，先遵循[主入口首次授权](references/selected-workflow.md#midscene-first-consent)。按本次指令及同一项目的完整许可组合核对，查看或变更授权时核对最新范围和依据后直接返回。生效规则另有审批要求时，遵守并记录真实中断。
+
 For a multi-stage task, use the [workflow request and approval contract](references/selected-workflow.md) and run the main suite's `workflow` command. Check each returned delivery and stop reason. An explicit child task returns after that child's delivery. Continue to use the documented compatibility entry for any owner awaiting migration.
+
+Keep [interactive selection](references/selected-workflow.md#chrome-exploration-handoff) inside the same reserved executor.
 
 Choose the exploration executor using the current round's instruction. Default to Midscene via `$explore`. For an explicit Chrome round, resolve and invoke `$explore-chrome` with the same Packet, confirmed order, data, expected results and authorization boundary. Handle the returned delivery or stop before deciding the next stage. A new round starts from the default when the user gives no choice.
 
@@ -233,4 +239,4 @@ For a standalone project inventory, retention preview, approved archival, releas
 
 ### 批末复核交接
 
-Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。 交付中断时仅核对本批原件后重发，禁止重新派发。
+Midscene 与 Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。 交付中断时仅核对本批原件后重发，禁止重新派发。

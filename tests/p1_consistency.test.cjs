@@ -1,0 +1,476 @@
+const {png,dimensions,reviewPage}=require('../skills/explore-chrome/tests/page_sample.cjs');
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const {spawnSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const {runP1Exploration}=require('../skills/explore/scripts/exploration_stage.cjs');
+const {prepare}=require('../skills/explore-chrome/scripts/p1_exploration.cjs');
+const {reviewP1}=require('../skills/review/scripts/p1_review.cjs');
+const read=file=>JSON.parse(fs.readFileSync(file));
+const sha=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const save=(file,value)=>fs.writeFileSync(file,JSON.stringify(value));
+const target_url='http://127.0.0.1:8080/tasks';
+const identity={run_id:'old',case_id:'P0',branch_id:'main',attempt_ref:'2'};
+const visible={selector:'#status',text:'Approved'};
+const check={step_id:'seen',action:'Read status',condition:'ready',expected_result:'Approved',business_object:'#status'};
+const readStep={...check,operation:'read',phase:'control',target:'#status',observe:{visible}};
+const chromeStep={...check,chrome:{action:'read',verify:{visible}}};
+
+function fixture(t,source,dest) {
+  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'p1-facts-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const dir=path.join(root,'运行','original');
+  fs.mkdirSync(dir,{recursive:true});
+  const observations=path.join(dir,'observations.json');
+  const image=path.join(dir,'result.png');
+  fs.writeFileSync(image,png);
+  const ref={path:image,point:'after',step_id:'seen',stage:source,...identity,sha256:sha(image)};
+  const actual={...check,operation:'read',action_actor:'none',verification_actor:'playwright',status:'failed',
+    page_result:{status:'passed',selector:'#status',actual:'Approved'},images:[ref],
+    findings:[{occurrence_id:'flash',status:'failed',impact:'wrong flash'},
+      {occurrence_id:'unknown',status:'pending',impact:'unexpected notification'}]};
+  const row={...identity,node_id:'n1',steps:[actual]};
+  const archive={stage:source,execution_method:source,run_id:'old',cases:[row]};
+  if(source==='midscene'){
+    fs.mkdirSync(path.join(root,'版本'));
+    const bind=(source,data)=>{
+      const bytes=JSON.stringify(data),sha256=createHash('sha256').update(bytes).digest('hex');
+      const entry='版本/'+sha256.slice(0,32)+'.json';
+      fs.writeFileSync(path.join(root,entry),bytes);
+      return {source,sha256,entry};
+    };
+    row.binding={...bind('selected-plan.json',{page_steps:[readStep]}),node_id:'n1',
+      dependencies:[bind('confirmed-scope.json',{url:target_url})]};
+  }else{
+    const plan=path.join(dir,'chrome-plan.json');
+    save(plan,{...identity,target_url,steps:[{...check,intent:check.action,...chromeStep.chrome}]});
+    archive.plan_sha256=sha(plan);
+    row.browser_binding={url:target_url,pageId:1,targetId:'t',timeOrigin:9};
+    Object.assign(actual,{action_actor:'chrome-devtools-mcp',action_tool:'take_snapshot',
+      action_receipt_ref:'read-1',actual_result:'Approved',
+      locator:{selector:'#status',pageId:1,uid:'2_1',snapshot_excerpt:'uid=2_1 status'}});
+  }
+  const p0={...identity,id:'P0',steps:[check],observations};
+  const draft={id:'P1',version:'v1',target_url,status:'complete',
+    steps:[{...(dest==='midscene'?readStep:chromeStep),step_id:'value'}]};
+  const calls=[];
+  const page={context:()=>({}),frames:()=>[],screenshot:async()=>png,
+    mainFrame:()=>({evaluate:async()=>dimensions}),locator:selector=>({
+    click:async()=>calls.push(selector),count:async()=>1,isVisible:async()=>true,innerText:async()=>'Approved'})};
+  async function run(run_id,options={}){
+    if (!fs.existsSync(observations) || !require('node:util').isDeepStrictEqual(read(observations),archive))
+      save(observations,archive);
+    p0.observations_sha256=sha(observations);
+    const common={draft,p0,approval_ref:'local fixture',...options};
+    if(dest==='midscene')return runP1Exploration({reviewPage,...common,outputRoot:root,runId:run_id,page});
+    const file=path.join(root,'request.json');
+    save(file,{...common,run_id,branch_id:'main',attempt_ref:'1',target_url});
+    return prepare(root,file,sha(file));
+  }
+  return {root,draft,p0,actual,calls,page,run,ref};
+}
+for(const source of ['midscene','explore-chrome']) for(const dest of ['midscene','explore-chrome']){
+  test(source+' -> '+dest+': terminal readback survives a separate failure without proving a clean process',async t=>{
+    const {root,draft,p0,actual,calls,run,ref}=fixture(t,source,dest);
+    const full=await run('full');
+    const [entry]=read(full.p1_handoff).entries;
+    assert.equal(entry.classification,'reference');
+    assert.equal(entry.p0_ref.attempt_ref,'2');
+    assert.deepEqual(entry.p0_ref.scope.images,[ref]);
+    assert.deepEqual(entry.p0_ref.scope.findings.map(f=>f.effective),['failed','pending']);
+    const request=path.join(root,'main.json');
+    save(request,{p1_handoff:full.p1_handoff});
+    const child=spawnSync(process.env.UI_TEST_PYTHON||'python',['-B',path.resolve(__dirname,
+      '../skills/ui-test/scripts/ui_test_suite.py'),'p1-review',request],{encoding:'utf8'});
+    assert.equal(child.status,0,child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout).entries,(await reviewP1(full)).entries);
+    draft.steps.push({...draft.steps[0],step_id:'process',evidence_required:'error-free-process'});
+    const comparison=await run('offline',{compare_only:true});
+    assert.deepEqual(comparison.entries.map(e=>e.classification),['reference','insufficient-evidence']);
+    const ignored=await run('look',{review_only:true,approved_step_ids:['process']});
+    const deferred=await run('defer',{approved_step_ids:[]});
+    for(const handoff of [ignored,deferred]) {
+      assert.deepEqual((await reviewP1(handoff)).unresolved.map(e=>e.step_id),['process']);
+      assert.deepEqual((await reviewP1(handoff)).entries,comparison.entries);
+    }
+    assert.equal(sha(p0.observations),entry.p0_ref.observations_sha256);
+    assert.equal(sha(ref.path),ref.sha256);
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(fs.readdirSync(path.join(root,'运行')),['original']);
+    assert.equal(fs.existsSync(path.join(root,'report')),false);
+    actual.page_result.actual='Rejected';
+    assert.equal((await run('conflict',{compare_only:true})).entries[0].classification,'insufficient-evidence');
+  });
+
+  for(const state of ['write_outcome_unknown','write_succeeded_verified']){
+    test(source+' -> '+dest+': '+state+' survives a renamed step, selector and request',async t=>{
+      const {root,draft,actual,calls,run,page}=fixture(t,source,dest);
+      Object.assign(actual,{operation:'click',status:state==='write_outcome_unknown'?'unknown':'passed',
+        write_state:state,interface_result:{method:'POST',pathname:'/send',object:{key:'id',value:'7'}}});
+      const next={step_id:'another',action:'Submit from details',expected_result:'Approved',condition:'updated',
+        business_object:'#another'};
+      const step=dest==='midscene'?{...next,operation:'click',phase:'preparation',target:'#another',
+        risk_level:'r2-ui-write-test',expect:visible}:{...next,chrome:{action:'click',max_actions:1,
+          target:{strategy:'snapshot',selector:'#another',name:'Submit',role:'button'},
+          risk_level:'r2-ui-write-test',verify:{visible}}};
+      draft.steps=[step];
+      const result=await run('new',{approved_step_ids:['another']});
+      assert.equal(result.next_action,'review');
+      assert.equal(read(result.p1_handoff).stop?.prior_step_id,'seen');
+      const proposal={id:'retry',question:'Submit from details?',target_url,step:{...step,step_id:'third'}};
+      const later=await run('later',{review_only:true});
+      assert.equal((await reviewP1({...later,points:[proposal]})).questions.length,1);
+      const reply=await reviewP1({...later,decisions:{retry:'approve'},approval_ref:'isolated example',page});
+      assert.equal(reply.stop?.prior_step_id,'seen');
+      assert.equal(reply.exploration_handoff,undefined);
+      assert.deepEqual(calls,[]);
+      assert.deepEqual(fs.readdirSync(path.join(root,'运行')),['original']);
+    });
+  }
+}
+
+test('an acknowledged Midscene gap and its pending questions survive re-entry without a second stage',async t=>{
+  const {root,draft,calls,run}=fixture(t,'midscene','midscene');
+  const step={step_id:'new',action:'Open row',condition:'new',expected_result:'Approved',
+    operation:'click',phase:'preparation',target:'#show',expect:visible};
+  draft.steps.push(step,{...step,step_id:'another',requires:['new'],target:'#next'},
+    {...step,step_id:'later',target:'#later'});
+  const approved={approved_step_ids:['new','another']};
+  const result=await run('partial',approved);
+  assert.deepEqual(calls,['#show','#next']);
+  const [row]=read(result.observations).cases;
+  assert.deepEqual(row.steps.map(s=>s.images[0].onsite.decision),['verified','verified']);
+  const initial=await reviewP1(result);
+  assert.deepEqual(initial.entries.map(e=>e.execution),['not-executed','arrival','gap','not-executed']);
+  assert.deepEqual(initial.unresolved.map(e=>e.step_id),['later']);
+  assert.equal((await run('partial',approved)).p1_handoff,result.p1_handoff);
+  assert.deepEqual((await reviewP1(result)).entries,initial.entries);
+  assert.deepEqual(calls,['#show','#next']);
+  const records=fs.readdirSync(path.join(root,'运行'),{recursive:true});
+  assert.equal(records.filter(name=>path.basename(name)==='observations.json').length,2);
+  const reports=fs.readdirSync(path.join(root,'report'),{recursive:true});
+  assert.equal(reports.filter(name=>name.endsWith('.html')).length,1);
+  assert.ok(fs.existsSync(result.report_html));
+  await assert.rejects(run('partial',{approved_step_ids:['later']}),/reserved|changed/);
+});
+
+test('a Midscene reservation also stops a renamed Chrome write before the publisher has a receipt',async t=>{
+  const {root,draft,p0,run}=fixture(t,'midscene','midscene');
+  const response={pathname:'/submit',method:'POST',object:{key:'id',value:'one'}};
+  draft.steps=[{step_id:'submit',action:'Create',condition:'new',expected_result:'Approved',
+    operation:'click',phase:'preparation',target:'#create',risk_level:'r2-ui-write-test',expect:visible}];
+  const result=await run('once',{approved_step_ids:['submit']});
+  assert.ok(result.p1_handoff);
+  const again={...draft,steps:[{step_id:'changed',condition:'already opened',action:'Finalize',
+    expected_result:'Approved',business_object:'#new',
+    chrome:{action:'click',risk_level:'r2-ui-write-test',verify:{response,visible}}}]};
+  const file=path.join(root,'retry.json');
+  save(file,{p0,draft:again,run_id:'twice',branch_id:'later',attempt_ref:'2',approval_ref:'fixture',
+    target_url,approved_step_ids:['changed']});
+  const stopped=prepare(root,file,sha(file));
+  assert.equal(stopped.next_action,'review');
+  assert.equal(read(stopped.p1_handoff).stop.prior_run_id,'once');
+  const records=fs.readdirSync(path.join(root,'运行'),{recursive:true});
+  assert.equal(records.filter(name=>path.basename(name)==='observations.json').length,2);
+  const reports=fs.readdirSync(path.join(root,'report'),{recursive:true});
+  assert.equal(reports.filter(name=>name.endsWith('.html')).length,1);
+});
+
+test('an accepted Midscene submission needs its object and a unique matching receipt, not a status flag',async t=>{
+  const {root,draft,p0,actual,run}=fixture(t,'midscene','midscene');
+  const response={method:'POST',pathname:'/approve',object:{key:'id',value:'A-1'}};
+  const observe={visible,response,write:{level:'accepted'}};
+  const selected={...check,operation:'aiTap',phase:'test',target:'Approve',observe};
+  const original=await run('before',{compare_only:true});
+  const source=read(p0.observations).cases[0].binding.entry;
+  const plan=path.join(root,source);
+  // Use a fresh, independently bound plan for this synthetic attempt.
+  const bytes=JSON.stringify({page_steps:[selected]});
+  const digest=createHash('sha256').update(bytes).digest('hex');
+  const entry='版本/'+digest.slice(0,32)+'.json';
+  fs.writeFileSync(path.join(root,entry),bytes);
+  assert.ok(fs.existsSync(plan));
+  assert.equal(original.entries[0].classification,'reference');
+  const archive=read(p0.observations);
+  Object.assign(archive.cases[0].binding,{entry,sha256:digest});
+  Object.assign(actual,{operation:'aiTap',action_actor:'midscene',status:'passed',
+    interface_result:{status:'passed',matches:1,object:response.object,response_object:'A-1'},
+    write_result:{acceptance:'accepted',object_id:'A-1'}});
+  archive.cases[0].steps=[actual];
+  const observations=path.join(root,'运行','other','observations.json');
+  fs.mkdirSync(path.dirname(observations));
+  const prove=async object_id=>{
+    save(observations,archive);
+    draft.steps=[{...selected,step_id:'check',object_id}];
+    const {entries}=await runP1Exploration({reviewPage,p0:{...p0,observations,observations_sha256:sha(observations)},
+      draft,runId:'compare',outputRoot:root,compare_only:true});
+    return entries[0];
+  };
+  assert.equal((await prove()).classification,'insufficient-evidence');
+  assert.equal((await prove('A-1')).p0_ref?.scope.object_id,'A-1');
+  actual.interface_result.matches=2;
+  assert.equal((await prove('A-1')).classification,'insufficient-evidence');
+});
+
+test('a closed page preserves the first receipt and cannot dispatch the dependent gap',async t=>{
+  const {page,draft,calls,run}=fixture(t,'midscene','midscene');
+  page.isClosed=()=>true;
+  const step={step_id:'open',action:'Open row',condition:'new',expected_result:'Approved',
+    operation:'click',phase:'preparation',target:'#show',expect:visible};
+  draft.steps=[step,{...step,step_id:'next',target:'#next',requires:['open']}];
+  const request={approved_step_ids:['open','next']};
+  const result=await run('closed',request);
+  const [row]=read(result.observations).cases;
+  assert.equal(row.stopped_before,'next');
+  assert.equal(row.steps[0].images[0].onsite.decision,'pause');
+  assert.equal(read(result.p1_handoff).entries[1].current_ref,null);
+  assert.equal((await run('closed',request)).p1_handoff,result.p1_handoff);
+  assert.deepEqual(calls,['#show']);
+});
+
+/** Isolated page double. The real P1 stage binds its runner inside the project. */
+function scopedFixture(t,source='midscene'){
+  const sample=fixture(t,source,'midscene');
+  const {root,draft,actual}=sample;
+  const permission={project:'Example',environment:'test',entry:target_url,account:'reader',role:'reader',
+    module:'tasks',object:'#status',effect:'read',delivery:'local',recovery:'stop'};
+  const scope=step=>({...step,permission:{...permission,object:step.business_object}});
+  draft.steps=draft.steps.map(scope);
+  const instruction={source:'user',ref:'original-request',text:'Check this task status',decisions:{seen:permission}};
+  const consent={task_id:'task-status',instruction};
+  const calls=path.join(root,'calls.txt');
+  const runner=path.join(root,'example.cjs');
+  const stage=require.resolve('../skills/explore/scripts/exploration_stage.cjs');
+  const sampleFile=require.resolve('../skills/explore-chrome/tests/page_sample.cjs');
+  fs.writeFileSync(runner,`
+    const {png,dimensions,reviewPage}=require(${JSON.stringify(sampleFile)});
+    const fs=require('node:fs');
+    const page={url:()=>${JSON.stringify(target_url)},context:()=>({}),frames:()=>[],screenshot:async()=>png,
+      mainFrame:()=>({evaluate:async()=>dimensions}),locator:selector=>({
+        click:async()=>fs.appendFileSync('calls.txt','click '+selector+'\\n'),count:async()=>1,
+        isVisible:async()=>true,innerText:async()=>{fs.appendFileSync('calls.txt','read '+selector+'\\n');return 'Approved';}})};
+    const request=JSON.parse(fs.readFileSync('input.json'));
+    const stage=require(${JSON.stringify(stage)});
+    const run=request.seed?stage.runExplorationStage:stage.runP1Exploration;
+    run({...request,page,reviewPage})
+      .then(x=>fs.writeFileSync('result.json',JSON.stringify(x))).catch(e=>{console.error(e);process.exitCode=1});
+  `);
+  async function run(options={}){
+    if(!options.seed && !fs.existsSync(sample.p0.observations)) await sample.run('compare',{compare_only:true});
+    save(path.join(root,'input.json'),{outputRoot:root,runId:'p1-status',p0:sample.p0,draft,consent,...options});
+    const child=spawnSync(process.execPath,[runner],{cwd:root,encoding:'utf8',timeout:180000});
+    assert.equal(child.status,0,child.error?.message || child.stderr);
+    return read(path.join(root,'result.json'));
+  }
+  function effects(){
+    const count=(dir,pattern)=>fs.existsSync(path.join(root,dir))?
+      fs.readdirSync(path.join(root,dir),{recursive:true}).filter(name=>pattern.test(name)).length:0;
+    return {actions:fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n'):[],
+      attempts:count('运行',/observations\.json$/)-1,reports:count('report',/\.html$/)};
+  }
+  return {...sample,actual,run,scope,instruction,effects};
+}
+const none={actions:[],attempts:0,reports:0};
+test('P1 authorized missing read automatically runs only its arrival and read, retaining original findings',async t=>{
+  const {draft,actual,run,scope,instruction,effects,p0}=scopedFixture(t);
+  delete actual.page_result;
+  const arrival=scope({step_id:'open',action:'Show status',condition:'ready',expected_result:'Approved',
+    business_object:'#more',operation:'click',phase:'preparation',risk_level:'r0-read-only',target:'#more',expect:visible});
+  instruction.decisions.open=arrival.permission;
+  draft.steps[0].requires=['open'];
+  draft.steps.unshift(arrival);
+  const result=await run();
+  assert.ok(result.observations,JSON.stringify(result));
+  assert.deepEqual(read(result.observations).cases[0].steps.map(s=>s.step_id),['open','value']);
+  const h=read(result.p1_handoff);
+  assert.equal(h.approval.question_count,0);
+  const entry=h.entries[1];
+  assert.equal(entry.selection,'original-gap');
+  assert.equal(entry.prior_ref.step_id,'seen');
+  assert.equal(entry.prior_ref.observations_sha256,sha(p0.observations));
+  assert.equal(entry.prior_ref.scope.source_status,'failed');
+  assert.equal(entry.prior_ref.scope.monitoring_gap,'monitoring-not-recorded');
+  assert.deepEqual(entry.prior_ref.scope.findings.map(f=>f.effective),['failed','pending']);
+  assert.deepEqual(h.entries[0].required_by,['value']);
+  assert.equal(h.entries[0].execution,'arrival');
+  assert.ok(result.consent.attempt.dispatch_ref);
+  const before=effects();
+  assert.deepEqual([before.attempts,before.reports],[1,1]);
+  assert.equal((await run()).p1_handoff,result.p1_handoff);
+  assert.deepEqual((await reviewP1(result)).entries,(await reviewP1(result)).entries);
+  assert.deepEqual(effects(),before);
+});
+
+
+test('P1 scoped cross-route history and process-only gaps need no page or duplicate report',async t=>{
+  const {run,draft,effects}=scopedFixture(t,'explore-chrome');
+  draft.steps.push({...draft.steps[0],step_id:'process',evidence_required:'error-free-process'});
+  for(const [runId,review_only] of [['look',true],['gap',false]]){
+    const result=await run({runId,review_only});
+    const h=read(result.p1_handoff);
+    assert.equal(h.entries[0].p0_ref.stage,'explore-chrome');
+    assert.equal(h.entries[0].p0_ref.step_id,'seen');
+    assert.equal(h.entries[1].classification,'insufficient-evidence');
+    assert.deepEqual((await reviewP1(result)).unresolved.map(x=>x.step_id),['process']);
+    assert.deepEqual(effects(),none);
+  }
+});
+
+for (const write_state of ['write_outcome_unknown','write_succeeded_verified']){
+  test('P1 scoped automatic arrival never replays '+write_state,async t=>{
+    const {actual,draft,run,scope,effects,instruction}=scopedFixture(t);
+    Object.assign(actual,{operation:'click',write_state});
+    const arrival=scope({step_id:'open',action:'Read status',condition:'ready',expected_result:'Approved',
+      operation:'click',phase:'preparation',risk_level:'r0-read-only',target:'#status',business_object:'#status',expect:visible});
+    instruction.decisions.open=arrival.permission;
+    draft.steps[0].requires=['open'];
+    draft.steps.unshift(arrival);
+    const h=read((await run()).p1_handoff);
+    assert.equal(h.stop.prior_step_id,'seen');
+    assert.equal(h.stop.write_state,write_state);
+    assert.deepEqual(effects(),none);
+  });
+}
+
+for(const decision of ['deny','defer',null]){
+  test('P1 scoped two new goals share one question and persist '+decision+' across review',async t=>{
+    const {run,draft,effects,instruction}=scopedFixture(t);
+    for(const id of ['first','second']){
+      const step={...draft.steps[0],step_id:id,condition:'only '+id};
+      draft.steps.push(step);
+      instruction.decisions[id]=step.permission;
+    }
+    const asked=await run();
+    assert.equal(asked.next_action,'ask-user');
+    assert.deepEqual(asked.question.items.map(i=>i.step_id),['first','second']);
+    assert.deepEqual((await run()).question,null);
+    assert.deepEqual(effects(),none);
+    const p1_answer={source:'user',ref:'turn-2',text:'Only the first',question_ref:asked.question.ref,
+      decisions:{first:'approve',...(decision && {second:decision})}};
+    const result=await run({p1_answer});
+    assert.ok(result.observations,JSON.stringify(result));
+    assert.deepEqual(read(result.observations).cases[0].steps.map(s=>s.step_id),['first']);
+    const h=read(result.p1_handoff);
+    assert.equal(h.approval.question_count,1);
+    assert.deepEqual(h.approval.answers,{first:'approve',second:decision??'unanswered'});
+    const before=effects();
+    assert.deepEqual([before.attempts,before.reports],[1,1]);
+    assert.equal((await run()).p1_handoff,result.p1_handoff);
+    assert.equal((await run({p1_answer})).p1_handoff,result.p1_handoff);
+    assert.deepEqual((await reviewP1(result)).approval,h.approval);
+    assert.deepEqual((await reviewP1(result)).unresolved.map(s=>s.step_id),['second']);
+    assert.deepEqual(effects(),before);
+  });
+}
+test('P1 scoped a selected goal cannot supply missing authority or use a changed object as original',async t=>{
+  const {run,draft,effects}=scopedFixture(t);
+  const step=draft.steps[0];
+  step.business_object=step.permission.object='#other';
+  const asked=await run();
+  assert.equal(asked.question.items[0].step_id,'value');
+  assert.ok(asked.question.items[0].missing.includes('object'));
+  const result=await run({p1_answer:{source:'user',ref:'turn-3',text:'Check this goal',question_ref:asked.question.ref,
+    decisions:{value:'approve'}}});
+  assert.equal(read(result.p1_handoff).entries[0].selection,'missing-permission');
+  assert.deepEqual(effects(),none);
+});
+
+
+test('P1 scoped a second phase keeps the same task budget without treating the new read as a runner repair',async t=>{
+  const {root,run,draft,instruction,actual}=scopedFixture(t);
+  instruction.model_calls=2;
+  const seed={...draft.steps[0],step_id:'seen'};
+  const consent={task_id:'task-status',instruction};
+  const original=await run({seed:true,runId:'old',consent,cases:[{id:'P0',usesStagePage:true,steps:[seed]}]});
+  assert.ok(original.consent.attempt.dispatch_ref);
+  delete actual.page_result;
+  const updated=await run();
+  assert.ok(updated.observations,JSON.stringify(updated));
+  assert.equal(updated.consent.journal,original.consent.journal);
+  assert.equal(updated.consent.model_calls,2);
+  assert.notEqual(updated.consent.attempt.dispatch_ref,original.consent.attempt.dispatch_ref);
+});
+
+test('P1 scoped reuses the verified T26 answer under the original ID and honors a pending host stop',async t=>{
+  const {root,actual,draft,run,instruction,effects}=scopedFixture(t);
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const consent={task_id:'task-status',instruction};
+  const original={...draft.steps[0],step_id:'seen'};
+  const request={outputRoot:root,runId:'old',cases:[{id:'P0',steps:[original]}],consent};
+  const allowed=instruction.decisions;
+  instruction.decisions={};
+  const asked=checkConsent(request);
+  consent.answer={source:'user',ref:'scope-reply',text:'Allow this status read',question_ref:asked.question.ref,decisions:allowed};
+  assert.equal(checkConsent(request).allowed,true);
+  delete actual.page_result;
+  consent.events=[{kind:'host',ref:'host-paused',reason:'Waiting for test page',pending:true}];
+  const result=await run({consent});
+  assert.equal(result.next_action,'review');
+  assert.equal(result.consent.decisions[0].status,'interrupted');
+  assert.equal(result.consent.decisions[0].sources.object,'scope-reply');
+  const h=read(result.p1_handoff);
+  assert.equal(h.entries[0].permission_sources.object,'scope-reply');
+  assert.equal(h.approval.question_count,0);
+  assert.equal(result.consent.counts.business,1);
+  assert.deepEqual(effects(),none);
+});
+
+test('P1 scoped a user-selected task-only permission never becomes a durable project decision',async t=>{
+  const {root,draft,run,instruction}=scopedFixture(t);
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test\n');
+  Object.assign(instruction,{mode:'explore',requested:instruction.decisions});
+  const step=draft.steps[0];
+  step.business_object=step.permission.object='#other';
+  const asked=await run();
+  const result=await run({p1_answer:{source:'user',ref:'new-read',text:'Only this task',
+    question_ref:asked.question.ref,decisions:{value:'approve'},permissions:{value:step.permission},
+    choices:{value:{object:'task'}}}});
+  assert.ok(result.observations);
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  const approved=projectConsent(root,'task-status').find(step.permission);
+  assert.equal(approved.sources.object,'new-read');
+  assert.equal(approved.duration,'task');
+  assert.equal(projectConsent(root,'unrelated').find(step.permission),undefined);
+});
+
+for (const duration of ['project','task'])
+test('P1 scoped '+duration+' permission covers only the effect, never both additional goals',async t=>{
+  const {root,actual,draft,run,instruction,effects}=scopedFixture(t);
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test\n');
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const original={...draft.steps[0],step_id:'seen'};
+  Object.assign(instruction,{mode:'explore',duration,requested:instruction.decisions});
+  const consent={task_id:'task-status',instruction};
+  const initial=checkConsent({outputRoot:root,runId:'old',cases:[{id:'P0',steps:[original]}],consent});
+  assert.ok(initial.decisions[0].project_ref);
+  instruction.decisions={};
+  instruction.ref='later-stage';
+  delete actual.page_result;
+  for (const id of ['other','last']) draft.steps.push({...original,step_id:id,condition:'only '+id});
+  consent.events=[{kind:'host',ref:'paused',reason:'Waiting for host',pending:true}];
+  const asked=await run({consent});
+  assert.deepEqual(asked.question.items.map(i=>[i.step_id,i.missing]),[['other',[]],['last',[]]]);
+  const result=await run({consent,p1_answer:{source:'user',ref:'choice',text:'Only other',question_ref:asked.question.ref,
+    decisions:{other:'approve',last:'deny'}}});
+  assert.deepEqual(result.consent.decisions.map(d=>[d.step_id,d.status,d.sources.object]),
+    [['value','interrupted','original-request'],['other','interrupted','original-request']]);
+  assert.equal(result.consent.counts.business,1);
+  assert.deepEqual(effects(),none);
+});
+
+test('P1 carries the concrete item selected from an approved finite set into the read-only stage',async t=>{
+  const {root,draft,instruction,actual,run}=scopedFixture(t);
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test');
+  delete actual.page_result;
+  const step=draft.steps[0];
+  step.permission.object='set:["#status","#other"]';
+  instruction.mode='explore';
+  instruction.decisions.seen=step.permission;
+  instruction.requested={seen:{...step.permission,business_object:'#status'}};
+  const result=await run();
+  assert.equal(result.consent.decisions[0].status,'approved');
+  assert.equal(result.consent.decisions[0].business_object,'#status');
+  assert.equal(result.consent.counts.business,0);
+  assert.ok(result.observations);
+});

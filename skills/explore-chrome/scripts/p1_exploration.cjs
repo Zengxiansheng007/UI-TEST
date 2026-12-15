@@ -1,5 +1,5 @@
 /** Compare a complete Chrome P1 draft with one selected P0 attempt offline. */
-const {classify,sameIntent} = require('./p1_facts.cjs');
+const {classify,sameIntent,overlaps,writeAction,priorP1Write} = require('./p1_facts.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
@@ -17,6 +17,7 @@ const within = (root, filename) => {
   return Boolean(relative) && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 };
 const methods = {
+  read: ['read', 'none'],
   aiTap: ['click', 'midscene'],
   aiInput: ['fill', 'midscene'],
   aiQuery: ['read', 'none'],
@@ -205,13 +206,13 @@ function provenChrome(step, selected, observed, row, observations) {
 function proven(step, selected, observed) {
   if (!selected || !sameIntent(step, selected) || !observed || observed.action !== selected.action ||
       observed.expected_result !== selected.expected_result || observed.operation !== selected.operation ||
-      observed.first_attempt || observed.takeover || observed.status !== 'passed' ||
+      observed.first_attempt || observed.takeover || !verifiedResult(step,observed) ||
       observed.verification_actor !== 'playwright' || observed.write_state === 'write_outcome_unknown') return false;
   if (!Object.hasOwn(methods, selected.operation)) return false;
 
   const [action, actor] = methods[selected.operation];
   if (step.chrome.action !== action || observed.action_actor !== actor ||
-      (action === 'read' && observed.observation_actor !== 'midscene') ||
+      (selected.operation === 'aiQuery' && observed.observation_actor !== 'midscene') ||
       !equal(step.data, selected.data) ||
       (action === 'fill' && step.chrome.value !== selected.value)) return false;
 
@@ -293,7 +294,6 @@ function unsafeStep(steps, selected, context, approvalRef) {
     const query = action.target?.strategy === 'query';
     // A distinct, read-only reconciliation does not resend a prior command.
     if (action.action === 'read') continue;
-    const response = action.verify?.response;
     const prior = context.row?.steps?.filter(old => {
       // A claim consumes the old allowance even when a pre-click check
       // stopped the action. Only a newly approved guarded write can use
@@ -308,25 +308,11 @@ function unsafeStep(steps, selected, context, approvalRef) {
         if (context.unused.some(([i,id])=>i===context.caseIndex && id===old.step_id)) return false;
       }
       const original = context.plan.find(s=>s.step_id===old.step_id);
-      const previous = original?.verify?.response ?? original?.observe?.response ?? old.interface_result;
-      const sameEndpoint = response && previous && text(response.pathname) &&
-        ['pathname','method'].every(key=>response[key]===previous[key]) &&
-        (!previous.origin || !response.origin || previous.origin===response.origin);
-      // A matching intent label alone cannot merge distinct approved IDs
-      // from the same object field. Missing identity still fails closed.
-      if (sameEndpoint && text(previous.object?.key) && previous.object.key===response.object?.key &&
-          previous.object.source===response.object.source && text(previous.object.value) &&
-          text(response.object.value) && previous.object.value!==response.object.value) return false;
-      const sameCommand = sameEndpoint && (previous.object?.value==null || response.object?.value==null ||
-          equal(previous.object.value,response.object.value));
-      return sameCommand || old.step_id === step.step_id || old.action === step.action ||
-        (text(step.business_object) && [original?.business_object,original?.target?.selector,
-          old.locator?.selector].includes(step.business_object));
+      return overlaps(step,original,old);
     }) ?? [];
     const dispatched = prior.find(old => ['unknown','outcome-unknown'].includes(old.status) ||
       ['accepted','unknown','conflict'].includes(old.write_result?.acceptance) ||
-      (old.risk_level === 'r2-ui-write-test' || context.plan.some(s=>s.step_id===old.step_id &&
-        s.risk_level === 'r2-ui-write-test')) && (old.status === 'passed' || old.action_receipt_ref ||
+      (writeAction(old) || context.plan.some(s=>s.step_id===old.step_id && writeAction(s))) && (old.status === 'passed' || old.action_receipt_ref ||
           old.dispatch_count > 0 || old.claim) && !query ||
       ['write_succeeded_verified','write_outcome_unknown'].includes(old.write_state) ||
       (click && old.operation !== 'read' && (old.status === 'passed' || old.action_receipt_ref) &&
@@ -345,7 +331,8 @@ function unsafeStep(steps, selected, context, approvalRef) {
 // cannot restore its write allowance. Also check claims issued from review.
 function priorClaim(project, steps, selected, url) {
   if (!steps.some(s=>selected.has(s.step_id) && !pureRead(s.chrome))) return;
-  return scanClaims(path.join(project,'P1评审'),steps,selected,url) ||
+  return priorP1Write(project,steps,selected,url,false) ||
+    scanClaims(path.join(project,'P1评审'),steps,selected,url) ||
     scanClaims(path.join(project,'运行'),steps,selected,url);
 }
 

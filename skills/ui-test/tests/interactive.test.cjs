@@ -1,0 +1,572 @@
+'use strict';
+const {feedbackHandle}=require('./feedback_handle.cjs');
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {EventEmitter} = require('node:events');
+const {mkdtempSync} = require('node:fs');
+const {join} = require('node:path');
+const {tmpdir} = require('node:os');
+const {readChecks, claimWrite, finishWrite} = require('../scripts/interactive.cjs');
+const {observeTraffic, feedbackFindings} = require('../scripts/interactive_monitor.cjs');
+
+test('re-read the selected page, refusing a wrong tab, multiple controls and empty evidence',async()=>{
+  const page={}, other={};
+  const control={page:()=>page,count:async()=>1,isVisible:async()=>true,inputValue:async()=>'First\nSecond'};
+  const spec={id:'body',label:'Body',locator:control,kind:'value',expected:'First\nSecond'};
+  assert.equal((await readChecks(page,[spec]))[0].passed,true);
+  assert.equal((await readChecks(page,[{...spec,expected:'First Second'}]))[0].passed,false);
+  await assert.rejects(readChecks(other,[spec]),/BINDING/);
+  await assert.rejects(readChecks(page,[{...spec,locator:{...control,count:async()=>2}}]),/AMBIGUOUS/);
+  await assert.rejects(readChecks(page,[]),/MISSING/);
+  const redacted=await readChecks(page,[{...spec,private:true}]);
+  assert.equal(JSON.stringify(redacted).includes('First'),false);
+});
+
+test('one allowance for an approved intent across steps, including an interrupted dispatch',()=>{
+  const path=mkdtempSync(join(tmpdir(),'interactive-intent-'));
+  const spec={output:path,scope:{writes:['review','send']},run_id:'isolated'};
+  const item={id:'confirm',write:'review'};
+  claimWrite(spec,item,'One');
+  assert.throws(()=>claimWrite(spec,{...item,id:'retry'},'One'));
+  assert.throws(()=>claimWrite(spec,{id:'other',write:'request'},'One'));
+  assert.throws(()=>claimWrite(spec,{id:'submit',write:'send'},'Two'));
+  assert.throws(()=>claimWrite(spec,{id:'submit',write:'send'},'One'));
+  finishWrite(spec,item,'One','accepted');
+  assert.throws(()=>claimWrite(spec,{id:'submit',write:'send'},'Two'));
+  claimWrite(spec,{id:'submit',write:'send'},'One');
+});
+
+test('a repeated alert is separate from its pre-existing baseline and a normal dialog',()=>{
+  const view={channels:[{kind:'error'},{kind:'modal'}],baseline:[{node:1,channel:0,visible:true,text:'old'}],
+    events:[{node:2,channel:1,visible:true,text:'Confirm',change:'shown'},
+            {node:3,channel:0,visible:true,text:'Unsuccessful',change:'added'},
+            {node:3,channel:0,visible:false,text:'',change:'hidden'}]};
+  assert.deepEqual(feedbackFindings(view,false).map(x=>x.status),['pending']);
+  assert.deepEqual(feedbackFindings(view,true).map(x=>x.status),['failed']);
+  assert.deepEqual(feedbackFindings({...view,events:[]},false),[]);
+});
+
+test('native requests only, no unrelated status or earlier request can prove a submission',async()=>{
+  const page=new EventEmitter(), frame={page:()=>page};
+  const observe=observeTraffic(page,({method,body})=>method==='POST'&&body==='item=grant'?'submit':null);
+  const req=(body)=>({frame:()=>frame,method:()=>'POST',postData:()=>body,url:()=>'https://example.invalid/action'});
+  const first=req('item=grant'), second=req('item=grant'), refresh=req('page=1');
+  page.emit('request',first);
+  observe.start('submit');
+  page.emit('request',second);page.emit('request',refresh);
+  page.emit('response',{request:()=>first,status:()=>200});
+  page.emit('response',{request:()=>refresh,status:()=>200});
+  page.emit('requestfinished',refresh);
+  assert.equal(observe.writes('submit')[0].transport,'pending');
+  page.emit('response',{request:()=>second,status:()=>202});
+  page.emit('requestfinished',second);
+  const row=observe.writes('submit');
+  assert.equal(row.length,1);
+  assert.equal(row[0].http_status,202);
+  assert.equal(row[0].transport,'finished');
+  const facts=observe.stop();
+  assert.ok(!/example.invalid|item=grant/.test(JSON.stringify(facts)));
+  assert.equal(page.listenerCount('request'),0);
+});
+
+
+test('a reservation is tied to the approved request, runner, suite and original files',()=>{
+  const {reservation}=require('../scripts/interactive.cjs');
+  const fs=require('node:fs'),path=require('node:path');
+  const hash=file=>require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const save=(p,obj)=>fs.writeFileSync(p,JSON.stringify(obj));
+  const suite=path.resolve(__dirname,'..'),project=mkdtempSync(join(tmpdir(),'ordered-'));
+  const run_id='only-once',stage='explore-chrome',output=join(project,'运行','x'+
+    require('node:crypto').createHash('sha256').update(JSON.stringify([run_id])).digest('hex').slice(0,16));
+  const request=join(project,'request.json'),runner=join(project,'host.cjs');
+  fs.mkdirSync(output,{recursive:true});
+  const plan=join(output,'chrome-plan.json');
+  save(plan,{run_id,executor:'chrome',cases:[]});save(runner,{});
+  fs.copyFileSync(plan,join(project,'plan.json'));
+  save(join(project,'packets.json'),[]);
+  const files={'host.cjs':hash(runner),'plan.json':hash(plan),'packets.json':hash(join(project,'packets.json'))};
+  const scope={approval_ref:'approved'};
+  save(request,{suite,project,scope,plan:{file:'packets.json',kind:'packets'},
+    explore:{files,runner:'host.cjs',steps:'plan.json',mode:'interactive',run_id,executor:'chrome'}});
+  const child_skill=path.resolve(suite,'..',stage);
+  const handoff={request,stage,entry:join(suite,'scripts','interactive.cjs'),suite,child_skill,project,output,
+    observer:join(child_skill,'scripts'),run_id,files,plan,runner,scope,required_steps:{},
+    request_sha256:hash(request),plan_sha256:hash(plan)};
+  const trace=join(project,'临时','workflow');
+  fs.mkdirSync(join(trace,run_id),{recursive:true});
+  const identity={request_sha256:hash(request),plan_sha256:hash(plan)};
+  save(join(trace,run_id,'explore-claim.json'),identity);
+  save(join(trace,'interactive-'+require('node:crypto').createHash('sha256').update(scope.approval_ref).digest('hex')+'.json'),identity);
+  const pathToFile=join(output,'interactive-reservation.json');
+  save(pathToFile,handoff);
+  const host={handoff,approvedSha256:hash(request),runner};
+  assert.equal(reservation(host).run_id,run_id);
+  assert.throws(()=>reservation({...host,runner:request}),/RUNNER/);
+  assert.throws(()=>reservation({...host,approvedSha256:'another'}),/APPROVAL/);
+  save(pathToFile,{...handoff,scope:{approval_ref:'changed'}});
+  assert.throws(()=>reservation(host),/RESERVATION/);
+  save(pathToFile,handoff);save(runner,{later:true});
+  assert.throws(()=>reservation(host),/FILE/);
+});
+
+test('an unproved operation cannot advance on a refresh, HTTP 2xx or an ambiguous second request',()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const checks=[{passed:true}],row={write:'create',transport:'finished',http_status:200};
+  const proof={outcome:'accepted',actual:'The same request is visible in the review list'};
+  assert.equal(settleWrite([],checks,proof),'unknown');
+  assert.equal(settleWrite([row],checks,{}),'unknown');
+  assert.equal(settleWrite([row],checks,proof),'accepted');
+  assert.equal(settleWrite([{...row,accepted:false}],checks,proof),'unknown');
+  assert.equal(settleWrite([row,row],checks,proof),'unknown');
+  assert.equal(settleWrite([row],[{passed:false}],proof),'unknown');
+  assert.equal(settleWrite([{...row,http_status:500}],checks,proof),'unknown');
+  assert.equal(settleWrite([row],checks,{...proof,outcome:'rejected'}),'rejected');
+});
+
+for (const actor of ['chrome-devtools-mcp','midscene']) {
+  test(actor+' uses the actual write invocation, preserving earlier traffic as unknown',()=>{
+    const {settleWrite}=require('../scripts/interactive.cjs');
+    const at=n=>new Date(n).toISOString();
+    const host={output:mkdtempSync(join(tmpdir(),'receipt-')),run_id:'isolated'};
+    const chrome=actor==='chrome-devtools-mcp', start=chrome?400:353;
+    const receipt={ref:'write.json'};
+    const action={actor,tool:chrome?'click':'aiTap',receipt,started_at:at(350),ended_at:at(450)};
+    if (chrome) {
+      action.pageId=13;
+      const call={...receipt,run_id:host.run_id,pageId:13,tool:'click',outcome:'dispatched',
+        started_at:at(start),ended_at:at(401)};
+      require('node:fs').writeFileSync(join(host.output,receipt.ref),JSON.stringify(call));
+    } else {
+      Object.assign(receipt,{verified:true,returned:true,locate:{start_ms:351,end_ms:352},
+        execution:{operation:'Tap',start_ms:start,end_ms:355}});
+    }
+    const checks=[{id:'seen',passed:true}];
+    for (const outcome of ['accepted','rejected']) {
+      const proof={outcome,actual:'Record read',transition:'seen'};
+      for (const offset of [349,350,start-1,start,start+1]) {
+        const request=Object.freeze({started_at:at(offset),transport:'finished',http_status:200});
+        assert.equal(settleWrite([request],checks,proof,{},action,host),offset<start?'unknown':outcome,
+          outcome+' at '+offset);
+      }
+      assert.equal(settleWrite([],checks,proof,{},action,host),outcome);
+    }
+  });
+}
+
+test('mixed messages cannot assert a failure, even under a strict no-error requirement',()=>{
+  const channels=[{kind:'modal'},{kind:'message'},{kind:'error'}];
+  const events=['错误操作确认？','未发现错误','信息','（受控内容）'].map((text,i)=>({
+    node:i+1,channel:[0,1,1,2][i],visible:true,text,change:'added',at_ms:20+i}));
+  const view={channels,events,actions:[{at_ms:10}]};
+  const found=feedbackFindings(view,true,2);
+  assert.deepEqual(found.map(f=>[f.frame_index,f.event_index,f.status]),
+    [[2,1,'pending'],[2,2,'pending'],[2,3,'failed']]);
+});
+
+test('a verified transition survives only unrelated display differences',()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const checks=[{id:'approved',passed:true},{id:'subtitle',passed:false}];
+  const proof={outcome:'accepted',actual:'Approved'};
+  const rows=[{transport:'finished',http_status:200,accepted:true}];
+  assert.equal(settleWrite(rows,checks,{...proof,transition:'approved'}),'accepted');
+  assert.equal(settleWrite(rows,checks,proof,{required_for_next:['approved']}),'accepted');
+  assert.equal(settleWrite(rows,checks,proof,{required_for_next:['subtitle']}),'unknown');
+  assert.equal(settleWrite(rows,checks,{...proof,transition:'subtitle'}),'unknown');
+  assert.equal(settleWrite(rows,checks,proof),'unknown');
+  assert.equal(settleWrite([],checks,proof,{required_for_next:['approved']}),'unknown');
+});
+
+test('the negative branch needs a proven refusal and no prohibited effect',()=>{
+  const {expectedRejection}=require('../scripts/interactive.cjs');
+  const step={expected_rejection:{rejected:'reason',unchanged:'untouched'}};
+  const write={outcome:'rejected',traffic:[{transport:'finished',http_status:409,accepted:false}]};
+  const reads=['reason','untouched'].map(id=>({id,phase:'after',passed:true}));
+  assert.equal(expectedRejection(step,reads,write),true);
+  assert.equal(expectedRejection({},reads,write),false);
+  assert.equal(expectedRejection(step,reads.slice(0,1),write),false);
+  assert.equal(expectedRejection(step,reads,{...write,traffic:[{...write.traffic[0],accepted:true}]}),false);
+  assert.equal(expectedRejection(step,reads,{...write,outcome:'unknown'}),false);
+});
+
+test('one passive session keeps prior responses out of the next request set and guards dispatch',async()=>{
+  for (const status of [202,409]) {
+    const page=new EventEmitter(),frame={page:()=>page};
+    const traffic=observeTraffic(page,()=> 'approval');
+    const req={frame:()=>frame,method:()=> 'POST',postData:()=>null,url:()=>''};
+    traffic.open('approve');
+    traffic.start('approval');
+    page.emit('request',req);
+    const sealed=traffic.end();
+    assert.equal(sealed[0].transport,'pending');
+    if (status===202) traffic.open('read');
+    assert.equal(traffic.safe(),false);
+    page.emit('response',{request:()=>req,status:()=>status,json:async()=>({accepted:status===202})});
+    page.emit('requestfinished',req);
+    if (status===409) traffic.open('read');
+    await traffic.flush();
+    assert.equal(traffic.safe(),status===202);
+    const [late]=traffic.late();
+    assert.equal(late.source_step_id,'approve');
+    assert.equal(late.request_index,1);
+    assert.equal(late.http_status,status);
+    assert.equal(late.accepted,status===202);
+    assert.equal(typeof late.response_at,'string');
+    assert.equal(sealed[0].http_status,null);
+    assert.deepEqual(traffic.end(),[]);
+    traffic.stop();
+    assert.equal(page.listenerCount('response'),0);
+  }
+});
+
+test('a contradictory natural response received during capture prevents continuation',()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const checks=[{id:'verified',passed:true}];
+  const proof={outcome:'accepted',actual:'Record read',transition:'verified'};
+  const started={transport:'pending',http_status:null};
+  assert.equal(settleWrite([started],checks,proof),'accepted');
+  assert.equal(settleWrite([started],checks,{...proof,transition:null}),'unknown');
+  const response={transport:'finished',http_status:200,accepted:true};
+  assert.equal(settleWrite([response],checks,{...proof,outcome:'rejected'}),'unknown');
+  assert.equal(settleWrite([{...response,accepted:false}],checks,proof),'unknown');
+});
+
+test('actual feedback adapter keeps missing ends and native confirmations separate from failures',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for (const mode of ['normal','missing-end','confirm','missing-mark']) {
+    const page=new EventEmitter();
+    let tick=2;
+    const monitor={started_ms:1,baseline:[],read:async()=>({closed:true,events:[]}),
+      mark:()=>mode==='missing-mark'?null:tick++,stop:()=>({ended_ms:mode==='missing-end'?null:20,limits:[]})};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(monitor)};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const step={step_id:'one',actions:[{kind:'click'}]};
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{one:'strict'}};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    await window.mark('observe');
+    await window.mark('click');
+    if (mode==='confirm') page.emit('dialog',{type:()=>mode});
+    const row=await window.finish(window.blocked());
+    assert.equal(row.monitoring.feedback.status,mode==='normal'?'clear':'partial',mode);
+    if (mode!=='normal') assert.equal(row.monitoring.verdict,'insufficient');
+    if (mode==='confirm') {
+      assert.equal(row.findings[0].status,'pending');
+      assert.equal(row.signals.native.type,mode);
+      assert.equal(window.blocked(),true);
+      page.emit('close');
+    }
+    traffic.stop();
+  }
+});
+
+test('same-page redirects and response/terminal timestamps survive three windows without replay',()=>{
+  const page=new EventEmitter(),other=new EventEmitter(),traffic=observeTraffic(page);
+  function request(owner=page) {
+    return {frame:()=>({page:()=>owner}),method:()=> 'GET',failure:()=>({errorText:'ABORTED'})};
+  }
+  const first=request(),next=request(),none=request(),foreign=request(other);
+  next.redirectedFrom=()=>first;
+  const respond=(req,status)=>page.emit('response',{request:()=>req,status:()=>status});
+  traffic.open('A');
+  for (const req of [first,foreign,next,none]) page.emit('request',req);
+  respond(first,302);
+  const sealed=traffic.end();
+  assert.equal(sealed.length,3);
+  assert.equal(typeof sealed[0].response_at,'string');
+  traffic.open('B');
+  page.emit('requestfinished',first);
+  respond(foreign,200);
+  respond(next,200);
+  page.emit('requestfailed',none);
+  const late=traffic.late();
+  assert.deepEqual(late.map(x=>[x.request_index,x.http_status,x.transport,!!x.response_at,!!x.ended_at]),[
+    [1,302,'finished',false,true],[2,200,'pending',true,false],[3,null,'cancelled',false,true]]);
+  assert.deepEqual(traffic.end(),[]);
+  traffic.open('C');
+  next.failure=()=>({errorText:'Connection closed'});
+  page.emit('requestfailed',next);
+  const [terminal]=traffic.late();
+  assert.deepEqual([terminal.source_step_id,terminal.request_index,terminal.http_status,terminal.transport],
+    ['A',2,200,'failed']);
+  assert.equal(typeof terminal.ended_at,'string');
+  assert.equal(terminal.response_at,undefined);
+  assert.equal(late[1].transport,'pending');
+  assert.equal(sealed[1].http_status,null);
+  traffic.end();
+  traffic.stop();
+});
+
+test('a typed success is only a note after same-object verification and never proves an action',async()=>{
+  const {beginWindow,reviewSuccess}=require('../scripts/interactive_monitor.cjs');
+  const page=new EventEmitter(),traffic=observeTraffic(page);
+  let tick=1;
+  const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async(_,rules)=>{
+    const channel=rules.findIndex(rule=>rule.kind==='success');
+    assert.ok(channel>=0);
+    assert.equal(rules[channel].selector,'.next-message-success,.el-message--success,.ant-message-success');
+    const monitor={started_ms:0,baseline:[],read:async()=>({closed:true,
+      events:[{node:1,text:'Notice',visible:true,at_ms:5,channel}]}),
+      mark:()=>tick++,stop:()=>({ended_ms:20,limits:[]})};
+    return feedbackHandle(monitor);
+  }};
+  Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+  const step={step_id:'one',actions:[{kind:'click'}]};
+  const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+  const window=await beginWindow(h,page,{},step,{},traffic);
+  await window.mark('observe');
+  await window.mark('click');
+  const raw=await window.finish(false);
+  traffic.stop();
+  assert.equal(raw.findings[0]?.status,'pending');
+  const at=n=>new Date(n).toISOString();
+  const evidence={started_at:at(4),ended_at:at(6)};
+  const check={actor:'playwright',phase:'after',passed:true,at:at(8)};
+  for (const actor of ['chrome-devtools-mcp','midscene']) {
+    for (const time of [2,5,6,8]) {
+      const row={...structuredClone(raw),actions:[{dispatched:true,evidence:{...evidence,actor}}],
+        checks:[check,{...check,at:at(time)}]};
+      reviewSuccess(row);
+      assert.equal(row.monitoring.feedback.status,time<6?'detected':'clear',actor);
+      assert.equal(row.findings[0].status,time<6?'pending':'note',actor);
+    }
+  }
+  for (const fault of ['unknown','object','read','stop','before','mixed','late-baseline','no-write',null]) {
+    const row={...structuredClone(raw),object_ref:'Item',actions:[{dispatched:true,evidence,write:'approve'}],
+      checks:[{...check},{...check,phase:'before',at:at(fault==='late-baseline'?5:3)}],
+      write:{outcome:'accepted',subject:'Item'}};
+    if (fault==='no-write') {
+      delete row.actions[0].write;
+      row.write=null;
+      row.checks[1].at=at(7);
+    }
+    if (fault==='unknown') row.write.outcome='unknown';
+    if (fault==='object') row.write.subject='other';
+    if (fault==='read') row.checks[0].passed=false;
+    if (fault==='stop') row.stop='stopped';
+    if (fault==='before') row.signals.feedback[0].events[0].at_ms=1;
+    if (fault==='mixed') row.findings.push({source:'技术异常',status:'pending'});
+    reviewSuccess(row);
+    assert.equal(row.findings[0].status,fault?'pending':'note',fault);
+    assert.equal(row.monitoring.feedback.status,fault?'detected':'clear',fault);
+    assert.equal(row.monitoring.feedback.events,1);
+  }
+});
+
+
+test('receipt-window reacts to fresh visible feedback, never to old, expired or stopped signals',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for (const mode of ['immediate','delayed','expired','silent','late','blocked','closed','no-mark','lost']) {
+    const page=new EventEmitter();
+    let tick=1,send;
+    const baseline=[{node:1,text:'old',visible:true,channel:1}];
+    const observer={baseline,started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
+      mark:()=>mode==='no-mark'?null:tick++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(observer)};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const step={step_id:'one',actions:[{kind:'click',write:'approve'}]};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    await window.mark('observe');
+    const event=(node,extra={})=>({node,text:'private',visible:true,channel:1,at_ms:tick++,wall_ms:120,...extra});
+    const old=event(2);
+    await window.mark('click');
+    send({events:[old,event(3,{wall_ms:99}),event(4,{channel:5}),event(5,{source:'another'})]});
+    await new Promise(resolve=>setImmediate(resolve));
+    if (mode==='immediate' || mode==='lost') send({events:[event(6)]});
+    if (mode==='expired') send({events:[event(6),event(6,{visible:false})]});
+    const pending=window.waitReceipt('approve',100,70);
+    if (mode==='delayed') setTimeout(()=>send({events:[event(6)]}),20);
+    if (mode==='blocked') page.emit('dialog',{type:()=>'confirm'});
+    if (mode==='closed') page.emit('close');
+    const signal=await pending;
+    if (mode==='late') send({events:[event(6)]});
+    if (mode==='lost') {
+      send({events:[event(6,{visible:false})]});
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    if (['immediate','delayed','lost'].includes(mode)) {
+      assert.deepEqual(signal,{frame_index:0,event_index:4},mode);
+      assert.equal(!!await window.visibleReceipt(signal,'start'),mode!=='lost');
+    } else assert.equal(signal,null,mode);
+    const row=await window.finish(window.blocked());
+    if (mode==='blocked') page.emit('close');
+    else if (mode!=='closed') assert.ok(Number.isFinite(row.signals.feedback[0].coverage.ended_ms),mode);
+    assert.ok(!JSON.stringify(row).includes('private'));
+    traffic.stop();
+  }
+});
+
+
+test('receipt selection distinguishes modal membership and background status from write feedback',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast','simultaneous','component','rejected','unsafe','login']) {
+    const page=new EventEmitter(),nodes=[];
+    let refresh;
+    const query=selector=>nodes.filter(n=>n.matches(selector));
+    global.document={querySelectorAll:query,addEventListener(){},removeEventListener(){}};
+    global.MutationObserver=class {constructor(fn){refresh=fn;} observe(){} disconnect(){}};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async(fn,params)=>feedbackHandle(fn(params))};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const step={step_id:'one',actions:[{id:'approve',kind:'click',write:'save'}]};
+    const raw='Business refusal '+'.'.repeat(250);
+    const cancelled=['rejected','unsafe','login'].includes(mode);
+    const poc=cancelled?{stopped:()=>mode==='unsafe',clean:async()=>{}}:undefined;
+    if (mode==='login') step.credential_entry=true;
+    const window=await beginWindow(h,page,{},step,{},traffic,poc);
+    const dialog={matches:s=>s.includes('[role="dialog"]')};
+    function add(selector,text,source=null,parent=null) {
+      const element={innerText:text,checkVisibility:()=>true,getClientRects:()=>[{}],
+        getAttribute:k=>k==='data-action-id'?source:null,
+        matches:s=>s.split(',').includes(selector) || mode==='dialog' && text==='Confirm?' && dialog.matches(s),
+        closest:s=>element.matches(s)?element:parent?.matches(s)?parent:null};
+      nodes.push(element);
+      refresh();
+    }
+    try {
+      await window.mark('observe');
+      await window.mark('click');
+      const invoked=Date.now();
+      if (mode==='dialog') add('.message','Confirm?','approve');
+      if (mode==='nested') {
+        add('.message','Confirm?','approve',dialog);
+        add('.next-message-error','Problem',null,dialog);
+      }
+      if (mode==='busy') add('[role="status"]','Working');
+      if (mode==='generic' || mode==='unbound-toast') add('.toast','Transient');
+      if (['simultaneous','component'].includes(mode)) add('.toast','Transient');
+      if (mode==='bound' || mode==='simultaneous') add('.message','Reply','approve');
+      if (mode==='component') add('.next-message-success','Received');
+      if (mode==='error') add('.next-message-error','Problem');
+      if (cancelled) add('.next-message-error',raw);
+      const candidates=[];
+      const pending=window.waitReceipt('approve',invoked,mode==='unbound-toast'?120:1500,ref=>candidates.push(ref));
+      await new Promise(resolve=>setImmediate(resolve));
+      if (['dialog','nested','busy','generic'].includes(mode)) add('.next-message-success','Received');
+      const ref=await pending;
+      const row=await window.finish(cancelled);
+      const events=row.signals.feedback[0].events;
+      if (cancelled) {
+        assert.equal(row.signals.termination,'cancelled');
+        if (mode==='rejected') assert.equal(events[0].text,raw);
+        else assert.ok(!JSON.stringify(events).includes('Business refusal'));
+      }
+      assert.deepEqual(candidates,['generic','unbound-toast','simultaneous','component'].includes(mode)
+        ?[{frame_index:0,event_index:0}]:[],mode);
+      if (mode==='unbound-toast') assert.equal(ref,null);
+      else assert.deepEqual(ref,{frame_index:0,event_index:events.length-1},mode);
+      assert.equal(events[0].in_dialog,['dialog','nested'].includes(mode),mode);
+      if (mode==='nested') assert.equal(events[1].in_dialog,true);
+      assert.equal(row.findings.length,events.length);
+      if (mode==='nested') assert.match(row.findings[1].impact,/error/);
+      assert.ok(!JSON.stringify(events).includes('Confirm?'));
+    } finally {
+      traffic.stop();
+      delete global.document;
+      delete global.MutationObserver;
+    }
+  }
+});
+
+
+test('an independently verified write receipt precedes later navigation',()=>{
+  const {reviewSuccess}=require('../scripts/interactive_monitor.cjs');
+  const at=n=>new Date(n).toISOString();
+  for (const mode of ['valid','pre','missing','read','mixed','wrong','timing','modal','partial','old','foreign']) {
+    const view={actions:[{at_ms:1},{at_ms:3},{at_ms:8}],channels:[{kind:'success'}],
+      events:[{at_ms:mode==='pre'?2:4,visible:true,node:1,channel:0,text:'Received',wall_ms:4,
+        in_dialog:mode==='modal',receipt_origin:mode==='foreign'?'other':'unbound'}],
+      receipt_start_ms:5,receipt_end_ms:mode==='timing'?9:6};
+    if (mode==='old') delete view.events[0].receipt_origin;
+    const row={monitoring:{feedback:{status:'detected'}},object_ref:'item',
+      actions:[{id:'save',write:'submit',dispatched:true,evidence:{started_at:at(3),ended_at:at(4)}},
+        {dispatched:true,evidence:{started_at:at(8),ended_at:at(9)}}],
+      write:{outcome:'accepted',subject:'item',action_id:'save',id:'submit',
+        traffic:[{write:'submit',transport:'finished',http_status:200,accepted:mode!=='missing'}]},
+      checks:[{phase:'before',at:at(2),actor:'playwright',passed:true},
+        {phase:'after',at:at(10),actor:'playwright',passed:mode!=='read'}],
+      images:[{point:'receipt',object_ref:'item',full_page:true,onsite:{decision:'verified'},
+        captured_at:at(5),completed_at:at(6),feedback_ref:{frame_index:0,event_index:mode==='wrong'?1:0}}],
+      signals:{feedback:[view]},findings:[{source:'网页提示',status:'pending',frame_index:0,event_index:0}]};
+    if (mode==='partial') row.monitoring.verdict='note';
+    if (mode==='mixed') row.findings.push({source:'技术异常',status:'pending'});
+    reviewSuccess(row,3);
+    assert.equal(row.findings[0].status,mode==='valid'?'note':'pending',mode);
+  }
+});
+
+test('a consent-bound automatic save cannot claim a write without fresh independent proof',()=>{
+  const output=mkdtempSync(join(tmpdir(),'auto-save-'));
+  const h={stage:'midscene',output,scope:{writes:['edit']},run_id:'isolated',model_decision:{decisions:[]}};
+  assert.throws(()=>claimWrite(h,{kind:'fill',id:'input',write:'edit'},'Draft'),/E_INTERACTIVE_/);
+  assert.deepEqual(require('node:fs').readdirSync(output),[]);
+});
+
+test('link recipient proof by current group or an independently verified recipient version',async()=>{
+  const {effectGuard}=require('../scripts/effect_guard.cjs');
+  const writes=['submit','approve','send'],subject='Task 007',url='https://example.invalid/';
+  const page={url:()=>url},states=['draft','pending','approved'];
+  const decisions=writes.map((effect,i)=>({step_id:'s'+i,allowed:true,scope:{effect,count:1,environment:'test',
+    entry:url,object:'current-task',account:'operator',recipients:'recipient-ref',project:'sample'}}));
+  const handoff={model_decision:{decisions},scope:{writes,environment:'test'}};
+  for (const variant of ['missing','ok','visible','accepted-version','unbound','version-changed','group-changed',
+    'time','account','recipients','duplicate','rollback','wrong-page','delete']) {
+    const host={subject:()=>subject,effectFields:async({scope,phase})=>{
+      const i=writes.indexOf(scope.effect);
+      function field(id,expected,actual=expected){
+        return {kind:'text',expected,ref:scope[id],source:'sample mapping',
+          locator:{page:()=>i===1 && variant==='wrong-page'?{}:page,
+            count:async()=>variant==='duplicate' && i===1 && id==='object'?2:1,
+            isVisible:async()=>true,innerText:async()=>actual}};
+      }
+      return {object:field('object',subject),account:field('account','Creator',i===1 && variant==='account'?'Other':'Creator'),
+        identity:field('identity','10:02',i===1 && variant==='time'?'10:12':'10:02'),
+        state:field('state',states[i],variant==='rollback' && i===2?'pending':states[i]),
+        ...((!i && (phase==='before' || variant==='accepted-version') || ['visible','group-changed'].includes(variant)) &&
+          {recipients:field('recipients','Group',variant==='recipients' || i && variant==='group-changed'?'Different':'Group')}),
+        ...((i || phase==='after' || !['accepted-version','unbound'].includes(variant)) &&
+          !['missing','visible'].includes(variant) && {recipient_version:{...field('recipient_version',
+            variant==='version-changed' && i===2?'revision-2':'revision-1'),ref:scope.recipients}})};
+    }};
+    const guard=effectGuard({handoff,host,page,readChecks,validate:async()=>{},plan:{linked_call:{}}});
+    let claims=0;
+    async function run(){
+      for(const [i,decision] of decisions.entries()){
+        const row={object_ref:subject},action={id:'a'+i,write:variant==='delete' && !i?'delete':writes[i]};
+        const step={step_id:decision.step_id,actions:[action],effect_guard:{state:states[i]},permission:decision.scope};
+        const proof=await guard.verify(row,step,action,'before');
+        if(i && variant!=='visible') {
+          assert.equal(proof.recipients_from,'s0');
+          assert.equal(proof.fields.recipient_version.passed,true);
+        }
+        assert.deepEqual(proof.remaining,writes.slice(i));
+        guard.claim(action.write);
+        claims++;
+        await guard.verify(row,step,action,'before');
+        if(!i) await guard.verify(row,step,action,'after');
+      }
+    }
+    const success=['ok','visible','accepted-version'].includes(variant);
+    if(success) await run();
+    else await assert.rejects(run(),/E_INTERACTIVE_EFFECT_/);
+    assert.equal(claims,success?3:['rollback','version-changed'].includes(variant)?2:['delete','recipients'].includes(variant)?0:1,variant);
+  }
+});
+
+test('refused POC field provenance never enters a partially recorded write check',async()=>{
+  const {effectGuard}=require('../scripts/effect_guard.cjs');
+  const page={url:()=> 'https://example.invalid/'},step_id='draft',subject='Task';
+  const scope={entry:page.url(),effect:'edit',count:1,environment:'test',object:'ref',account:'writer'};
+  const decision={allowed:true,scope,step_id};
+  const handoff={model_decision:{decisions:[decision]},scope:{environment:'test',writes:['edit']}};
+  const action={id:'input',kind:'fill',write:'edit'};
+  const row={object_ref:subject};
+  const host={subject:()=>subject,effectFields:async()=>({object:{locator:{page:()=>page,count:async()=>1},
+    ref:'ref',kind:'text',expected:subject,source:'private-fixture'}})};
+  const poc={async clean(value){if(JSON.stringify(value).includes('private-fixture'))throw Error('E_PROTECTED');}};
+  const guard=effectGuard({handoff,host,page,plan:{},readChecks,poc,validate:async()=>{}});
+  await assert.rejects(guard.verify(row,{step_id,permission:scope,actions:[action]},action,'before'),/E_PROTECTED/);
+  assert.equal(JSON.stringify(row).includes('private-fixture'),false);
+});
