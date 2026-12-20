@@ -37,6 +37,7 @@
   ],
   "report": [
     "skills/execution-report/tests/test_readback_reference.py",
+    "skills/execution-report/tests/test_portable_report.py",
     "skills/execution-report/tests/test_timeline.py",
     "skills/execution-report/tests/test_batch_reader.py",
     "skills/execution-report/tests/test_business_step.py",

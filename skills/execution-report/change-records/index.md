@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261221-734 · 便携导出保留辅助画面及其证明限制](entries/2026/2026-12/CR-20261221-734-portable-auxiliary.md)
+
 - [CR-20261220-117 · 盲审和格式复核按稳定 ID 关联查回步骤](entries/2026/2026-12/CR-20261220-117-readback-reference.md)
 
 - [CR-20261220-802 · 按业务场景区分审查字段与原件缺失](entries/2026/2026-12/CR-20261220-802-web-consistency.md)

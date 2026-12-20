@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-734 | scripts-and-validation | fixed | 便携导出和复核识别普通图的辅助说明 | applied |
 | 2026-12-20 | CR-20261220-117 | scripts-and-validation | fixed | 盲审和格式复核按稳定 ID 关联查回步骤 | applied |
 | 2026-12-19 | CR-20261219-802 | scripts-and-validation | fixed | 同一步缩略图选择与双出口回归 | applied |
 | 2026-12-19 | CR-20261219-801 | scripts-and-validation | changed | 两路线共用业务视图、就地证据和回归 | applied |
@@ -132,6 +133,16 @@ Track report reader behavior and its executable verification.
 The selected report owner reads recorded observations or V5 sessions independently.
 
 ## Detailed Records
+
+### CR-20261221-734 - 便携导出保留辅助画面及其证明限制
+
+- Section changed: scripts-and-validation
+- Before: 辅助图的限制段落使便携导出无法匹配其图片索引。
+- After: 渲染和读回共用原限制段落，导出原图或标记缺图均保留限制。
+- Why: 辅助图仍需归属到原步骤，且不能单独证明结果。
+- Impact: 便携导出与读回。登记、采集和业务判定不变。
+- Validation: 两路线导出、缺图、错绑、未知标记及已登记原件只读验证。
+- Detail record: [记录](../entries/2026/2026-12/CR-20261221-734-portable-auxiliary.md)
 
 ### CR-20261220-117 - 盲审和格式复核按稳定 ID 关联查回步骤
 

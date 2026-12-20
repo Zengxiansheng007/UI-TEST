@@ -309,6 +309,9 @@ def page_readback(step):
         return actual if isinstance(actual, str) and actual else json.dumps(actual, allow_nan=False)
 
 
+AUXILIARY_LIMIT = '<p class="evidence-limit">辅助画面，不能证明本步结果。</p>'
+
+
 def ordinary_priority(image):
     """Rank within this step only. A successful locator capture is still context."""
     if (image.get("point") in ("before", "locator") or image.get("moment_ref") in ("before", "locator")
@@ -338,7 +341,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
                 if priority > ordinary_priority_max:
                     preview, ordinary_priority_max = len(ordinary), priority
                 if not priority:
-                    picture = '<p class="evidence-limit">辅助画面，不能证明本步结果。</p>' + picture
+                    picture = AUXILIARY_LIMIT + picture
             ordinary.append(f'<div id="{ref}">{picture}</div>')
         elif not available:
             key_images.append(f'<div id="{ref}">{picture}</div>')

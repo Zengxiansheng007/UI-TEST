@@ -9,6 +9,7 @@ from ui_test_core.path_planner import validate_existing_path_containment
 from .image_viewer import local_image_path, resolve_image_source
 from .generate_report import scan_sensitive
 from .module_report import registered_report, report_data, stage_location
+from .stage_report import AUXILIARY_LIMIT
 
 
 def daily_source(source):
@@ -20,7 +21,9 @@ def daily_source(source):
 
 # Match only the controlled HTML emitted by render_step and render_image_evidence.
 PICTURE = re.compile(
-    r'(?P<prefix><(?:figure|li|div) id="(?P<anchor>case-\d+-step-\d+-image-\d+)">[^<]*)'
+    r'(?P<prefix><(?:figure|li|(?P<ordinary>div)) id="(?P<anchor>case-\d+-step-\d+-image-\d+)">'
+    # Keep the exact ordinary-image warning even when export replaces the viewer with a gap.
+    rf'(?(ordinary)(?:{re.escape(AUXILIARY_LIMIT)}|[^<]*)|[^<]*))'
     r'(?P<viewer><div class="ui-image-evidence"><button [^>]*data-image-metadata="(?P<meta>[^"]+)">'
     r'<span>[^<]*</span><img class="ui-image-thumb" src="(?P<src>[^"]+)" [^>]*></button></div>)'
 )
