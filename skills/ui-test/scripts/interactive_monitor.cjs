@@ -126,7 +126,11 @@ function observeTraffic(page,match) {
   const stop=()=>{for (const pair of Object.entries(listeners)) page.off(...pair);return rows;};
   try {for (const pair of Object.entries(listeners)) page.on(...pair);}
   catch {stop();partial=unavailable=true;}
-  return {open,end,safe,blocks,late:arrivals,start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
+  // A candidate is deliberately absent from writes(key). Consult the full
+  // current window before a follow-up action can leave the write scene.
+  const extraWrite=()=>!!armed && (rows.some(row=>row.receipt_state==='unattributed') ||
+    rows.filter(row=>row.write===armed).length>1);
+  return {open,end,safe,blocks,extraWrite,late:arrivals,start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
     async flush(){await Promise.all(pending.splice(0));},
     writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,partial:()=>partial};
 }

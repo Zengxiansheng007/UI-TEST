@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-730 | scripts-and-validation | fixed | 同窗写入歧义须在后续导航前停止 | applied |
 | 2026-12-20 | CR-20261220-729 | scripts-and-validation | fixed | 最终取图时滚动条消失仍保留原定只读查回 | applied |
 | 2026-12-20 | CR-20261220-728 | scripts-and-validation | changed | 按计划只读查回串行写入的持久效果 | applied |
 | 2026-12-20 | CR-20261220-727 | scripts-and-validation | changed | 区分页面读取超时与范围失效，保留写入后的业务回读 | applied |
@@ -229,6 +230,16 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261221-730 - 同窗写入歧义须在后续导航前停止
+
+- Section changed: scripts-and-validation
+- Before: 同窗出现同类候选后仍可能离开写入现场。
+- After: 在准备、授权和实际调用前检查当前窗口，保留原回执并及时停止。
+- Why: 前窗检查和时间检查不能识别未归属请求。
+- Impact: 限于写入后同一步的后续动作，不增加读写次数。
+- Validation: 离线合成不同到达时点、冲突场景和无冲突对照。
+- Detail record: [CR-20261221-730](../entries/2026/2026-12/CR-20261221-730-window-guard.md)
 
 ### CR-20261220-729 - 最终取图时滚动条消失仍保留原定只读查回
 

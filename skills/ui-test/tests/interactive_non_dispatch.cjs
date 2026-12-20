@@ -24,6 +24,8 @@ const serial=fault?.startsWith('serial-');
 let currentSubject='Object 025',matches=0;
 const confirm=fault?.startsWith('serial-read-');
 const finalMode=fault?.startsWith('serial-read-final-') && fault.slice('serial-read-final-'.length);
+const follow=fault?.startsWith('serial-window-') && fault.slice('serial-window-'.length);
+let preparations=0;
 let retakes=0;
 const damage=serial || fault?.startsWith('capture-');
 const delayed=fault==='delayed' || flash || display || damage;
@@ -53,7 +55,7 @@ if (damage) {
       if (fault==='capture-document') origin=2;
       if (fault==='capture-timeout')
         throw Object.assign(Error('fixture-only'),{name:'TimeoutError'});
-      if (fault!=='capture-refusal' && fault!=='serial-read-matched') expanded=true;
+      if (!follow && fault!=='capture-refusal' && fault!=='serial-read-matched') expanded=true;
     }
     return png;
   };
@@ -82,6 +84,7 @@ function call(tool,{pageId}) {
     request();
     request();
   }
+  if (tool==='take_snapshot' && snapshots===6 && follow==='snapshot') request();
   if (tool==='click') clicks++;
   const outcome=tool==='click' && clicks===2 && !delayed?'not-dispatched':'dispatched';
   if (delayed && tool==='click' && (clicks===2 || (flash && clicks===4))) {
@@ -92,7 +95,7 @@ function call(tool,{pageId}) {
       const req=pending.at(-1);
       page.emit('response',{request:()=>req,status:()=>200,json:async()=>({accepted:true}),text:async()=>'{"accepted":true}'});
       page.emit('requestfinished',req);
-      if (['serial-extra','serial-plain-first','serial-plain-last'].includes(fault)) request();
+      if (follow==='first' || follow==='double' || ['serial-extra','serial-plain-first','serial-plain-last'].includes(fault)) request();
     });
     if (flash) {
       const event=(visible,node=7)=>({at_ms:performance.now(),wall_ms:Date.now(),node,
@@ -133,9 +136,18 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     }
   },
   prepareStep:key=>{if (key==='F03' && fault==='serial-read-swap') currentSubject='Other';},
-  prepareAction:action=>{if (action.step_id==='F03' && fault==='serial-read-move') currentSubject='Other';},
-  guard:()=>true,validatePage:()=>true,reviewPage,
-  matchTraffic:()=>['serial-plain-first','serial-plain-last'].includes(fault)?
+  prepareAction:action=>{
+    if (follow && action.id==='navigate') {
+      preparations++;
+      if (follow==='prepare') request();
+    }
+    if (action.step_id==='F03' && fault==='serial-read-move') currentSubject='Other';},
+  guard:action=>{
+    if (follow==='guard' && action.id==='navigate') request();
+    return true;
+  },validatePage:()=>true,reviewPage,
+  matchTraffic:()=>follow==='conflict'?{write:'create-A',decideReceipt:()=>'conflict'}:
+    follow?(follow==='double' || ++matches===1?'create-A':{candidate:'create-A'}):['serial-plain-first','serial-plain-last'].includes(fault)?
     ((++matches===1)===(fault==='serial-plain-first')?'create-A':{candidate:'create-A'}):confirm && fault!=='serial-read-matched'?
     (fault==='serial-read-candidate'?{candidate:'create-A'}:null):!serial?'insert':fault==='serial-no-match'?null:
     {write:'create-A',decideReceipt:()=>fault==='serial-conflict'?'conflict':'accepted'},
@@ -168,4 +180,4 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     if (fault==='capture-unknown') return {outcome:'unknown',actual:'Not verified'};
     if (delayed) return {outcome:'accepted',actual:'Verified next state',transition:'seen'};
     throw Error('No business proof expected');}
-}).then(end=>console.log(JSON.stringify({stop:end.stop,clicks,snapshots,...(finalMode && {retakes})})));
+}).then(end=>console.log(JSON.stringify({stop:end.stop,clicks,snapshots,...(finalMode && {retakes}),...(follow && {preparations})})));

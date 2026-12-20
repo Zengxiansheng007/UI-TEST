@@ -1632,3 +1632,36 @@ def test_capture_gap_must_not_be_invented_to_allow_a_following_action(tmp_path):
         replace_row(folder, 2, row)
         assert "explore" not in execute(tmp_path, items)["deliveries"], fault
         assert not (folder / "observations.json").exists()
+
+
+@pytest.mark.parametrize("mode", ["first", "prepare", "guard", "snapshot", "double", "conflict", "ok"])
+def test_current_window_candidate_blocks_followup_navigation(tmp_path, mode):
+    plan, packets, scope = fixtures["serial_items"](tmp_path)
+    plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
+    step = plan["cases"][0]["steps"][0]
+    step["permission"].update(entry="https://example.invalid/", project="sample")
+    step["effect_guard"] = {"state": "Ready"}
+    step["actions"].append({"id": "navigate", "kind": "click", "intent": "Next"})
+    scope.update(writes=["create-A"], write_targets={"create-A": scope["write_targets"]["create-A"]})
+    items = plan, [packets[0], packets[4]], scope
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "serial-window-" + mode], timeout=30))
+    row = load(folder / "interactive-01.json")
+    ok = mode == "ok"
+    assert stats["clicks"] == (3 if ok else 2), stats
+    assert stats["preparations"] == (0 if mode in ("first", "double", "conflict") else 1), stats
+    assert len(list(folder.glob("interactive-write-*.json"))) == 1
+    assert row["write"]["outcome"] == ("accepted" if ok else "unknown"), row["write"]
+    assert (stats["stop"] is None) == ok
+    if not ok:
+        if mode == "double":
+            assert len(row["write"]["traffic"]) == 2
+        else:
+            state = "conflict" if mode == "conflict" else "ambiguous"
+            assert row["write"]["traffic"][0]["receipt_state"] == state
+        assert not any(a["id"] == "navigate" and a["dispatched"] for a in row["actions"])
+        assert not (folder / "interactive-02.json").exists()
+    first = execute(tmp_path, items)
+    assert "explore" in first["deliveries"], first.get("reason")
+    assert len(list(folder.glob("interactive-write-*.json"))) == 1

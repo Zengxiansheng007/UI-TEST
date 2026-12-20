@@ -343,13 +343,22 @@ async function runInteractive(host) {
   liveReadbacks.set(h,readback);
   let stop=null,modelActions=0;
   function protectedAdapter(login) {
-    if (!poc) return {};
+    // Chrome refreshes the page binding and snapshot after beforeDispatch.
+    // Recheck synchronously at the final host boundary, after any POC awaits.
+    const beforeTool=tool=>{
+      if (tool!=='evaluate_script' && tool!=='take_snapshot') context.beforeTool();
+    };
+    if (!poc) return typeof host.call==='function'?{call(tool,args){
+      beforeTool(tool);
+      return host.call(tool,args);
+    }}:{};
     const {credentialCall,chooseCredential,resolveCredential}=host;
     if (login && ![credentialCall,chooseCredential,resolveCredential].every(fn=>typeof fn==='function'))
       poc.deny('CREDENTIALS');
     return {
       async call(tool,args) {
         await validate(login);
+        beforeTool(tool);
         return login?credentialCall(tool,args):host.call(tool,args);
       },
       async chooseTarget(input) {
@@ -384,7 +393,9 @@ async function runInteractive(host) {
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{
           await context.guard(action);
-          return await host.verifyHit(action,point);
+          const verified=await host.verifyHit(action,point);
+          context.beforeTool();
+          return verified;
         }});
       actors.set(actorKey,actor);
       await actor.ready();
@@ -525,7 +536,19 @@ async function runInteractive(host) {
           equal(comparable(row.checks),comparable(observed)),'WRITE_PRECONDITION');
       }
     }
-    context={guard,revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){
+    function checkFollowUp(action) {
+      if (!claimed || action.id===claimed.id) return;
+      requireFact(!window.traffic.extraWrite(),'EXTRA_WRITE_REQUEST');
+      const matched=window.traffic.writes(claimed.write);
+      requireFact(writeTimesMatch(matched,writeAction().evidence,h) &&
+        !matched.some(r=>['ambiguous','duplicate','conflict','invalid','late'].includes(r.receipt_state)),
+        'WRITE_UNKNOWN');
+    }
+    let blockedBeforeTool=false;
+    context={guard,beforeTool(){
+      try { checkFollowUp(active); }
+      catch (error) { blockedBeforeTool=true; throw error; }
+    },revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){
       checkPermission();
       requireFact(!ended && !window.blocked(),'STOPPED');
       row.surface_retries=(row.surface_retries??0)+1;
@@ -534,6 +557,7 @@ async function runInteractive(host) {
     },async permit(action){
       requireFact(!armed,'REPEATED_ACTION');
       await guard(action);
+      checkFollowUp(action);
       if (!chrome && !step.credential_entry && !action.focused) modelActions++;
       if (action.write) {
         await session.flush();
@@ -550,6 +574,7 @@ async function runInteractive(host) {
       if (poc) await validate(login);
       checkPermission();
       readback.before(step);
+      checkFollowUp(action);
       armed=true;
       // A dialog or page loss during the tool call must never appear as a proven non-dispatch.
       row.actions.at(-1).disposition='unknown';
@@ -559,11 +584,11 @@ async function runInteractive(host) {
     async function dispatch(planned) {
       checkPermission();
       // A follow-up navigation in this step must not erase a conflicting write scene.
-      if (claimed) requireFact(writeTimesMatch(window.traffic.writes(claimed.write),writeAction().evidence,h),
-        'WRITE_UNKNOWN');
       const action={...planned,step_id:key};
       if (poc) await validate(login);
+      checkFollowUp(action);
       const skip=await host.prepareAction?.(structuredClone(action));
+      checkFollowUp(action);
       readback.before(step);
       if (skip) {
         requireFact(planned.optional===true && !planned.write && text(skip),'SKIP');
@@ -578,7 +603,7 @@ async function runInteractive(host) {
       }
       const actor=await actorFor(step);
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
-      active={...action,...(guarding(action) && {require_hit:true}),case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
+      active={...action,...((guarding(action) || claimed && !chrome) && {require_hit:true}),case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;
       if (poc && !login) await poc.clean(active);
       const record={...action,dispatched:false,disposition:'not-dispatched',evidence:null};
@@ -586,11 +611,16 @@ async function runInteractive(host) {
       let input;
       try {
         readback.before(step);
+        checkFollowUp(action);
         record.evidence=await actor.act(active);
         requireFact(armed && record.evidence?.receipt?.ref,'RECEIPT');
         record.dispatched=true;
         record.disposition='dispatched';
       } catch (error) {
+        if (blockedBeforeTool && chrome) {
+          record.disposition='not-dispatched';
+          checkFollowUp(action);
+        }
         if (error.action) record.evidence=error.action;
         else if (error.receipt) {
           const {receipt}=error;
