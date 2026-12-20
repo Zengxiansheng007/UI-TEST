@@ -245,7 +245,9 @@ def authorized(plan, packets, scope, executor, run):
                     and isinstance(suffix, list) and suffix and suffix == order[pos+1:pos+1+len(suffix)], "READBACK")
             for next_key in suffix:
                 check = steps[next_key][1]
+                target = scope.get("write_targets", {}).get(current[0], {}).get("object")
                 require(not check.get("credential_entry") and not check.get("autosave")
+                        and present(target) and check.get("permission", {}).get("object", target) == target
                         and check.get("permission", {}).get("effect", "read") == "read"
                         and not any(a.get("write") for a in check["actions"]), "READBACK")
         writes.extend(current)

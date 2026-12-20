@@ -608,6 +608,7 @@ def verify_write(row, step, state, scope, read, write_start):
         require(write_start is not None and all(epoch_ms(t["started_at"]) >= write_start for t in traffic),
                 "WRITE_TIME")
     if outcome in ("accepted", "rejected"):
+        require(not any(t.get("receipt_state") == "unattributed" for t in signals["traffic"]), "TRAFFIC")
         require(all(t.get("receipt_state", outcome) == outcome for t in traffic), "TRAFFIC")
         # The wrapper may include target selection. Compare with the verified
         # tool invocation or SDK Action Space task, never the wrapper start.
@@ -641,7 +642,53 @@ def verify_write(row, step, state, scope, read, write_start):
                 and all(at <= t["started_at"] for t in traffic), "TRAFFIC")
 
 
-def reconcile_readback(row, step, item, scope, state):
+def verify_readback_original(pending, row, closure, read, hashes):
+    """Replay only the declared same-attempt reads, independent of the host verdict."""
+    source, target, refs = pending["source"], pending["target"], pending["refs"]
+    write = source["write"]
+    request = write["pending_readback"]
+    expected = request.get("expected")
+    ids, title, prior = request["steps"], request["title"], write["subject"]
+    effect = target["effect"]
+    ref = closure.get("evidence_ref")
+    name = f"interactive-readback-{source['sequence']:02}.json"
+    require(isinstance(ref, dict) and ref.get("file") == name and isinstance(expected, dict), "READBACK")
+    facts = read(name)
+    require(ref.get("sha256") == hashes[name] and isinstance(facts, dict), "READBACK")
+    expected_binding = dict(run_id=row["run_id"], plan_sha256=row["plan_sha256"], request_sha256=row["request_sha256"],
+                            binding=row["binding"], source_step_id=source["step_id"], prior_records=refs,
+                            id=write["id"], action_id=write["action_id"], operation_ref=pending["operation_ref"],
+                            object_id=closure["object_id"], readonly_steps=ids)
+    require(all(same(facts.get(key), value) for key, value in expected_binding.items()), "READBACK")
+    within(row["started_at"], facts["observed_at"], row["ended_at"])
+    fields = ("source", "type", "published")
+    queries = facts.get("queries")
+    require(all(text(expected.get(key)) for key in fields)
+            and (effect == "delete" or re.fullmatch(r"[a-f0-9]{64}", expected.get("body_sha256", "")))
+            and isinstance(queries, list) and queries and [q["step_id"] for q in queries] == expected.get("query_steps"),
+            "READBACK")
+    seen, pos = set(), 0
+    for query in queries:
+        key = query["step_id"]
+        require(key in ids and ids.index(key) >= pos and query["complete"] is True
+                and query["title"] in (title, prior) and isinstance(query["rows"], list), "READBACK")
+        pos = ids.index(key)
+        seen.add(query["title"])
+        if effect == "delete" or query["title"] != title:
+            require(query["ids"] == [] and query["rows"] == [], "READBACK")
+        else:
+            require(query["ids"] == [closure["object_id"]] and len(query["rows"]) == 1, "READBACK")
+            hit = query["rows"][0]
+            require(hit["title"] == title and all(hit[k] == expected[k] for k in fields), "READBACK")
+    require({prior, title} <= seen, "READBACK")
+    if effect == "edit":
+        form = facts.get("form")
+        require(isinstance(form, dict) and form.get("step_id") == expected.get("form_step") in ids
+                and form.get("title") == title and all(form.get(k) == expected[k] for k in ("source", "type", "body_sha256")),
+                "READBACK")
+
+
+def reconcile_readback(row, step, item, scope, state, read):
     """Replay the append-only suffix without rewriting any dispatch or natural receipt."""
     pending = state.get("readback")
     write = row["write"]
@@ -694,13 +741,15 @@ def reconcile_readback(row, step, item, scope, state):
             guard_fields(row, step, guards[-1], "after", scope["writes"][number:], dict(object=title, identity=identity),
                          entry["evidence"]["ended_at"], row["ended_at"])
             state.setdefault("readback_visible", {})[target["object"]] = identity
-        state["readback"] = dict(source=item, target=target, refs=[item["source_record"]], matched=False)
+        state["readback"] = dict(source=item, target=target, refs=[item["source_record"]], matched=False,
+                                 operation_ref=entry["evidence"]["receipt"]["ref"])
         return
     source, target, refs = pending["source"], pending["target"], pending["refs"]
     original = source["write"]
     request = original["pending_readback"]
     ids = request["steps"]
     require(not write and not step.get("credential_entry") and not any(a.get("write") for a in step["actions"])
+            and step.get("permission", {}).get("object", target["object"]) == target["object"]
             and row["step_id"] == ids[len(refs)-1], "READBACK")
     if row["stop"]:
         require(closure is None, "READBACK")
@@ -717,6 +766,7 @@ def reconcile_readback(row, step, item, scope, state):
             and closure.get("basis") == "durable_readback" and closure.get("prior_records") == refs
             and closure.get("subject") == original["subject"] and closure.get("id") == original["id"]
             and text(closure.get("actual")) and text(closure.get("object_id")), "READBACK")
+    verify_readback_original(pending, row, closure, read, state["files"])
     stable = closure["object_id"]
     identities = state.setdefault("readback_ids", {})
     require(request["object_id"] in (None, stable) and

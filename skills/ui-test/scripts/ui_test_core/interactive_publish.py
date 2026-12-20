@@ -99,14 +99,14 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         require(text(row["object_ref"]) and text(row["actual_result"]), "OBSERVATION")
         item = project(folder, row, spec, step, scope, required.get(key), state, read)
         item["source_record"] = ref
-        reconcile_readback(row, step, item, scope, state)
+        reconcile_readback(row, step, item, scope, state, read)
         indexed[key] = item
         case.update(browser_binding=binding, case_version=spec["case_version"])
         case["steps"].append(item)
         case["dispatch_count"] += item["dispatch_count"]
         batch["timeline"].append(dict(owner(spec), step_id=key, sequence=n, started_at=begin, ended_at=lower))
     require(all(file.name.lower() in hashes for file in folder.iterdir()
-                if re.fullmatch(r"interactive-(?:(?:write|result)-)?\d+\.json", file.name, re.I)), "UNTRACKED")
+                if re.fullmatch(r"interactive-(?:(?:write|result|readback)-)?\d+\.json", file.name, re.I)), "UNTRACKED")
     require("readback" not in state or stop, "READBACK")
     attribute_late(indexed, steps, plan["run_id"])
     if "linked_call" in plan:

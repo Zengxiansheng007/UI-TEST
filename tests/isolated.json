@@ -12,6 +12,8 @@
     "skills/explore/tests/stage_monitor.test.cjs",
     "skills/ui-test/tests/test_interactive.py",
     "skills/ui-test/tests/interactive.test.cjs",
+    "skills/ui-test/tests/readback_guard.test.cjs",
+    "skills/ui-test/tests/test_readback_replay.py",
     "skills/ui-test/tests/interactive_resume.test.cjs",
     "skills/ui-test/tests/interactive_business_data.test.cjs",
     "skills/ui-test/tests/test_interactive_business_data.py",

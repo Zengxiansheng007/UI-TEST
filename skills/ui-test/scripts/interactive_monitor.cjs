@@ -61,7 +61,7 @@ function observeTraffic(page,match) {
         const key=match({method,body:req.postData(),url:req.url(),frame});
         if (key?.candidate===armed) {
           row.receipt_state='unattributed';
-          for (const prior of rows) if (prior.write===armed && prior.receipt_state) {
+          for (const prior of rows) if (prior.write===armed) {
             prior.receipt_state='ambiguous';
             // settleWrite rechecks at window close after host.writeProof.
             // Explicitly veto an earlier positive result at that boundary.
@@ -69,9 +69,10 @@ function observeTraffic(page,match) {
           }
         } else if (key===armed || key?.write===armed) {
           row.write=armed;
+          if (rows.some(r=>r.receipt_state==='unattributed')) row.receipt_state='ambiguous';
           if (typeof key.decideReceipt==='function') {
             requests.get(req).decideReceipt=key.decideReceipt;
-            row.receipt_state=rows.some(r=>r.receipt_state==='unattributed')?'ambiguous':'missing';
+            row.receipt_state??='missing';
           }
           if (Array.isArray(key.matches))
             row.matches=key.matches.filter(field=>typeof field==='string' && /^[a-z_]{1,40}$/.test(field));
@@ -108,7 +109,7 @@ function observeTraffic(page,match) {
         try {
           const data=await res.json();
           const decisions=[data?.success,data?.accepted,data?.ok].filter(x=>typeof x==='boolean');
-          if (decisions.length) row.accepted=decisions.every(Boolean);
+          if (decisions.length && row.receipt_state!=='ambiguous') row.accepted=decisions.every(Boolean);
         } catch { /* Transport only. A non-JSON response is not a decision. */ }
       })());
     }

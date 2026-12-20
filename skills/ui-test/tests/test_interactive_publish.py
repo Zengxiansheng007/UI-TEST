@@ -1469,7 +1469,8 @@ def test_receipt_capture_and_business_readback_are_independent(tmp_path, mode):
     assert execute(tmp_path, items)["reason"] == delivered["reason"]
 
 
-@pytest.mark.parametrize("mode", ["ok", "wrong", "candidate", "mismatch", "forged", "matched"])
+@pytest.mark.parametrize("mode", ["ok", "wrong", "candidate", "mismatch", "forged", "matched",
+                                  "foreign", "swap", "move", "bad-ref", "wrong-call", "missing-proof", "wrong-row"])
 def test_serial_durable_readback(tmp_path, mode):
     plan, packets, scope = fixtures["serial_items"](tmp_path)
     plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
@@ -1478,20 +1479,48 @@ def test_serial_durable_readback(tmp_path, mode):
     step.update(effect_guard={"state": "Ready"}, readonly_steps=["F03"])
     scope.update(writes=["create-A"], write_targets={"create-A": scope["write_targets"]["create-A"]})
     items = plan, [packets[0], packets[4]], scope
+    suffix = plan["cases"][1]["steps"][0]
+    if mode == "foreign":
+        suffix["permission"] = {"effect": "read", "object": "generated.B"}
+        rejected = execute(tmp_path, items)
+        assert "exploration_handoff" not in rejected and "READBACK" in str(rejected)
+        return
+    if mode in ("swap", "move"):
+        suffix["actions"] = [dict(id="select", kind="click", intent="Search")]
+        items[1][1]["steps"][0].update(action="click", risk_level="r2-ui-write-test")
+        items[1][1].pop("effective_risk_level", None)
     folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
     host = Path(__file__).with_name("interactive_non_dispatch.cjs")
     stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "serial-read-" + mode], timeout=30))
     assert stats["clicks"] == 2 and len(list(folder.glob("interactive-write-*.json"))) == 1
     assert load(folder / "interactive-result-01.json")["outcome"] == "unknown"
-    assert (stats["stop"] is None) == (mode in ("ok", "forged", "matched")), stats
+    forged = mode in ("forged", "bad-ref", "wrong-call", "missing-proof", "wrong-row")
+    assert (stats["stop"] is None) == (mode in ("ok", "matched") or forged), stats
+    if mode in ("swap", "move"):
+        assert "READBACK" in stats["stop"] and not load(folder / "interactive-02.json")["actions"]
     if not stats["stop"]:
         last = load(folder / "interactive-02.json")
         assert last["reconciliation"]["object_id"] == "025"
+        assert load(folder / "interactive-01.json")["write"]["pending_readback"]["object_id"] is None
         if mode == "forged":
             last["reconciliation"]["object_id"] = "026"
             replace_row(folder, 2, last)
+        elif forged:
+            ref = last["reconciliation"]["evidence_ref"]
+            if mode == "missing-proof":
+                del last["reconciliation"]["evidence_ref"]
+            elif mode == "bad-ref":
+                ref["sha256"] = "0" * 64
+            else:
+                proof = load(folder / ref["file"])
+                if mode == "wrong-call":
+                    proof["operation_ref"] = "wrong-call"
+                else:
+                    proof["queries"][0]["ids"] = ["026"]
+                ref.update(emit(folder, ref["file"], proof))
+            replace_row(folder, 2, last)
     result = execute(tmp_path, items)
-    if mode == "forged":
+    if forged:
         assert "explore" not in result.get("deliveries", {}) and "READBACK" in str(result)
     else:
         assert "explore" in result["deliveries"], result.get("reason")
@@ -1504,7 +1533,7 @@ def test_serial_durable_readback(tmp_path, mode):
             assert item["findings"][0]["status"] == "note" and item["monitoring"]["feedback"]["status"] == "clear"
 
 
-@pytest.mark.parametrize("mode", ["ok", "no-match", "conflict", "extra"])
+@pytest.mark.parametrize("mode", ["ok", "no-match", "conflict", "extra", "plain-first", "plain-last"])
 def test_serial_capture_gap_keeps_the_natural_response_requirement(tmp_path, mode):
     plan, packets, scope = fixtures["serial_items"](tmp_path)
     plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
@@ -1520,6 +1549,8 @@ def test_serial_capture_gap_keeps_the_natural_response_requirement(tmp_path, mod
     assert stats["clicks"] == 2 and stats["snapshots"] == 4, stats
     assert row["checks"][-1]["phase"] == "after" and row["checks"][-1]["passed"]
     assert len(list(folder.glob("interactive-write-*.json"))) == 1
+    if mode.startswith("plain-"):
+        assert row["write"]["traffic"][0]["receipt_state"] == "ambiguous"
     ok = mode == "ok"
     assert row["write"]["outcome"] == ("accepted" if ok else "unknown"), row["write"]
     assert (stats["stop"] is None) == ok

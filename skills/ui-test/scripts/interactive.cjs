@@ -318,7 +318,12 @@ async function runInteractive(host) {
     .start(h.attempt,h.project,host.runner,'interactive-midscene');
   emit(startFile,start);
   const records=[],actors=new Map();
-  const readback=require('./durable_readback.cjs').durableReadback(plan,h.scope,host);
+  const readback=require('./durable_readback.cjs').durableReadback(plan,h.scope,host,(data,sequence)=>{
+    const file='interactive-readback-'+number(sequence)+'.json';
+    const path=join(output,file);
+    emit(path,data);
+    return {file,sha256:fileHash(path)};
+  });
   liveReadbacks.set(h,readback);
   let stop=null,modelActions=0;
   function protectedAdapter(login) {
@@ -514,6 +519,7 @@ async function runInteractive(host) {
       requireFact(session.safe(),'LATE_RESPONSE');
       if (poc) await validate(login);
       checkPermission();
+      readback.before(step);
       armed=true;
       // A dialog or page loss during the tool call must never appear as a proven non-dispatch.
       row.actions.at(-1).disposition='unknown';
@@ -528,6 +534,7 @@ async function runInteractive(host) {
       const action={...planned,step_id:key};
       if (poc) await validate(login);
       const skip=await host.prepareAction?.(structuredClone(action));
+      readback.before(step);
       if (skip) {
         requireFact(planned.optional===true && !planned.write && text(skip),'SKIP');
         row.actions.push({...action,evidence:null,dispatched:false,disposition:'skipped',reason:skip});
@@ -548,6 +555,7 @@ async function runInteractive(host) {
       row.actions.push(record);
       let input;
       try {
+        readback.before(step);
         record.evidence=await actor.act(active);
         requireFact(armed && record.evidence?.receipt?.ref,'RECEIPT');
         record.dispatched=true;
@@ -609,6 +617,7 @@ async function runInteractive(host) {
         await window.mark('observe');
         checkPermission();
         await host.prepareStep?.(key);
+        readback.before(step);
         checkPermission();
         if (poc) await validate(login);
         row.object_ref=subject()||step.intent;
@@ -687,7 +696,8 @@ async function runInteractive(host) {
       row.write.traffic=row.signals.traffic.filter(r=>r.write===row.write.id);
       // Multiple matches cannot override a confirmed MCP non-dispatch.
       // Retain every event, the original stop and the single claimed intent.
-      if (row.write.outcome!=='not-dispatched' && row.write.traffic.length>1) {
+      if (row.write.outcome!=='not-dispatched' && (row.write.traffic.length>1 ||
+          row.signals.traffic.some(r=>r.receipt_state==='unattributed'))) {
         row.write.outcome='unknown';
         stop=row.stop='E_INTERACTIVE_EXTRA_WRITE_REQUEST';
       }

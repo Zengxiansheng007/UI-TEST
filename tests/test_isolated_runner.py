@@ -84,6 +84,8 @@ def test_checked_selection():
     latest = {
         "execution": ["skills/ui-test/tests/test_first_consent.py",
                       "skills/ui-test/tests/test_attempt_binding.py",
+                      "skills/ui-test/tests/readback_guard.test.cjs",
+                      "skills/ui-test/tests/test_readback_replay.py",
                       "skills/explore/tests/model_destination.test.cjs",
                       "skills/explore/tests/model_viewport.test.cjs",
                       "skills/explore/tests/model_egress.test.cjs",
