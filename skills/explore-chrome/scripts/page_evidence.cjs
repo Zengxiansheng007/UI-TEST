@@ -40,6 +40,22 @@ function problem(bytes,image,extent) {
   return '整页无可辨内容';
 }
 
+// A full-page capture must cover growth on either axis. Only a measured
+// vertical gutter can explain a smaller content width in the same viewport.
+function coverage(before,after) {
+  if (before?.width===after?.width && before?.height===after?.height) return before;
+  if (![before?.width,before?.height,after?.width,after?.height].every(n=>Number.isFinite(n) && n>0))
+    return null;
+  const gutter=Number.isFinite(before.origin) && Number.isFinite(before.dpr) && before.dpr>0 &&
+    before.dpr===after.dpr && before.viewport===after.viewport &&
+    before.viewportHeight===after.viewportHeight && before.viewportHeight>0 &&
+    before.clientWidth===before.viewport && after.clientWidth>0 && after.clientWidth<before.clientWidth &&
+    before.width===before.clientWidth*before.dpr && after.width===after.clientWidth*after.dpr &&
+    before.height===before.viewportHeight*before.dpr && after.height>after.viewportHeight*after.dpr;
+  return {width:gutter?after.width:Math.max(before.width,after.width),
+    height:Math.max(before.height,after.height)};
+}
+
 async function savePage(page,output,image,{masks=[],missingReason,check,authorize,reveal,review,requireReview,sample,originalBusiness=false}={}) {
   image.requested_at=new Date().toISOString();
   const missing=reason=>Object.assign(image,{missing_reason:reason});
@@ -76,7 +92,7 @@ async function savePage(page,output,image,{masks=[],missingReason,check,authoriz
       // scrollbar chrome. Zoom and display scaling both affect PNG pixels.
       width:Math.max(document.scrollingElement.scrollWidth,document.documentElement.clientWidth)*devicePixelRatio,
       height:Math.max(document.scrollingElement.scrollHeight,document.documentElement.clientHeight)*devicePixelRatio,
-      dpr:devicePixelRatio,viewport:innerWidth,
+      dpr:devicePixelRatio,viewport:innerWidth,viewportHeight:innerHeight,clientWidth:document.documentElement.clientWidth,
       origin:performance.timeOrigin
     }));
     const extent=await dispatch(measure);
@@ -101,11 +117,17 @@ async function savePage(page,output,image,{masks=[],missingReason,check,authoriz
     image.completed_at=new Date().toISOString();
     if (sample) await dispatch(sample,'end');
     if (check) await dispatch(check);
-    if (extent?.origin!==(await dispatch(measure))?.origin) return missing('截图前后文档变化');
+    const after=await dispatch(measure);
+    if (extent?.origin!==after?.origin) return missing('截图前后文档变化');
     authorize?.();
     if (!Buffer.isBuffer(bytes) || bytes.length<24) return missing('无有效 PNG 画面');
     const size={width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)};
-    const issue=problem(bytes,{...image,...size},extent);
+    const measured=image.full_page?coverage(extent,after):extent;
+    if (measured && measured!==extent && image.document_extent) {
+      Object.assign(image.document_extent,{clientWidth:extent.clientWidth,viewportHeight:extent.viewportHeight});
+      image.document_extent_after={...after};
+    }
+    const issue=problem(bytes,{...image,...size},measured);
     if (issue) missing(issue);
     operation='write the local image and its capture receipt';
     authorize?.();

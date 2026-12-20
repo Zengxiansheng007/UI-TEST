@@ -8,6 +8,9 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-20 | CR-20261220-117 | safety-and-governance | fixed | 盲审和格式复核按稳定 ID 关联查回步骤 | applied |
+| 2026-12-19 | CR-20261219-802 | safety-and-governance | fixed | 两出口共用登录和恢复凭据标签过滤 | applied |
+| 2026-12-19 | CR-20261219-801 | safety-and-governance | changed | 受控账号不展示值，未知状态不推定输入或结果 | applied |
 | 2026-12-14 | CR-20261214-539 | safety-and-governance | changed | 按原步骤对照人员、反馈与离线交付 | applied |
 
 
@@ -77,6 +80,39 @@ Record changes to safety-and-governance.
 - CR-20261207-101 · Exploration evidence
 
 ## Detailed Records
+
+### CR-20261220-117 - 盲审和格式复核按稳定 ID 关联查回步骤
+
+- Section changed: safety-and-governance
+- Before: 首次写入对象和独立查回缺少可追溯的关联。
+- After: 仅传递稳定 ID 和按序的步骤 ID。实际读值保留在被引用的步骤内。
+- Why: #140、#141 复核需要区分初次对象和后续查回。
+- Impact: 只改变带完整查回凭据的探索材料。
+- Validation: test_readback_reference.py 及隔离两笔写入交付。
+- Detail record: [记录](../entries/2026/2026-12/CR-20261220-117-readback-reference.md)
+
+
+### CR-20261219-802 - 优先展示业务整页，按同一步传递可核对的实际输入
+
+- Section changed: 两出口共用登录和恢复凭据标签过滤
+- Before: 首张可点图片可能是定位辅助，盲评缺少业务输入，部分恢复字段未过滤。
+- After: 先展示本步直接业务整页，按同一步过滤并传递业务标量。
+- Why: 独立复判需要同版证据与身份边界。
+- Impact: Midscene、Chrome 探索日常与离线视图及对应业务复判。
+- Validation: 见明细中的离线合成复现、修复及回归。
+- Detail record: [CR-20261219-802](../entries/2026/2026-12/CR-20261219-802-step-evidence.md)
+
+
+### CR-20261219-801 - 在探索步骤内并排查看输入、预期、实际与截图
+
+- Section changed: 受控账号不展示值，未知状态不推定输入或结果
+- Before: 输入数据缺少专属位置，技术信息与业务判断混排。
+- After: 以同一尝试和步骤展示原始业务事实，保留证据链接和技术详情。
+- Why: 工程师需要一眼对照步骤、原输入、预期、实际和现场图。
+- Impact: Midscene 和 Chrome 探索的日常与离线报告。
+- Validation: 见明细中的离线合成回归，现场审阅另行记录。
+- Detail record: [CR-20261219-801](../entries/2026/2026-12/CR-20261219-801-business-step.md)
+
 
 ### CR-20261214-539 - 按原步骤对照人员、反馈与离线交付
 

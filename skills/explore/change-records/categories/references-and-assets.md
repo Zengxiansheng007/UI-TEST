@@ -8,6 +8,15 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-20 | CR-20261220-140 | references-and-assets | changed | 补充单次定位请求的核查输入、原件要求及抽查范围 | applied |
+| 2026-12-19 | CR-20261219-003 | references-and-assets | fixed | 说明请求和回执的档位分别如何记录 | applied |
+| 2026-12-19 | CR-20261219-002 | references-and-assets | fixed | 说明回执状态、待确认表述和历史记录限制 | applied |
+| 2026-12-19 | CR-20261219-001 | references-and-assets | fixed | 说明串行批次标记与旧回执的处理 | applied |
+| 2026-12-18 | CR-20261218-001 | references-and-assets | changed | 说明优先级配置与回执核查 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-719 | references-and-assets | changed | 在模型切换被拒后保留首个撤销停点 | applied |
 
 
@@ -170,6 +179,56 @@ Track references-and-assets decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261220-140 - model-egress
+
+- Section changed: references-and-assets
+- Before: 原有逐次记录不能直接复核最终服务回执地址。
+- After: 补充单次定位请求的核查输入、原件要求及抽查范围。
+- Why: #117 / #140 要求在一次实际传输处核对授权图文、接收方及凭据隔离。
+- Impact: 原发送入口、授权、计次和旧日志保留，不增加业务操作。
+- Validation: 本地模拟与实际服务的证据范围见明细。
+- Detail record: [CR-20261220-140](../entries/2026/2026-12/CR-20261220-140-model-egress.md)
+
+### CR-20261219-003 - fast-receipt
+
+- Section changed: references-and-assets
+- Before: fast 和 null 均被拒绝，错误响应可以留下档位值。
+- After: 说明请求和回执的档位分别如何记录。
+- Why: 官方快速服务别名与字段无值的处理需要分开。
+- Impact: 原请求仍为 high 与 priority，失败时停止，历史记录不重判。
+- Validation: 定向红绿回归和串行关联测试见明细。
+- Detail record: [CR-20261219-003](../entries/2026/2026-12/CR-20261219-003-fast-receipt.md)
+
+### CR-20261219-002 - priority-pending
+
+- Section changed: references-and-assets
+- Before: 档位缺失和无效时均停止，回执只记录 unverified。
+- After: 说明回执状态、待确认表述和历史记录限制。
+- Why: 用户允许在唯一缺少实际档位的情况下继续。
+- Impact: 保持 high 和 priority 请求、执行前授权与独立页面核验。
+- Validation: 模型传输定向测试与关联回归见明细。
+- Detail record: [CR-20261219-002](../entries/2026/2026-12/CR-20261219-002-priority-pending.md)
+
+### CR-20261219-001 - 说明串行批次标记与旧回执的处理
+
+- Section changed: references-and-assets
+- Before: 交互多例说明未区分串行批次与关联调用。
+- After: 说明两种顺序、查回方式和未保留串行标记时的停点。
+- Why: 原计划允许的串行批次在首次登记时被拒绝。
+- Impact: 保留关联调用、旧单例与原始回执，不增加写入或重试许可。
+- Validation: serial_attempt.test.cjs 本地合成回归 16/16，完整集成与实跑另验。
+- Detail record: [CR-20261219-001](../entries/2026/2026-12/CR-20261219-001-serial-attempt.md)
+
+### CR-20261218-001 - 说明优先级配置与回执核查
+
+- Section changed: references-and-assets
+- Before: 原定位调用限定低推理，缺少服务级别回执。
+- After: 在逐步授权下使用 high 和 priority，发送前校验图文，动作前核对模型与用量。
+- Why: 保持实际模型参数与本轮授权一致。
+- Impact: 旧调用继续沿用原设置。
+- Validation: 本地请求和回执正反例见变更记录。
+- Detail record: [CR-20261218-001](../entries/2026/2026-12/CR-20261218-001-priority-responses.md)
 
 ### CR-20261215-719 - 在模型切换被拒后保留首个撤销停点
 

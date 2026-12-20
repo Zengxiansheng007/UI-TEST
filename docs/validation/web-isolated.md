@@ -48,6 +48,15 @@ python tests/run_isolated.py
 
 每个文件在独立进程串行运行。单文件时限由每行的 `timeout_seconds` 标明，当前为 2,400 秒。超时标为 `error: TimeoutExpired`，无正常退出时 `exit` 为 null。整个 PR 作业另有 120 分钟时限。若外层中止而无完整摘要，保留已知停点，未取得结果的文件不能计入通过。JSON 的 `group`、`file`、`successes`、`failures`、`skipped` 及 `exit` 定位场景。`error` 表示进程或结果读取异常，`not_run` 说明未运行范围。跳过、失败或空运行返回非零。详细断言与临时 JUnit XML 不上传。命令自测在临时目录中制造和还原 Node 与 Python 断言失败，检查进程退码及脱敏结果。
 
+需要留存首次失败断言时，在本地运行前把 `UI_TEST_ISOLATED_FAILURES` 设为仓库外受限目录下的全新子目录，仍执行同一命令。例如在 PowerShell 中运行以下命令，完成后清除此变量。
+
+```powershell
+$env:UI_TEST_ISOLATED_FAILURES = Join-Path $env:TEMP ("web-isolated-" + [guid]::NewGuid())
+try { python tests/run_isolated.py } finally { Remove-Item Env:UI_TEST_ISOLATED_FAILURES }
+```
+
+按摘要 `results` 从 1 开始的序号查找对应子目录。只对失败或运行异常的文件保留该行 `result.json`、进程输出 `output.log` 和已生成的 `tests.xml`。进程异常时 XML 可能缺失或不完整。目录内可能含本机路径和断言原文，仅限本地复查，不提交或上传。目标已存在、位于仓库内或无法创建时，命令在执行前返回 2。未设置变量或存在 `CI`、`GITHUB_ACTIONS` 时不保留这些文件。公开摘要和通过条件保持一致。
+
 需要复查时，在相同提交的干净副本直接对目标文件运行 `node --test <文件>` 或按[入口](../../tests/run_isolated.py)里的导入设置运行 `python -m pytest <文件>`，不要用筛选结果代替统一命令。隔离样本只能证明清单内的行为。全仓、真实模型、官方 MCP 操作、实际业务效果和独立审阅均需另行核实。
 
 扩展执行入口时同步核对三处场景导航和[配对测试](../../tests/test_entry_parity.py)，把可重复的离线正反对照加入对应组。Node 文件使用 `.test.cjs`，Python 文件使用 pytest。使用公开的合成场景名和参数 ID，在临时目录生成数据，不引入固定路径或本机全局 Skill。变更前后分别保留测试和实际命令的退出状态。

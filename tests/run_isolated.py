@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -24,26 +25,39 @@ def environment():
     return env
 
 
-def run(group, file):
+def run(group, file, destination=None):
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        row = execute(group, file, folder, destination is not None)
+        if destination is not None and (row["failures"] or "error" in row):
+            (folder / "result.json").write_text(json.dumps(row, indent=2), encoding="utf8")
+            shutil.copytree(folder, destination)
+        return row
+
+
+def execute(group, file, folder, capture):
     row = dict(group=group, file=file, timeout_seconds=FILE_TIMEOUT_SECONDS, exit=None,
                passed=0, successes=[], failures=[], skipped=[])
-    with TemporaryDirectory() as tmp:
-        report = Path(tmp) / "tests.xml"
-        if file.endswith(".test.cjs"):
-            command = ["node", "--test", "--test-concurrency=1", "--test-reporter=junit",
-                       f"--test-reporter-destination={report}", file]
-        elif file.endswith(".py"):
-            command = [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider",
-                       "--import-mode=importlib", f"--junitxml={report}", file]
-        else:
-            return dict(row, error="unsupported file")
-        try:
+    report = folder / "tests.xml"
+    if file.endswith(".test.cjs"):
+        command = ["node", "--test", "--test-concurrency=1", "--test-reporter=junit",
+                   f"--test-reporter-destination={report}"]
+        if capture:
+            command.extend(["--test-reporter=spec", "--test-reporter-destination=stdout"])
+        command.append(file)
+    elif file.endswith(".py"):
+        command = [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider",
+                   "--import-mode=importlib", f"--junitxml={report}", file]
+    else:
+        return dict(row, error="unsupported file")
+    try:
+        with open(folder / "output.log" if capture else os.devnull, "wb") as output:
             result = subprocess.run(command, cwd=ROOT, env=environment(), timeout=FILE_TIMEOUT_SECONDS,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            row["exit"] = result.returncode
-            cases = ElementTree.parse(report).findall(".//testcase")
-        except (OSError, subprocess.TimeoutExpired, ElementTree.ParseError) as exc:
-            return dict(row, error=type(exc).__name__)
+                                    stdout=output, stderr=subprocess.STDOUT)
+        row["exit"] = result.returncode
+        cases = ElementTree.parse(report).findall(".//testcase")
+    except (OSError, subprocess.TimeoutExpired, ElementTree.ParseError) as exc:
+        return dict(row, error=type(exc).__name__)
 
     for case in cases:
         name = case.get("name", "?").replace(str(ROOT), ".")
@@ -62,7 +76,22 @@ def run(group, file):
 def main():
     manifest_bytes = Path(__file__).with_name("isolated.json").read_bytes()
     manifest = json.loads(manifest_bytes)
-    rows = [run(group, file) for group, files in manifest.items() for file in files]
+    local = os.environ.get("UI_TEST_ISOLATED_FAILURES")
+    failures = None
+    if local and "CI" not in os.environ and "GITHUB_ACTIONS" not in os.environ:
+        try:
+            failures = Path(local).resolve()
+            if failures.is_relative_to(ROOT):
+                raise ValueError
+            failures.mkdir(mode=0o700)
+        except (OSError, ValueError, RuntimeError):
+            print("Use a new local failure directory outside the checkout.", file=sys.stderr)
+            return 2
+    rows = []
+    for group, files in manifest.items():
+        for file in files:
+            destination = failures / str(len(rows) + 1) if failures else None
+            rows.append(run(group, file, destination))
     passed = sum(row["passed"] for row in rows)
     failed = sum(len(row["failures"]) + int("error" in row) for row in rows)
     skipped = sum(len(row["skipped"]) for row in rows)

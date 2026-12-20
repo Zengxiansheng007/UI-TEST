@@ -41,8 +41,9 @@ def command(root):
     return json.loads(result.stdout)
 
 
-def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, write_plan=None, navigate=False):
-    items = example(root, executor)
+def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, write_plan=None, navigate=False,
+           serial=False):
+    items = fixtures["serial_items"](root) if serial else example(root, executor)
     if navigate:
         items[0]["cases"][0]["steps"][0]["actions"] = [dict(id="open", kind="click", intent="Open details")]
         items[1][0]["steps"][0].update(action="navigate", risk_level="r2-ui-write-test")
@@ -74,7 +75,8 @@ def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, wri
         identity = {k: case[k] for k in ("case_id", "branch_id", "attempt_ref")}
         row = dict(owner, **identity, sequence=n, step_id=key, started_at=stamp(base), ended_at=stamp(base+999),
                    actions=[], checks=[], images=[], findings=[], write=None, actual_result="Read " + key,
-                   object_ref="Object 025", stop=end["stop"] if n == stop else None)
+                   object_ref=("Second" if key in ("B03", "E03", "C03b") else "First") if serial else "Object 025",
+                   stop=end["stop"] if n == stop else None)
         channel = dict(status="clear", events=0, reason="")
         row["monitoring"] = dict(source="standard", kind="action" if step["actions"] else "read", required=False,
                                  feedback=channel.copy(), technical=channel.copy())
@@ -166,6 +168,8 @@ def complete(root, executor, *, unknown=False, **scenario):
                 requests = [dict(index=1, method="POST", transport="finished", http_status=200, write=action["write"],
                                  started_at=stamp(base+400), ended_at=stamp(base+500))]
                 row["signals"]["traffic"] = requests
+                if items[0].get("serial_batch"):
+                    requests[0]["accepted"] = True
                 row["write"] = dict(id=claim["id"], action_id=claim["action_id"], subject=claim["subject"],
                                     actual="Management receipt", outcome=outcome, traffic=requests)
                 if outcome == "unknown":
@@ -198,6 +202,240 @@ def complete(root, executor, *, unknown=False, **scenario):
             break
     emit(folder, "interactive-end.json", end)
     return items, folder
+
+
+@pytest.mark.parametrize("fault", [None, "missing attempt", "scope", "task", "subject", "identity", "account",
+                                   "previous", "decisions", "request", "files", "unverified", "original title",
+                                   "missing state", "false state", "integer state", "cancelled", "cancelled previous",
+                                   "cancelled subject", "cancelled account", "cancelled state", "cancelled identity",
+                                   "both accepted", "both accepted swapped identity"])
+def test_resume_create_seal_reconciles_only_current_writes(tmp_path, monkeypatch, fault):
+    """Stub consent at the Python boundary. No host, live model or business data."""
+    from ui_test_core import workflow
+
+    cancelled = str(fault).startswith("cancelled")
+    both = str(fault).startswith("both accepted")
+
+    def consent(suite, project, data, result):
+        exp = data["execution"]["explore"]
+        scope = data["execution"]["scope"]
+        decisions = [dict(step_id=s["step_id"], scope=s["permission"], allowed=True)
+                     for case in data["cases"] for s in case["steps"]]
+        answer = dict(task_id="task", run_id=data["runId"], decisions=decisions, journal="local", allowed=True,
+                      stopped_before=[])
+        result["consent"] = answer
+        if fault == "missing attempt":
+            return
+        attempt = dict(task_id="other" if fault == "task" else "task", run_id=data["runId"],
+                       scope={} if fault == "scope" else scope, executor="midscene", mode="interactive",
+                       serial_batch=True, previous_ref=scope["resume_create"]["dispatch_ref"], dispatch_ref="current",
+                       files=exp["files"], decisions=decisions, request_sha256=result["request_sha256"])
+        if fault == "previous":
+            attempt["previous_ref"] = "different"
+        elif cancelled and fault != "cancelled previous":
+            attempt["previous_ref"] = scope["resume_cancelled"]["dispatch_ref"]
+        elif both:
+            attempt["previous_ref"] = scope["resume_second"]["dispatch_ref"]
+        elif fault == "decisions":
+            attempt["decisions"] = decisions[1:]
+        elif fault == "request":
+            attempt["request_sha256"] = "0" * 64
+        elif fault == "files":
+            attempt["files"] = {}
+        answer["attempt"] = attempt
+
+    def renamed(root):
+        items = fixtures["cancelled_items" if cancelled else "resume_items"](root)
+        if both:
+            plan, packets, scope = items
+            scope["resume_second"] = dict(scope["resume_create"], run_id="control", step_id="B03",
+                                          dispatch_ref="2329c23d-044b-417d-b04c-ae92784dc898", write="create-B",
+                                          object="generated.B", subject="Second", identity="Second timestamp")
+            for pos in (2, 0):  # Remove edit-B and create-B from this run.
+                for seq in (plan["cases"], plan["order"], packets):
+                    seq.pop(pos)
+                del scope["write_targets"][scope["writes"].pop(pos)]
+        items[2]["write_targets"]["edit-A"]["rename"] = {"from": "First", "to": "Revised"}
+        return items
+
+    monkeypatch.setattr(workflow, "evaluate_consent", consent)
+    monkeypatch.setitem(fixtures, "serial_items", renamed)
+    if fault in ("missing attempt", "scope", "task", "previous", "decisions", "request", "files", "cancelled previous"):
+        result = execute(tmp_path, renamed(tmp_path))
+        assert result.get("reason") == "E_INTERACTIVE_RESUME_BINDING" and "exploration_handoff" not in result
+        assert not list(tmp_path.glob("运行/*"))
+        return
+    items, folder = complete(tmp_path, "midscene", serial=True)
+    scope = items[2]
+    end = load(folder / "interactive-end.json")
+    for index, ref in enumerate(end["records"]):
+        row = load(folder / ref["file"])
+        write = row["write"]
+        if not write or not (cancelled or both) and write["id"] not in {"edit-A", "delete-A"}:
+            continue
+        target = scope["write_targets"][write["id"]]
+        second = target["object"] == "generated.B"
+        values = dict(object="Second" if second else "Revised", account="Test operator", state=True)
+        if target["effect"] == "delete":
+            values["identity"] = "Second timestamp" if second else "First timestamp"
+        fields = {name: dict(actual=value, expected=value, id=name, count=1, actor="playwright", phase="before",
+                             passed=True, private=False, kind="enabled" if name == "state" else "text",
+                             ref=target["object"] if name == "object" else "operator", at=stamp((index+1)*1000+201))
+                  for name, value in values.items()}
+        if fault in ("identity", "account", "subject") and write["id"] == "delete-A":
+            fields["object" if fault == "subject" else fault].update(actual="Other", expected="Other")
+        if fault == "original title" and write["id"] == "delete-A":
+            fields["object"].update(actual="First", expected="First")
+        if fault == "missing state" or fault == "cancelled state" and second:
+            fields.pop("state")
+        elif fault == "false state":
+            fields["state"].update(actual=False, expected=False)
+        elif fault == "integer state":
+            fields["state"].update(actual=1, expected=1)
+        elif fault in {"cancelled account", "cancelled subject"} and write["id"] == "create-B":
+            fields["account" if fault == "cancelled account" else "object"].update(actual="Other", expected="Other")
+        elif fault == "cancelled identity" and write["id"] == "delete-B":
+            fields["identity"].update(actual="Other", expected="Other")
+        n = scope["writes"].index(write["id"])
+        base = (index+1)*1000
+        before = dict(verified=fault != "unverified", phase="before", step_id=row["step_id"], action=write["action_id"],
+                      write=write["id"], remaining=scope["writes"][n:], fields=fields, at=stamp(base+200))
+        hit = dict(before, remaining=scope["writes"][n+1:], at=stamp(base+352),
+                   fields={k: dict(v, at=stamp(base+353)) for k, v in fields.items()})
+        row["effect_checks"] = [before, hit]
+        if fault == "both accepted swapped identity" and write["id"] == "delete-B":
+            hit["fields"]["identity"].update(actual="First timestamp", expected="First timestamp")
+        if write["id"] == "create-B":
+            after = {k: dict(fields["object"], id=k, phase="after", actual=v, expected=v, at=stamp((index+1)*1000+810))
+                     for k, v in {"object": "Second", "identity": "Second timestamp"}.items()}
+            row["effect_checks"].append(dict(before, phase="after", fields=after, at=stamp(base+800),
+                                             remaining=scope["writes"][n+1:]))
+        end["records"][index] = emit(folder, ref["file"], row)
+    emit(folder, "interactive-end.json", end)
+    result = execute(tmp_path, items)
+    if fault and fault not in ("cancelled", "both accepted"):
+        assert result.get("reason") == "E_INTERACTIVE_RESUME_EFFECT", result
+        assert not (folder / "observations.json").exists()
+        return
+    assert result["status"] == "completed", result
+    batch = load(folder / "observations.json")
+    assert batch["resume_create"] == scope["resume_create"]
+    if cancelled:
+        assert batch["resume_cancelled"] == scope["resume_cancelled"]
+    if both:
+        assert batch["resume_second"] == scope["resume_second"]
+        assert scope["writes"] == ["edit-A", "delete-A", "delete-B"]
+    assert [s["write"]["id"] for c in batch["cases"] for s in c["steps"] if s["write"]] == scope["writes"]
+    assert execute(tmp_path, items)["status"] == "completed"
+
+
+@pytest.mark.parametrize("fault", [None, "stopped", "duplicate", "swapped", "missing hit", "missing first",
+                                   "first remaining", "hit remaining", "first late", "hit early", "hit late",
+                                   "field early", "field late", "wrong action", "wrong account", "wrong subject",
+                                   "wrong identity", "wrong source", "both sources", "unverified"])
+def test_resume_second_delete_guards(fault):
+    """Two previously accepted creates. Neither creation belongs to the current write list."""
+    from ui_test_core.interactive_projection import resume_effect
+
+    prior = dict(object="generated.A", subject="First", identity="A-1", account="operator")
+    second = dict(object="generated.B", subject="Second", identity="B-2", account="operator", write="create-B")
+    target = dict(effect="delete", object=second["object"])
+    scope = dict(resume_create=prior, resume_second=second, writes=["delete-A", "delete-B"],
+                 write_targets={"delete-A": dict(effect="delete", object=prior["object"]), "delete-B": target})
+    step = dict(permission=dict(target, account="account-ref"), effect_guard=dict(state=True))
+    tick = 1735689600000
+    receipt = dict(locate=dict(end_ms=tick+30), execution=dict(start_ms=tick+50), hit=dict(approved=True))
+    entry = dict(id="confirm", write="delete-B", disposition="dispatched",
+                 evidence=dict(receipt=receipt, started_at=stamp(25), ended_at=stamp(55)))
+    write = dict(id="delete-B", subject="Second", action_id="confirm", outcome="accepted")
+
+    def proof(ms, remaining):
+        fields = {k: dict(id=k, actual=v, expected=v, phase="before", passed=True, private=False, count=1,
+                          actor="playwright", at=stamp(ms+1), kind="enabled" if k == "state" else "text",
+                          ref=step["permission"].get(k))
+                  for k, v in dict(object="Second", identity="B-2", state=True, account="operator").items()}
+        return dict(action="confirm", write="delete-B", step_id="C03b", phase="before", verified=True,
+                    fields=fields, at=stamp(ms), remaining=remaining)
+
+    first, hit = proof(10, ["delete-B"]), proof(40, [])
+    proofs = [first, hit]
+    row = dict(signals=dict(started_at=stamp(0)), step_id="C03b", actions=[entry], write=write, effect_checks=proofs)
+    if fault == "stopped":
+        proofs.pop()
+        entry.update(disposition="unknown", evidence=None)
+        write.update(outcome="unknown")
+    elif fault == "duplicate":
+        proofs.append(hit)
+    elif fault == "swapped":
+        proofs.reverse()
+    elif fault == "missing hit":
+        proofs.pop()
+    elif fault == "missing first":
+        proofs.pop(0)
+    elif fault == "first remaining":
+        first["remaining"] = []
+    elif fault == "hit remaining":
+        hit["remaining"] = ["delete-B"]
+    elif fault == "first late":
+        first["at"] = stamp(21)
+    elif fault == "hit early":
+        hit["at"] = stamp(29)
+    elif fault == "hit late":
+        hit["at"] = stamp(51)
+    elif fault == "field early":
+        hit["fields"]["account"]["at"] = stamp(39)
+    elif fault == "field late":
+        hit["fields"]["account"]["at"] = stamp(51)
+    elif fault == "wrong action":
+        hit["action"] = "other"
+    elif fault == "wrong account":
+        first["fields"]["account"].update(actual="other", expected="other")
+    elif fault == "wrong subject":
+        second["subject"] = "First"
+    elif fault == "wrong identity":
+        second["identity"] = "A-1"
+    elif fault == "wrong source":
+        second["object"] = "generated.C"
+    elif fault == "both sources":
+        scope["resume_cancelled"] = second
+    elif fault == "unverified":
+        hit["verified"] = False
+
+    def check():
+        resume_effect(row, step, scope, target, dict(writes=2), stamp(20), stamp(90))
+
+    if fault in (None, "stopped"):
+        check()
+    else:
+        with pytest.raises(ValueError, match="E_INTERACTIVE_(TIME|RESUME_EFFECT)"):
+            check()
+
+
+@pytest.mark.parametrize("fault", ["no decision", "conflict", "ambiguous", "late", "unexpected"])
+def test_serial_delivery_refuses_unattributed_response(tmp_path, fault):
+    items, folder = complete(tmp_path, "chrome", serial=True)
+    end = load(folder / "interactive-end.json")
+    ref = end["records"][-1]
+    row = load(folder / ref["file"])
+    for events in (row["signals"]["traffic"], row["write"]["traffic"]):
+        if fault == "no decision":
+            events[0].pop("accepted")
+        else:
+            events[0]["receipt_state"] = fault
+    end["records"][-1] = emit(folder, ref["file"], row)
+    emit(folder, "interactive-end.json", end)
+    assert execute(tmp_path, items)["reason"] == "E_INTERACTIVE_TRAFFIC"
+    assert not (folder / "stage.json").exists()
+
+
+def test_serial_delivery_rechecks_both_objects_and_both_deletes(tmp_path):
+    items, folder = complete(tmp_path, "chrome", serial=True)
+    result = execute(tmp_path, items)
+    assert result["status"] == "completed", result
+    batch = load(folder / "observations.json")
+    assert [r["step_id"] for r in batch["timeline"]] == items[0]["order"]
+    assert len(batch["cases"]) == 7 and not batch.get("linked_calls")
+    assert execute(tmp_path, items)["status"] == "completed"
 
 
 @pytest.mark.parametrize("executor", ["chrome", "midscene"])
@@ -1111,3 +1349,209 @@ def test_transient_notice_keeps_its_own_image_without_stealing_a_later_receipt(t
     batch = load(folder / "observations.json")
     assert [step["receipt_evidence"] for case in batch["cases"] for step in case["steps"]
             if step["write"]] == ["observed", "gap"]
+
+
+def test_missing_caption_preserves_verified_write_and_safe_continuation(tmp_path):
+    items = example(tmp_path)
+    items[0]["cases"][0]["steps"][1].update(checks=["caption", "seen"], required_for_next=["seen"])
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    result = json.loads(subprocess.check_output(["node", str(host), str(folder), "missing-caption"], timeout=30))
+    assert result == dict(stop=None, clicks=4, snapshots=8)
+    delivered = execute(tmp_path, items)
+    assert delivered["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", delivered
+    batch = load(folder / "observations.json")
+    step = batch["cases"][0]["steps"][1]
+    assert step["status"] == "failed" and step["write_state"] == "accepted"
+    assert [check["passed"] for check in step["checks"]] == [True, False, True]
+    assert batch["timeline"][-1]["step_id"] == "resume"
+    assert batch["summary"] == {"total": 2, "completed": 2, "passed": 1}
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+def test_hidden_display_does_not_stop_next_independent_read(tmp_path, executor):
+    plan, packets, scope = fixtures["serial_items"](tmp_path)
+    plan.update(cases=plan["cases"][4:6], order=["F03", "G03"], executor=executor)
+    scope.update(writes=[], write_targets={}, model_calls=0 if executor == "chrome" else 1)
+    items = plan, packets[4:6], scope
+    plan["cases"][0]["steps"][0].update(checks=["caption", "seen"], required_for_next=["seen"])
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    result = json.loads(subprocess.check_output(["node", str(host), str(folder), "hidden-caption"], timeout=30))
+    assert result == dict(stop=None, clicks=0, snapshots=0)
+    delivered = execute(tmp_path, items)
+    assert delivered["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", delivered
+    batch = load(folder / "observations.json")
+    first, second = batch["cases"]
+    assert first["steps"][0]["status"] == "failed" and first["steps"][0]["checks"][0]["display_count"] == 1
+    assert second["steps"][0]["status"] == "passed"
+    assert batch["summary"] == {"total": 2, "completed": 2, "passed": 1}
+
+
+@pytest.mark.parametrize("mode,required", [
+    ("missing-caption", ["caption"]), ("missing-caption", None), ("duplicate-caption", ["seen"]),
+])
+def test_uncertain_read_stops_linked_approval_and_never_retries(tmp_path, mode, required):
+    items = example(tmp_path)
+    step = items[0]["cases"][0]["steps"][1]
+    step.update(checks=["caption", "seen"])
+    if required:
+        step.update(required_for_next=required)
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    result = json.loads(subprocess.check_output(["node", str(host), str(folder), mode], timeout=30))
+    assert result == dict(stop="E_INTERACTIVE_CHECK_AMBIGUOUS", clicks=2, snapshots=4)
+    assert load(folder / "interactive-result-01.json")["outcome"] == "unknown"
+    assert not (folder / "interactive-write-02.json").exists()
+    delivered = execute(tmp_path, items)
+    assert delivered["reason"] == "E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN", delivered
+    batch = load(folder / "observations.json")
+    assert batch["cases"][1]["progress"] == "not_started"
+    assert batch["summary"] == {"total": 2, "completed": 0, "passed": 0}
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("fault", ["required", "fake-pass", "multiple", None])
+def test_display_gap_receipt_must_match_declared_dependencies(tmp_path, executor, fault):
+    items, folder = complete(tmp_path, executor, write_plan=dict(
+        checks=["seen", "caption"], required_for_next=["caption" if fault == "required" else "seen"]))
+    row = load(folder / "interactive-04.json")
+    row["checks"].append(dict(row["checks"][-1], id="caption", display_count=2 if fault == "multiple" else 0,
+                              label="Caption", actual="未找到展示项", expected="Created", passed=fault == "fake-pass"))
+    replace_row(folder, 4, row)
+    result = execute(tmp_path, items)
+    if fault:
+        assert result["reason"] == ("E_INTERACTIVE_CHECK_RESULT" if fault == "fake-pass"
+                                    else "E_INTERACTIVE_DISPLAY_GAP"), result
+        assert not (folder / "observations.json").exists()
+    else:
+        assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", result
+        batch = load(folder / "observations.json")
+        assert batch["cases"][1]["steps"][-1]["status"] == "failed"
+        assert batch["timeline"][-1]["step_id"] == "resume"
+
+
+@pytest.mark.parametrize("mode", ["resize", "timeout", "unknown", "before", "refusal", "document"])
+def test_receipt_capture_and_business_readback_are_independent(tmp_path, mode):
+    items = example(tmp_path)
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "capture-" + mode], timeout=30))
+    row = load(folder / "interactive-02.json")
+    if mode == "before":
+        assert stats["stop"] and stats["clicks"] == 1 and row["write"] is None
+        assert not (folder / "interactive-write-01.json").exists()
+        return
+    if mode in ("refusal", "document"):
+        assert stats["stop"] and stats["clicks"] == 2
+        assert row["write"]["outcome"] == "unknown"
+        return
+    assert [c["id"] for c in row["checks"] if c["phase"] == "after"] == ["seen"], stats
+    receipts = [pic for pic in row["images"] if pic["point"] == "receipt"]
+    assert len(receipts) == 1 and receipts[0].get("missing_reason")
+    if mode == "unknown":
+        assert stats["stop"] == "E_INTERACTIVE_WRITE_UNKNOWN" and stats["clicks"] == 2
+        assert row["write"]["outcome"] == "unknown"
+        assert not (folder / "interactive-write-02.json").exists()
+        return
+    assert stats == dict(stop=None, clicks=4, snapshots=8)
+    assert row["write"]["outcome"] == load(folder / "interactive-result-01.json")["outcome"] == "accepted"
+    assert row["images"][-1]["point"] == "final" and row["images"][-1]["onsite"]["decision"] == "verified"
+    delivered = execute(tmp_path, items)
+    assert delivered.get("reason") == "E_WORKFLOW_EXPLORATION_REVIEW", delivered.get("reason")
+    batch = load(folder / "observations.json")
+    step = batch["cases"][0]["steps"][1]
+    assert step["receipt_evidence"] == "gap" and step["write_state"] == "accepted"
+    assert batch["timeline"][-1]["step_id"] == "resume"
+    html = Path(delivered["deliveries"]["explore"]["report"]).read_text("utf8")
+    assert "回执缺口" in html and receipts[0]["missing_reason"] in html
+    assert "报告质量未通过" in html and not batch["cases"][0]["final_passed"]
+    assert execute(tmp_path, items)["reason"] == delivered["reason"]
+
+
+@pytest.mark.parametrize("mode", ["ok", "wrong", "candidate", "mismatch", "forged", "matched"])
+def test_serial_durable_readback(tmp_path, mode):
+    plan, packets, scope = fixtures["serial_items"](tmp_path)
+    plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
+    step = plan["cases"][0]["steps"][0]
+    step["permission"].update(entry="https://example.invalid/", project="sample")
+    step.update(effect_guard={"state": "Ready"}, readonly_steps=["F03"])
+    scope.update(writes=["create-A"], write_targets={"create-A": scope["write_targets"]["create-A"]})
+    items = plan, [packets[0], packets[4]], scope
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "serial-read-" + mode], timeout=30))
+    assert stats["clicks"] == 2 and len(list(folder.glob("interactive-write-*.json"))) == 1
+    assert load(folder / "interactive-result-01.json")["outcome"] == "unknown"
+    assert (stats["stop"] is None) == (mode in ("ok", "forged", "matched")), stats
+    if not stats["stop"]:
+        last = load(folder / "interactive-02.json")
+        assert last["reconciliation"]["object_id"] == "025"
+        if mode == "forged":
+            last["reconciliation"]["object_id"] = "026"
+            replace_row(folder, 2, last)
+    result = execute(tmp_path, items)
+    if mode == "forged":
+        assert "explore" not in result.get("deliveries", {}) and "READBACK" in str(result)
+    else:
+        assert "explore" in result["deliveries"], result.get("reason")
+        if mode == "ok":
+            assert "独立查回" in Path(result["deliveries"]["explore"]["report"]).read_text(encoding="utf8")
+        if mode == "matched":
+            original = load(folder / "interactive-01.json")
+            item = load(folder / "observations.json")["cases"][0]["steps"][0]
+            assert original["findings"][0]["status"] == "pending"
+            assert item["findings"][0]["status"] == "note" and item["monitoring"]["feedback"]["status"] == "clear"
+
+
+@pytest.mark.parametrize("mode", ["ok", "no-match", "conflict", "extra"])
+def test_serial_capture_gap_keeps_the_natural_response_requirement(tmp_path, mode):
+    plan, packets, scope = fixtures["serial_items"](tmp_path)
+    plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
+    step = plan["cases"][0]["steps"][0]
+    step["permission"].update(entry="https://example.invalid/", project="sample")
+    step["effect_guard"] = {"state": "Ready"}
+    scope.update(writes=["create-A"], write_targets={"create-A": scope["write_targets"]["create-A"]})
+    items = plan, [packets[0], packets[4]], scope
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "serial-" + mode], timeout=30))
+    row = load(folder / "interactive-01.json")
+    assert stats["clicks"] == 2 and stats["snapshots"] == 4, stats
+    assert row["checks"][-1]["phase"] == "after" and row["checks"][-1]["passed"]
+    assert len(list(folder.glob("interactive-write-*.json"))) == 1
+    ok = mode == "ok"
+    assert row["write"]["outcome"] == ("accepted" if ok else "unknown"), row["write"]
+    assert (stats["stop"] is None) == ok
+    assert (folder / "interactive-02.json").exists() == ok
+    first = execute(tmp_path, items)
+    assert "explore" in first["deliveries"], first.get("reason")
+    assert first["status"] == "stopped"
+    assert execute(tmp_path, items)["reason"] == first["reason"]
+    assert len(list(folder.glob("interactive-write-*.json"))) == 1
+
+
+def test_capture_gap_must_not_be_invented_to_allow_a_following_action(tmp_path):
+    items = example(tmp_path)
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    subprocess.check_output(["node", str(host), str(folder), "capture-resize"], timeout=30)
+    original = load(folder / "interactive-02.json")
+    for fault in ("origin", "object", "reason", "duplicate", "review", "finding"):
+        row = json.loads(json.dumps(original))
+        receipt = next(pic for pic in row["images"] if pic["point"] == "receipt")
+        if fault == "origin":
+            receipt["onsite"]["checked_origin"] = 10
+        elif fault == "object":
+            receipt["object_ref"] = "different"
+        elif fault == "reason":
+            receipt["missing_reason"] = "review rejected"
+        elif fault == "duplicate":
+            row["images"].append(receipt)
+        elif fault == "review":
+            receipt["onsite"]["decision"] = "verified"
+        else:
+            row["findings"] = [item for item in row["findings"] if item["source"] != "回执取证"]
+        replace_row(folder, 2, row)
+        assert "explore" not in execute(tmp_path, items)["deliveries"], fault
+        assert not (folder / "observations.json").exists()

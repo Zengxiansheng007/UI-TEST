@@ -2,6 +2,10 @@
 
 ## Latest Changes
 
+- [CR-20261219-902 · 取图前后按两轴核实整页覆盖](entries/2026/2026-12/CR-20261219-902-reflow-coverage.md)
+
+- [CR-20261219-901 · 取图时出现纵向滚动条的整页校验](entries/2026/2026-12/CR-20261219-901-scrollbar-coverage.md)
+
 - [CR-20261215-717 · 收证前复查当步许可并保留撤销停点](entries/2026/2026-12/CR-20261215-717-web-consistency.md)
 
 - [CR-20261215-716 · 撤销后停止页面提示与回读请求](entries/2026/2026-12/CR-20261215-716-web-consistency.md)

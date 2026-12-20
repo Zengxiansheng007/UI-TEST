@@ -17,14 +17,29 @@ function requireFact(condition,reason) {
 }
 
 // Host supplies Playwright locators, never a precomputed pass or a value-only assertion.
-async function readChecks(page,checks,phase='after') {
+async function readChecks(page,checks,phase='after',step) {
   requireFact(Array.isArray(checks) && checks.length,'CHECKS_MISSING');
   const rows=[];
   for (const {id,label,locator,kind,expected,private:hide=false} of checks) {
     requireFact(text(id) && text(label) && !rows.some(r=>r.id===id) &&
       ['string','boolean'].includes(typeof expected),'CHECK');
     requireFact(locator?.page()===page && !page.isClosed?.(),'CHECK_BINDING');
-    requireFact(await locator.count()===1 && await locator.isVisible(),'CHECK_AMBIGUOUS');
+    const count=await locator.count();
+    const visible=count===1 && await locator.isVisible();
+    if (visible!==true) {
+      // Only a planned display assertion can be absent. Never guess a
+      // target, suppress a locator exception or waive a write prerequisite.
+      requireFact(locator.page()===page && !page.isClosed?.(),'CHECK_BINDING');
+      requireFact(visible===false && (count===0 || count===1) && phase==='after' && hide===false &&
+        !step?.credential_entry && !step?.expected_rejection &&
+        Array.isArray(step?.required_for_next) && step.required_for_next.length &&
+        !step.required_for_next.includes(id) &&
+        (['text','contains'].includes(kind) && text(expected) || kind==='visible' && expected===true),
+        'CHECK_AMBIGUOUS');
+      rows.push({id,label,kind,actor:'playwright',phase,at:now(),private:false,passed:false,
+        display_count:count,actual:count===0?'未找到展示项':'展示项不可见',expected});
+      continue;
+    }
     const timeout={timeout:3000};
     let observed;
     if (kind==='value') observed=await locator.inputValue(timeout);
@@ -47,17 +62,41 @@ async function readChecks(page,checks,phase='after') {
 function writeFile(h,index,result=false) {
   return join(h.output,'interactive-'+(result?'result':'write')+'-'+number(index+1)+'.json');
 }
+const liveReadbacks=new WeakMap();
 function claimWrite(h,action,subject,proof) {
-  if (h.stage==='midscene' && h.model_decision)
+  if (h.stage==='midscene' && h.model_decision || h.stage==='explore-chrome' && h.scope.write_targets)
     requireFact(proof?.verified && proof.phase==='before' && proof.action===action.id &&
       proof.write===action.write && proof.remaining[0]===action.write,'EFFECT_PROOF');
   const index=h.scope.writes.indexOf(action.write);
   requireFact(index>=0 && text(subject) && text(action.id),'NOT_APPROVED');
+  const targets=h.scope.write_targets, target=targets?.[action.write];
+  if (targets) requireFact(target && text(target.object),'NOT_APPROVED');
+  const original=require('./effect_guard.cjs').verifiedResume(h);
+  let created=false;
+  if (original) {
+    for (const source of [original,h.scope.resume_second].filter(Boolean)) {
+      const same=source.object===target.object;
+      requireFact(same===(source.subject===subject) && !(same && created),'WRITE_PRECONDITION');
+      created ||= same;
+    }
+  }
   for (let i=0;i<index;i++) {
     const item=read(writeFile(h,i)),prior=read(writeFile(h,i,true));
-    requireFact(prior.run_id===h.run_id && prior.id===h.scope.writes[i] && prior.subject===subject &&
+    const previous=targets?.[prior.id], same=!targets || previous?.object===target.object;
+    requireFact(prior.run_id===h.run_id && prior.id===h.scope.writes[i] && text(prior.subject) &&
+      (prior.subject===subject)===same &&
       item.run_id===prior.run_id && item.id===prior.id && item.action_id===prior.action_id &&
-      item.subject===subject && prior.outcome==='accepted','WRITE_PRECONDITION');
+      item.subject===prior.subject && (prior.outcome==='accepted' ||
+        liveReadbacks.get(h)?.reconciled(prior,f=>fileHash(join(h.output,f)))),'WRITE_PRECONDITION');
+    if (targets && same) {
+      requireFact(previous.effect!==target.effect && previous.effect!=='delete','WRITE_PRECONDITION');
+      created ||= previous.effect==='create';
+    }
+  }
+  if (target) requireFact(created===(target.effect!=='create'),'WRITE_PRECONDITION');
+  if (h.attempt) {
+    requireFact(text(action.step_id) && proof?.step_id===action.step_id,'EFFECT_PROOF');
+    require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,action.step_id,subject);
   }
   emit(writeFile(h,index),{run_id:h.run_id,id:action.write,action_id:action.id,subject,at:now()});
 }
@@ -162,6 +201,9 @@ function writeTimesMatch(requests,action,h) {
 function settleWrite(requests,checks,proof,step={},action,h) {
   if (action && !writeTimesMatch(requests,action,h)) return 'unknown';
   if (!text(proof?.actual) || !checks.length || requests.length>1) return 'unknown';
+  const state=requests[0]?.receipt_state;
+  if (state!==undefined && (state!==proof.outcome ||
+      !['accepted','rejected'].includes(state) || requests[0].accepted!==(state==='accepted'))) return 'unknown';
   if (proof.outcome==='rejected') return requests[0]?.accepted===true?'unknown':'rejected';
   const proves=id=>checks.some(c=>c.id===id && c.passed);
   const decisive=proof.transition?[proof.transition]:step.required_for_next;
@@ -202,6 +244,42 @@ function reportText(checks) {
   return checks.map(c=>c.label+'「'+c.actual+'」'+(c.passed?'':'，应为「'+c.expected+'」')).join('，');
 }
 
+// Only the frozen adapter can identify an approved, visible business field.
+// Never infer one from intent, the plan, network traffic or unrelated checks.
+// Match names only, in sync with interactive_projection and the report reader.
+const restricted=new RegExp(
+  '密码|口令|凭据|令牌|密钥|账号|帐号|用户名|登录名|(?:验证|恢复|认证|备份|登录|重置|安全|找回)(?:代)?码|'+
+  'passw(?:or)?d|passcode|token|secret|cookie|authorization|credential|'+
+  '(?:api|private|access)[_ .-]?key|user[_ .-]?name|account|session[_ .-]?id|'+
+  '(?:recovery|backup|login|reset|verification|auth(?:enticator|entication)?|one[_ .-]?time|two[_ .-]?factor)[_ .-]?code|'+
+  '(?:^|[^a-z])(?:auth|otp|totp|mfa|2fa|pin)(?:$|[^a-z])|'+
+  '(?:sms|email|login|auth)[_ .-]?(?:totp|otp)|'+
+  '(?:^|[^a-z])(?:otp|totp|mfa|2fa|pin)[_ .-]?(?:code|value)','i');
+async function recordBusinessData(poc,host,step,record,input,confirmed) {
+  if (!poc || poc.stopped() || step.credential_entry || record.secret ||
+      record.disposition!=='dispatched' || !record.dispatched || !record.evidence?.receipt?.ref ||
+      [step.step_id,record.id,record.value_ref].some(key=>key && restricted.test(key))) return;
+  try {
+    const data=confirmed?.business_data;
+    if (!data || Object.getPrototypeOf(data)!==Object.prototype) return;
+    const fields=Object.entries(data);
+    const typing=['fill','type_text'].includes(record.kind);
+    if (!fields.length && !typing) {
+      record.business_data={};
+      return;
+    }
+    if (fields.length!==1 || !typing && !['click','press_key'].includes(record.kind)) return;
+    const [[label,value]]=fields;
+    if (!text(label) || restricted.test(label) ||
+        !(typeof value==='string' || typeof value==='boolean' || Number.isFinite(value)) ||
+        typing && (typeof input!=='string' || value!==input)) return;
+    if (await host.credentialFree({[label]:value})===true && !poc.stopped())
+      record.business_data={[label]:value};
+  } catch {
+    // Optional display metadata cannot change the outcome or cause a retry.
+  }
+}
+
 async function runInteractive(host) {
   const plan=reservation(host),h=structuredClone(host.handoff);
   const {page,pageId}=host;
@@ -213,7 +291,8 @@ async function runInteractive(host) {
   const binding=await pageBinding(page,pageId);
   if (!chrome) binding.page_ref??=randomUUID();
   const origin=new URL(page.url()).origin;
-  const poc=h.scope.poc && require('./poc_boundary.cjs').pocBoundary(host,page,h.scope.poc);
+  let context;
+  const poc=h.scope.poc && require('./poc_boundary.cjs').pocBoundary(host,page,h.scope.poc,()=>context?.checkRetry());
   const validate=async(credentials=false)=>{
     try {
       requireFact(!page.isClosed() && new URL(page.url()).origin===origin &&
@@ -223,19 +302,25 @@ async function runInteractive(host) {
       if (poc) await poc.inspect(credentials);
     } catch (error) {
       // A later safe view cannot restore a failed binding, even for a stop image.
+      if (context?.revoked(error)) throw error;
       if (poc) poc.deny('SCOPE');
       throw error;
     }
   };
   // A changed POC is recorded as a stopped first step, with no external action.
   if (!poc) await validate();
+  const effects=(plan.serial_batch || !chrome && h.model_decision) && h.scope.writes.length ||
+    Object.hasOwn(h.scope,'resume_create') || Object.hasOwn(h.attempt?.scope??{},'resume_create') ?
+    require('./effect_guard.cjs').effectGuard({handoff:h,host,page,readChecks,poc,validate,plan}) : null;
   const start={run_id,request_sha256,plan_sha256,stage,binding,started_at:now()};
   const startFile=join(output,'interactive-start.json');
   if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs'))
     .start(h.attempt,h.project,host.runner,'interactive-midscene');
   emit(startFile,start);
   const records=[],actors=new Map();
-  let stop=null,modelActions=0,context;
+  const readback=require('./durable_readback.cjs').durableReadback(plan,h.scope,host);
+  liveReadbacks.set(h,readback);
+  let stop=null,modelActions=0;
   function protectedAdapter(login) {
     if (!poc) return {};
     const {credentialCall,chooseCredential,resolveCredential}=host;
@@ -260,6 +345,7 @@ async function runInteractive(host) {
         if (login) return resolveCredential(ref);
         const value=await host.resolveInput(ref);
         await poc.clean(value);
+        context.resolved(ref,value);
         return value;
       }
     };
@@ -285,8 +371,6 @@ async function runInteractive(host) {
     return actors.get(actorKey);
   }
 
-  const effects=!chrome && h.model_decision && h.scope.writes.length ?
-    require('./effect_guard.cjs').effectGuard({handoff:h,host,page,readChecks,poc,validate,plan}) : null;
   const session=observeTraffic(page,host.matchTraffic);
   try {
     for (const [index,key] of plan.order.entries()) {
@@ -294,6 +378,7 @@ async function runInteractive(host) {
       if (stop) break;
     }
   } finally {
+    liveReadbacks.delete(h);
     session.stop();
     for (const actor of actors.values()) await actor.close();
   }
@@ -326,7 +411,7 @@ async function runInteractive(host) {
       checkRead();
       const items=await host.read(key,phase);
       checkRead();
-      const results=await readChecks(page,poc?items.map(item=>({...item,private:false})):items,phase);
+      const results=await readChecks(page,poc?items.map(item=>({...item,private:false})):items,phase,step);
       if (poc) await poc.clean(results);
       // Check the baseline before dispatch and the final reads before using
       // them for a write outcome or allowing another step.
@@ -368,6 +453,20 @@ async function runInteractive(host) {
           masks,check:async()=>{await validate();checkRead();},originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
       if (!missing) await window.mark('image_received');
       if (poc?.stopped()) throw Error(poc.stopped());
+      if (point==='receipt' && result.missing_reason && !result.visual_review &&
+          Number.isFinite(result.document_time_origin) && result.captured_at &&
+          (result.missing_reason==='未覆盖当前文档，可能只有视口或控件' && result.path && result.completed_at ||
+           result.missing_reason==='Playwright timed out while capturing the business page' && !result.completed_at) &&
+          claimed.id===step.actions.at(-1).id && writeAction().dispatched && !ended && !window.blocked()) {
+        // Finish the readback on this document, never replay the transient receipt.
+        checkPermission();
+        await validate();
+        const current=await page.mainFrame().evaluate(()=>({origin:performance.timeOrigin}));
+        requireFact(current.origin===result.document_time_origin && !ended && !window.blocked(),'IMAGE_UNVERIFIED');
+        checkPermission();
+        result.onsite={...result.onsite,decision:'missing',checked_origin:current.origin};
+        return;
+      }
       if (point!=='notice')
         requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
@@ -391,7 +490,13 @@ async function runInteractive(host) {
           equal(comparable(row.checks),comparable(observed)),'WRITE_PRECONDITION');
       }
     }
-    context={guard,async permit(action){
+    context={guard,revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){
+      checkPermission();
+      requireFact(!ended && !window.blocked(),'STOPPED');
+      row.surface_retries=(row.surface_retries??0)+1;
+    },resolved(ref,value){
+      if (active && active.value_ref===ref && !active.secret) context.input=value;
+    },async permit(action){
       requireFact(!armed,'REPEATED_ACTION');
       await guard(action);
       if (!chrome && !step.credential_entry && !action.focused) modelActions++;
@@ -399,7 +504,6 @@ async function runInteractive(host) {
         await session.flush();
         requireFact(session.safe(),'LATE_RESPONSE');
         checkPermission();
-        if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,key,row.object_ref);
         claimWrite(h,action,row.object_ref,proof);
         effects?.claim(action.write);
         claimed=action;
@@ -442,6 +546,7 @@ async function runInteractive(host) {
       if (poc && !login) await poc.clean(active);
       const record={...action,dispatched:false,disposition:'not-dispatched',evidence:null};
       row.actions.push(record);
+      let input;
       try {
         record.evidence=await actor.act(active);
         requireFact(armed && record.evidence?.receipt?.ref,'RECEIPT');
@@ -457,6 +562,8 @@ async function runInteractive(host) {
         if (error.message==='E_CHROME_INTERACTIVE_NOT_DISPATCHED') record.disposition='not-dispatched';
         throw error;
       } finally {
+        input=context.input;
+        delete context.input;
         active=null;
       }
       if (action.write) {
@@ -482,7 +589,9 @@ async function runInteractive(host) {
           if (error) throw error;
         }
       }
-      await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
+      const confirmed=await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
+      if (poc && !login && !ended)
+        await recordBusinessData(poc,host,step,record,input,confirmed);
     }
 
     const writeAction=()=>row.actions.find(item=>item.id===claimed.id);
@@ -495,6 +604,7 @@ async function runInteractive(host) {
     try {
       await window.guard(async()=>{
         if (denied) throw denied;
+        readback.before(step);
         await validate(login);
         await window.mark('observe');
         checkPermission();
@@ -511,19 +621,32 @@ async function runInteractive(host) {
         if (claimed) {
           await window.traffic.flush();
           const traffic=window.traffic.writes(claimed.write);
-          const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic));
+          const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic),
+            structuredClone(writeAction()));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
-          if (effects && plan.linked_call && outcome==='accepted') {
+          if (proof?.outcome==='pending') {
+            requireFact(writeTimesMatch(traffic,writeAction().evidence,h),'WRITE_TIME');
+            const pending=readback.begin(row,step,proof,writeAction(),traffic);
+            if (h.scope.write_targets[claimed.write].effect==='create')
+              await effects.verify(row,step,claimed,'after');
+            result('unknown',proof.actual+'，待独立查回，禁止重复提交');
+            row.write.pending_readback=pending;
+          } else if (effects && (plan.linked_call || plan.serial_batch) && outcome==='accepted') {
             if (traffic.length!==1 || traffic[0].accepted!==true || traffic[0].transport!=='finished')
               outcome='unknown';
-            else if (h.scope.writes.indexOf(claimed.write)===0)
+            else if (plan.serial_batch ? h.scope.write_targets[claimed.write].effect==='create' :
+                     h.scope.writes.indexOf(claimed.write)===0)
               await effects.verify(row,step,claimed,'after');
           }
-          result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
+          if (!row.write) result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
             proof?.actual||'缺少写入结果的独立证明',proof?.transition);
+          if (outcome==='accepted' && step.readonly_steps) {
+            row.write.outcome='unknown';
+            requireFact(false,'READBACK');
+          }
           if (outcome==='accepted') requireFact(!step.expected_rejection,'UNEXPECTED_WRITE');
-          else requireFact(expectedRejection(step,observations,row.write),
+          else requireFact(row.write.pending_readback || expectedRejection(step,observations,row.write),
             outcome==='rejected'?'WRITE_REJECTED':'WRITE_UNKNOWN');
         }
         const point=observations.some(c=>!c.passed)?'failure':
@@ -550,6 +673,16 @@ async function runInteractive(host) {
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
+    if (!stop) {
+      try {
+        if (row.write) {
+          if (row.write.pending_readback)
+            requireFact(writeTimesMatch(window.traffic.writes(claimed.write),writeAction().evidence,h),'WRITE_TIME');
+          readback.anchor(row);
+        }
+        else await readback.observe(row);
+      } catch (error) { stop=row.stop=code(error); }
+    }
     if (row.write) {
       row.write.traffic=row.signals.traffic.filter(r=>r.write===row.write.id);
       // Multiple matches cannot override a confirmed MCP non-dispatch.
@@ -570,6 +703,12 @@ async function runInteractive(host) {
       }
       finishWrite(h,claimed,row.object_ref,write.outcome);
     }
+    for (const image of row.images) {
+      if (image.point==='receipt' && image.onsite?.decision==='missing')
+        row.findings.push({source:'回执取证',status:'insufficient',occurrence_id:image.request_id,
+          observed_step_id:key,impact:'即时回执缺图，无法核实当时提示',
+          recommendation:'保留首次采集故障，单独核对同页业务结果，不重办写入'});
+    }
     reviewSuccess(row,invoked);
     row.ended_at=now();
     const file='interactive-'+number(index+1)+'.json';
@@ -578,6 +717,7 @@ async function runInteractive(host) {
     if (!chrome && h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs'))
       .recordStep(h.attempt,row,receipt);
     records.push(receipt);
+    readback.seal(row,receipt);
     await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelActions}));
   }
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
@@ -585,4 +725,4 @@ async function runInteractive(host) {
   return end;
 }
 
-module.exports={readChecks,claimWrite,finishWrite,reservation,settleWrite,expectedRejection,runInteractive};
+module.exports={readChecks,claimWrite,finishWrite,reservation,settleWrite,expectedRejection,recordBusinessData,runInteractive};

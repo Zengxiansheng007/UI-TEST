@@ -8,6 +8,13 @@ Track changes to offline presentation and reader interaction.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-20 | CR-20261220-802 | references-and-assets | changed | 按业务场景区分审查字段与原件缺失 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-19 | CR-20261219-802 | references-and-assets | fixed | 说明盲评所见的实际输入及缺失含义 | applied |
+| 2026-12-19 | CR-20261219-801 | references-and-assets | changed | 宽屏并列、窄屏换行、缩略图尺寸 | applied |
 | 2026-12-14 | CR-20261214-539 | references-and-assets | changed | 按原步骤对照人员、反馈与离线交付 | applied |
 
 
@@ -38,6 +45,39 @@ Track changes to offline presentation and reader interaction.
 
 
 ## Detailed Records
+
+### CR-20261220-802 - 按业务场景区分审查字段与原件缺失
+
+- Section changed: references-and-assets
+- Before: 通用格式和业务复核固定要求审核人与接收人。
+- After: 按用例选择对象、身份、时间和跨端结果。保留原有任务交接判据，区分不适用和缺证。
+- Why: Web 探索执行一致性与阶段报告 T802
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: scenario_check.py：调整前未通过，两份指南调整后均通过。
+- Detail record: [CR-20261220-802](../entries/2026/2026-12/CR-20261220-802-web-consistency.md)
+
+
+### CR-20261219-802 - 优先展示业务整页，按同一步传递可核对的实际输入
+
+- Section changed: 说明盲评所见的实际输入及缺失含义
+- Before: 首张可点图片可能是定位辅助，盲评缺少业务输入，部分恢复字段未过滤。
+- After: 先展示本步直接业务整页，按同一步过滤并传递业务标量。
+- Why: 独立复判需要同版证据与身份边界。
+- Impact: Midscene、Chrome 探索日常与离线视图及对应业务复判。
+- Validation: 见明细中的离线合成复现、修复及回归。
+- Detail record: [CR-20261219-802](../entries/2026/2026-12/CR-20261219-802-step-evidence.md)
+
+
+### CR-20261219-801 - 在探索步骤内并排查看输入、预期、实际与截图
+
+- Section changed: 宽屏并列、窄屏换行、缩略图尺寸
+- Before: 输入数据缺少专属位置，技术信息与业务判断混排。
+- After: 以同一尝试和步骤展示原始业务事实，保留证据链接和技术详情。
+- Why: 工程师需要一眼对照步骤、原输入、预期、实际和现场图。
+- Impact: Midscene 和 Chrome 探索的日常与离线报告。
+- Validation: 见明细中的离线合成回归，现场审阅另行记录。
+- Detail record: [CR-20261219-801](../entries/2026/2026-12/CR-20261219-801-business-step.md)
+
 
 ### CR-20261214-539 - 按原步骤对照人员、反馈与离线交付
 

@@ -309,21 +309,41 @@ def page_readback(step):
         return actual if isinstance(actual, str) and actual else json.dumps(actual, allow_nan=False)
 
 
-def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
+def ordinary_priority(image):
+    """Rank within this step only. A successful locator capture is still context."""
+    if (image.get("point") in ("before", "locator") or image.get("moment_ref") in ("before", "locator")
+            or image.get("support", "direct") != "direct" or image.get("full_page") is False):
+        return 0
+    if image.get("full_page") is True:
+        return 3 if image.get("point") in ("ordinary", "after") else 2
+    return 1  # Legacy image without full-page metadata.
+
+
+def render_step(step, anchor, entries, winners, *, chrome=False, review=None, exploration=False, proof=""):
     action = step.get("action") or step.get("step_id") or "步骤"
     title = escaped(action)
     if step.get("step_id") and (chrome or action != step["step_id"]):
         title = escaped(step["step_id"]) + " · " + title
     key_images, ordinary, index, related = [], [], [], set()
+    ordinary_priority_max = -1
+    preview = None
+    has_representative = False
     for ref, group, image, caption, picture, available in entries:
         label = escaped(caption)
         source = escaped(image.get("source_ref") or ref)
         index_label = f'{title} · {label} · {source}'
         if image.get("role") != "key":
+            if exploration and available:
+                priority = ordinary_priority(image)
+                if priority > ordinary_priority_max:
+                    preview, ordinary_priority_max = len(ordinary), priority
+                if not priority:
+                    picture = '<p class="evidence-limit">辅助画面，不能证明本步结果。</p>' + picture
             ordinary.append(f'<div id="{ref}">{picture}</div>')
         elif not available:
             key_images.append(f'<div id="{ref}">{picture}</div>')
         elif winners.get(group) == ref:
+            has_representative = True
             goal = image.get("final_goal") if image.get("point") == "receipt" else None
             if isinstance(goal, str) and goal.strip():
                 label += f' · 回执同时证明最终目标「{escaped(goal)}」'
@@ -344,6 +364,9 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     explanations = "".join(f'<dt>{label}</dt><dd>{escaped(step[field])}</dd>'
                            for field, label in (("expected_result", "预期"), ("actual_result", "实际"),
                                                 ("reason", "原因"), ("key_reason", "关键依据")) if step.get(field))
+    if exploration:
+        # The business facts and reasons are visible above the optional diagnostics.
+        explanations = ""
     if step.get("phase"):
         roles = {"preparation": "前置准备", "test": "本轮测试", "control": "对照操作"}
         fields = [("步骤用途", roles.get(step["phase"], step["phase"])), ("动作执行方", step.get("action_actor")),
@@ -392,7 +415,9 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
         if actual != step.get("actual_result") and not (step.get("phase") and step.get("read_verified")
                                                        and step["page_result"]["actual"]):
             explanations += f"<dt>页面回读</dt><dd>{escaped(actual)}</dd>"
-    if chrome and not important and step.get("status") == "passed" and not step.get("findings"):
+    if exploration:
+        explanations = f'<dl>{explanations}</dl>' if explanations else ""
+    elif chrome and not important and step.get("status") == "passed" and not step.get("findings"):
         explanations = f'<details><summary>执行、回读与监测详情</summary><dl>{explanations}</dl></details>'
     else:
         explanations = f'<dl>{explanations}</dl>'
@@ -408,6 +433,12 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
         if takeover.get("status") in {"passed", "failed", "blocked"}:
             facts.append(("接手后回读", f'{step.get("verification_actor")} · {step.get("actual_result")}'))
         explanations += "<dl>" + "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in facts if value) + "</dl>"
+    if exploration and explanations:
+        explanations = ('<details class="step-technical"><summary>执行、回读与监测详情</summary>'
+                        + explanations + '</details>')
+    if exploration and not has_representative and ordinary:
+        # Keep the archived order and anchor IDs. Only move the chosen thumbnail.
+        key_images.append(ordinary.pop(preview if preview is not None else 0))
     pictures = "".join(key_images)
     if ordinary:
         pictures += (f'<details class="ordinary-images"><summary>查看步骤截图（{len(ordinary)} 张）</summary>'
@@ -417,6 +448,7 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     status = escaped(status_label(step.get("status", "")))
     if step.get("status") == "skipped" and step.get("reason") == "predecessor_failed":
         status += " · 前序失败，未执行"
+    notice = ""
     if chrome:
         from .coverage_view import late_findings
         late = late_findings(step)
@@ -424,10 +456,19 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
             status = "步骤原判 · " + status
             reports = "；".join(escaped(item["impact"]) for item in late)
             stopped = " · 已停止后续依赖写入" if step.get("disposition") == "stop" else ""
-            explanations = (f'<p class="late-response"><strong>后续观察</strong> · {reports}{stopped}'
-                            '。以下实际结果与写入状态保留当时原判。</p>' + explanations)
+            notice = (f'<p class="late-response"><strong>后续观察</strong> · {reports}{stopped}'
+                            '。以下实际结果与写入状态保留当时原判。</p>')
+    if exploration:
+        from .business_step import business_step
+        state = escaped(step.get("status", ""))
+        if state == "passed":
+            status += " · 符合预期"
+        grid = business_step(step, pictures, page_readback(step))
+        return navigation, (f'<li id="{anchor}"><div class="step-head" data-state="{state}">'
+                            f'<h3>{title}</h3><span>{status}</span></div>'
+                            f'{notice}{grid}{proof}{explanations}</li>'), "".join(index)
     return navigation, (f'<li id="{anchor}"><div class="step-head"><h3>{title}</h3><span>{status}</span></div>'
-                        f'{explanations}{pictures}</li>'), "".join(index)
+                        f'{explanations}{proof}{pictures}</li>'), "".join(index)
 
 
 def chrome_summary(stage, cases):
@@ -499,13 +540,11 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         links, rows, image_index = [], [], []
         entries, winners = case_pictures(stage, case, anchor, images)
         for position, step in enumerate(case["steps"], 1):
-            link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
-                                                chrome=stage == "explore-chrome", review=anomaly_review)
             owner = (case.get("case_id") or case.get("node_id"), case.get("branch_id"))
             proof = page_proof(step, entries[position], gaps=gaps.setdefault(owner, [])) + onsite_history(entries[position])
-            # Keep proof visible even when successful Chrome diagnostics are collapsed.
-            marker = "</dl></details>" if '<summary>执行、回读与监测详情</summary>' in row else "</dl>"
-            row = row.replace(marker, marker + proof, 1)
+            link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
+                                                chrome=stage == "explore-chrome", review=anomaly_review,
+                                                exploration=stage != "playwright", proof=proof)
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
@@ -625,7 +664,7 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         from .review_report import project_review
         execution_cases = [dict(case) for case in cases]
         project_review(execution_cases, {"cases": anomaly_review["original_cases"]})
-    material = review_material(execution_cases)
+    material = review_material(execution_cases, exploration=stage in {"midscene", "explore-chrome"})
     source = observation_source or output / "observations.json"
     if stage in {"midscene", "explore-chrome"} and source.is_file():
         material["observation_sha256"] = digest(source.read_bytes())

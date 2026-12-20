@@ -47,6 +47,49 @@ function amount(item) {
   return {amount:item.amount,currency:item.currency};
 }
 
+// The SDK's locator body remains subject to the original strict viewport
+// comparison. Only these two transport settings may change after verification.
+function priorityRequest(scope,service,route,suffix,input) {
+  const selected=value=>value?.reasoning_effort!==undefined || value?.service_tier!==undefined;
+  if (!selected(scope) && !selected(service) && input.service_tier===undefined) return;
+  const approved=value=>value?.reasoning_effort==='high' && value.service_tier==='priority';
+  if (!approved(scope) || !approved(service) || service.fallback || scope.fallback!=='none' ||
+      service.family!=='gpt-6' || service.protocol!=='openai-responses' || suffix!=='/responses' ||
+      route.model!=='gpt-6.3-astra' || selected(input) || input.stream!==false || input.store!==false ||
+      input.reasoning?.effort!=='low' || input.reasoning.context!=='current_turn')
+    stop('PRIORITY_SCOPE');
+  return {reasoning_effort:scope.reasoning_effort,service_tier:scope.service_tier};
+}
+
+function responseModel(name,actual) {
+  if (actual===name) return name;
+  if (typeof actual==='string' && actual.startsWith(name+'-')) {
+    const date=actual.slice(name.length+1);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
+        new Date(date).toISOString().slice(0,10)===date) return actual;
+  }
+  return 'unverified';
+}
+
+function verifyPriority(result,reply,route) {
+  result.response_model=responseModel(route.model,reply?.model);
+  const tier=reply && Object.hasOwn(reply,'service_tier')?reply.service_tier:undefined;
+  result.service_tier_type=tier===undefined?'missing':tier===null?'null':Array.isArray(tier)?'array':typeof tier;
+  const {input_tokens,output_tokens,total_tokens}=result.usage;
+  const valid=result.status===200 && reply?.status==='completed' &&
+    reply.error==null && reply.incomplete_details==null && result.response_model!=='unverified' &&
+    (reply.reasoning?.effort===undefined || reply.reasoning.effort==='high') &&
+    input_tokens>0 && output_tokens>0 && input_tokens+output_tokens===total_tokens;
+  // An error body cannot establish the tier used for a successful request.
+  result.service_tier=valid && ['priority','fast','default','flex','standard','auto'].includes(tier)?tier:'unverified';
+  result.priority_verified=valid && (tier==='priority' || tier==='fast');
+  if (!valid) result.priority_status='invalid_response';
+  else if (tier==null) result.priority_status='pending_confirmation';
+  else if (result.priority_verified) result.priority_status='verified';
+  else result.priority_status=result.service_tier==='unverified'?'invalid_tier':'non_priority';
+  return result.priority_verified || result.priority_status==='pending_confirmation';
+}
+
 // Only the isolated test fixture can promise zero charges. Post hoc
 // estimates and reported usage cannot enforce a monetary limit.
 function costProblem(cost,route) {
@@ -212,34 +255,67 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       if (route.proxy!=='direct') address(route.proxy,true);
       if (new URL(page.url()).origin!==new URL(scope.entry).origin || page.isClosed?.()) deny(owner,'PAGE');
       if (input.stream) deny(owner,'STREAM');
+      let priority;
+      try {priority=priorityRequest(scope,service,route,suffix,input);}
+      catch {deny(owner,'PRIORITY_SCOPE');}
       const body={...input,model:route.model};
       const key=route.destination.startsWith('https:') && await service.resolveKey?.({...route});
       if (route.destination.startsWith('https:') && !key) deny(owner,'KEY');
       let channel;
       const headers={'content-type':'application/json'};
       if (key) headers.authorization='Bearer '+key;
-      const bytes=JSON.stringify(body);
       const request_id=randomUUID();
       const kind=backup?'switch':reason?'retry':owner.attempts?'additional':'initial';
       try {
         await validateModelPage?.();
         const model_input=await view.verify(owner,body,suffix);
+        if (priority) {
+          body.reasoning={...body.reasoning,effort:priority.reasoning_effort};
+          body.service_tier=priority.service_tier;
+        }
+        const bytes=JSON.stringify(body);
         signal?.throwIfAborted();
         if (current!==owner || new URL(page.url()).origin!==new URL(scope.entry).origin) deny(owner,'PAGE');
-        channel=reserve(owner,{request_id,role,slot:routes[role]?role:'default',kind,reason,route,
-          model_input,body_sha256:digest(bytes),endpoint:suffix},body);
-        let response,text,reply;
+        const recipient=route.destination+suffix;
+        const options={method:'POST',redirect:'manual',signal,headers,body:bytes};
+        const details={request_id,role,slot:routes[role]?role:'default',kind,reason,route,
+          model_input,body_sha256:digest(bytes),endpoint:suffix,...priority};
+        let egress;
+        if (model_input) {
+          try {egress=require('./model_viewport.cjs').inspectPost(details,recipient,options,key);}
+          catch { /* Never include a malformed body or request headers in errors. */ }
+          if (!egress) deny(owner,'EGRESS');
+        }
+        channel=reserve(owner,details,body);
+        let response,text,reply,transportFailed=false;
         try {
-          response=await channel.post(route.destination+suffix,{method:'POST',redirect:'manual',
-            signal,headers,body:bytes});
+          response=await channel.post(recipient,options);
           text=await response.text();
           try {reply=JSON.parse(text);} catch { /* Missing usage is unknown. */ }
-        } catch { /* Preserve the failed attempt without request or error content. */ }
+        } catch {
+          // A body read failure after HTTP headers is not a missing response.
+          transportFailed=response===undefined;
+        }
         const status=owner.status=response?.status??'unknown';
         const result={request_id,status,usage:reportUsage(reply),estimate:amount(reply?.estimate),
           settled:amount(reply?.settled)};
+        if (egress) result.egress={...egress,response_url:!response?.url?'unknown':
+          response.url===recipient && !response.redirected?'matched':'mismatch'};
+        const allowed=!priority || verifyPriority(result,reply,route);
         emit(owner,'result',result);
+        if (result.egress?.response_url==='mismatch') deny(owner,'RECIPIENT');
         if (status>=300 && status<400) deny(owner,'REDIRECT');
+        // Retry only the first unsatisfied locator request in this SDK call.
+        // No SDK/action replay. Re-enter the normal page, viewport, grant
+        // and budget checks with the same role, route and request input.
+        if (priority && transportFailed && choices[1]===primary && owner.attempts===1 &&
+            !owner.received && !owner.checked && !owner.stopped && !signal?.aborted &&
+            !owner.step.dispatched && !owner.step.disposition && !owner.step.dispatch_outcome &&
+            !owner.step.dispatch_count && !owner.step.write_state) {
+          reason='transport';
+          continue;
+        }
+        if (!allowed) deny(owner,'PRIORITY_UNVERIFIED');
         if (response?.ok && reply) {
           owner.received=true;
           return new Response(text,{status,headers:{'content-type':'application/json'}});

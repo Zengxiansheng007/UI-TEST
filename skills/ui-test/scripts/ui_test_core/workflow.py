@@ -259,11 +259,13 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
     exp = request["explore"]
     if interactive:
         # authorized() has already checked every sealed action against the original packets.
+        targets = request["scope"].get("write_targets", {})
         cases = [{"id": case["case_id"], "branch_id": case["branch_id"], "steps": [
             dict(step_id=s["step_id"], action=s["intent"], permission=s.get("permission", {}),
                  operation="local" if s.get("credential_entry") else "aiAction"
                  if any(not a.get("focused") for a in s["actions"]) else "read",
-                 observe={"write": next((a["write"] for a in s["actions"] if a.get("write")), None)})
+                 observe={"write": next((targets.get(a["write"], {}).get("effect", a["write"])
+                                         for a in s["actions"] if a.get("write")), None)})
             for s in case["steps"]]} for case in cases]
     writes = {"publish":{"publish","send"}, "submit":{"create","submit","send"},
               "approve":{"approve"}, "update":{"edit"}, "delete":{"delete"}}
@@ -331,6 +333,8 @@ def workflow(suite, request_path, approved_sha256):
         plan = request["plan"]
         executor = exp.get("executor")
         _, method = select_exploration(executor)
+        if {"resume_create", "resume_cancelled", "resume_second"} & request["scope"].keys() and exp.get("mode") != "interactive":
+            raise ValueError("E_INTERACTIVE_RESUME")
         if exp.get("mode") == "interactive":
             from .interactive_flow import interactive_workflow
             return interactive_workflow(suite, project, layout, request, result, request_path)

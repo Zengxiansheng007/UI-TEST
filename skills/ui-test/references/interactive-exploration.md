@@ -12,6 +12,8 @@ Use this path for a single test-environment case or one caller with one linked c
 
 The step plan contains `run_id`, `executor`, `approval_ref`, `cases` and the complete `order` of unique original step IDs. Each case carries its packet, case, branch, version and attempt references. Each step preserves its original `step_id`, `intent` and `expected_result`. Give each subaction a unique `id`, its own intent and `kind` (click, hover, fill, press_key or type_text). Fills use `value_ref`. For an actual line break, fill the first line, send `press_key` with `key: Enter` and `focused: true`, then append the second line via `type_text` with its own non-credential value reference. Require an independent focus, caret and partial-value check before either continuation. The focused Midscene key press must refer to the preceding input's locator evidence. Mark a business click with its `write` identifier. Pair dialog opening, confirmation and result with the original step. Only explicitly optional non-writing actions may be skipped, with an observed reason. Use an empty action list for a read. Bind the ordered check IDs in `checks` and, for writes, `before_checks`. Identify only necessary continuation facts in `required_for_next`. The selected monitor also derives mandatory no-error windows from original expectations.
 
+When display assertions and essential facts share a step, list every after-check in `checks` and all facts needed to continue in `required_for_next`. Include the same-page Playwright locator even if a caption is missing. A public, nonessential text, contains or positive visibility assertion with zero matches or one hidden match records `display_count` and fails that assertion. Keep the independent state read and verify any write effect separately. The step stays failed even if later steps or cases complete. Without a declared dependency set, missing fields stop the step. Multiple matches, lost reads, preconditions, login and expected rejection checks retain their existing safeguards. Do not treat an unknown write as a display issue or reuse its allowance.
+
 For a linked case include `linked_call` with `caller`, `callee`, `source_step` and `resume_step`. The caller steps on either side of the call are adjacent in its packet. Insert all callee steps between them in the shared order. Carry the same independently verified business identity into the call and return. A new status alone cannot establish object identity.
 
 ## Run and return
@@ -88,11 +90,55 @@ and private read flags. If the binding or isolation is lost, keep the stopped
 attempt and the missing-evidence reason. Reconfirm the boundary before any
 new attempt. Do not retry an unknown write.
 
+### 交互探索的实际业务数据
+
+仅在已确认测试数据的 POC 内，由冻结的项目适配器在 `afterAction` 完成原有核验后按需返回
+`{business_data: {'标题': observed}}`。每个已派发动作仅传一个明确获准、同页可见且已核实的字段。
+`fill` 和 `type_text` 使用本次实际输入的原字符串，须与本次执行器解析的值逐字一致。
+`click` 或 `press_key` 选择选项时，只传动作后已回读的选项名称或状态，允许字符串、有限数字及布尔值。
+不从计划、默认值、隐藏字段、网络或其他对象推断，不传账号、认证、凭据或恢复信息。
+宿主的本地凭据检查通过后，仍须拦截指向账号、密码、密钥、令牌、恢复码等认证材料的字段名或引用。
+写入原始记录前省略此类展示数据，复核原件时拒绝含有此类字段的投影。该规则只检查字段名和标识，
+保留已确认的业务显示名称与原始业务文本。
+不得为了补齐报告新增操作、重试或改变原有断言。操作与业务结果仍由原有凭证和独立核验决定。
+
+已确认无输入或选择的非填入动作可返回 `{business_data:{}}`。无法确认时不传。
+主入口将通过凭据检查的已核实字段按动作顺序合入 `observations.cases[].steps[].business_data`，
+重复字段追加序号。仅全部实际动作均确认没有数据时输出空对象。
+登录步骤、未接入的宿主及缺少依据的步骤不新增字段。保留历史原件，不补写旧回执。
+
 ## Midscene model destination
 
 已确认 POC 的 Midscene 交互入口必须同时提供本次指令和逐步许可。无动作的独立断言在进入、回读及取图前复查当前许可。已派发动作仍需按本对象核对原结果，不可重发。
 
 在交互宿主的 modelService 中按所选 explore 包 references/first-consent.md 提供显式主备组合与内存凭据解析。同一项目同一 task_id 从原 consent.journal 延续请求上限，合并 scope.model_calls 和 consent.instruction.model_calls 取较严值。仅新任务未指定上限时不限制总次数。费用保证、重试可见性和停点处理沿用该文件的“模型请求硬上限”一节。progress 的 modelActions 是业务动作计数。以本轮 consent.journal 按 request_id 统计主、备及重试的实际尝试，分别核对结果与用量。未核实的角色、组合和页面先停。只就差异补问，不能重复原写入。
+
+## 显式串行批次
+
+仅在用户已逐项批准的独立用例序列中声明 `plan.serial_batch=true`，按 Packet、用例、步骤的原顺序展开 `order`。它与 `linked_call` 互斥。重复核对另一对象时另设步骤编号并保留原始来源锚点。一个步骤至多一个写入动作，全部写入按 `scope.writes` 顺序执行。
+
+- 每个 `action.write` 是唯一的许可编号。以该编号索引 `scope.write_targets` 的 `{object,effect}`。在步骤 `permission` 原样声明对象引用、效果、测试环境、账号、入口与单次额度。原 Packet 的 submit、update、delete 依次对应 create、edit、delete。每个对象须先创建，每种效果最多一次，最后才逐条清理。后续写入须先核实本轮前置效果和对象归属。缺少实际派发依据时停止。
+- 两条路线都通过 `effectFields` 在写入前独立核实 object、account、state 和适用的 recipients。创建成功后在同页读取 object 和稳定的 identity，删除前再核对同一 identity。按对象分别保留首次创建的完整名称作为 `subject()` 与 `object_ref`。不同对象不得共用名称。
+- 仅编辑目标可额外冻结 `rename: {from,to}`。原始名称须恰有一处匹配，按字面值替换。编辑的写入前与后续删除前以新名称核实 `object.expected`，令原始名称继续绑定所有原件。保存后的实际字段另用同页读值确认。默认要求单条已完成且明确受理的自然请求。只有下述预定查回流程允许在创建或编辑缺少可归属请求时核实业务效果。任何情况下都禁止重复提交同一项已派发的写入。
+
+### 串行写入后按原计划只读查回
+
+适用于两条 Web 探索路线中已获准的显式串行批次。执行前把非空的 `readonly_steps` 写在相应写入步骤上，逐项列出 `order` 中紧随其后的同一对象核对步骤。写入必须是该步最后一个动作。关联调用、预期拒绝、自动保存和登录均不使用此流程。未预定查回时，不能在写入未知后临时加步骤。
+
+1. 写前核实授权、账号、原对象、状态及可比较的原值。创建先在约定范围内完整查重，编辑先锁定原标识并确认新值确有变化，删除先核对本轮创建依据、改名链和唯一目标。派发一次即占用该次机会。保留实际工具回执、原始时间线和首次返回，查询或重置前先核页面原状。只被动观察页面自然请求。
+2. 冻结宿主的 `writeProof(id, checks, traffic, action)` 在实际派发和写前写后核对均有依据时，返回 `outcome` 为 `pending`、与计划一致的 `readonly_steps`、现场说明 `actual` 和已知的 `object_id`。暂缺编号时可留空，须有完整业务名称和首次返回的身份依据。原始写入登记为 `unknown`，仅开放上述连续只读步骤。写入未确认派发、回执冲突、拒绝、多候选或已归属响应未完成时停止依赖项。不能把冲突解释为未观察到请求。
+3. 继续使用原执行器与业务页。每一步均由同页 Playwright 独立核实，保持原始 `subject()`、账号和页面绑定。只读步骤不得含写入、自动保存、重新认证或改变读态的动作。至少一项查回读值须与写前的完整目标名称精确一致。查回被打断、核验失败、授权失效、切页或无法排除同名时，保存停点，不能重试写入。
+4. 最后一步由 `readbackProof(id, checks, traffic, action)` 核对累计读值、原写入流量及原派发回执。只有下表所需证据充分才返回 `outcome` 为 `accepted`、`basis` 为 `durable_readback`、非空稳定 `object_id` 及 `actual`。同一对象改名后须沿用原标识，不同对象不得共用标识。末步单列 `reconciliation`，保留原始未知、步骤顺序及原件摘要。只在本次执行中核实这些原件后，才可继续下一项已获准操作。不能凭查回重开旧批次、重置次数或追认历史结果。
+
+| 效果 | 同页查回要求 |
+|---|---|
+| 创建 | 完整查询后只有一个与本轮提交值、来源、归属和首次返回一致的对象，取得稳定标识。未归属网络回执时只说明查到的业务结果。 |
+| 编辑 | 以新值查得唯一原标识，复开核对变更及未变字段后只返回。涉及改名还要核对旧名下无该对象，其他同名记录未变。 |
+| 删除 | 额外要求一条与本次目标和动作精确对应、已完成且明确受理的自然回执。按现名及适用的原名完整查无并对照同名记录。结论限于本次查询范围。 |
+
+成功提示只可作为附注。须同时具备经现场核验的完整回执原图、采集时点可见且与图中事件相符的同对象成功提示、唯一明确受理的自然回执和独立查回，且仅有该条待核网页提示、无其他监测裁决或停点。提示失时、缺图或无明确受理时保留原待核或缺证。后拍图、首行标题、单个 HTTP 200 或按钮回执都不能独立证明业务结果。查回不消除其他异常，不推断送达或未观察到的服务端状态。
+
+变更记录 CR-20261220-728
 
 ## Midscene 关联任务的实际写入核对
 
@@ -107,3 +153,37 @@ new attempt. Do not retry an unknown write.
 ### 首次受理的名称与编号同格
 
 首次关联送审受理后，若同一格显示完整名称、斜线和十进制编号，先按当前任务、列表状态和申请时间核实唯一行。从该行的业务编号核对中取得编号字符串，保留前导零。以这一格作为 object 的真实 Playwright 定位器，kind 为 text，expected 仍是原始名称。另传 `name_id: {delimiter: '/', identifier: '017'}`。宿主和核验器均不得把多个位置的读值拼成页面原文。核验器用 raw-text 严格核对整格，保留实际值及本次预期。多行、同名无法消歧、编号异常、名称含斜线或缺少独立申请标识时停止。不可将该编号当作接收范围版本或人员身份。
+
+### 从同一任务已核实的创建结果接续
+
+Midscene 显式串行交互批次中，若先前仅完成一次创建，随后在无写入的步骤停止，可用原项目和任务进入新的执行批次。先核对已封存的原始交互记录、单次成功回执与写入登记。在 scope.resume_create 中引用原 run_id、dispatch_ref、step_id、write、object、subject、account、identity。subject 必须是当时的完整名称，identity 是同页独立读取的稳定标识。此引用本身不提供写入许可。
+
+在原用例和剩余步骤的顺序内保留必要的登录、导航与唯一对象核查。移除已用创建许可及对应动作和决策。只为剩余写入登记新回执。每次写入前重新核对原件，同页校验操作账号、当前名称与目标状态，删除前再核对原始标识。封存时保留 batch.resume_create 及原步骤来源。缺原件、未知结果、重复效果、错误账号或身份、目标不唯一、授权变化时停止关联写入。其他执行器不接受此接续引用。
+
+变更记录 CR-20261219-723
+
+### 对账后完成从未派发的原动作
+
+仅支持同一 Midscene 显式串行任务，且已通过 resume_create 核实原创建。若后续另一对象的首个创建动作在模型传输失败时终止，须同时核对原始派发账本、SDK 原件、业务请求与只读回查。仅定位失败、操作取消且无起止时刻、没有发起业务请求、原对象存在且目标完整查询无记录时，才可通过配套的 explore 原件核验。只有空列表、只有失败截图或只有传输故障均不足。仍有疑点时保留停点，不重提。
+
+scope.resume_cancelled 只引用前次 run_id、dispatch_ref、step_id、write、subject、check 及其 sha256。必须保留原任务与已占用的额度。同一目标、同一意图、同一原始许可只允许一次未派发动作接续。原始停止及未知标识不变，后续绑定到新批次。核对前次派发、同页账号、标题、写前状态及原有对象的稳定标识，在删除前重新核对各自的创建证明。
+
+同一 Midscene 显式串行任务完成第二次创建后，如需从只读步骤接续，保留 scope.resume_create，改用与其字段相同的 scope.resume_second 引用同一任务中第二个已受理对象。两个引用分别锁定原始批次、步骤、许可、对象、主体、账号及首次可见标识。仅允许经过原始历史校验的后缀计划。两项创建均从当前计划和许可中移除，不接受额外对象或同批的 resume_cancelled。每次写入前校验原件、当前账号和目标，删除前核对相应对象的原始标识。封存时保留两份来源。
+
+变更记录 CR-20261219-724
+
+
+### 用同一次自然响应判定写入
+
+站点返回多个结果字段或可能含有重复键时，匹配器在核对页面、对象和动作后返回 `{write, matches, decideReceipt}`。回调只在内存中判读本次原始响应文本，按站点约定返回 `accepted`、`rejected`、`missing` 或 `conflict`。字段冲突、缺失、重复或判读异常不能作为成功依据。只留分类，不存请求体、响应体或认证信息。无关的刷新和列表查询不关联写入。同窗发现同类操作且无法唯一归属时返回 `{candidate: write}`，即使已有一条正向回执，也要保留歧义并停止依赖项。保留现场，禁止自动追加查回步骤或重复提交。
+
+回执、可见提示和独立回读分列。启用上述判读后，写入结算和报告复查都要核对同一个 `receipt_state`。历史缺少该字段的记录沿用原证据范围，不从后续查回推定当时的受理结果。
+
+
+### 仅恢复只读检查，保留即时回执缺口
+
+- 已确认 POC 的业务页检查只读。适配器应将正文读取超时以固定的 `TimeoutError` 类型交回，屏蔽异常原文。仅同一页和同一组框架、许可仍有效时重读一次。再次超时记录 `E_INTERACTIVE_POC_TIMEOUT`，不调用模型、不重放操作。登录、页面或项目变化、凭据、授权失败均不能借此恢复。原件记录 `surface_retries`。
+- 已派发的写入是本步最后一个动作时，若即时截图因页面尺寸变化未覆盖文档，或截图调用超时，先复核许可、绑定和同一文档。保留原图或缺图原因、采集时刻和取证缺口，继续独立回读、结算和最终整页核查。报告标记回执缺口及质量未通过，不追认已消失的反馈。
+- 仍需核实写入效果、对象与下一步依赖。串行对象按原计划核对自然回执和适用的同页查回。提交前未获核验、现场核查拒绝、换页、唯一现场将丢失或未满足预定查回条件时保留停点。禁止为取图、补回执或恢复重复提交。
+
+变更记录 CR-20261220-727

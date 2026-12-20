@@ -20,7 +20,11 @@ function requirements(cases) {
       const fields = permission.effect==='read' ? common.filter(key=>key!=='count') : [...common];
       if (['publish','send'].includes(permission.effect) || permission.recipients !== undefined)
         fields.push('recipients');
-      if (operation.startsWith('ai')) fields.push(...model);
+      if (operation.startsWith('ai')) {
+        fields.push(...model);
+        if (Object.hasOwn(permission,'reasoning_effort') || Object.hasOwn(permission,'service_tier'))
+          fields.push('reasoning_effort','service_tier');
+      }
       fields.push('recovery','delivery');
       const scope = Object.fromEntries(fields.map(key => [key, permission[key] ?? null]));
       const materials = fields.filter(key => key === 'count' ? scope.count !== 1 : !present(scope[key]));

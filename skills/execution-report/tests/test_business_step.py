@@ -1,0 +1,81 @@
+"""Synthetic, read-only rebuilds. No browser, endpoint, accounts or model."""
+import base64
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from ui_test_core.suite import selected_suite
+
+
+def rebuild(folder, stage, steps, **extra):
+    run = folder / "r"
+    run.mkdir()
+    case = dict(case_id="A", branch_id="main", attempt_ref="first", run_id="r",
+                browser_binding=dict(pageId=1, targetId="sample"), status="blocked", steps=steps, **extra)
+    archive = run / "observations.json"
+    raw = json.dumps(dict(stage=stage, run_id="r", cases=[case]), ensure_ascii=False).encode()
+    archive.write_bytes(raw)
+    result = selected_suite().load_package("execution-report").rebuild(archive, None, folder / "result")
+    assert archive.read_bytes() == raw
+    return Path(result["report_html"]).read_text("utf8")
+
+
+def row(page, number):
+    return page.split(f'<li id="case-1-step-{number}"', 1)[1].split('</li>', 1)[0]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_step_compares_facts_before_receipts_and_keeps_non_execution_separate(tmp_path, stage):
+    steps = [
+        dict(step_id="AUTH", action="登录", status="passed", operation="login", business_data={"输入": "NEVER_RENDER"},
+             verification_actor="playwright", actual_result="工作台可见"),
+        dict(step_id="S1", action="提交 <稿件>", expected_result="列表可见\n共 1 条", actual_result="未取得回读",
+             reason="E_FEEDBACK_GAP", status="blocked", action_actor="chrome-devtools-mcp", phase="test",
+             action_tool="click", action_receipt_ref="ref-one", business_data={"标题": "<script>draft</script>",
+             "序号": 0, "发布": False, "备注": "", "密码": "HIDDEN_SAMPLE", "嵌套": ["INVALID_FIELD"]}),
+    ]
+    planned = [dict(step_id=s["step_id"], action=s["action"]) for s in steps]
+    planned += [dict(step_id="S2", action="核对", expected_result="列表包含稿件", business_data={"标题": "PLANNED_ONLY"})]
+    html = rebuild(tmp_path, stage, steps, planned_steps=planned, stopped_before="S2")
+    assert "受控账号 · 凭据不展示" in row(html, 1)
+    assert all(word not in html for word in ("NEVER_RENDER", "HIDDEN_SAMPLE", "INVALID_FIELD", "PLANNED_ONLY"))
+    second = row(html, 2)
+    business, details = second.split('<details class="step-technical">', 1)
+    assert all(word in business for word in ("S1 · 提交 &lt;稿件&gt;", "使用数据", "预期结果", "实际结果", "业务截图",
+        "标题", "&lt;script&gt;draft&lt;/script&gt;", "序号</b>　0", "发布</b>　false", "空字符串",
+        "列表可见\n共 1 条", "未取得回读", "E_FEEDBACK_GAP", 'data-page-proof="missing"'))
+    assert "ref-one" in details and "启动" not in business
+    assert "未执行 · 无实际结果" in row(html, 3) and "列表包含稿件" in row(html, 3)
+    assert "整页待补" not in row(html, 3)
+
+
+def test_distinguish_empty_missing_reference_and_uncertain_steps(tmp_path):
+    steps = [dict(step_id="S1", action="查询", business_data={}, page_result=dict(actual=False), status="passed"),
+             dict(step_id="S2", action="读取", expected_result=0, actual_result=False, status="unknown")]
+    plans = [dict(step_id="S3", action="沿用", reference_only=True), dict(step_id="S4", action="待查")]
+    html = rebuild(tmp_path, "midscene", steps, planned_steps=plans)
+    assert "无输入数据" in row(html, 1) and "页面回读</dt><dd>false" in row(html, 1)
+    assert "未采集使用数据" in row(html, 2) and "预期结果</h4>0" in row(html, 2)
+    assert "实际结果</dt><dd>false" in row(html, 2)
+    assert "引用已有事实，本次无新动作" in row(html, 3)
+    assert "缺少记录，无法判断是否执行" in row(html, 4)
+    assert "未执行 · 无实际结果" not in row(html, 4)
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("point", ["blocked", "ordinary"])
+def test_thumbnail_uses_existing_viewer_and_never_duplicates_the_evidence(tmp_path, stage, point):
+    engine = selected_suite().load_package("execution-report")
+    img = tmp_path / "capture.gif"
+    raw = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+    img.write_bytes(raw)
+    frame = dict(path=str(img), point=point, sha256=hashlib.sha256(raw).hexdigest(), caption="原图")
+    step = dict(step_id="S", action="打开", status="blocked", images=[frame])
+    case = dict(case_id="A", branch_id="main", attempt_ref="first", run_id="r", status="blocked", steps=[step])
+    result = engine.publish_stage_report(stage, "r", [case], tmp_path)
+    page = Path(result["report_html"]).read_text("utf8")
+    business = row(page, 1).split('<div class="business-images">', 1)[1].split("<details", 1)[0]
+    assert 'class="ui-image-trigger"' in business and 'class="ui-image-thumb"' in business
+    assert page.count('id="case-1-step-1-image-1"') == 1 and page.count('<img class="ui-image-thumb" ') == 1
+    assert img.read_bytes() == raw

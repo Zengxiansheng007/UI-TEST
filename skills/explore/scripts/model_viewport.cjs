@@ -7,10 +7,11 @@ const scopeName='poc-business-viewport+adjacent-rows+display-names';
 // and extra fields, including previous responses, arbitrary context and DOM.
 const locator='6c2d4d40ad26aea2da945f9d88fff01fd6eaf6f472a669ce44ee08afcd726add';
 
-function matches(body,image,text) {
+function matches(body,image,text,expectedSystem=locator,priority) {
   const system=body.input?.[0]?.content;
-  return !!image && typeof system==='string' && sha(system)===locator && equal(body,{
-    store:false,text:{format:{type:'json_object'}},reasoning:{effort:'low',context:'current_turn'},
+  return !!image && typeof system==='string' && sha(system)===expectedSystem && equal(body,{
+    store:false,text:{format:{type:'json_object'}},reasoning:{effort:priority?'high':'low',context:'current_turn'},
+    ...(priority && {service_tier:'priority'}),
     model:body.model,stream:false,input:[
       {role:'system',content:system},
       {role:'user',content:[{type:'input_image',image_url:image,detail:'original'},
@@ -116,7 +117,89 @@ function saveInput(journal,id,body,proof) {
   proof.text_ref=save('.txt',text.text,proof.text_sha256);
 }
 
-module.exports={viewport,checkPoint,saveInput};
+// Inspect the final serialized POST, after any authorized priority changes.
+// Only a verified viewport yields a proof. No SDK headers are forwarded.
+function inspectPost(details,url,options,key) {
+  const {route,model_input:proof,endpoint,body_sha256,service_tier,reasoning_effort}=details;
+  const bytes=options.body;
+  const secure=url.startsWith('https:');
+  const headers={'content-type':'application/json'};
+  if (secure) {
+    if (typeof key!=='string' || !key || bytes.includes(key) || bytes.includes(JSON.stringify(key).slice(1,-1)))
+      return;
+    headers.authorization='Bearer '+key;
+  }
+  const priority=service_tier==='priority' && reasoning_effort==='high';
+  if (proof.source!=='current-business-viewport' || endpoint!=='/responses' ||
+      url!==route.destination+endpoint || options.method!=='POST' || options.redirect!=='manual' ||
+      !equal(options.headers,headers) || body_sha256!==sha(bytes) ||
+      (!priority && (service_tier!==undefined || reasoning_effort!==undefined))) return;
+  const body=JSON.parse(bytes);
+  const [image,text]=body.input[1].content;
+  const prefix='data:image/jpeg;base64,';
+  const data=Buffer.from(image.image_url.slice(prefix.length),'base64');
+  if (JSON.stringify(body)!==bytes || body.model!==route.model || !data.length ||
+      sha(data)!==proof.image_sha256 || sha(text.text)!==proof.text_sha256 ||
+      !matches(body,prefix+data.toString('base64'),text.text,proof.system_sha256,priority)) return;
+  return {recipient_sha256:sha(url),transport:secure?'https':'loopback',
+    body_sha256,auth:secure?'header-only':'none'};
+}
+
+// Read one selected priority locator. This is a consistency check against the
+// supplied plan and original local evidence, not provider-side attestation.
+function reviewPost(journal,expected) {
+  const fs=require('node:fs'),path=require('node:path');
+  const check=value=>{if (!value) throw Error('E_MIDSCENE_MODEL_SAMPLE');};
+  try {
+    const {request_id:id,intent,object,route,image_sha256}=expected;
+    check(/^[0-9a-f-]{36}$/.test(id) && typeof intent==='string' && intent.trim() &&
+      typeof object==='string' && object.trim() && fs.lstatSync(journal).isFile());
+    const rows=fs.readFileSync(journal,'utf8').trim().split('\n').map(JSON.parse);
+    const pair=rows.filter(r=>r.request_id===id);
+    const [a,r]=pair;
+    check(pair.length===2 && a.model_event==='attempt' && r.model_event==='result' &&
+      ['task_id','run_id','step_id','action_id'].every(k=>expected[k] && a[k]===expected[k] && r[k]===a[k]));
+    const grant=rows.slice(0,rows.indexOf(a)).findLast(row=>row.task_id===a.task_id &&
+      row.run_id===a.run_id && row.instruction_ref)?.decisions?.find(d=>d.step_id===a.step_id);
+    const scope=grant?.scope;
+    check(grant?.allowed && scope.viewport===scopeName && scope.object===object &&
+      equal(a.route,route) && ['destination','provider','proxy','model'].every(k=>route[k]===scope[k]) &&
+      scope.reasoning_effort==='high' && scope.service_tier==='priority' &&
+      a.reasoning_effort===scope.reasoning_effort && a.service_tier===scope.service_tier &&
+      a.role==='locate' && a.endpoint==='/responses' && r.status===200 &&
+      ['verified','pending_confirmation'].includes(r.priority_status));
+    const proof=a.model_input,wire=r.egress;
+    const secure=route.destination.startsWith('https:');
+    check((secure || route.destination.startsWith('http://127.0.0.1:')) &&
+      proof.source==='current-business-viewport' && proof.object_sha256===sha(object) &&
+      (!secure || proof.system_sha256===locator) && proof.text_sha256===sha('Find: '+intent) &&
+      proof.image_sha256===image_sha256 && wire.response_url==='matched' &&
+      wire.transport===(secure?'https':'loopback') && wire.auth===(secure?'header-only':'none') &&
+      wire.recipient_sha256===sha(route.destination+a.endpoint) &&
+      /^[a-f0-9]{64}$/.test(a.body_sha256) && wire.body_sha256===a.body_sha256);
+    const directory=journal+'.inputs';
+    check(fs.lstatSync(directory).isDirectory());
+    for (const [part,suffix] of [['image','.jpg'],['text','.txt']]) {
+      const file=path.join(directory,id+suffix);
+      check(proof[part+'_ref']===path.basename(directory)+'/'+id+suffix &&
+        fs.lstatSync(file).isFile() && sha(fs.readFileSync(file))===proof[part+'_sha256']);
+    }
+    return {request_id:id,transport:wire.transport,auth:wire.auth,recipient_sha256:wire.recipient_sha256,
+      body_sha256:wire.body_sha256,priority_status:r.priority_status};
+  } catch {throw Error('E_MIDSCENE_MODEL_SAMPLE');}
+}
+
+module.exports={viewport,checkPoint,saveInput,inspectPost,reviewPost};
+
+if (require.main===module && process.argv[2]==='--review-post') {
+  try {
+    const expected=JSON.parse(require('node:fs').readFileSync(process.argv[4],'utf8'));
+    console.log(JSON.stringify(reviewPost(process.argv[3],expected)));
+  } catch {
+    console.error('E_MIDSCENE_MODEL_SAMPLE');
+    process.exitCode=1;
+  }
+}
 
 // Check the actual recorded request against an independently supplied
 // original viewport and the expected locator. No request is made.

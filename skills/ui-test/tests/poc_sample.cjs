@@ -7,7 +7,7 @@ const [dir,fault]=process.argv.slice(2);
 const handoff=JSON.parse(fs.readFileSync(path.join(dir,'interactive-reservation.json')));
 const url='https://example.invalid/', page=new EventEmitter(), name='林沐 · 试验任务 007 · 张**';
 const secret=require('node:crypto').randomUUID();
-let invalid=false,prepared=0;
+let invalid=false,prepared=0,timeouts=0;
 function withdraw(){
   const {checkConsent}=require('../../explore/scripts/first_consent.cjs');
   const {task_id,decisions}=handoff.model_decision;
@@ -34,11 +34,21 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     if (fault==='non-poc') current=null;
     if (fault==='recovery') surface='credentials';
   },
-  currentPoc:()=>({poc:current,surface}),
+  currentPoc:()=>{
+    if (prepared && ['slow-once','slow-twice','withdraw-slow','leave-slow'].includes(fault)) {
+      if (!timeouts || fault==='slow-twice') {
+        timeouts++;
+        if (fault==='withdraw-slow') withdraw();
+        if (fault==='leave-slow') page.url=()=>'https://wrong.invalid/';
+        throw Object.assign(new Error(secret),{name:'TimeoutError'});
+      }
+    }
+    return {poc:current,surface};
+  },
   credentialFree:value=>!JSON.stringify(value).includes(secret),
   prepareAction:()=>{actions++;},
 }).then(end=>{
   const raw=fs.readFileSync(path.join(dir,'interactive-01.json'),'utf8'), row=JSON.parse(raw);
-  console.log(JSON.stringify({captures,reviewed,read,actions,prepared,stop:end.stop,unsafe:raw.includes(secret),
+  console.log(JSON.stringify({captures,reviewed,read,actions,prepared,timeouts,stop:end.stop,unsafe:raw.includes(secret),
     original:row.checks[0]?.actual===name,missing:!!row.images[0]?.missing_reason}));
 });

@@ -8,6 +8,8 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-19 | CR-20261219-902 | scripts-and-validation | fixed | 取图前后按两轴核实整页覆盖 | applied |
+| 2026-12-19 | CR-20261219-901 | scripts-and-validation | fixed | 取图时出现纵向滚动条的整页校验 | applied |
 | 2026-12-15 | CR-20261215-717 | scripts-and-validation | changed | 收证前复查当步许可并保留撤销停点 | applied |
 
 
@@ -171,6 +173,26 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-087 | Page and step adapters | changed | Bind to one document, resolve a current UID, observe one actual action and save original scene evidence. | applied |
 
 ## Detailed Records
+
+### CR-20261219-902 - 取图前后按两轴核实整页覆盖
+
+- Section changed: scripts-and-validation
+- Before: 等宽增高或横向溢出时，旧尺寸截图可能被误收。
+- After: 逐轴检查取图前后覆盖范围，保留新增纵向滚动条的宽度判据和两次尺寸。
+- Why: 取图时列表可能继续加载，文档增长方向不固定。
+- Impact: Chrome 与 Midscene 共用原有取图、回执和报告接口。
+- Validation: 新增五组回归、扩展测试和两路线合成交付复核，见详情。
+- Detail record: [CR-20261219-902](../entries/2026/2026-12/CR-20261219-902-reflow-coverage.md)
+
+### CR-20261219-901 - 取图时出现纵向滚动条的整页校验
+
+- Section changed: scripts-and-validation
+- Before: 只用取图前尺寸，未保留截图后内容区宽度。
+- After: 同文档新增纵向滚动条且尺寸证据完整时按后测尺寸校验，在取图回执中保留两次测量。
+- Why: 页面更新可能缩窄内容区并加长文档，按旧尺寸可能误拒整页或放过视口图。
+- Impact: Chrome 与 Midscene 共用取图函数，原图审核和提交权限保持不变。
+- Validation: scrollbar_capture.test.cjs、page_faults.test.cjs 及交付回执复核，见详情。
+- Detail record: [CR-20261219-901](../entries/2026/2026-12/CR-20261219-901-scrollbar-coverage.md)
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
 

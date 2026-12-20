@@ -11,7 +11,7 @@ function businessSurface() {
   return [document.body.innerText,...controls.map(el=>el.value)];
 }
 
-function pocBoundary(host,page,poc) {
+function pocBoundary(host,page,poc,beforeRetry) {
   if (poc?.source!=='confirmed-test-data' || poc.environment!=='test' ||
       !['project_group','product','system'].every(k=>typeof poc[k]==='string' && poc[k].trim()))
     throw Error('E_INTERACTIVE_POC_SCOPE');
@@ -28,8 +28,28 @@ function pocBoundary(host,page,poc) {
   }
   async function inspect(credentials=false,permit) {
     if (stop) throw Error(stop);
+    // Retry only the read-only surface probe, never an action, credential
+    // entry, model call, or failed identity check. Discard all exception text.
+    const url=page.url?.();
+    const frames=page.frames().map(f=>[f,f.url?.()]);
     let state;
-    try {state=await host.currentPoc(page);} catch {deny('SCOPE');}
+    try {state=await host.currentPoc(page);} catch (error) {
+      if (credentials || error?.name!=='TimeoutError' || !url) deny('SCOPE');
+      const samePage=()=>{
+        const current=page.frames();
+        return !page.isClosed() && page.url()===url && current.length===frames.length &&
+          frames.every(([frame,original])=>current.includes(frame) && frame.url?.()===original);
+      };
+      if (stop) throw Error(stop);
+      if (!samePage()) deny('SCOPE');
+      if (permit && !permit()) deny('TIMEOUT');
+      beforeRetry?.();
+      try {state=await host.currentPoc(page);} catch (again) {
+        deny(again?.name==='TimeoutError'?'TIMEOUT':'SCOPE');
+      }
+      if (!samePage()) deny('SCOPE');
+    }
+    if (stop) throw Error(stop);
     if (!equal(state?.poc,poc)) deny('SCOPE');
     if (credentials && state.surface==='credentials') return;
     if (credentials || state.surface!=='business') deny('CREDENTIALS');

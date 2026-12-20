@@ -3,10 +3,10 @@ import runpy
 import json
 import re
 
-from .interactive_flow import require
+from .interactive_flow import cancelled_source, require, resume_source, verified_resume
 from .strict_json import loads_strict
 from .workflow import digest
-from .interactive_projection import attribute_late, link_cases, owner, project, same, text, within
+from .interactive_projection import attribute_late, link_cases, owner, project, reconcile_readback, same, text, within
 from .suite import selected_suite
 
 
@@ -70,6 +70,20 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
                 for s in resolve(c) if "no_error_basis" in s}
     require(required == reservation["required_steps"], "REQUIRED")
     state = dict(files=hashes, sdk=0, tasks=set(), images=set(), writes=0)
+    if "resume_cancelled" in scope:
+        batch["resume_cancelled"] = cancelled_source(scope, plan["run_id"], steps)
+    if "resume_create" in scope:
+        source = resume_source(scope, plan["run_id"], stage, plan.get("serial_batch"))
+        attempt = reservation.get("attempt")
+        verified_resume(scope, plan["run_id"], claim, attempt, reservation["model_decision"])
+        require(attempt["dispatch_ref"] == reservation["dispatch_ref"] and attempt["files"] == reservation["files"],
+                "RESUME_BINDING")
+        batch["resume_create"] = source
+        state["subjects"] = {source["object"]: source["subject"]}
+        if "resume_second" in scope:
+            other = resume_source(scope, plan["run_id"], stage, plan.get("serial_batch"), "resume_second")
+            batch["resume_second"] = other
+            state["subjects"][other["object"]] = other["subject"]
     indexed = {}
     for n, (key, ref) in enumerate(zip(order, records), 1):
         filename = f"interactive-{n:02}.json"
@@ -85,6 +99,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         require(text(row["object_ref"]) and text(row["actual_result"]), "OBSERVATION")
         item = project(folder, row, spec, step, scope, required.get(key), state, read)
         item["source_record"] = ref
+        reconcile_readback(row, step, item, scope, state)
         indexed[key] = item
         case.update(browser_binding=binding, case_version=spec["case_version"])
         case["steps"].append(item)
@@ -92,6 +107,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         batch["timeline"].append(dict(owner(spec), step_id=key, sequence=n, started_at=begin, ended_at=lower))
     require(all(file.name.lower() in hashes for file in folder.iterdir()
                 if re.fullmatch(r"interactive-(?:(?:write|result)-)?\d+\.json", file.name, re.I)), "UNTRACKED")
+    require("readback" not in state or stop, "READBACK")
     attribute_late(indexed, steps, plan["run_id"])
     if "linked_call" in plan:
         link_cases(batch, plan, indexed)

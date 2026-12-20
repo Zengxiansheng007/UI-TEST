@@ -122,3 +122,36 @@ def test_runtime_checks_live_identity_and_isolation_before_capturing(tmp_path, f
         assert "林沐 · 试验任务 007 · 张**" in html and "受控值一致" not in html
     else:
         assert finished["status"] == "stopped" and "未能" in html
+
+
+@pytest.mark.parametrize("fault,stop,timeouts", [
+    ("slow-once", None, 1),
+    ("slow-twice", "E_INTERACTIVE_POC_TIMEOUT", 2),
+    ("withdraw-slow", "E_CONSENT_REVOKED", 1),
+    ("leave-slow", "E_INTERACTIVE_POC_SCOPE", 1),
+])
+def test_business_page_retry_is_read_only_and_bounded(tmp_path, fault, stop, timeouts):
+    import json
+    import subprocess
+
+    plan, packets, scope = inputs(tmp_path)
+    plan.pop("linked_call")
+    plan.update(cases=plan["cases"][:1], order=["read"])
+    plan["cases"][0]["steps"] = plan["cases"][0]["steps"][:1]
+    packets[0]["steps"] = packets[0]["steps"][:1]
+    packets[0]["scope"]["risk_level"] = packets[0]["risk_level"] = "r0-read-only"
+    scope["writes"] = []
+    items = plan, packets[:1], scope
+    output = approved(tmp_path, items)["exploration_handoff"]["output"]
+    host = Path(__file__).with_name("poc_sample.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), output, fault], timeout=30))
+    assert not stats["unsafe"] and stats["prepared"] == 1 and stats["actions"] == 0
+    assert stats["stop"] == stop and stats["timeouts"] == timeouts
+    assert stats["captures"] == stats["reviewed"] == stats["read"] == int(stop is None)
+    if fault != "withdraw-slow":
+        finish = approved(tmp_path, items)
+        batch = json.loads((Path(output) / "observations.json").read_bytes())
+        step = batch["cases"][0]["steps"][0]
+        assert step.get("surface_retries", 0) == int(fault != "leave-slow")
+        assert Path(finish["deliveries"]["explore"]["report"]).is_file()
+        assert stats["original"] == (stop is None)

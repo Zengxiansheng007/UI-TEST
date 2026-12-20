@@ -36,6 +36,58 @@ test('one allowance for an approved intent across steps, including an interrupte
   claimWrite(spec,{id:'submit',write:'send'},'One');
 });
 
+test('ordered write IDs bind each object to one original subject across rename and cleanup',()=>{
+  const writes=['create-A','create-B','edit-A','edit-B','delete-A','delete-B'];
+  const write_targets=Object.fromEntries(writes.map(id=>[id,{object:'generated.'+id.at(-1),effect:id.split('-')[0]}]));
+  const spec={output:mkdtempSync(join(tmpdir(),'serial-')),scope:{writes,write_targets},run_id:'batch'};
+  for (const write of writes) {
+    const action={write,id:'click-'+write},subject='Original '+write.at(-1);
+    if (write!=='create-A')
+      assert.throws(()=>claimWrite(spec,action,subject.endsWith('A')?'Original B':'Original A'));
+    claimWrite(spec,action,subject);
+    finishWrite(spec,action,subject,'accepted');
+  }
+});
+
+for (const stage of ['midscene','explore-chrome']) test(stage+' binds renamed objects and deletion identity',async()=>{
+  const {effectGuard}=require('../scripts/effect_guard.cjs');
+  const page={url:()=>'https://example.invalid/app'};
+  const writes=['create-A','create-B','edit-A','edit-B','delete-A','delete-B'];
+  const write_targets=Object.fromEntries(writes.map(id=>[id,{object:'generated.'+id.at(-1),effect:id.split('-')[0],
+    ...(id.startsWith('edit')?{rename:{from:'Old',to:'New'}}:{})}]));
+  const decisions=[];
+  const handoff={scope:{writes,write_targets,environment:'test'},stage,
+    ...(stage==='midscene'?{model_decision:{decisions}}:{})};
+  let subject,display,identity;
+  const field=(expected,ref)=>({expected,ref,source:'fixture',kind:'value',locator:{
+    page:()=>page,isVisible:async()=>true,count:async()=>1,inputValue:async()=>expected}});
+  const host={subject:()=>subject,effectFields:async({scope})=>({
+    object:field(display,scope.object),identity:field(identity),account:field('Tester',scope.account),state:field('ready')})};
+  const guard=effectGuard({handoff,host,page,readChecks,plan:{serial_batch:true},validate:async()=>{}});
+  for (const write of writes) {
+    const {object,effect}=write_targets[write],id=write.at(-1),action={id:write,write};
+    const permission={effect,object,environment:'test',account:'operator',entry:page.url(),count:1};
+    const step={step_id:write,permission,actions:[action],effect_guard:{state:'ready'}};
+    decisions.push({step_id:write,scope:permission,allowed:true});
+    const row={object_ref:'Old '+id};
+    subject=row.object_ref;
+    display=subject;
+    identity='First '+id;
+    if (effect!=='create') {
+      await assert.rejects(guard.verify(row,step,action,'before'),/SUBJECT/);
+      display='New '+id;
+    }
+    if (effect==='delete') {
+      identity='Other';
+      await assert.rejects(guard.verify(row,step,action,'before'),/IDENTITY/);
+      identity='First '+id;
+    }
+    assert.equal((await guard.verify(row,step,action,'before')).verified,true);
+    guard.claim(write);
+    if (effect==='create') await guard.verify(row,step,action,'after');
+  }
+});
+
 test('a repeated alert is separate from its pre-existing baseline and a normal dialog',()=>{
   const view={channels:[{kind:'error'},{kind:'modal'}],baseline:[{node:1,channel:0,visible:true,text:'old'}],
     events:[{node:2,channel:1,visible:true,text:'Confirm',change:'shown'},
@@ -569,4 +621,66 @@ test('refused POC field provenance never enters a partially recorded write check
   const guard=effectGuard({handoff,host,page,plan:{},readChecks,poc,validate:async()=>{}});
   await assert.rejects(guard.verify(row,{step_id,permission:scope,actions:[action]},action,'before'),/E_PROTECTED/);
   assert.equal(JSON.stringify(row).includes('private-fixture'),false);
+});
+
+
+test('a missing display cannot mask a failed precondition or substitute for a read',async()=>{
+  const page={}, locator={page:()=>page,count:()=>0};
+  const caption={locator,id:'title',label:'Title',kind:'contains',expected:'Ready'};
+  const step={required_for_next:['state'],checks:['title','state']};
+  const read=(overrides={},plan=step,phase='after')=>readChecks(page,[{...caption,...overrides}],phase,plan);
+  assert.equal((await read())[0].passed,false);
+  assert.equal((await read({kind:'visible',expected:true}))[0].passed,false);
+  await assert.rejects(read({},step,'before'),/AMBIGUOUS/);
+  for (const fields of [{private:true},{kind:'enabled',expected:true},{kind:'value'},
+      {kind:'visible',expected:false},{locator:{...locator,count:()=>2}}])
+    await assert.rejects(read(fields),/AMBIGUOUS/);
+  for (const options of [{credential_entry:true},{expected_rejection:{rejected:'title'}},
+      {required_for_next:['title']},{required_for_next:[]}])
+    await assert.rejects(read({},{...step,...options}),/AMBIGUOUS/);
+  await assert.rejects(read({locator:{...locator,page:()=>({})}}),/BINDING/);
+  await assert.rejects(read({locator:{...locator,count(){throw Error('lost')}}}),/lost/);
+  await assert.rejects(read({locator:{...locator,count:()=>1,isVisible:()=>undefined}}),/AMBIGUOUS/);
+});
+
+// A site may require stricter semantics than HTTP success.
+test('a conflicting or unclassified receipt cannot settle through a positive adapter claim',async()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const decideReceipt=s=>s==='clean'?'accepted':s==='collision'?'conflict':s;
+  for(const state of ['clean','collision','missing','rejected','invalid','unexpected field']){
+    const page=new EventEmitter(),frame={page:()=>page};
+    const traffic=observeTraffic(page,()=>({write:'save',decideReceipt}));
+    traffic.open('step');traffic.start('save');
+    const req={frame:()=>frame,method:()=>'POST',url:()=>'https://example.invalid/save',postData:()=>''};
+    page.emit('request',req);
+    page.emit('response',{request:()=>req,status:()=>200,text:async()=>state,json:async()=>({success:true})});
+    page.emit('requestfinished',req);
+    await traffic.flush();
+    const rows=traffic.end();
+    traffic.stop();
+    assert.equal(rows[0].receipt_state,state==='clean'?'accepted':state==='collision'?'conflict':state==='unexpected field'?'invalid':state);
+    assert.equal(settleWrite(rows,[{passed:true}],{outcome:'accepted',actual:'read back'}),
+      state==='clean'?'accepted':'unknown');
+    assert.equal(JSON.stringify(rows).includes('unexpected field'),false);
+  }
+});
+
+test('an overlapping unattributed mutation vetoes an otherwise clear response in either order',async()=>{
+  for (const order of [['one','other'],['other','one']]){
+    const page=new EventEmitter(),frame={page:()=>page};
+    const traffic=observeTraffic(page,({body})=>body==='one'?{write:'save',decideReceipt:()=> 'accepted'}:{candidate:'save'});
+    traffic.open('step');traffic.start('save');
+    for(const key of order){
+      const req={frame:()=>frame,method:()=>'POST',url:()=>'https://example.invalid/save',postData:()=>key};
+      page.emit('request',req);
+      page.emit('response',{request:()=>req,status:()=>200,text:async()=>'{}'});
+      page.emit('requestfinished',req);
+      await traffic.flush();
+    }
+    const rows=traffic.writes('save');
+    traffic.end();traffic.stop();
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].receipt_state,'ambiguous');
+    assert.notEqual(rows[0].accepted,true);
+  }
 });

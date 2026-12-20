@@ -122,7 +122,7 @@ function projectConsent(outputRoot, task) {
     if (base) {
       function projectFields(blocked,term) {
         const held=new Set(blocked);
-        for (const keys of [['account','role'],['model','provider','proxy','destination']])
+        for (const keys of [['account','role'],['model','provider','proxy','destination','reasoning_effort','service_tier']])
           if (keys.some(key=>held.has(key))) keys.forEach(key=>held.add(key));
         const scope={...base.scope}, sources={...base.sources};
         for (const key of Object.keys(scope)) if (!held.has(key) && decision.sources[key]) {

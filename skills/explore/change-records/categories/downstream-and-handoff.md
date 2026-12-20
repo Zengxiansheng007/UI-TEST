@@ -8,6 +8,19 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-20 | CR-20261220-140 | downstream-and-handoff | changed | 按原请求号只读关联获准图文、路由和回执，缺失保持待核 | applied |
+| 2026-12-19 | CR-20261219-007 | downstream-and-handoff | fixed | 保留首个受理引用并提供第二个对象的已核验来源 | applied |
+| 2026-12-19 | CR-20261219-006 | downstream-and-handoff | fixed | 串联最初创建、取消批次和本次完整接续计划 | applied |
+| 2026-12-19 | CR-20261219-005 | downstream-and-handoff | fixed | 分开登记同一动作的两次模型请求，保留首个未知结果 | applied |
+| 2026-12-19 | CR-20261219-004 | downstream-and-handoff | fixed | 向交互执行器交回核准的创建引用，保留原写入账本 | applied |
+| 2026-12-19 | CR-20261219-003 | downstream-and-handoff | fixed | 交回原始有效响应并区分已核实和待确认 | applied |
+| 2026-12-19 | CR-20261219-002 | downstream-and-handoff | fixed | 两个入口保留同一回执，不把请求的档位当成实际档位 | applied |
+| 2026-12-19 | CR-20261219-001 | downstream-and-handoff | fixed | 将批次顺序交给步骤记录与只读核对入口 | applied |
+| 2026-12-18 | CR-20261218-001 | downstream-and-handoff | changed | 为宿主提供优先级回执和模型标识 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-719 | downstream-and-handoff | changed | 在模型切换被拒后保留首个撤销停点 | applied |
 
 
@@ -181,6 +194,96 @@ Track downstream-and-handoff decisions for exploration.
 - CR-20261127-075 · Case-scoped write pause.
 
 ## Detailed Records
+
+### CR-20261220-140 - model-egress
+
+- Section changed: downstream-and-handoff
+- Before: 原有逐次记录不能直接复核最终服务回执地址。
+- After: 按原请求号只读关联获准图文、路由和回执，缺失保持待核。
+- Why: #117 / #140 要求在一次实际传输处核对授权图文、接收方及凭据隔离。
+- Impact: 原发送入口、授权、计次和旧日志保留，不增加业务操作。
+- Validation: 本地模拟与实际服务的证据范围见明细。
+- Detail record: [CR-20261220-140](../entries/2026/2026-12/CR-20261220-140-model-egress.md)
+
+### CR-20261219-007 - second-acceptance
+
+- Section changed: downstream-and-handoff
+- Before: 第二项已履行后无法接续后续只读停点。
+- After: 保留首个受理引用并提供第二个对象的已核验来源。
+- Why: 已完成的创建不能重新申请，剩余步骤仍需原授权。
+- Impact: 仅允许直接接续及原计划剩余操作。
+- Validation: 原件只读核验、合成正反例和包校验见明细。
+- Detail record: [CR-20261219-007](../entries/2026/2026-12/CR-20261219-007-second-acceptance.md)
+
+### CR-20261219-006 - cancelled-locator
+
+- Section changed: downstream-and-handoff
+- Before: 缺少核实取消定位与原写入名额的接续规则。
+- After: 串联最初创建、取消批次和本次完整接续计划。
+- Why: 未派发须有完整独立证据。
+- Impact: 不回收名额，不追改原结果。
+- Validation: 合成批次与原件正反例及包校验见明细。
+- Detail record: [CR-20261219-006](../entries/2026/2026-12/CR-20261219-006-cancelled-locator.md)
+
+### CR-20261219-005 - transport-retry
+
+- Section changed: downstream-and-handoff
+- Before: 优先档位在传输无响应时提前拒绝恢复。
+- After: 分开登记同一动作的两次模型请求，保留首个未知结果。
+- Why: 获准的纯模型重试仍应逐次核实。
+- Impact: 保留已收到响应和业务派发的停止边界。
+- Validation: 合成内存传输正反例及包校验见明细。
+- Detail record: [CR-20261219-005](../entries/2026/2026-12/CR-20261219-005-transport-retry.md)
+
+### CR-20261219-004 - resume-create
+
+- Section changed: downstream-and-handoff
+- Before: 已受理创建后，原计划无法删去已完成步骤并接续。
+- After: 向交互执行器交回核准的创建引用，保留原写入账本。
+- Why: 不得重新派发已用的创建动作。
+- Impact: 仅针对同任务中显式声明接续的交互串行批次。
+- Validation: 离线合成批次、账本原件反例及包校验见明细。
+- Detail record: [CR-20261219-004](../entries/2026/2026-12/CR-20261219-004-resume-create.md)
+
+### CR-20261219-003 - fast-receipt
+
+- Section changed: downstream-and-handoff
+- Before: fast 和 null 均被拒绝，错误响应可以留下档位值。
+- After: 交回原始有效响应并区分已核实和待确认。
+- Why: 官方快速服务别名与字段无值的处理需要分开。
+- Impact: 原请求仍为 high 与 priority，失败时停止，历史记录不重判。
+- Validation: 定向红绿回归和串行关联测试见明细。
+- Detail record: [CR-20261219-003](../entries/2026/2026-12/CR-20261219-003-fast-receipt.md)
+
+### CR-20261219-002 - priority-pending
+
+- Section changed: downstream-and-handoff
+- Before: 档位缺失和无效时均停止，回执只记录 unverified。
+- After: 两个入口保留同一回执，不把请求的档位当成实际档位。
+- Why: 用户允许在唯一缺少实际档位的情况下继续。
+- Impact: 保持 high 和 priority 请求、执行前授权与独立页面核验。
+- Validation: 模型传输定向测试与关联回归见明细。
+- Detail record: [CR-20261219-002](../entries/2026/2026-12/CR-20261219-002-priority-pending.md)
+
+### CR-20261219-001 - 将批次顺序交给步骤记录与只读核对入口
+
+- Section changed: downstream-and-handoff
+- Before: 主入口已核对的串行标记未进入尝试回执。
+- After: 预留、步骤登记及 originalEffects 共用同一执行顺序。保留旧版关联调用返回点。
+- Why: 原计划允许的串行批次在首次登记时被拒绝。
+- Impact: 保留关联调用、旧单例与原始回执，不增加写入或重试许可。
+- Validation: serial_attempt.test.cjs 本地合成回归 16/16，完整集成与实跑另验。
+- Detail record: [CR-20261219-001](../entries/2026/2026-12/CR-20261219-001-serial-attempt.md)
+
+### CR-20261218-001 - 为宿主提供优先级回执和模型标识
+
+- Section changed: downstream-and-handoff
+- Before: 原定位调用限定低推理，缺少服务级别回执。
+- After: 在逐步授权下使用 high 和 priority，发送前校验图文，动作前核对模型与用量。
+- Why: 保持实际模型参数与本轮授权一致。
+- Impact: 旧调用继续沿用原设置。
+- Validation: 本地请求和回执正反例见变更记录。
+- Detail record: [CR-20261218-001](../entries/2026/2026-12/CR-20261218-001-priority-responses.md)
 
 ### CR-20261215-719 - 在模型切换被拒后保留首个撤销停点
 

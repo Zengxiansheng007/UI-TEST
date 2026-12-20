@@ -6,6 +6,7 @@ import re
 from urllib.parse import unquote
 
 from ui_test_core.strict_json import load_strict_json
+from .business_step import public_inputs
 from .generate_report import scan_sensitive
 from .image_viewer import local_io_path
 
@@ -118,7 +119,39 @@ def interactive_facts(fact, step, references):
         fact.setdefault("late_responses", []).append(event)
 
 
-def review_material(cases):
+def readback_reference(cases, step):
+    """Expose only the stable ID and bound read steps, never the executor's conclusion."""
+    closure = step.get("reconciliation")
+    if not isinstance(closure, dict) or closure.get("basis") != "durable_readback":
+        return None
+    write = step.get("write")
+    pending = write.get("pending_readback") if isinstance(write, dict) else None
+    ids, identity = closure.get("steps"), closure.get("object_id")
+    start = step.get("sequence")
+    if (not isinstance(pending, dict) or not nonempty(identity) or pending.get("object_id") not in (None, identity)
+            or type(start) is not int or start < 1 or not isinstance(ids, list) or not ids
+            or not all(nonempty(key) for key in ids) or len(set(ids)) != len(ids) or pending.get("steps") != ids
+            or not nonempty(write.get("id")) or closure.get("id") != write["id"]
+            or not nonempty(write.get("subject")) or closure.get("subject") != write["subject"]):
+        return None
+    # A suffix can cross case boundaries. Resolve each reference to exactly one observation.
+    linked = [row for case in cases for row in case["steps"] if row.get("step_id") in ids]
+    if len(linked) != len(ids) or any(type(row.get("sequence")) is not int for row in linked):
+        return None
+    linked.sort(key=lambda row: row["sequence"])
+    for offset, row in enumerate(linked, 1):
+        if (row["sequence"] != start + offset or row["step_id"] != ids[offset-1] or row.get("write")
+                or row.get("object_ref") != write["subject"] or row.get("verification_actor") != "playwright"
+                or not fields(row.get("page_result"), "actual")):
+            return None
+    records = [row.get("source_record") for row in [step, *linked]]
+    if (not all(isinstance(ref, dict) and nonempty(ref.get("file")) and nonempty(ref.get("sha256")) for ref in records)
+            or closure.get("prior_records") != records[:-1] or closure.get("final_record") != records[-1]):
+        return None
+    return dict(object_id=identity, step_ids=list(ids))
+
+
+def review_material(cases, *, exploration=True):
     """Whitelist raw facts only. Keep the verdicts on the coordinator's side."""
     owners, steps, original = [], [], []
     references = {(r["source_step_id"], r["request_index"])
@@ -150,6 +183,13 @@ def review_material(cases):
             spec = planned.get(step.get("step_id"), step)
             fact = fields(step, "step_id", "action", "expected_result")
             fact.update(fields(spec, "action", "expected_result"))
+            # Unlike expectations, observed inputs can never come from the plan.
+            if exploration and (inputs := public_inputs(step)) is not None:
+                reserved = {"status", "reason", "verdict", "final_passed", "actual_result", "decision",
+                            "recommendation", "判定", "原判", "执行结论", "实际结果"}
+                visible = {k: v for k, v in inputs.items() if k.strip().casefold() not in reserved}
+                if visible or not inputs:
+                    fact["business_data"] = visible
             expected_text(fact)
             typed_reads(fact, step)
             fact.update(anchor=ref, owner=anchor, images=[])
@@ -158,6 +198,8 @@ def review_material(cases):
             fact.update(fields(step.get("interval"), "started_at", "ended_at"))
             fact.update(fields(case.get("chronology", {}).get(j, {}), "sequence", "started_at", "ended_at"))
             fact.update(fields(step.get("write_result") or step.get("prior_write"), "object_id"))
+            if exploration and (reference := readback_reference(cases, step)):
+                fact["readback_reference"] = reference
             before = fields(step.get("before_readback"), "actual")
             if before:
                 fact["before_readback"] = before["actual"]

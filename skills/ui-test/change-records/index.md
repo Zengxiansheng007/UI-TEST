@@ -6,6 +6,20 @@
 
 ## Latest Changes
 
+- [CR-20261220-728 · 按计划只读查回串行写入的持久效果](entries/2026/2026-12/CR-20261220-728-durable-readback.md)
+
+- [CR-20261220-727 · 区分页面读取超时与范围失效，保留写入后的业务回读](entries/2026/2026-12/CR-20261220-727-observation-recovery.md)
+
+- [CR-20261220-141 · 按自然响应核实写入并拒绝冲突结论](entries/2026/2026-12/CR-20261220-141-web-consistency.md)
+
+- [CR-20261219-726 · 两份受理回执接续原任务](entries/2026/2026-12/CR-20261219-726-two-receipts.md)
+
+- [CR-20261219-725 · 按许可占用和命中时刻核对接续写入](entries/2026/2026-12/CR-20261219-725-resume-effects.md)
+
+- [CR-20261219-722 · 保留展示异常并按已核实前提继续](entries/2026/2026-12/CR-20261219-722-display-continuation.md)
+
+- [CR-20261218-719 · 串行批次的对象绑定和写入复核](entries/2026/2026-12/CR-20261218-719-serial-objects.md)
+
 - [CR-20261215-718 · 修正交互反馈测试句柄的收尾参数](entries/2026/2026-12/CR-20261215-718-web-consistency.md)
 
 - [CR-20261215-717 · 收证前复查当步许可并保留撤销停点](entries/2026/2026-12/CR-20261215-717-web-consistency.md)
@@ -153,6 +167,10 @@ See issue-specific detail records.
 # UI-Test Change Records
 
 ## Latest Changes
+
+- [CR-20261219-721 · 采集和投影时拦截认证字段](entries/2026/2026-12/CR-20261219-721-credential-labels.md)
+
+- [CR-20261219-720 · 逐步交付已核验的业务数据](entries/2026/2026-12/CR-20261219-720-business-data.md)
 
 Trace all behavior, contract, validation, security and downstream changes in the workspace candidate before any global installation.
 
@@ -311,3 +329,7 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261127-072 · Approved multi-stage workflow](entries/2026/2026-11/CR-20261127-072-selected-workflow.md)
 
 - [CR-20261127-074 · Independent report reader](entries/2026/2026-11/CR-20261127-074-offline-report.md)
+
+- [CR-20261219-723 · 从同一任务已核实的创建结果接续](entries/2026/2026-12/CR-20261219-723-resume-created.md)
+
+- [CR-20261219-724 · 对账后完成从未派发的原动作](entries/2026/2026-12/CR-20261219-724-cancelled-action.md)

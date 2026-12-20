@@ -1,6 +1,6 @@
 'use strict';
 // No active requests, response rewriting or request replay. The site-specific
-// matcher sees the request in memory. Only the approved write key may leave it.
+// matcher and optional receipt classifier see raw values only in memory.
 const {randomUUID}=require('node:crypto');
 const {join}=require('node:path');
 
@@ -59,8 +59,20 @@ function observeTraffic(page,match) {
     if (armed) {
       try {
         const key=match({method,body:req.postData(),url:req.url(),frame});
-        if (key===armed || key?.write===armed) {
+        if (key?.candidate===armed) {
+          row.receipt_state='unattributed';
+          for (const prior of rows) if (prior.write===armed && prior.receipt_state) {
+            prior.receipt_state='ambiguous';
+            // settleWrite rechecks at window close after host.writeProof.
+            // Explicitly veto an earlier positive result at that boundary.
+            prior.accepted=false;
+          }
+        } else if (key===armed || key?.write===armed) {
           row.write=armed;
+          if (typeof key.decideReceipt==='function') {
+            requests.get(req).decideReceipt=key.decideReceipt;
+            row.receipt_state=rows.some(r=>r.receipt_state==='unattributed')?'ambiguous':'missing';
+          }
           if (Array.isArray(key.matches))
             row.matches=key.matches.filter(field=>typeof field==='string' && /^[a-z_]{1,40}$/.test(field));
         }
@@ -71,9 +83,25 @@ function observeTraffic(page,match) {
     const item=requests.get(res.request());
     if (!item) return;
     const {row}=item;
+    if (item.decideReceipt && row.response_at) {
+      row.receipt_state='duplicate';
+      row.accepted=false;
+      return;
+    }
     record(item,'response_at');
     row.http_status=res.status();
-    if (item.row.write && typeof res.json==='function') {
+    if (item.decideReceipt) {
+      // Only a bounded vocabulary can leave the site adapter. Never fall back
+      // to parsed JSON after losing a duplicate key or a conflicting signal.
+      pending.push((async()=>{
+        let state;
+        try {state=item.decideReceipt(await res.text());} catch {}
+        if (row.receipt_state!=='missing') return;
+        if (!active || item.source!==stepId) {row.receipt_state='late';return;}
+        row.receipt_state=['accepted','rejected','conflict','missing'].includes(state)?state:'invalid';
+        if (state==='accepted' || state==='rejected') row.accepted=state==='accepted';
+      })());
+    } else if (item.row.write && typeof res.json==='function') {
       // Inspect only an already returned response. Keep no free text, identifiers
       // or raw payload in the run folder.
       pending.push((async()=>{

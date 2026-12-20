@@ -40,6 +40,14 @@
 
 由 scripts/attempt_binding.cjs 记录每次核验的版本和派发引用。按 consent.journal 的 dispatch_ref 查当次文件及 snapshot，核对实际执行记录 started.json、原件和执行报告。核验通过不等于已启动，启动不等于已完成。E_ATTEMPT_UNREVIEWED、E_ATTEMPT_INPUT 或 E_ATTEMPT_FILE 时先查改包来源，再补齐复核或修复。E_ATTEMPT_ALREADY_STARTED 或 E_ATTEMPT_WRITE_RESERVED 时只读查回原记录，不重复派发。不得从恢复副本、历史引用或单独的摘要推定有效授权。
 
+交互式串行批次须由原计划显式声明 serial_batch 为 true，按 scope.write_targets 核对写入目标。order 按用例清单先后连接各自步骤，不能同时指定 linked_call。检查尝试回执的 serial_batch、order 及 journal 中连续的步骤记录。未声明串行的交互双例仍须提供 linked_call，按调用与返回位置查回。
+
+同一任务内保留原包并整体迁移技术修复文件时，在 explore.repair_review.input_directory 填一个新目录名，如 rev2。仅交互串行批次支持，目录名只含英文字母、数字、下划线或连字符。全部文件、runner、步骤和计划的原相对名称统一加该目录和正斜线前缀。previous_ref、executor、ref、reason 仍须核对。改动的技术文件在 copies 中按新相对路径逐一指向独立复核副本。不可使用目录联接或软链接改道。
+
+旧尝试缺失串行标记时，只有整组迁移的新尝试可回看原路径步骤文件。原始摘要、显式串行标记、无关联调用、原序列及快照均核实后才可用于输入比对。此核对不补认旧步骤，也不恢复写入次数。
+
+遇到 E_RECONCILE_ORDER、E_ATTEMPT_STEP 或 E_RECONCILE_STEP 时，保留已产生的步骤原件和日志，只读比对原计划、尝试回执及已登记顺序。旧的未关联多例回执缺少标记时不可补写标记或按用例数量推断执行顺序。原件与登记不一致时保留疑点，写入结果未知时不重提。
+
 ## 断线对账与独立新一轮
 
 - 派发前按任务和实际对象各留一份预留。交互入口用本页已核实的实际对象。换运行号、账号、模型、脚本或 P1 评审均不能释放预留。保留项目原目录下的任务 journal、同目录 effect-*.json 与 turn-*.json，以及 journal 对应的 .attempts 目录。预留只能说明可能已经发出，不能证明受理或送达。历史材料没有相应原件时，先人工只读核对，不能另建空项目重试。
@@ -48,6 +56,18 @@
 - 先核对原尝试、任务预留和项目预留。新尝试另将预留摘要追加至任务日志。缺件、冲突或交互原计划缺少 order、关联关系时暂停，不推测剩余次数。对账按原顺序接回调用方，并保留其后的独立例。原阶段已有执行事实的步骤不再列为未执行。新尝试在每步结束时登记 step_record，标准阶段核对本次 snapshot 的步骤原件，交互阶段核对本次运行的 interactive 步骤原件、原计划和请求。交付或进度回报中断时也能检查。实际派发和独立回读与计划、预留、仅准备或未派发的记录分开。导航返回与到达获准入口分开判定。查看 unconfirmed_steps，dispatched 表示调用已发生但结果未核实，unknown 表示尚不能判明是否派发。两者都不计通过，也不列为未执行。存在终态时逐项对照其步骤与登记，终态不替代原件。标准阶段按各用例原计划核对 stopped_before，区分已登记的准备步骤与整例因许可缺项未开始的停点。独立回读可来自实际控件、字段值、可见文字或明确的可见性结果，步骤登记仅保留是否读到的标记，空值字符串与不可见结果须和缺证区分。错件、缺件或冲突按 E_RECONCILE_STEP 暂停。历史尝试无逐步登记时仅使用能核对的原终态，证据不足时人工只读复核，不重提。从同一 journal 的 reconciliation 逐项核实 original、cases 内的 actual、changed、effects、remaining 和 not_executed。只读结果 reconciled 表示本页记录及业务状态已核实，仍须保留原停点，不能推断接收方送达。unknown、原件缺失、许可失效或无法唯一确定对象时，依赖项停止。核对入口没有执行后续步骤或重提写入的权限。
 - 只有用户明确发起独立任务才能使用未用数据。用新的指令引用、task_id、运行号、批准与尝试。固定对象只按原值匹配。项目明确批准有限数据集合时，可把 permission.object 和原决定中的 object 写成字符串 set:["item-7","item-8"]，并将本次明确选定的一项同时写入实际步骤的 business_object 和 instruction.requested 对应步骤的 business_object。当前对象必须属于同一已准集合，不能自动换对象，不能从历史名称猜测可用范围。交互动态对象仍由宿主核实实际身份。
 ## Midscene 逐次模型请求
+
+指定 gpt-6.3-astra 高推理与快速服务时，在每个模型步骤的 permission、当前指令 requested 与 decisions，以及 modelService 顶层同时指定 reasoning_effort 为 high、service_tier 为 priority。显式设置 family 为 gpt-6，protocol 为 openai-responses，permission.fallback 为 none，且不设备用服务。旧组合未指定两项时沿用原配置。
+
+先核对 SDK 的原始定位输入，再按批准值形成请求。逐条核对 attempt 中的 reasoning_effort、service_tier、body_sha256 和同一 request_id 的 result。只处理 HTTP 200、状态 completed、无错误和未完成信息的响应。response_model 必须为目标标识或该标识附有效 YYYY-MM-DD。若返回推理强度，须为 high。usage 输入量、输出量须为正整数且相加等于总量。模型用量不代表已结算费用。
+
+按本次 result.priority_status 记录实际服务档位并决定能否把响应交回 SDK。
+
+- verified 表示回传了 priority 或 fast 且其他检查通过。两者均表示快速服务，按原值记入 service_tier。仅此时 priority_verified 为 true。出站仍按批准值请求 priority。
+- pending_confirmation 仅适用于上述检查通过且响应省略 service_tier 字段或显式返回 null。记录 service_tier 为 unverified、priority_verified 为 false，明确告知用户“已请求 priority，实际档位待确认”，继续处理原响应。不得认定 Fast 已生效，不为确认档位重发请求或重复操作页面。
+- non_priority 表示明确返回其他已知档位，如 default。invalid_tier 表示空字符串、未知字符串或其他非空非法类型。invalid_response 表示传输失败或其余回执检查失败，错误响应中的档位不能证明降档。这三种情况均停止，不派发页面动作。
+
+result.service_tier_type 记录字段是否缺失（missing）、显式为空（null）或实际 JSON 类型（string、number、boolean、object、array）。非法档位和无效响应均记 service_tier 为 unverified，不保留未知字段值。历史 result 保留原结论，不能凭 unverified 或旧版 invalid_tier 推断原值。
 
 执行前将核对过的非秘密配置作为 modelService 交给 runExplorationStage，交互执行交给 host.modelService。独立交互使用 createInteractiveAgent({page,midsceneRoot,modelService,decision,outputRoot})，decision 来自本次真实计划的 checkConsent。主流程交互使用已校验的预留信息。提供所用 Midscene 1.17.7 的项目根 midsceneRoot。旧脚本不能借此保留未核实的环境默认值。自定义替身没有真实 SDK 身份，不能用来证明真实模型请求。
 
@@ -79,6 +99,15 @@
 主交互使用已绑定的 POC。独立交互给 createInteractiveAgent 传同页 pocBoundary(host,page,poc) 的结果作为 poc，标准入口给 runExplorationStage 传 poc、currentPoc 和 credentialFree。站点适配器须判明测试项目与业务画面，覆盖登录、恢复、非文本区域和凭据。不能确定时拒绝。标准入口的 modelService.verifyHit(step,{x,y}) 和交互宿主的 verifyHit(action,point) 应直接在原页读取当前对象标识、身份和控件，确认唯一可操作且实际命中。焦点按键须独立核对焦点。只在核实后返回 true，歧义或错行不得试点。以操作后的同页独立读值判定结果。
 
 本版验证 Midscene 1.17.7、gpt-6 系列 openai-responses 的原图定位消息。其他输入结构或未核实的 SDK 消息暂停。脚本 model_viewport.cjs 在 SDK 采集时绑定原件，发送前对照完整消息，切换后再次核对。按 consent.journal 的 request_id 查 attempt.model_input，image_ref 与 text_ref 相对日志目录。仅限授权本地复核，按本次对象和页面逐项核实图文。不要将原件或请求原文写进公开记录。持有受控接收端请求正文时，可用 node scripts/model_viewport.cjs --compare expected.json viewport.jpg body.json 复核，expected.json 提供原计划 target 与获准 model，另两项分别为独立同屏原件和实际请求 JSON。matched 只说明输入一致，服务收到、模型处理和业务成功分别举证。报告整页、模拟响应、参数或本地请求摘要都不能证明真实服务收到了图文。
+
+### 抽查一次实际定位请求
+
+在已批准的实际运行中选一条主路 locate 请求。发送器复核最终 POST 字节、获准视口及定位文本、接收地址和认证头隔离。档位调整后再次核对消息结构。沿原任务计次。result.egress 记录目标地址和报文摘要、认证方式及回执 URL 是否吻合。没有正文、认证头或重定向地址副本。只在授权本机打开本次图文，核实对应当前业务视口、登录状态、同屏数据、指定对象及输入范围。核对同一动作的实际执行者、获准代理和服务，以及输入动作在本地页面填写的值。定位语句未包含输入值时，不推断模型收到该值。
+
+用 node scripts/model_viewport.cjs --review-post journal.jsonl expected.json 只读核对。期望文件限授权本机使用，采用 UTF-8 无 BOM。按本轮派发和原计划填写 task_id、run_id、step_id、action_id、intent（不含 Find: 前缀）、object 和 route（provider、model、destination、proxy）。另填抽中请求的 request_id 及已核视口 JPEG 字节的十六进制小写 SHA-256 值 image_sha256。也可在本机进程内调用 reviewPost(journal,expected)。本命令仅核高推理、优先服务的定位请求。只输出该请求号、传输类型、认证方式、摘要和档位状态。pending_confirmation 保持待核。错误、旧日志缺项、回执地址未知或不吻合时保留缺口，不补造证据或重发。
+
+抽查只覆盖这一条请求。loopback 仅属受控验证。https 表示该发送地址采用 HTTPS，不证明真实业务、服务商内部转发、保留情况或模型处理结果。实际接收方按同一请求的授权路由、发送地址和响应 URL 关联核对。代理之外的不可观察转发标未知。逐次尝试、回执用量、估算与结算继续从原有记录分别核查。不得将原图、指令、私有路由、原始请求或认证信息放入公开摘要。
+
 
 
 ## 项目许可的差异与撤销

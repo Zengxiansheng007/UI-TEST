@@ -10,6 +10,27 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-20 | CR-20261220-728 | safety-and-governance | changed | 按计划只读查回串行写入的持久效果 | applied |
+| 2026-12-20 | CR-20261220-727 | safety-and-governance | changed | 区分页面读取超时与范围失效，保留写入后的业务回读 | applied |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-20 | CR-20261220-141 | safety-and-governance | changed | 按自然响应核实写入并拒绝冲突结论 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-19 | CR-20261219-722 | safety-and-governance | fixed | 保持写入防重、许可和同页核验限制 | applied |
+| 2026-12-19 | CR-20261219-723 | safety-and-governance | fixed | 同任务核对原件及已用额度 | applied |
+| 2026-12-19 | CR-20261219-724 | safety-and-governance | fixed | 同任务核对原件及已用额度 | applied |
+| 2026-12-19 | CR-20261219-726 | safety-and-governance | fixed | 按原始身份限制剩余写入 | applied |
+| 2026-12-19 | CR-20261219-725 | safety-and-governance | fixed | 按原始身份限制剩余写入 | applied |
+| 2026-12-19 | CR-20261219-721 | safety-and-governance | changed | 采集和投影时拦截认证字段 | applied |
+| 2026-12-19 | CR-20261219-720 | safety-and-governance | changed | 逐步交付已核验的业务数据 | applied |
+| 2026-12-18 | CR-20261218-719 | safety-and-governance | changed | 串行批次的对象绑定和写入复核 | applied |
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-15 | CR-20261215-717 | safety-and-governance | changed | 收证前复查当步许可并保留撤销停点 | applied |
 
 
@@ -161,6 +182,78 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261220-728 - 按计划只读查回串行写入的持久效果
+
+- Section changed: 防重、身份和删除资格
+- Before: 网络归属不足时无法在同轮继续独立核对。
+- After: 只允许同对象连续读，删除另核唯一受理，禁止重提。
+- Why: 让已派发操作可在原计划内安全查回，同时保留防重与证据边界。
+- Impact: 仅适用于已批准的显式串行查回流程，历史记录不变。
+- Validation: 本地定向回归 22 项通过。真实两路线未验。
+- Detail record: [CR-20261220-728](../entries/2026/2026-12/CR-20261220-728-durable-readback.md)
+
+
+### CR-20261220-727 - 区分页面读取超时与范围失效，保留写入后的业务回读
+
+- Date: 2026-12-20
+- Change type: changed
+- Status: applied
+- Scope: safety-and-governance
+- Impact: UI-TEST #117 N06, N34, N36, N37
+- Detail record: [CR-20261220-727](../entries/2026/2026-12/CR-20261220-727-observation-recovery.md)
+
+### CR-20261220-141 - 按自然响应核实写入并拒绝冲突结论
+
+- Section changed: safety-and-governance
+- Before: 仅解析成功布尔值会漏掉业务码冲突，初步读值之后出现第二个候选请求也可能误判成功。
+- After: 为需要严格判读的站点保留可选的原文内存回调。去除原文，只将固定分类交给结算和复查，歧义时停止依赖写入。沿用无新字段的历史交付范围。
+- Why: Web 探索执行一致性与阶段报告 T141
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: 本地样本：交互 28 项、自然回执 13 项、发布防误判 5 项。原版未能拒绝四种矛盾的发布输入。
+- Detail record: [CR-20261220-141](../entries/2026/2026-12/CR-20261220-141-web-consistency.md)
+
+
+### CR-20261219-722 - 保留展示异常并按已核实前提继续
+
+- Section changed: 保持写入防重、许可和同页核验限制
+- Before: 零匹配和不可见的展示项与多目标歧义同样导致本批中断。
+- After: 记录展示断言失败，继续核实必要状态，仅在已核实的前提和原授权内继续。
+- Why: 展示异常不应丢失独立状态读值，或令已证实的业务成果变成未知。
+- Impact: 保留失败与独立结果，履行既有停点和报告约束。
+- Validation: 零匹配红测连续两次中断，修复后原测试及两路线读值差异对照通过。双路线串行只读、关联写入停点和伪造回执检查通过。
+- Detail record: [保留展示异常并按已核实前提继续](../entries/2026/2026-12/CR-20261219-722-display-continuation.md)
+
+### CR-20261219-721 - 采集和投影时拦截认证字段
+
+- Section changed: safety-and-governance
+- Before: 记录、投影和报告使用不同规则，恢复码等认证字段可进入报告。
+- After: 在写入前检查名称和引用，投影再核实，保留正常业务显示名称。
+- Why: 修复 N34 的认证材料隔离缺口。
+- Impact: 两条交互路线共用保护，历史原件保留。
+- Validation: 29 项 Node、26 项 Python 和 67 个跨层合成标签。
+- Detail record: [采集和投影时拦截认证字段](../entries/2026/2026-12/CR-20261219-721-credential-labels.md)
+
+
+### CR-20261219-720 - 逐步交付已核验的业务数据
+
+- Section changed: safety-and-governance
+- Before: 交互宿主核对填入和选择后，报告没有当步业务数据字段。
+- After: 按动作接收已确认 POC 的可见原值，按原步骤合并展示字段。
+- Why: 确定本次实际使用了哪些数据，区分无数据和未采集。
+- Impact: 两条交互路线共用同一适配协议，旧回执形状保持不变。
+- Validation: 见离线验证和限制。
+- Detail record: [逐步交付已核验的业务数据](../entries/2026/2026-12/CR-20261219-720-business-data.md)
+
+### CR-20261218-719 - 串行批次的对象绑定和写入复核
+
+- Section changed: safety-and-governance
+- Before: 交互计划只能绑定同一业务名称。
+- After: 显式串行批次按冻结的对象、操作和创建名称核对写入。
+- Why: 多对象创建、改名及逐条清理需要独立的许可和回执。
+- Impact: 旧关联调用沿用原有校验。
+- Validation: 离线测试与静态检查详见变更记录。
+- Detail record: [CR-20261218-719](../entries/2026/2026-12/CR-20261218-719-serial-objects.md)
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
 
@@ -521,3 +614,43 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 保留默认路线和正式阶段停点。
 - Validation: 逐例清单、受限宿主及本机合成页验证见明细。
 - Detail record: [受阻保留与独立换窗](../entries/2026/2026-12/CR-20261212-408-independent-window.md)
+
+### CR-20261219-723 - 从同一任务已核实的创建结果接续
+
+- Section changed: 同任务核对原件及已用额度
+- Before: 已受理创建后的独立筛选失败，重放将导致重复写入，只传剩余步骤又缺少对象的创建来源。
+- After: 绑定同一任务的已核实创建，移除已用许可，只记录剩余效果。
+- Why: 保留已受理事实，避免写入重放。
+- Impact: 原始登记与本次执行分开核验。
+- Validation: 合成测试复现排序拒绝，修复后 Node 串行回归 37 项通过，Python 定向回归 18 项通过。
+- Detail record: [从同一任务已核实的创建结果接续](../entries/2026/2026-12/CR-20261219-723-resume-created.md)
+
+### CR-20261219-724 - 对账后完成从未派发的原动作
+
+- Section changed: 同任务核对原件及已用额度
+- Before: 在定位传输失败后，原始任务已经占用单次许可。若缺少原件对账就继续，有重复提交风险。
+- After: 同时验证原创建和未派发证明，核对每次状态及最终对象。
+- Why: 保留已受理事实，避免写入重放。
+- Impact: 原始登记与本次执行分开核验。
+- Validation: 先复现 19 项拒绝条件，再通过 43 项 Python 定向回归。
+- Detail record: [对账后完成从未派发的原动作](../entries/2026/2026-12/CR-20261219-724-cancelled-action.md)
+
+### CR-20261219-725 - 按许可占用和命中时刻核对接续写入
+
+- Section changed: 按原始身份限制剩余写入
+- Before: 常规交互在占用许可前及点击前各核对一次。后一次的可用许可已减少。原投影器逆序取最后一次写前证明，却用占用前的许可和时间窗检查，拒绝了已受理的真实记录。历史合成样本缺少命中阶段，未能发现该错误。
+- After: 封存时逐次核对同一写入的许可占用前检查、命中检查和创建回执。两次创建均已受理时，删除第二个对象必须核对其独立的原始标识。
+- Why: 保留原始受理证据并禁止重复操作。
+- Impact: 只影响原任务的交互接续。
+- Validation: 44 项离线回归通过，实测原件只读复核通过。
+- Detail record: [按许可占用和命中时刻核对接续写入](../entries/2026/2026-12/CR-20261219-725-resume-effects.md)
+
+### CR-20261219-726 - 两份受理回执接续原任务
+
+- Section changed: 按原始身份限制剩余写入
+- Before: 第二个对象已受理后，如果下一只读步骤被拦截，原有机制只认识首个已受理对象，不能接续到已受理的第二个对象的清理。
+- After: 串行任务中已有两份受理回执时，沿用原始业务对象，只签发余下步骤。
+- Why: 保留原始受理证据并禁止重复操作。
+- Impact: 只影响原任务的交互接续。
+- Validation: 34 项计划回归和 4 项写入校验通过。
+- Detail record: [两份受理回执接续原任务](../entries/2026/2026-12/CR-20261219-726-two-receipts.md)

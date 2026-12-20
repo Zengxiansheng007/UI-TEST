@@ -53,6 +53,175 @@ def example(root, executor="chrome"):
     return profile, packets, scope
 
 
+def serial_items(tmp_path):
+    plan, _, scope = example(tmp_path)
+    del plan["linked_call"]
+    plan.update(serial_batch=True, cases=[], order=[])
+    scope.update(writes=[], write_targets={})
+    packets = []
+    for case_id, effects in [("A", ["create-A"]), ("B", ["create-B"]), ("D", ["edit-A"]),
+                             ("E", ["edit-B"]), ("F", [None]), ("G", [None]), ("C", ["delete-A", "delete-B"])]:
+        steps, operations = [], []
+        for index, write in enumerate(effects):
+            key = case_id + ("03b" if index else "03")
+            plan["order"].append(key)
+            step = dict(step_id=key, intent="Inspect " + key, expected_result="Verified", checks=["seen"], actions=[])
+            if write:
+                effect, ref = write.split("-")
+                scope["writes"].append(write)
+                target = dict(object="generated." + ref, effect=effect)
+                scope["write_targets"][write] = target
+                step.update(permission=dict(target, count=1, environment="test", account="operator"),
+                            before_checks=["verify"], actions=[dict(kind="click", intent="Select", id=key+"-pick"),
+                                                              dict(kind="click", intent=effect, write=write, id=key)])
+                operations.append({"create": "submit", "edit": "update", "delete": "delete"}[effect])
+            else:
+                operations.append("assert")
+            steps.append(step)
+        packet = pack(plan["run_id"], case_id, steps)
+        if effects == [None]:
+            packet["effective_risk_level"] = "r0-read-only"
+        for row, action in zip(packet["steps"], operations):
+            row["action"] = action
+        packets.append(packet)
+        plan["cases"].append(dict(case_id=case_id, branch_id="main", case_version="v1", packet_id=packet["packet_id"],
+                                  attempt_ref="one", start_module="Requests", steps=steps))
+    return plan, packets, scope
+
+
+def resume_items(tmp_path):
+    plan, packets, scope = serial_items(tmp_path)
+    plan["executor"] = "midscene"
+    plan["cases"].pop(0)
+    plan["order"].pop(0)
+    packets.pop(0)
+    scope["writes"].pop(0)
+    del scope["write_targets"]["create-A"]
+    scope.pop("model_calls")
+    for case in plan["cases"]:
+        for step in case["steps"]:
+            step.setdefault("permission", dict(effect="read"))
+            if step["permission"]["effect"] != "read":
+                step["effect_guard"] = {"state": True}
+    poc = {k: packets[0]["scope"][k] for k in ("project_group", "product", "system", "environment")}
+    poc["source"] = "confirmed-test-data"
+    for packet in packets:
+        packet["scope"]["poc"] = poc
+        packet["evidence_policy"] = dict(business_values="poc-original", credential_isolation=True,
+                                         screenshot_on_ui_change=True)
+    scope.update(poc=poc, resume_create=dict(run_id="previous", dispatch_ref="f2284ac2-bd38-4622-876c-51861414af87",
+                                              step_id="A03", write="create-A", object="generated.A",
+                                              subject="First", account="Test operator", identity="First timestamp"))
+    return plan, packets, scope
+
+
+@pytest.mark.parametrize("fault", [None, "chrome", "no poc", "incomplete", "same run", "same step",
+                                   "reissue", "other object", "extra", "blank", "malformed"])
+def test_resume_create_plan_keeps_prior_creation_outside_current_writes(tmp_path, fault):
+    from ui_test_core.interactive_flow import authorized
+    plan, packets, scope = resume_items(tmp_path)
+    ref = scope["resume_create"]
+    if fault == "chrome":
+        plan["executor"] = "chrome"
+        scope["model_calls"] = 0
+    elif fault == "no poc":
+        scope.pop("poc")
+        for packet in packets:
+            packet["scope"].pop("poc")
+            packet["evidence_policy"] = dict(screenshot_on_ui_change=True, redaction_required=True)
+    elif fault == "incomplete":
+        ref.pop("account")
+    elif fault == "same run":
+        ref.update(run_id=plan["run_id"])
+    elif fault == "same step":
+        ref.update(step_id=plan["order"][0])
+    elif fault == "reissue":
+        ref.update(write="create-B")
+    elif fault == "other object":
+        ref.update(object="generated.B")
+    elif fault == "extra":
+        ref.update(created=True)
+    elif fault == "blank":
+        ref.update(identity="  ")
+    elif fault == "malformed":
+        scope["resume_create"] = None
+    else:
+        assert list(authorized(plan, packets, scope, "midscene", plan["run_id"])) == plan["order"]
+        assert "create-A" not in scope["writes"] and "A03" not in plan["order"]
+        return
+    with pytest.raises(ValueError, match="E_INTERACTIVE_(RESUME|WRITE)"):
+        authorized(plan, packets, scope, plan["executor"], plan["run_id"])
+
+
+def cancelled_items(root):
+    plan, packets, scope = resume_items(root)
+    scope["resume_cancelled"] = dict(run_id="interrupted", dispatch_ref="2329c23d-044b-417d-b04c-ae92784dc898",
+                                     step_id="B03", write="create-B", subject="Second",
+                                     check="read-check/check-03/B.json", sha256="a"*64)
+    return plan, packets, scope
+
+
+@pytest.mark.parametrize("fault", ["missing source", "null", "same run", "same dispatch", "same subject",
+                                   "wrong step", "wrong write", "unsafe check", "digest", "extra"])
+def test_resume_cancelled_rejects_malformed_reference(tmp_path, fault):
+    from ui_test_core.interactive_flow import authorized
+    plan, packets, scope = cancelled_items(tmp_path)
+    ref = scope["resume_cancelled"]
+    if fault == "missing source":
+        del scope["resume_create"]
+    elif fault == "null":
+        scope["resume_cancelled"] = None
+    elif fault == "same run":
+        ref["run_id"] = plan["run_id"]
+    elif fault == "same dispatch":
+        ref["dispatch_ref"] = scope["resume_create"]["dispatch_ref"]
+    elif fault == "same subject":
+        ref["subject"] = scope["resume_create"]["subject"]
+    elif fault == "wrong step":
+        ref["step_id"] = "D03"
+    elif fault == "wrong write":
+        ref["write"] = "edit-A"
+    elif fault == "unsafe check":
+        ref["check"] = "read-check/../B.json"
+    elif fault == "digest":
+        ref["sha256"] = "0"
+    else:
+        ref["allow_unknown"] = True
+    with pytest.raises(ValueError, match="E_INTERACTIVE_RESUME"):
+        authorized(plan, packets, scope, "midscene", plan["run_id"])
+
+
+def test_seven_cases_share_one_ordered_reservation(tmp_path):
+    result = execute(tmp_path, serial_items(tmp_path))
+    assert result.get("reason") == "E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED", result
+    plan = json.loads(Path(result["exploration_handoff"]["plan"]).read_bytes())
+    assert plan["order"] == ["A03", "B03", "D03", "E03", "F03", "G03", "C03", "C03b"]
+
+
+@pytest.mark.parametrize("fault", ["effect", "object", "duplicate", "missing", "reorder", "linked", "rename"])
+def test_serial_stops_on_scope_drift(tmp_path, fault):
+    from ui_test_core.interactive_flow import authorized
+    plan, packets, scope = serial_items(tmp_path)
+    target = scope["write_targets"]["edit-A"]
+    edit = plan["cases"][2]["steps"][0]
+    if fault == "effect":
+        edit["permission"]["effect"] = target["effect"] = "delete"
+    if fault == "object":
+        edit["permission"]["object"] = "generated.B"
+    if fault == "duplicate":
+        edit["permission"]["object"] = target["object"] = "generated.B"
+    if fault == "missing":
+        del scope["write_targets"]["edit-A"]
+    if fault == "reorder":
+        plan["order"].reverse()
+    if fault == "linked":
+        plan["linked_call"] = {}
+    if fault == "rename":
+        scope["write_targets"]["delete-A"]["rename"] = {"from": "Old", "to": "New"}
+    with pytest.raises(ValueError, match="E_INTERACTIVE_(WRITE|RENAME|ORDER)"):
+        authorized(plan, packets, scope, "chrome", plan["run_id"])
+
+
 def execute(tmp_path, items, *, runner="host.cjs", consent=None):
     from ui_test_core.workflow import workflow
     from ui_test_core.suite import selected_suite
@@ -221,4 +390,35 @@ def test_midscene_autosave_requires_the_write_on_the_input_or_blur(kind):
     del item["write"]
     scope["writes"].pop(0)
     with pytest.raises(ValueError, match="WRITE"):
+        authorized(plan, packets, scope, "midscene", plan["run_id"])
+
+@pytest.mark.parametrize("fault", [None, "create", "no first", "cancelled", "malformed", "object", "account",
+                                   "run_id", "dispatch_ref", "step_id", "subject", "write", "missing identity"])
+def test_resume_second_excludes_both_spent_creations(tmp_path, fault):
+    from ui_test_core.interactive_flow import authorized
+    plan, packets, scope = resume_items(tmp_path)
+    first = scope["resume_create"]
+    second = dict(first, run_id="control", dispatch_ref="2329c23d-044b-417d-b04c-ae92784dc898",
+                  step_id="B03", object="generated.B", subject="Second", write="create-B", identity="Later")
+    scope["resume_second"] = second
+    if fault != "create":
+        for seq in (plan["cases"], plan["order"], packets, scope["writes"]):
+            seq.pop(0)
+        del scope["write_targets"]["create-B"]
+    if fault == "no first":
+        del scope["resume_create"]
+    elif fault == "cancelled":
+        scope["resume_cancelled"] = dict(second)
+    elif fault == "malformed":
+        scope["resume_second"] = None
+    elif fault == "account":
+        second["account"] = "Other"
+    elif fault == "missing identity":
+        del second["identity"]
+    elif fault in second:
+        second[fault] = first[fault]
+    elif fault is None:
+        assert list(authorized(plan, packets, scope, "midscene", plan["run_id"])) == plan["order"]
+        return
+    with pytest.raises(ValueError, match="E_INTERACTIVE_(RESUME|WRITE)"):
         authorized(plan, packets, scope, "midscene", plan["run_id"])

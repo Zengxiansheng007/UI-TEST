@@ -8,6 +8,8 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-19 | CR-20261219-802 | core-skill-md | fixed | 业务整页与辅助图的区别 | applied |
+| 2026-12-19 | CR-20261219-801 | core-skill-md | changed | 报告阅读与缺失数据解释 | applied |
 | 2026-12-14 | CR-20261214-539 | core-skill-md | changed | 按原步骤对照人员、反馈与离线交付 | applied |
 
 
@@ -70,6 +72,28 @@ Track offline report selection instructions.
 The formal stage reader accepts the original journal path and batch ID.
 
 ## Detailed Records
+
+### CR-20261219-802 - 优先展示业务整页，按同一步传递可核对的实际输入
+
+- Section changed: 业务整页与辅助图的区别
+- Before: 首张可点图片可能是定位辅助，盲评缺少业务输入，部分恢复字段未过滤。
+- After: 先展示本步直接业务整页，按同一步过滤并传递业务标量。
+- Why: 独立复判需要同版证据与身份边界。
+- Impact: Midscene、Chrome 探索日常与离线视图及对应业务复判。
+- Validation: 见明细中的离线合成复现、修复及回归。
+- Detail record: [CR-20261219-802](../entries/2026/2026-12/CR-20261219-802-step-evidence.md)
+
+
+### CR-20261219-801 - 在探索步骤内并排查看输入、预期、实际与截图
+
+- Section changed: 报告阅读与缺失数据解释
+- Before: 输入数据缺少专属位置，技术信息与业务判断混排。
+- After: 以同一尝试和步骤展示原始业务事实，保留证据链接和技术详情。
+- Why: 工程师需要一眼对照步骤、原输入、预期、实际和现场图。
+- Impact: Midscene 和 Chrome 探索的日常与离线报告。
+- Validation: 见明细中的离线合成回归，现场审阅另行记录。
+- Detail record: [CR-20261219-801](../entries/2026/2026-12/CR-20261219-801-business-step.md)
+
 
 ### CR-20261214-539 - 按原步骤对照人员、反馈与离线交付
 

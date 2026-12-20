@@ -38,9 +38,11 @@ def operations(step, original, scope, first):
         allowed = {"click": {"click"}, "fill": {"fill"}, "select": {"click", "press_key"},
                    "navigate": {"click", "hover"}, "check": {"click"}, "query": {"click", "fill", "press_key"},
                    "submit": {"click"}, "publish": {"click"}, "approve": {"click"}}
+        if "write_targets" in scope:
+            allowed.update(update={"click"}, delete={"click"})
         require(kind in allowed and any(i["kind"] in allowed[kind] for i in items)
                 and original["risk_level"] != "r0-read-only", "OPERATION")
-        if kind in {"submit", "publish", "approve"}:
+        if kind in {"submit", "publish", "approve", "update", "delete"}:
             require(any(i.get("write") for i in items), "WRITE")
     writing = any(i.get("write") for i in items)
     for name in ("checks", "before_checks", "required_for_next"):
@@ -75,6 +77,81 @@ def operations(step, original, scope, first):
         require("write" not in item or identity(item["write"]), "WRITE")
 
 
+def serial_target(scope, step, operation, seen):
+    writes = [a["write"] for a in step["actions"] if a.get("write")]
+    permission = step.get("permission", {})
+    if not writes:
+        require(permission.get("effect", "read") == "read", "WRITE")
+        return
+    require(len(writes) == 1 and writes[0] in scope["write_targets"] and "autosave" not in step, "WRITE")
+    target = scope["write_targets"][writes[0]]
+    effect = {"submit": "create", "update": "edit", "delete": "delete"}.get(operation)
+    require(isinstance(target, dict) and effect and target.get("effect") == permission.get("effect") == effect
+            and identity(target.get("object")) and permission.get("object") == target["object"]
+            and type(permission.get("count")) is int and permission["count"] == 1
+            and permission.get("environment") == "test" and present(permission.get("account"))
+            and set(target) <= {"object", "effect", "rename"}, "WRITE_TARGET")
+    if "rename" in target:
+        change = target["rename"]
+        require(effect == "edit" and isinstance(change, dict) and set(change) == {"from", "to"}
+                and all(present(v) for v in change.values()) and change["from"] != change["to"], "RENAME")
+    ref = target["object"]
+    require((ref, effect) not in seen and (ref, "delete") not in seen
+            and (effect == "create" or (ref, "create") in seen)
+            and all(("create", "edit", "delete").index(prev) <= ("create", "edit", "delete").index(effect)
+                    for _, prev in seen), "WRITE_ORDER")
+    seen.add((ref, effect))
+
+
+def resume_source(scope, run, executor, serial, key="resume_create"):
+    """Plan prerequisite only. No run may be claimed without the task ledger receipt."""
+    ref = scope[key]
+    require(executor == "midscene" and serial is True and scope.get("poc")
+            and isinstance(ref, dict)
+            and set(ref) == {"run_id", "dispatch_ref", "step_id", "write", "object", "subject", "account", "identity"}
+            and all(present(v) for v in ref.values())
+            and all(identity(ref[k]) for k in ("step_id", "object", "write"))
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", ref["run_id"])
+            and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", ref["dispatch_ref"])
+            and ref["run_id"] != run and ref["write"] not in scope["writes"], "RESUME")
+    return ref
+
+
+def cancelled_source(scope, run, steps):
+    """Validate references only. The selected ledger must prove non-dispatch."""
+    ref = scope["resume_cancelled"]
+    created = scope.get("resume_create")
+    require(isinstance(ref, dict) and isinstance(created, dict)
+            and set(ref) == {"run_id", "dispatch_ref", "step_id", "write", "subject", "check", "sha256"}
+            and all(present(v) for v in ref.values())
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", ref["run_id"])
+            and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", ref["dispatch_ref"])
+            and re.fullmatch(r"read-check/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.json", ref["check"])
+            and re.fullmatch(r"[0-9a-f]{64}", ref["sha256"])
+            and ref["run_id"] not in {run, created["run_id"]} and ref["dispatch_ref"] != created["dispatch_ref"]
+            and ref["subject"] != created["subject"] and scope["writes"][:1] == [ref["write"]]
+            and ref["step_id"] in steps and any(a.get("write") == ref["write"]
+                for a in steps[ref["step_id"]][1]["actions"]), "RESUME_CANCELLED")
+    target = scope["write_targets"][ref["write"]]
+    require(target["effect"] == "create" and target["object"] != created["object"], "RESUME_CANCELLED")
+    return ref
+
+
+def verified_resume(scope, run, claim, attempt, decision):
+    # first_consent.reserve checks the original dispatch, snapshots, accepted
+    # effect and unchanged grant on each entry, including reopening for sealing.
+    source = scope.get("resume_second") or scope.get("resume_cancelled", scope["resume_create"])
+    require(isinstance(attempt, dict) and decision.get("allowed", True) is True
+            and present(decision.get("task_id")) and attempt.get("task_id") == decision["task_id"]
+            and attempt.get("run_id") == decision.get("run_id") == run and attempt.get("scope") == scope
+            and attempt.get("mode") == "interactive" and attempt.get("executor") == "midscene"
+            and attempt.get("serial_batch") is True and attempt.get("previous_ref") == source["dispatch_ref"]
+            and present(attempt.get("dispatch_ref"))
+            and attempt["dispatch_ref"] not in {source["dispatch_ref"], scope["resume_create"]["dispatch_ref"]}
+            and attempt.get("request_sha256") == claim["request_sha256"]
+            and attempt.get("decisions") == decision["decisions"], "RESUME_BINDING")
+
+
 def authorized(plan, packets, scope, executor, run):
     """Flatten only the ordered call authorized by the original packets."""
     cases = plan["cases"]
@@ -84,7 +161,26 @@ def authorized(plan, packets, scope, executor, run):
     if executor == "chrome" or "model_calls" in scope:
         require(type(scope.get("model_calls")) is int and
                 (scope["model_calls"] == 0 if executor == "chrome" else scope["model_calls"] > 0))
-    require(isinstance(cases, list) and isinstance(packets, list) and len(cases) == len(packets) in (1, 2))
+    serial = plan.get("serial_batch", False)
+    require(type(serial) is bool and serial == ("write_targets" in scope)
+            and isinstance(cases, list) and isinstance(packets, list) and len(cases) == len(packets)
+            and (bool(cases) if serial else len(cases) in (1, 2)))
+    seen = set()
+    require("resume_cancelled" not in scope or "resume_create" in scope, "RESUME_CANCELLED")
+    if "resume_create" in scope:
+        ref = resume_source(scope, run, executor, serial)
+        require(ref["step_id"] not in plan["order"], "RESUME")
+        seen.add((ref["object"], "create"))
+    if "resume_second" in scope:
+        require("resume_create" in scope and "resume_cancelled" not in scope, "RESUME_SECOND")
+        second = resume_source(scope, run, executor, serial, "resume_second")
+        require(second["step_id"] not in plan["order"] and second["account"] == ref["account"]
+                and all(second[k] != ref[k] for k in ("object", "subject", "step_id", "write", "dispatch_ref", "run_id")),
+                "RESUME_SECOND")
+        seen.add((second["object"], "create"))
+    if serial:
+        require("linked_call" not in plan and isinstance(scope["write_targets"], dict)
+                and set(scope["write_targets"]) == set(scope["writes"]), "WRITE_TARGET")
     steps, actions, entries, writes, owners = {}, set(), set(), [], set()
     for case, packet in zip(cases, packets):
         route = select_packet(packet, exploration_executor=executor)
@@ -110,6 +206,8 @@ def authorized(plan, packets, scope, executor, run):
                     and original["risk_level"] not in ("r3-high-impact",), "STEP")
             require(present(step["intent"]) and present(step["expected_result"]), "STEP")
             operations(step, original, scope, not steps)
+            if serial:
+                serial_target(scope, step, original["action"], seen)
             steps[key] = case, step
             if "autosave" in step:
                 require(executor == "midscene" and step["autosave"] is True
@@ -125,7 +223,9 @@ def authorized(plan, packets, scope, executor, run):
                                  (item["kind"] == "fill" or item["kind"] == "press_key" and item["key"] == "Tab"))
                             and not item.get("optional"), "WRITE")
     order = [s["step_id"] for s in cases[0]["steps"]]
-    if len(cases) == 2:
+    if serial:
+        order = list(steps)
+    elif len(cases) == 2:
         link = plan["linked_call"]
         require(link["caller"] == cases[0]["case_id"] and link["callee"] == cases[1]["case_id"], "CALL")
         cut = order.index(link["resume_step"])
@@ -134,11 +234,30 @@ def authorized(plan, packets, scope, executor, run):
     else:
         require("linked_call" not in plan)
     require(order == plan["order"], "ORDER")
-    for key in order:
+    for pos, key in enumerate(order):
         current = [a["write"] for a in steps[key][1]["actions"] if a.get("write")]
         require(len(current) <= 1, "WRITE")
+        source = steps[key][1]
+        if "readonly_steps" in source:
+            suffix = source["readonly_steps"]
+            require(serial and current and not source.get("expected_rejection") and not source.get("autosave")
+                    and source["actions"][-1].get("write") == current[0]
+                    and isinstance(suffix, list) and suffix and suffix == order[pos+1:pos+1+len(suffix)], "READBACK")
+            for next_key in suffix:
+                check = steps[next_key][1]
+                require(not check.get("credential_entry") and not check.get("autosave")
+                        and check.get("permission", {}).get("effect", "read") == "read"
+                        and not any(a.get("write") for a in check["actions"]), "READBACK")
         writes.extend(current)
     require(scope["writes"] == writes and len(writes) == len(set(writes)), "WRITE")
+    if "resume_second" in scope:
+        require(all(v["effect"] != "create" and v["object"] in (ref["object"], second["object"])
+                    for v in scope["write_targets"].values()) and (second["object"], "delete") in seen, "RESUME_SECOND")
+    if "resume_cancelled" in scope:
+        cancelled_source(scope, run, steps)
+    if "resume_create" in scope:
+        require(any(obj == scope["resume_create"]["object"] and effect != "create" for obj, effect in seen),
+                "RESUME")
     if executor == "midscene" and "model_calls" in scope:
         require(sum(1 for _, s in steps.values() if not s.get("credential_entry")
                     for action in s["actions"] if not action.get("focused")) <= scope["model_calls"], "MODEL_BUDGET")
@@ -165,12 +284,16 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         initial_consent(suite, project, request, result, packets, plan["cases"], interactive=True)
         if result["consent"]["stopped_before"]:
             return dict(result, reason="E_MIDSCENE_CONSENT")
+    attempt = result.get("consent", {}).get("attempt")
+    claim = dict(request_sha256=result["request_sha256"], plan_sha256=files[exp["steps"]])
+    if "resume_create" in scope:
+        require(result["consent"].get("allowed") is True, "RESUME_BINDING")
+        verified_resume(scope, run, claim, attempt, result["consent"])
+        require(attempt["files"] == files, "RESUME_BINDING")
     trace = project / "临时" / "workflow" / run
     validate_existing_path_containment(project, trace)
     trace.mkdir(parents=True, exist_ok=True)
-    attempt = result.get("consent", {}).get("attempt")
     approval = digest((attempt["dispatch_ref"] if attempt else scope["approval_ref"]).encode())
-    claim = dict(request_sha256=result["request_sha256"], plan_sha256=files[exp["steps"]])
     take_claim(trace.parent / ("interactive-" + approval + ".json"), claim)
     result["deliveries"]["plan"] = str(trace / "packet.json")
     new = take_claim(trace / "explore-claim.json", claim)

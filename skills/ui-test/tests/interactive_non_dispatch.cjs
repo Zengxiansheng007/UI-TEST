@@ -18,7 +18,28 @@ const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'Ready
 let snapshots=0, calls=0, clicks=0;
 const pending=[];
 const flash=process.argv[3]==='flash';
-const delayed=process.argv[3]==='delayed' || flash;
+const display=['missing-caption','hidden-caption','duplicate-caption'].includes(process.argv[3]);
+const fault=process.argv[3];
+const serial=fault?.startsWith('serial-');
+const confirm=fault?.startsWith('serial-read-');
+const damage=serial || fault?.startsWith('capture-');
+const delayed=fault==='delayed' || flash || display || damage;
+if (damage) {
+  let receiptTaken=false,expanded=false,origin=1;
+  frame.evaluate=()=>{const width=expanded?170:120;expanded=false;return {width,height:120,origin};};
+  page.screenshot=({fullPage})=>{
+    if (!fullPage) return png;
+    if (fault==='capture-before' && clicks===1) throw Error('pre-submit');
+    if (clicks===2 && !receiptTaken) {
+      receiptTaken=true;
+      if (fault==='capture-document') origin=2;
+      if (fault==='capture-timeout')
+        throw Object.assign(Error('fixture-only'),{name:'TimeoutError'});
+      if (fault!=='capture-refusal' && fault!=='serial-read-matched') expanded=true;
+    }
+    return png;
+  };
+}
 let send;
 if (delayed) {
   page.frames=()=>[frame];
@@ -47,6 +68,14 @@ function call(tool,{pageId}) {
   const outcome=tool==='click' && clicks===2 && !delayed?'not-dispatched':'dispatched';
   if (delayed && tool==='click' && (clicks===2 || (flash && clicks===4))) {
     const notify=send;
+    if (serial) setImmediate(()=>{
+      // Native page traffic is independent of the screenshot outcome.
+      request();
+      const req=pending.at(-1);
+      page.emit('response',{request:()=>req,status:()=>200,text:async()=>'{"accepted":true}'});
+      page.emit('requestfinished',req);
+      if (fault==='serial-extra') request();
+    });
     if (flash) {
       const event=(visible,node=7)=>({at_ms:performance.now(),wall_ms:Date.now(),node,
         channel:node===7?2:1,text:'Notice',visible,in_dialog:false,change:visible?'added':'removed'});
@@ -69,6 +98,7 @@ function reviewPage({image}) {
     page.emit('response',{request:()=>req,status:()=>200,json:async()=>({accepted:true})});
     page.emit('requestfinished',req);
   }
+  if (fault==='capture-refusal' && image.point==='receipt') return null;
   const review={...image,readable:true,context:'Synthetic page'};
   if (flash && image.point==='notice') return new Promise(resolve=>setTimeout(()=>resolve(review),700));
   return review;
@@ -76,9 +106,32 @@ function reviewPage({image}) {
 runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,
   page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
-  subject:()=>'Object 025',matchTraffic:()=>'insert',guard:()=>true,validatePage:()=>true,reviewPage,
-  read:(_,phase)=>[{id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator}],
+  subject:()=>'Object 025',guard:()=>true,validatePage:()=>true,reviewPage,
+  matchTraffic:()=>confirm && fault!=='serial-read-matched'?
+    (fault==='serial-read-candidate'?{candidate:'create-A'}:null):!serial?'insert':fault==='serial-no-match'?null:
+    {write:'create-A',decideReceipt:()=>fault==='serial-conflict'?'conflict':'accepted'},
+  effectFields:({scope})=>{
+    const field=(expected,ref)=>({kind:'text',source:'synthetic',ref,expected,
+      locator:{...locator,innerText:()=>expected}});
+    return {object:field('Object 025',scope.object),state:field('Ready'),account:field('Tester',scope.account),
+      identity:field('Ref 025')};
+  },
+  read:(step,phase)=>{
+    const state={id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator};
+    if (confirm && phase==='after') {
+      const value=fault==='serial-read-wrong' && step==='F03'?'Other':'Object 025';
+      return [{...state,expected:value,locator:{...locator,innerText:()=>value}}];
+    }
+    if (!display || !['create','F03'].includes(step) || phase!=='after') return [state];
+    const count={'missing-caption':0,'hidden-caption':1,'duplicate-caption':2}[process.argv[3]];
+    return [{id:'caption',kind:'text',label:'Caption',expected:'Created',
+      locator:{...locator,count:()=>count,isVisible:()=>false}},state];
+  },
+  readbackProof:()=>({outcome:'accepted',basis:'durable_readback',actual:'Unique result after query',
+    object_id:fault==='serial-read-mismatch'?'026':'025'}),
   writeProof:()=>{
+    if (confirm) return {outcome:'pending',actual:'First return',object_id:'025',readonly_steps:['F03']};
+    if (fault==='capture-unknown') return {outcome:'unknown',actual:'Not verified'};
     if (delayed) return {outcome:'accepted',actual:'Verified next state',transition:'seen'};
     throw Error('No business proof expected');}
 }).then(end=>console.log(JSON.stringify({stop:end.stop,clicks,snapshots})));

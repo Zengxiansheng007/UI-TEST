@@ -20,12 +20,19 @@ def test_isolated_status_and_recovery(tmp_path):
     node.write_text("require('node:test')('node fixture', () => {});", encoding="utf8")
     py.write_text("def test_positive(): assert True", encoding="utf8")
 
-    def check(expected):
+    def check(expected, **extra):
+        env = dict(os.environ, PYTEST_ADDOPTS="-k impossible")
+        for key in ("CI", "GITHUB_ACTIONS", "UI_TEST_ISOLATED_FAILURES"):
+            env.pop(key, None)
         proc = subprocess.run([sys.executable, str(runner)], cwd=tmp_path, capture_output=True,
-                              env=dict(os.environ, PYTEST_ADDOPTS="-k impossible"),
+                              env={**env, **extra},
                               timeout=120, encoding="utf8")
         assert proc.returncode == expected, proc
         assert "do not print" not in (proc.stdout + proc.stderr)
+        assert str(tmp_path) not in (proc.stdout + proc.stderr)
+        if expected == 2:
+            assert not proc.stdout
+            return
         return json.loads(proc.stdout)
 
     green = check(0)
@@ -41,9 +48,24 @@ def test_isolated_status_and_recovery(tmp_path):
     assert red["failed"] == 2
     assert red["results"][0]["failures"] == ["node failure"]
     assert red["results"][1]["failures"] == ["test_counterexample"]
+    details = tmp_path / "private diagnostics"
+    assert check(1, UI_TEST_ISOLATED_FAILURES=str(details)) == red
+    for index, row in enumerate(red["results"], 1):
+        saved = details / str(index)
+        assert json.loads((saved / "result.json").read_bytes()) == row
+        assert "do not print" in (saved / "tests.xml").read_text(encoding="utf8")
+        assert b"do not print" in (saved / "output.log").read_bytes()
+    public = tmp_path / "forbidden"
+    assert check(1, CI="true", UI_TEST_ISOLATED_FAILURES=str(public)) == red
+    assert not public.exists()
+    check(2, UI_TEST_ISOLATED_FAILURES=str(details))
+    check(2, UI_TEST_ISOLATED_FAILURES=str(folder / "forbidden"))
+    assert not (folder / "forbidden").exists()
     node.write_text("require('node:test')('node fixture', () => {});", encoding="utf8")
     py.write_text("def test_positive(): assert True", encoding="utf8")
-    assert check(0) == green
+    clean = tmp_path / "recovered"
+    assert check(0, UI_TEST_ISOLATED_FAILURES=str(clean)) == green
+    assert not list(clean.iterdir())
 
 
 def test_checked_selection():
@@ -64,6 +86,8 @@ def test_checked_selection():
                       "skills/ui-test/tests/test_attempt_binding.py",
                       "skills/explore/tests/model_destination.test.cjs",
                       "skills/explore/tests/model_viewport.test.cjs",
+                      "skills/explore/tests/model_egress.test.cjs",
+                      "skills/explore/tests/serial_attempt.test.cjs",
                       "skills/explore/tests/local_enter.test.cjs"],
         "linked": ["skills/ui-test/tests/interactive_name_id.test.cjs"],
         "observation": ["skills/explore-chrome/tests/test_feedback.py"],
@@ -71,6 +95,7 @@ def test_checked_selection():
                    "skills/execution-report/tests/test_appearance_review.py"],
         "screenshots": ["skills/ui-test/tests/test_poc_evidence.py",
                         "skills/ui-test/tests/test_standard_originals.py",
+                        "skills/explore-chrome/tests/scrollbar_capture.test.cjs",
                         "tests/test_offline_originals.py"],
         "preservation": ["skills/playwright-run/tests/test_formal_budget.py"],
     }
@@ -80,6 +105,7 @@ def test_checked_selection():
     assert {
         "skills/ui-test/tests/test_interactive.py",
         "skills/ui-test/tests/interactive.test.cjs",
+        "skills/ui-test/tests/interactive_resume.test.cjs",
         "skills/explore/tests/interactive.test.cjs",
         "skills/explore-chrome/tests/interactive_actor.test.cjs",
         "skills/explore-chrome/tests/interactive.test.cjs",
