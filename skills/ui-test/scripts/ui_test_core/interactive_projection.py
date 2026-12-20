@@ -1074,6 +1074,9 @@ def project(folder, row, spec, step, scope, basis, state, read):
                   action_actor=last.get("actor", "none"), expected_result=step["expected_result"],
                   subactions=children, dispatch_count=sum(a["dispatched"] for a in children),
                   decision_reason=" · ".join(reasons), status=status, reason=row["stop"])
+    if "display_order" in step or "display_order" in row:
+        from .display_order import project_order
+        project_order(row, step, result)
     return result
 
 

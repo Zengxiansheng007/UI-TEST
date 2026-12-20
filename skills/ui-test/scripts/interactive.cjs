@@ -451,6 +451,13 @@ async function runInteractive(host) {
       requireFact(orderedReadbacks(row.actions,before?results:[...row.checks,...results],before),'CHECK_TIME');
       const expected=phase==='after'?step.checks:step.before_checks;
       requireFact(equal(results.map(c=>c.id),expected),'CHECK_SCOPE');
+      if (!before && step.display_order) {
+        requireFact(poc && !login && !step.actions.length && results.length===1 &&
+          results[0].id===step.display_order.heading && results[0].kind==='text','ORDER_SCOPE');
+        const facts=structuredClone(items[0].display_order??null);
+        if (facts!==null) await poc.clean(facts);
+        row.display_order=facts;
+      }
       await validate();
       return results;
     }

@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-731 | safety-and-governance | fixed | 独立核对可继续的列表展示断言 | applied |
 | 2026-12-21 | CR-20261221-730 | safety-and-governance | fixed | 同窗写入歧义须在后续导航前停止 | applied |
 | 2026-12-20 | CR-20261220-729 | safety-and-governance | fixed | 最终取图时滚动条消失仍保留原定只读查回 | applied |
 | 2026-12-20 | CR-20261220-728 | safety-and-governance | changed | 按计划只读查回串行写入的持久效果 | applied |
@@ -184,6 +185,16 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261221-731 - 独立核对可继续的列表展示断言
+
+- Section changed: safety-and-governance
+- Before: 标题读值可能掩盖排序差异。
+- After: 对已声明的只读步骤独立核对列表原值，保留标题依赖。
+- Why: 展示失败和无法比较都不得计入业务通过。
+- Impact: 限于已批准的测试数据，不增加业务动作或监测事件。
+- Validation: 合成反例、正常对照、查回和未启用场景见详情。
+- Detail record: [CR-20261221-731](../entries/2026/2026-12/CR-20261221-731-display-order.md)
 
 ### CR-20261221-730 - 同窗写入歧义须在后续导航前停止
 

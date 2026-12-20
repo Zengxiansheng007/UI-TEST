@@ -16,6 +16,14 @@ When display assertions and essential facts share a step, list every after-check
 
 For a linked case include `linked_call` with `caller`, `callee`, `source_step` and `resume_step`. The caller steps on either side of the call are adjacent in its packet. Insert all callee steps between them in the shared order. Carry the same independently verified business identity into the call and return. A new status alone cannot establish object identity.
 
+## Optional list comparison
+
+Use `display_order` only for a confirmed test-data POC read without actions. Omit it on ordinary paths. Give the plan a single mandatory text check in both `checks` and `required_for_next`. Set `heading` to its ID. Freeze the display columns in order (heading, timestamp, then any remaining identity fields), the expected positive page and page size of at least three, and the accepted strings for each filter. The policy fields are `columns`, `page`, `size`, `filters`, `match` (additional zero-based identity columns), `edit`, `offset_minutes`, `tolerance_ms` and `check_notice`. Use a fixed UTC offset and a nonnegative comparison tolerance approved for this list.
+
+On the same page, attach only the observed `display_order` values to the heading locator descriptor. Supply `before` and `after` row arrays in display order, `page`, `size` and `filters` (a string or nonempty list of strings per key). Keep the original first return. Use `YYYY-MM-DD HH:mm[:ss]` with a consistent display precision. For an edit retain `original_time` and identify the previous row by the bound object, time and match columns. For an insertion compare the first timestamp against the observed `server` epoch milliseconds. Supply the observed `notice` boolean only where applicable. Do not provide a computed pass or reuse later data to replace a missing instant.
+
+The stage compares peers after removing the promoted row, preserving the first page's capacity. A reversed pair fails. Duplicate identities, too few comparable peers or missing proof leave the assertion unverified. Neither counts as a business pass. Keep the original stop, write guards, independent heading read and authorized readback sequence intact. Do not add an action to obtain these values.
+
 ## Run and return
 
 Use the approved `workflow` command to reserve the stage. Only `E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED` supplies an actionable `exploration_handoff`. Pass that unchanged to the frozen runner.

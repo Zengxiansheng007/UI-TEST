@@ -125,7 +125,13 @@ function reviewPage({image}) {
   if (flash && image.point==='notice') return new Promise(resolve=>setTimeout(()=>resolve(review),700));
   return review;
 }
+const orderMode=confirm && process.argv[4];
+if (orderMode) {
+  const oldEvaluate=frame.evaluate;
+  frame.evaluate=(fn,...args)=>fn?.name==='businessSurface'?['Synthetic page']:oldEvaluate(fn,...args);
+}
 runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,
+  ...(orderMode && {currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),credentialFree:()=>true}),
   page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
   subject:()=>currentSubject,
@@ -161,6 +167,14 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     const state={id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator};
     if (confirm && phase==='after') {
       const value=fault==='serial-read-wrong' && step==='F03'?'Other':'Object 025';
+      if (step==='F03' && orderMode) {
+        const stamp='2025-01-01 00:00:00', before=['X','Y'];
+        const peers=orderMode==='reverse'?['Y','X']:orderMode==='duplicate'?['X','X']:before;
+        const rows=names=>names.map(v=>[v,stamp]);
+        const display_order={before:rows(before),after:rows([value,...peers]),page:1,size:3,
+          filters:{category:''},server:1735689600000};
+        return [{...state,expected:value,locator:{...locator,innerText:()=>value},display_order}];
+      }
       return [{...state,expected:value,locator:{...locator,innerText:()=>value}}];
     }
     if (!display || !['create','F03'].includes(step) || phase!=='after') return [state];

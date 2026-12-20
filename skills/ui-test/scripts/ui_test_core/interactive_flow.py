@@ -206,6 +206,9 @@ def authorized(plan, packets, scope, executor, run):
                     and original["risk_level"] not in ("r3-high-impact",), "STEP")
             require(present(step["intent"]) and present(step["expected_result"]), "STEP")
             operations(step, original, scope, not steps)
+            if "display_order" in step:
+                from .display_order import allowed
+                require(allowed(step, scope), "ORDER_SCOPE")
             if serial:
                 serial_target(scope, step, original["action"], seen)
             steps[key] = case, step

@@ -1665,3 +1665,97 @@ def test_current_window_candidate_blocks_followup_navigation(tmp_path, mode):
     first = execute(tmp_path, items)
     assert "explore" in first["deliveries"], first.get("reason")
     assert len(list(folder.glob("interactive-write-*.json"))) == 1
+
+
+def order_policy():
+    return dict(heading="seen", columns=["Name", "Time"], match=[], edit=False, page=1, size=3,
+                filters={"category": [""]}, offset_minutes=0, tolerance_ms=1000, check_notice=False)
+
+
+@pytest.mark.parametrize("mode", ["normal", "reverse", "duplicate", "off"])
+def test_display_order_stage(tmp_path_factory, mode):
+    tmp_path = tmp_path_factory.mktemp("o")
+    plan, packets, scope = fixtures["serial_items"](tmp_path)
+    plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
+    step = plan["cases"][0]["steps"][0]
+    step["permission"].update(entry="https://example.invalid/", project="sample")
+    step.update(effect_guard={"state": "Ready"}, readonly_steps=["F03"])
+    scope.update(writes=["create-A"], write_targets={"create-A": scope["write_targets"]["create-A"]})
+    packets = [packets[0], packets[4]]
+    poc = {k: packets[0]["scope"][k] for k in ("project_group", "product", "system", "environment")}
+    scope["poc"] = dict(poc, source="confirmed-test-data")
+    for packet in packets:
+        packet["scope"]["poc"] = scope["poc"]
+        packet["evidence_policy"] = dict(business_values="poc-original", credential_isolation=True,
+                                         screenshot_on_ui_change=True)
+    suffix = plan["cases"][1]["steps"][0]
+    suffix["required_for_next"] = ["seen"]
+    if mode != "off":
+        suffix["display_order"] = order_policy()
+    items = plan, packets, scope
+    response = execute(tmp_path, items)
+    assert "exploration_handoff" in response, response.get("reason")
+    folder = Path(response["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "serial-read-matched", mode], timeout=30))
+    assert stats["stop"] is None and stats["clicks"] == 2
+    assert len(list(folder.glob("interactive-write-*.json"))) == 1
+    raw = load(folder / "interactive-02.json")
+    assert raw["checks"][0]["passed"] and raw["findings"] == []
+    assert ("display_order" in raw) == (mode != "off")
+    assert load(folder / "interactive-result-01.json")["outcome"] == "unknown"
+    assert raw["reconciliation"]["object_id"] == "025"
+    result = execute(tmp_path, items)
+    assert "explore" in result["deliveries"]
+    summary = load(folder / "execution-summary.json")["summary"]
+    assert summary["completed"] == 2 and summary["passed"] == (1 if mode in ("reverse", "duplicate") else 2)
+    case = load(folder / "observations.json")["cases"][1]
+    observed = case["steps"][0]
+    assert observed["status"] == {"reverse": "failed", "duplicate": "blocked"}.get(mode, "passed")
+    assert observed["findings"] == [] and observed["monitoring"] == raw["monitoring"]
+    if mode != "off":
+        actual = observed["page_result"]["actual"]
+        assert "首次返回 1 ｜ " in actual and "列表业务断言" not in actual and "{" not in actual
+    assert ("order_comparison" in observed) == (mode != "off")
+    assert ("列表业务断言" in Path(result["deliveries"]["explore"]["report"]).read_text(encoding="utf8")) == (mode != "off")
+
+
+def test_display_order_boundaries():
+    from ui_test_core.display_order import allowed, compare, project_order
+    policy = order_policy()
+    step = dict(display_order=policy, checks=["seen"], required_for_next=["seen"], actions=[])
+    assert not allowed(step, {})
+    assert not allowed(dict(step, actions=[{}]), {"poc": True})
+    assert not allowed(dict(step, display_order=dict(policy, tolerance_ms=True)), {"poc": True})
+    row = dict(stop=None, object_ref="Old", checks=[dict(phase="after", id="seen", kind="text",
+                                                         private=False, actual="Top")])
+    stamp = "2025-01-01 02:00"
+    before = [["X", stamp], ["Y", stamp]]
+    facts = dict(before=before, after=[["Top", stamp], *before], filters={"category":""}, page=1, size=3,
+                 server=1735689601000, notice=True)
+    rule = dict(policy, offset_minutes=120, check_notice=True)
+    assert all(compare(row, rule, facts).values())
+    assert compare(row, rule, dict(facts, server=facts["server"]+1))["时间"] is False
+    assert compare(row, rule, dict(facts, filters={"category":"other"}))["筛选条件"] is False
+    assert compare(row, rule, dict(facts, page=2))["页码和条数"] is False
+    for key in facts:
+        assert None in compare(row, rule, {k:v for k,v in facts.items() if k != key}).values()
+    for stamp_bad in ("", "2025-02-30 02:00", "2025-01-01 02:00:Z"):
+        assert compare(row, rule, dict(facts, after=[["Top", stamp_bad], *before]))["时间"] is None
+    edit = dict(rule, edit=True)
+    moved = dict(facts, before=[["Old", stamp], *before], original_time=stamp)
+    assert all(compare(row, edit, moved).values())
+    for prior in (None, "not-a-time"):
+        assert compare(row, edit, dict(moved, original_time=prior))["时间"] is None
+    for peers in (before[:1], before[::-1], [before[0]]*2, [before[0], ["New", stamp]]):
+        assert compare(row, rule, dict(facts, before=peers))["相对行序"] is not True
+    with pytest.raises(ValueError, match="ORDER_FACTS"):
+        compare(row, rule, dict(facts, after=[["Other", stamp], *before]))
+    result = dict(status="blocked")
+    project_order(dict(row, stop="STOP"), step, result)
+    assert result == dict(status="blocked")
+    incomplete = dict(status="passed")
+    project_order(dict(row, display_order=facts), step, incomplete)
+    assert incomplete["status"] == "blocked" and "page_result" not in incomplete
+    row["checks"][0]["actual"] = ""
+    assert compare(row, rule, facts)["时间"] is None
