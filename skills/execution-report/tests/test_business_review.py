@@ -345,3 +345,40 @@ def test_non_dispatch_of_followup_navigation_keeps_original_write_event(tmp_path
     fact, = json.loads(Path(engine.prepare_business_review(delivery, tmp_path / "blind")["blind"]).read_bytes())["steps"]
     assert fact["response"]["events"] == traffic
     assert "tool_dispatch" not in fact and "unattributed_requests" not in fact
+
+
+@pytest.mark.parametrize("picture", [
+    dict(point="before", full_page=True),
+    dict(point="locator", full_page=False),
+    dict(point="ordinary", support="context", full_page=True),
+    dict(point="after", full_page=False),
+    dict(point="final", full_page=True),
+])
+def test_result_requires_more_than_context_pictures(tmp_path, picture):
+    import base64
+    import hashlib
+
+    engine = selected_suite().load_package("execution-report")
+    folder = tmp_path / "source"
+    folder.mkdir()
+    source = folder / "context.png"
+    source.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="))
+    image = dict(path=str(source), sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                 source_ref=source.name, **picture)
+    step = dict(step_id="s", action="保存", expected_result="显示保存后的对象",
+                status="passed", images=[image])
+    cases = [dict(case_id="A", branch_id="main", attempt_ref="1", status="passed", steps=[step])]
+    delivery = engine.publish_stage_report("midscene", "run", cases, folder)
+    out = tmp_path / "audit"
+    ref = engine.prepare_business_review(delivery, out)
+    facts = json.loads(Path(ref["blind"]).read_bytes())
+    first = opinion(ref["version"])
+    for key in ("images", facts["steps"][0]["images"][0]["file"]):
+        for row in first["cases"] + first["steps"]:
+            row.update(verdict="passed", evidence=["case-1-step-1/" + key])
+        if picture["point"] != "final":
+            with pytest.raises(ValueError, match="E_BUSINESS_REVIEW_EVIDENCE"):
+                engine.business_review.validate_opinion(facts, first)
+            for row in first["cases"] + first["steps"]:
+                row.update(verdict="insufficient")
+        engine.business_review.validate_opinion(facts, first)

@@ -155,3 +155,13 @@ Track changes to offline presentation and reader interaction.
 - Impact: 既有运行原件保留。本地隔离证据。实际双路线、两项独立校验与安装另验。
 - Validation: test_timeline 通过。标准交付离线检查覆盖完整与中断批次、历史无回执、窄屏和跨例跳转。另运行原报告、复核、登记及监测回归。
 - Detail record: [CR-20261213-516](../entries/2026/2026-12/CR-20261213-516-web-consistency.md)
+
+### CR-20261221-730 - 区分辅助图片和业务结果证据
+
+- Section changed: references-and-assets
+- Before: 所有图片可单独支撑操作后的结论。
+- After: 定位、前置、辅助及视口图片仅作辅助。
+- Why: 防止缺少结果依据的确定性判定。
+- Impact: 复核保留图片用途、缺口及历史原件。
+- Validation: 5 项正反例与 96 项扩展回归。
+- Detail record: [记录](../entries/2026/2026-12/CR-20261221-730-review-image-support.md)

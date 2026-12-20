@@ -74,6 +74,8 @@ class DailyImages:
                                                 "object_ref", "state_ref", "full_page", "captured_at",
                                                 "completed_at", "revealed", "width", "height",
                                                 "request_id", "revisit_of", "revisit") if key in image}
+        if image.get("support", "direct") != "direct":
+            capture["support"] = "context"
         self.entries.append(dict(identity, **capture, step_id=step.get("step_id"), anchor=ref,
                                  source_ref=image.get("source_ref") or source or ("embedded" if pixels else None),
                                  href=href, missing_reason=reason))

@@ -277,7 +277,10 @@ def snapshot(delivery, *, include_images=False):
             picture["history"] = image["history"]
         if image.get("revisit_of"):
             picture["revisit"] = fields(image["revisit"], "object_ref", "version", "result")
-        if image.get("point") in ("before", "after", "pre_submit", "notice", "receipt", "final", "query"):
+        if (image.get("support") == "context" or image.get("moment_ref") in ("before", "locator")
+                or image.get("point") == "locator"):
+            picture["support"] = "context"
+        if image.get("point") in ("before", "locator", "after", "pre_submit", "notice", "receipt", "final", "query"):
             picture["point"] = image["point"]
         row["images"].append(picture)
         if not image.get("href"):
@@ -363,7 +366,8 @@ def validate_opinion(input_data, opinion, *, seal=None):
         if control.get("value" if "value" in control else "label") is not None:
             direct.add(anchor + "/control_readback")
         for image in step["images"]:
-            if image.get("file"):
+            if (image.get("file") and image.get("support", "direct") == "direct"
+                    and image.get("point") not in ("before", "locator") and image.get("full_page") is not False):
                 direct.update((anchor + "/" + image["file"], anchor + "/images"))
     for key in ("cases", "steps"):
         required = {item["anchor"] for item in input_data[key]}
@@ -397,9 +401,17 @@ def verify_input(delivery, folder):
     if seal.is_file() and not seal.is_symlink():
         stored = load_strict_json(seal)
         if isinstance(stored, dict) and stored.get("input_sha256") != digest(encoded(blind)):
+            # Old, already sealed packets did not describe locator images.
+            # Only accept their byte-exact shape, never weaken a new first read.
             for step in blind["steps"]:
                 for image in step["images"]:
-                    image.pop("object_ref", None)
+                    image.pop("support", None)
+                    if image.get("point") == "locator":
+                        image.pop("point")
+            if digest(encoded(blind)) != stored.get("input_sha256"):
+                for step in blind["steps"]:
+                    for image in step["images"]:
+                        image.pop("object_ref", None)
             if digest(encoded(blind)) != stored.get("input_sha256"):
                 raise ValueError("E_BUSINESS_REVIEW_INPUT")
     expected = dict(images, **{"facts.json": encoded(blind)})

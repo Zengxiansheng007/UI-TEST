@@ -324,3 +324,13 @@ Record changes to safety-and-governance.
 - Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
 - Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
 - Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261221-730 - 区分辅助图片和业务结果证据
+
+- Section changed: safety-and-governance
+- Before: 所有图片可单独支撑操作后的结论。
+- After: 定位、前置、辅助及视口图片仅作辅助。
+- Why: 防止缺少结果依据的确定性判定。
+- Impact: 复核保留图片用途、缺口及历史原件。
+- Validation: 5 项正反例与 96 项扩展回归。
+- Detail record: [记录](../entries/2026/2026-12/CR-20261221-730-review-image-support.md)

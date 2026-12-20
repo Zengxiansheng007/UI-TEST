@@ -554,3 +554,13 @@ Record changes to downstream-and-handoff.
 - Impact: Chrome 探索及统一报告，保留封存原件。
 - Validation: T01 合成样本、首份报告、历史只读与定向回归。
 - Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)
+
+### CR-20261221-730 - 区分辅助图片和业务结果证据
+
+- Section changed: downstream-and-handoff
+- Before: 所有图片可单独支撑操作后的结论。
+- After: 定位、前置、辅助及视口图片仅作辅助。
+- Why: 防止缺少结果依据的确定性判定。
+- Impact: 复核保留图片用途、缺口及历史原件。
+- Validation: 5 项正反例与 96 项扩展回归。
+- Detail record: [记录](../entries/2026/2026-12/CR-20261221-730-review-image-support.md)
