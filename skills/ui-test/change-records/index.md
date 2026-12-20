@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261220-729 · 最终取图时滚动条消失仍保留原定只读查回](entries/2026/2026-12/CR-20261220-729-final-gutter.md)
+
 - [CR-20261220-728 · 按计划只读查回串行写入的持久效果](entries/2026/2026-12/CR-20261220-728-durable-readback.md)
 
 - [CR-20261220-727 · 区分页面读取超时与范围失效，保留写入后的业务回读](entries/2026/2026-12/CR-20261220-727-observation-recovery.md)

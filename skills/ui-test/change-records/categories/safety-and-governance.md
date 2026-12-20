@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-20 | CR-20261220-729 | safety-and-governance | fixed | 最终取图时滚动条消失仍保留原定只读查回 | applied |
 | 2026-12-20 | CR-20261220-728 | safety-and-governance | changed | 按计划只读查回串行写入的持久效果 | applied |
 | 2026-12-20 | CR-20261220-727 | safety-and-governance | changed | 区分页面读取超时与范围失效，保留写入后的业务回读 | applied |
 
@@ -182,6 +183,16 @@
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
 ## Detailed Records
+
+### CR-20261220-729 - 最终取图时滚动条消失仍保留原定只读查回
+
+- Section changed: safety-and-governance
+- Before: 稳定列表整页尺寸变化导致预定查回未执行。
+- After: 同页核对原件与几何条件，保留缺证和原定查回。
+- Why: 取图缺口与持久业务效果须分别判断。
+- Impact: 仅串行已派发待查回的最终图，保留瞬态及写前核验。
+- Validation: 六项隔离场景，包括换页、复核拒绝和元数据篡改。
+- Detail record: [CR-20261220-729](../entries/2026/2026-12/CR-20261220-729-final-gutter.md)
 
 ### CR-20261220-728 - 按计划只读查回串行写入的持久效果
 

@@ -280,6 +280,22 @@ async function recordBusinessData(poc,host,step,record,input,confirmed) {
   }
 }
 
+// The captured PNG covers the original document, but does not cover the
+// wider layout after the scrollbar disappeared. Never mark it verified.
+function finalGutterGap(image) {
+  const a=image.document_extent,b=image.document_extent_after;
+  return image.point==='final' && image.full_page && image.moment_ref==='final' &&
+    image.missing_reason==='未覆盖当前文档，可能只有视口或控件' &&
+    image.path && image.capture_id && image.completed_at && !image.visual_review &&
+    !image.onsite?.repair_error && Number.isFinite(image.document_time_origin) &&
+    a && b && image.document_time_origin===b.origin && a.dpr===b.dpr && a.dpr>0 &&
+    a.viewport===b.viewport && a.viewportHeight===b.viewportHeight && a.viewportHeight>0 &&
+    a.clientWidth>0 && a.clientWidth<a.viewport && b.clientWidth===b.viewport &&
+    a.width===a.clientWidth*a.dpr && b.width===b.viewport*b.dpr && a.width+2<b.width &&
+    b.height>a.viewportHeight*a.dpr && b.height<=a.height &&
+    image.width===a.width && image.height===a.height && image.sha256===fileHash(image.path);
+}
+
 async function runInteractive(host) {
   const plan=reservation(host),h=structuredClone(host.handoff);
   const {page,pageId}=host;
@@ -468,6 +484,20 @@ async function runInteractive(host) {
         await validate();
         const current=await page.mainFrame().evaluate(()=>({origin:performance.timeOrigin}));
         requireFact(current.origin===result.document_time_origin && !ended && !window.blocked(),'IMAGE_UNVERIFIED');
+        checkPermission();
+        result.onsite={...result.onsite,decision:'missing',checked_origin:current.origin};
+        return;
+      }
+      if (point==='final' && row.write?.pending_readback && result.onsite?.decision==='pause' &&
+          claimed.id===step.actions.at(-1).id && writeAction().dispatched &&
+          !ended && !window.blocked() && finalGutterGap(image) && finalGutterGap(result) &&
+          result.document_time_origin===image.document_time_origin &&
+          row.checks.some(c=>c.phase==='after') && row.checks.every(c=>c.actor==='playwright' && c.passed)) {
+        checkPermission();
+        await validate();
+        const current=await page.mainFrame().evaluate(()=>({origin:performance.timeOrigin}));
+        requireFact(current.origin===result.document_time_origin && subject()===row.write.subject &&
+          !ended && !window.blocked(),'IMAGE_UNVERIFIED');
         checkPermission();
         result.onsite={...result.onsite,decision:'missing',checked_origin:current.origin};
         return;
@@ -714,6 +744,10 @@ async function runInteractive(host) {
       finishWrite(h,claimed,row.object_ref,write.outcome);
     }
     for (const image of row.images) {
+      if (image.point==='final' && image.onsite?.decision==='missing')
+        row.findings.push({source:'最终取证',status:'insufficient',occurrence_id:image.request_id,
+          observed_step_id:key,impact:'最终整页图未覆盖滚动条变化后的文档，保留取证缺口',
+          recommendation:'仅按原计划独立查回，不重复提交，不用后续图替代原图'});
       if (image.point==='receipt' && image.onsite?.decision==='missing')
         row.findings.push({source:'回执取证',status:'insufficient',occurrence_id:image.request_id,
           observed_step_id:key,impact:'即时回执缺图，无法核实当时提示',

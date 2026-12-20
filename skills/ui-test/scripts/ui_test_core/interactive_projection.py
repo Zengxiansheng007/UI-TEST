@@ -848,6 +848,43 @@ def receipt_gap(row, action):
     return onsite["at"]
 
 
+def final_gutter_gap(row, action, receipt_end):
+    """A narrow exception for a proven capture fault after a dispatched pending write."""
+    images = [i for i in row["images"] if i["point"] == "final"]
+    require(len(images) in (1, 2) and row["write"].get("pending_readback")
+            and action == row["actions"][-1] and action["dispatched"]
+            and any(c["phase"] == "after" for c in row["checks"])
+            and all(c["actor"] == "playwright" and c["passed"] for c in row["checks"]), "FINAL_IMAGE")
+    first, last = images[0], images[-1]
+    origin = first.get("document_time_origin")
+    require(tick(origin) and not first.get("repair_of"), "FINAL_IMAGE")
+    lower = max(receipt_end, *(c["at"] for c in row["checks"] if c["phase"] == "after"))
+    for image in images:
+        a, b = image.get("document_extent"), image.get("document_extent_after")
+        event = image.get("onsite", {})
+        require(a and b and image.get("path") and not image.get("visual_review") and image["full_page"]
+                and image["object_ref"] == row["write"]["subject"] and image.get("moment_ref") == "final"
+                and image.get("missing_reason") == event.get("reason") == "未覆盖当前文档，可能只有视口或控件"
+                and not event.get("repair_error") and image.get("document_time_origin") == origin == b["origin"]
+                and a["dpr"] == b["dpr"] > 0 and a["viewport"] == b["viewport"]
+                and a["viewportHeight"] == b["viewportHeight"] > 0
+                and 0 < a["clientWidth"] < a["viewport"] and b["clientWidth"] == b["viewport"]
+                and image["width"] == a["width"] == a["clientWidth"] * a["dpr"]
+                and b["width"] == b["viewport"] * b["dpr"] and a["width"] + 2 < b["width"]
+                and image["height"] == a["height"] >= b["height"] > a["viewportHeight"] * a["dpr"],
+                "FINAL_IMAGE")
+        within(lower, image["requested_at"], image["captured_at"])
+        lower = within(image["completed_at"], event["at"], row["ended_at"])
+        if image is not last:
+            require(event["decision"] == "retake" and text(event["repair"])
+                    and last.get("repair_of") == first["request_id"] and last.get("original_origin") == origin,
+                    "FINAL_IMAGE")
+            lower = within(lower, event["repaired_at"], row["ended_at"])
+    require(last["onsite"]["decision"] == "missing" and last["onsite"].get("checked_origin") == origin
+            and any(f["source"] == "最终取证" and f["status"] == "insufficient"
+                    and f["occurrence_id"] == last["request_id"] for f in row["findings"]), "FINAL_IMAGE")
+
+
 def pages(folder, row, state, write_start):
     require(isinstance(row["images"], list) and row["images"], "CAPTURE")
     points = {}
@@ -868,6 +905,8 @@ def pages(folder, row, state, write_start):
                 and Path(image["path"]) == file and digest(file.read_bytes()) == image["sha256"], "IMAGE_BYTES")
         raw = receipt.read_bytes()
         state["files"]["images/" + receipt.name] = digest(raw)
+        if image["point"] == "final" and image.get("missing_reason") and not row["stop"]:
+            require(same(json.loads(raw), {k: v for k, v in image.items() if k != "onsite"}), "FINAL_IMAGE")
         if image["point"] in ("receipt", "notice"):
             recorded = json.loads(raw)
             if image.get("onsite", {}).get("decision") == "missing" and image["point"] == "receipt":
@@ -884,7 +923,7 @@ def pages(folder, row, state, write_start):
         if image["full_page"] and not image.get("missing_reason"):
             require(image["onsite"]["decision"] == "verified" and text(image["visual_review"]["context"]), "IMAGE_REVIEW")
             points[image["point"]] = image
-    if not row["stop"]:
+    if not row["stop"] and not row["write"]:
         require(set(points) & {"ordinary", "query", "final", "failure"}, "FINAL_IMAGE")
     if row["write"]:
         action = next(a for a in row["actions"] if a.get("write"))
@@ -902,7 +941,10 @@ def pages(folder, row, state, write_start):
                 end = receipt_gap(row, action)
             if not row["stop"]:
                 final = points.get("final") or points.get("failure")
-                require(final and final["captured_at"] >= end, "FINAL_IMAGE")
+                if final:
+                    require(final["captured_at"] >= end, "FINAL_IMAGE")
+                else:
+                    final_gutter_gap(row, action, end)
             if not receipt:
                 return "gap"
         if action["dispatched"]:

@@ -23,13 +23,30 @@ const fault=process.argv[3];
 const serial=fault?.startsWith('serial-');
 let currentSubject='Object 025',matches=0;
 const confirm=fault?.startsWith('serial-read-');
+const finalMode=fault?.startsWith('serial-read-final-') && fault.slice('serial-read-final-'.length);
+let retakes=0;
 const damage=serial || fault?.startsWith('capture-');
 const delayed=fault==='delayed' || flash || display || damage;
 if (damage) {
   let receiptTaken=false,expanded=false,origin=1;
-  frame.evaluate=()=>{const width=expanded?170:120;expanded=false;return {width,height:120,origin};};
+  let captures=0, changed=false;
+  frame.evaluate=()=>{
+    if (finalMode && clicks===2) {
+      const shifted=changed;
+      changed=false;
+      return {width:shifted?135:120,height:shifted?110:120,origin,dpr:1,
+        viewport:135,viewportHeight:90,clientWidth:shifted?135:120};
+    }
+    const width=expanded?170:120;expanded=false;return {width,height:120,origin};
+  };
   page.screenshot=({fullPage})=>{
     if (!fullPage) return png;
+    if (finalMode && clicks===2) {
+      captures++;
+      if (captures===2 && finalMode==='document') origin++;
+      changed=captures===2 || captures===3 && finalMode==='twice';
+      return png;
+    }
     if (fault==='capture-before' && clicks===1) throw Error('pre-submit');
     if (clicks===2 && !receiptTaken) {
       receiptTaken=true;
@@ -99,6 +116,7 @@ function reviewPage({image}) {
     page.emit('response',{request:()=>req,status:()=>200,json:async()=>({accepted:true})});
     page.emit('requestfinished',req);
   }
+  if (finalMode==='refused' && image.repair_of) return null;
   if (fault==='capture-refusal' && image.point==='receipt') return null;
   const review={...image,readable:true,context:'Synthetic page'};
   if (flash && image.point==='notice') return new Promise(resolve=>setTimeout(()=>resolve(review),700));
@@ -108,6 +126,12 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
   subject:()=>currentSubject,
+  repairPage:({metadata})=>{
+    if (finalMode && metadata.point==='final' && ['retake','twice','refused'].includes(finalMode)) {
+      retakes++;
+      return {repair:'One stable list remeasurement'};
+    }
+  },
   prepareStep:key=>{if (key==='F03' && fault==='serial-read-swap') currentSubject='Other';},
   prepareAction:action=>{if (action.step_id==='F03' && fault==='serial-read-move') currentSubject='Other';},
   guard:()=>true,validatePage:()=>true,reviewPage,
@@ -144,4 +168,4 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     if (fault==='capture-unknown') return {outcome:'unknown',actual:'Not verified'};
     if (delayed) return {outcome:'accepted',actual:'Verified next state',transition:'seen'};
     throw Error('No business proof expected');}
-}).then(end=>console.log(JSON.stringify({stop:end.stop,clicks,snapshots})));
+}).then(end=>console.log(JSON.stringify({stop:end.stop,clicks,snapshots,...(finalMode && {retakes})})));

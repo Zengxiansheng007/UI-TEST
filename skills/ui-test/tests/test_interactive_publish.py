@@ -1469,6 +1469,52 @@ def test_receipt_capture_and_business_readback_are_independent(tmp_path, mode):
     assert execute(tmp_path, items)["reason"] == delivered["reason"]
 
 
+@pytest.mark.parametrize("mode", ["gap", "retake", "twice", "document", "refused", "tamper"])
+def test_pending_final_gutter_keeps_the_original_and_allows_only_planned_readback(tmp_path, mode):
+    plan, packets, scope = fixtures["serial_items"](tmp_path)
+    plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
+    step = plan["cases"][0]["steps"][0]
+    step["permission"].update(entry="https://example.invalid/", project="sample")
+    step.update(effect_guard={"state": "Ready"}, readonly_steps=["F03"])
+    scope.update(writes=["create-A"], write_targets={"create-A": scope["write_targets"]["create-A"]})
+    items = plan, [packets[0], packets[4]], scope
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "serial-read-final-" + mode], timeout=30))
+    assert stats["clicks"] == 2 and len(list(folder.glob("interactive-write-*.json"))) == 1
+    assert stats["retakes"] == int(mode in ("retake", "twice", "refused"))
+    assert load(folder / "interactive-result-01.json")["outcome"] == "unknown"
+    row = load(folder / "interactive-01.json")
+    images = row["images"]
+    assert [i["point"] for i in images[:4]] == ["locator", "pre_submit", "receipt", "final"]
+    assert images[1]["onsite"]["decision"] == images[2]["onsite"]["decision"] == "verified"
+    assert images[3]["missing_reason"]
+    if mode in ("document", "refused"):
+        assert stats["stop"] and not (folder / "interactive-02.json").exists()
+        return
+    assert stats["stop"] is None, stats
+    assert load(folder / "interactive-02.json")["step_id"] == "F03"
+    if mode == "retake":
+        assert images[4]["repair_of"] == images[3]["request_id"]
+        assert images[4]["onsite"]["decision"] == "verified"
+    else:
+        assert images[-1]["onsite"]["decision"] == "missing"
+        assert any(f["source"] == "最终取证" and f["status"] == "insufficient" for f in row["findings"])
+    if mode == "tamper":
+        images[-1]["document_extent_after"]["origin"] += 1
+        replace_row(folder, 1, row)
+    result = execute(tmp_path, items)
+    if mode == "tamper":
+        assert "explore" not in result.get("deliveries", {}) and "FINAL_IMAGE" in str(result)
+        return
+    assert "explore" in result["deliveries"], result.get("reason")
+    delivery = result["deliveries"]["explore"]
+    assert delivery["summary"]["unknown_writes"] == 0
+    if mode != "retake":
+        assert not load(folder / "observations.json")["cases"][0]["final_passed"]
+        assert "报告质量未通过" in Path(delivery["report"]).read_text(encoding="utf8")
+
+
 @pytest.mark.parametrize("mode", ["ok", "wrong", "candidate", "mismatch", "forged", "matched",
                                   "foreign", "swap", "move", "bad-ref", "wrong-call", "missing-proof", "wrong-row"])
 def test_serial_durable_readback(tmp_path, mode):
