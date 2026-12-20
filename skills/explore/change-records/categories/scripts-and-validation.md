@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-141 | scripts-and-validation | validation | 串行恢复测试覆盖审批确认的完整时段 | applied |
 | 2026-12-20 | CR-20261220-140 | scripts-and-validation | changed | 核对最终发送字节和回执地址，覆盖本机回环与错配反例 | applied |
 | 2026-12-19 | CR-20261219-007 | scripts-and-validation | fixed | 核验第二次受理的原始回执、单次请求与实际时序 | applied |
 | 2026-12-19 | CR-20261219-006 | scripts-and-validation | fixed | 核验定位取消、无命中、流量和独立查回 | applied |
@@ -195,6 +196,16 @@ Track scripts-and-validation decisions for exploration.
 - CR-20261127-077 · Recover a missing exploration step index.
 
 ## Detailed Records
+
+### CR-20261221-141 - linked-recovery-window
+
+- Section changed: scripts-and-validation
+- Before: 合成审批及确认共用一秒，可能在进入恢复断言前因无回执而停止。
+- After: 恢复测试及其独立新任务对照将审批观察窗设为四秒。缺少预期请求时报告动作与审批时序。
+- Why: 审批后还需写前取图及再次守卫，确认才产生合成请求。
+- Impact: 不改变运行脚本、真实业务观察窗、写入限制及恢复核验条件。
+- Validation: 缺少项目登记、同时缺少两份登记、原任务已发及尾步阻断四项串行合成测试通过。
+- Detail record: [CR-20261221-141](../entries/2026/2026-12/CR-20261221-141-linked-recovery-window.md)
 
 ### CR-20261220-140 - model-egress
 

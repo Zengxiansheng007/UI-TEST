@@ -262,6 +262,10 @@ async function execute(t,variant,existing){
   if(variant==='display') Object.assign(cases[1].steps[0],{display_only:true,expect:{selector:'#notice',text:'normal'}});
   let decision;
   if(recovery || fresh) {
+    // Confirm emits the synthetic approval request only after Approve, the
+    // pre-submit capture and the second guard, all in one observation window.
+    // Cover both the original dispatch and its independent fresh-task control.
+    cases[1].steps[0].observe.response.timeoutMs=4000;
     const permissions={},requested={};
     const runner=path.join(root,'sample.cjs');
     if(!existing){
@@ -329,8 +333,12 @@ async function execute(t,variant,existing){
     return {task_id:decision.task_id,runId,id,attempt:rows[0].attempt_ref,dispatch:decision.attempt.dispatch_ref,
       approval:rows[1].steps[0].claim,send:rows[0].steps.find(s=>s.step_id==='A12').claim};
   }
+  if(recovery || fresh) {
+    const approval=rows[1].steps[0];
+    assert.deepEqual(logs,[0,1,2],JSON.stringify({variant,clicks,logs,approval:approval?.status,
+      timing:approval?.timing,matches:approval?.interface_result?.matches,reason:approval?.interface_result?.reason}));
+  }
   if(fresh) {
-    assert.deepEqual(logs,[0,1,2]);
     assert.deepEqual(clicks,['Create','Approve','Confirm','Send']);
     assert.equal(rows[0].steps.at(-1).status,'passed');
     assert.equal(rows[1].steps[0].status,'passed');
@@ -338,7 +346,6 @@ async function execute(t,variant,existing){
     return receipt();
   }
   if(recovery) {
-    assert.deepEqual(logs,[0,1,2]);
     assert.equal(rows[0].steps.at(-1).status,'unknown');
     const {dispatch_ref}=decision.attempt;
     const before=structuredClone(rows);

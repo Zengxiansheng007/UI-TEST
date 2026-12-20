@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261221-141 · 串行恢复测试覆盖审批确认的完整时段](entries/2026/2026-12/CR-20261221-141-linked-recovery-window.md)
+
 - [CR-20261220-140 · 核对一次真实定位请求的最终发送内容和接收方](entries/2026/2026-12/CR-20261220-140-model-egress.md)
 
 - [CR-20261219-007 · 第二次创建受理后按原计划接续](entries/2026/2026-12/CR-20261219-007-second-acceptance.md)
