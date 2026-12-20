@@ -1759,3 +1759,168 @@ def test_display_order_boundaries():
     assert incomplete["status"] == "blocked" and "page_result" not in incomplete
     row["checks"][0]["actual"] = ""
     assert compare(row, rule, facts)["时间"] is None
+
+
+def test_display_order_local_clock():
+    from ui_test_core.display_order import allowed, project_order
+    stamp, now = "2025-01-01 00:00:00", 1735689600000
+    policy = dict(order_policy(), columns=["Name", "Time", "Type", "Source", "Region"], check_notice=True,
+                  tolerance_ms=60000, local_clock=dict(queries=2, fields=dict(type=2, source=3, region=4)))
+    step = dict(display_order=policy, actions=[], checks=["seen"], required_for_next=["seen"])
+    assert allowed(step, {"poc": True})
+    for change in (dict(edit=True), dict(check_notice=False), dict(local_clock=True),
+                   dict(local_clock=dict(queries=2, fields=dict(type=2, source=2)))):
+        assert not allowed(dict(step, display_order=dict(policy, **change)), {"poc": True})
+    check = dict(phase="after", id="seen", kind="text", private=False, expected="Top", actual="Top", passed=True)
+    before = [[name, stamp, "Post", "Local", "R"] for name in ("X", "Y")]
+    top = ["Top", stamp, "Post", "Local", "R"]
+    facts = dict(before=before, after=[top, *before], filters={"category": ""}, page=1, size=3, server=None, notice=True)
+    row = dict(step_id="read", stop=None, object_ref="Top", checks=[check], display_order=facts)
+    hit = dict(title="Top", published=stamp, type="Post", source="Local", region="R")
+    request = dict(title="Top", steps=["read", "search"])
+    source = dict(step_id="add", write=dict(pending_readback=request), reconciliation={"object_id": "1"})
+    q = dict(step_id="search", title="Top", rows=[hit], ids=["1"], complete=True)
+    clock = dict(submit_ms=now-60000, return_ms=now+60000, identity=stamp)
+    pending = dict(target=dict(effect="create"), source=source, clock=clock, queries=[q,q])
+
+    def result(**overrides):
+        item = dict(status="passed", page_result=dict(status="passed", actual="Top"))
+        project_order(row, step, item, dict(pending, **overrides))
+        return item
+
+    assert result()["status"] == "passed"
+    assert result()["order_comparison"]["local_clock"]["deltas_ms"] == [60000,60000]
+    assert "本机提交" in result()["page_result"]["actual"] and "通过" not in result()["page_result"]["actual"]
+    for delta in (dict(submit_ms=now-60001), dict(return_ms=now+60001)):
+        assert result(clock=dict(clock, **delta))["status"] == "failed"
+    for missing in (dict(clock=None), dict(clock=dict(clock, identity="other")), dict(queries=[q]),
+                    dict(queries=[q,dict(q, step_id="read")]), dict(source=dict(source, reconciliation=None)),
+                    dict(queries=[q,dict(q, ids=["2"])]), dict(queries=[q,dict(q,complete=False)]),
+                    dict(queries=[q,dict(q,rows=[dict(hit,region="S")])]), dict(queries=[q,dict(q,rows=[hit,hit])])):
+        assert result(**missing)["status"] == "blocked"
+    facts["notice"] = None
+    assert result()["status"] == "blocked"
+    facts.update(notice=True,server=now+60001)
+    assert result()["status"] == "failed"
+    facts.update(server=now)
+    assert result(clock=None)["status"] == "passed"
+    facts.update(server=None,after=[top,*before[::-1]])
+    assert result()["status"] == "failed"
+    facts["final"] = True
+    with pytest.raises(ValueError, match="ORDER_FACTS"):
+        result()
+
+
+def test_display_order_clock_flow(tmp_path_factory):
+    from ui_test_core.interactive_projection import epoch_ms, first_return
+    root = tmp_path_factory.mktemp("c")
+    plan, packets, scope = fixtures["serial_items"](root)
+    plan.update(cases=[plan["cases"][i] for i in (0,4,5)], order=["A03", "F03", "G03"])
+    step, listing, _ = [case["steps"][0] for case in plan["cases"]]
+    step["permission"].update(entry="https://example.invalid/", project="sample")
+    step.update(effect_guard={"state": "Ready"}, readonly_steps=plan["order"][1:])
+    listing.update(required_for_next=["seen"], display_order=dict(order_policy(), check_notice=True,
+        columns=["Name","Time","Type","Source","Region"], tolerance_ms=60000,
+        local_clock=dict(queries=2, fields=dict(type=2, source=3, region=4))))
+    packets = [packets[i] for i in (0,4,5)]
+    poc = {k: packets[0]["scope"][k] for k in ("project_group","product","system","environment")}
+    scope.update(writes=["create-A"], write_targets={"create-A": scope["write_targets"]["create-A"]},
+                 poc=dict(poc, source="confirmed-test-data"))
+    for packet in packets:
+        packet["scope"]["poc"] = scope["poc"]
+        packet["evidence_policy"] = dict(business_values="poc-original", credential_isolation=True,
+                                         screenshot_on_ui_change=True)
+    items = plan, packets, scope
+    response = execute(root, items)
+    assert "exploration_handoff" in response, response.get("reason")
+    folder = Path(response["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node",str(host),str(folder),"serial-read-matched","clock"], timeout=30))
+    assert stats["stop"] is None and stats["clicks"] == 2
+    raw = load(folder / "interactive-01.json")
+    original = load(folder / raw["actions"][-1]["evidence"]["receipt"]["ref"])
+    submit = epoch_ms(original["started_at"])
+    assert first_return(raw,submit)["return_ms"] == raw["first_return_ms"]
+    assert first_return(dict(raw,first_return_ms=submit-1),submit) is None
+    assert first_return(dict(raw,first_return_ms=submit+600000),submit) is None
+    assert first_return(dict(raw,findings=[]),submit) is None
+    assert first_return(dict(raw,images=[]),submit) is None
+    assert "explore" in execute(root,items)["deliveries"]
+    comparison = load(folder / "observations.json")["cases"][1]["steps"][0]["order_comparison"]
+    assert comparison["status"] == "passed"
+    assert comparison["local_clock"]["submit_ms"] == submit
+    assert comparison["local_clock"]["return_ms"] == raw["first_return_ms"]
+    assert raw == load(folder / "interactive-01.json")
+    assert load(folder / "interactive-result-01.json")["outcome"] == "unknown"
+    assert len(list(folder.glob("interactive-write-*.json"))) == 1
+
+
+@pytest.mark.parametrize("mode", ["skip", "ordinary", "performed"])
+def test_optional_negative_probe_is_not_a_pass_when_skipped(tmp_path, mode):
+    plan, _, scope = fixtures["serial_items"](tmp_path)
+    first, later = plan["cases"][4:6]
+    plan.update(cases=[first, later], order=["F03", "G03"])
+    scope.update(writes=[], write_targets={})
+    step = first["steps"][0]
+    step["actions"] = [dict(id="try-switch", kind="click", intent="Try switching", optional=True)]
+    step["required_for_next"] = ["seen"]
+    if mode != "ordinary":
+        step["negative_probe"] = "try-switch"
+    items = plan, [fixtures["pack"](plan["run_id"], c["case_id"], c["steps"]) for c in plan["cases"]], scope
+    items[1][1]["effective_risk_level"] = "r0-read-only"
+    response = execute(tmp_path, items)
+    assert "exploration_handoff" in response, response.get("reason")
+    folder = Path(response["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    fault = "serial-ok" if mode == "performed" else "serial-skip-probe"
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), fault], timeout=30))
+    assert stats["stop"] is None and stats["clicks"] == int(mode == "performed"), stats
+    original = load(folder / "interactive-01.json")
+    assert original["checks"][0]["passed"] and original["findings"] == []
+    assert (folder / "interactive-02.json").exists()
+    result = execute(tmp_path, items)
+    assert "explore" in result["deliveries"], result.get("reason")
+    case, later_case = load(folder / "observations.json")["cases"]
+    observed = case["steps"][0]
+    gap = mode == "skip"
+    assert observed["status"] == ("blocked" if gap else "passed")
+    assert observed["page_result"]["status"] == "passed" and observed["checks"] == original["checks"]
+    assert observed["monitoring"] == original["monitoring"] and not observed["stop"]
+    assert observed["dispatch_count"] == int(mode == "performed")
+    assert case["progress"] == "complete" and case["final_passed"] is (not gap)
+    assert later_case["final_passed"] is True
+    summary = load(folder / "execution-summary.json")["summary"]
+    assert summary["completed"] == 2 and summary["passed"] == (1 if gap else 2)
+    html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
+    assert ("负向操作未执行" in html) is gap
+    if gap:
+        assert "证据不足" in html and observed["findings"][0]["status"] == "insufficient"
+        assert observed["subactions"][0]["dispatch_outcome"] == "skipped"
+        assert observed["action_actor"] == "none" and not observed.get("action_receipt_ref")
+    else:
+        assert observed["findings"] == []
+    assert "explore" in execute(tmp_path, items)["deliveries"]
+
+
+@pytest.mark.parametrize("fault", ["missing", "duplicate", "required", "non-click", "write", "effect", "type"])
+def test_negative_probe_rejects_invalid_declarations(fault):
+    from ui_test_core.interactive_flow import operations
+    action = dict(id="probe", kind="click", optional=True, intent="Try")
+    step = dict(step_id="read", checks=["seen"], actions=[action], negative_probe="probe")
+    if fault == "missing":
+        step["negative_probe"] = "other"
+    elif fault == "duplicate":
+        step["actions"].append(dict(action))
+    elif fault == "required":
+        action.pop("optional")
+    elif fault == "non-click":
+        action["kind"] = "hover"
+        step["actions"].append(dict(id="menu", kind="click", intent="Menu"))
+    elif fault == "write":
+        step["actions"].append(dict(id="save", kind="click", intent="Save", write="save"))
+    elif fault == "effect":
+        step["permission"] = {"effect": "edit"}
+    else:
+        step["negative_probe"] = True
+    with pytest.raises(ValueError, match="NEGATIVE_PROBE"):
+        operations(step, dict(action="click", risk_level="r2-ui-write-test"), {}, False)

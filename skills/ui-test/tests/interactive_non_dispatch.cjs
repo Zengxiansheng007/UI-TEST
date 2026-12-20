@@ -126,6 +126,9 @@ function reviewPage({image}) {
   return review;
 }
 const orderMode=confirm && process.argv[4];
+const localClock=orderMode==='clock';
+const readonly_steps=localClock?['F03','G03']:['F03'];
+let published='10';
 if (orderMode) {
   const oldEvaluate=frame.evaluate;
   frame.evaluate=(fn,...args)=>fn?.name==='businessSurface'?['Synthetic page']:oldEvaluate(fn,...args);
@@ -135,6 +138,12 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
   subject:()=>currentSubject,
+  afterAction:action=>{
+    if (!localClock || !action.write) return;
+    const first_return_ms=Date.now();
+    published=new Date(first_return_ms).toISOString().slice(0,19).replace('T',' ');
+    return {first_return_ms};
+  },
   repairPage:({metadata})=>{
     if (finalMode && metadata.point==='final' && ['retake','twice','refused'].includes(finalMode)) {
       retakes++;
@@ -143,6 +152,7 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   },
   prepareStep:key=>{if (key==='F03' && fault==='serial-read-swap') currentSubject='Other';},
   prepareAction:action=>{
+    if (fault==='serial-skip-probe' && action.id==='try-switch') return 'Disabled after two independent reads';
     if (follow && action.id==='navigate') {
       preparations++;
       if (follow==='prepare') request();
@@ -161,7 +171,7 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     const field=(expected,ref)=>({kind:'text',source:'synthetic',ref,expected,
       locator:{...locator,innerText:()=>expected}});
     return {object:field('Object 025',scope.object),state:field('Ready'),account:field('Tester',scope.account),
-      identity:field('Ref 025')};
+      identity:field(localClock?published:'Ref 025')};
   },
   read:(step,phase)=>{
     const state={id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator};
@@ -173,6 +183,10 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
         const rows=names=>names.map(v=>[v,stamp]);
         const display_order={before:rows(before),after:rows([value,...peers]),page:1,size:3,
           filters:{category:''},server:1735689600000};
+        if (localClock) {
+          const rows=names=>names.map(v=>[v,published,'Post','Local','R']);
+          Object.assign(display_order,{before:rows(before),after:rows([value,...peers]),server:null,notice:true});
+        }
         return [{...state,expected:value,locator:{...locator,innerText:()=>value},display_order}];
       }
       return [{...state,expected:value,locator:{...locator,innerText:()=>value}}];
@@ -184,13 +198,13 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   },
   readbackProof:(id,checks,traffic,action)=>({
     evidence:{run_id:handoff.run_id,id,operation_ref:action.evidence.receipt.ref,object_id:'025',
-      readonly_steps:['F03'],queries:[{step_id:'F03',title:'Object 025',complete:true,ids:['025'],
-        rows:[{title:'Object 025',type:'Post',source:'Local',published:'10'}]}]},
+      readonly_steps,queries:readonly_steps.map(()=>({step_id:readonly_steps.at(-1),title:'Object 025',
+        complete:true,ids:['025'],rows:[{title:'Object 025',type:'Post',source:'Local',published,...(localClock&&{region:'R'})}]}))},
     outcome:'accepted',basis:'durable_readback',actual:'Unique result after query',
     object_id:fault==='serial-read-mismatch'?'026':'025'}),
   writeProof:()=>{
     if (confirm) return {outcome:'pending',actual:'First return',object_id:fault==='serial-read-mismatch'?'025':null,
-      expected:{query_steps:['F03'],type:'Post',source:'Local',published:'10',body_sha256:'1'.repeat(64)},readonly_steps:['F03']};
+      expected:{query_steps:readonly_steps.map(()=>readonly_steps.at(-1)),type:'Post',source:'Local',published,body_sha256:'1'.repeat(64)},readonly_steps};
     if (fault==='capture-unknown') return {outcome:'unknown',actual:'Not verified'};
     if (delayed) return {outcome:'accepted',actual:'Verified next state',transition:'seen'};
     throw Error('No business proof expected');}

@@ -686,6 +686,7 @@ def verify_readback_original(pending, row, closure, read, hashes):
         require(isinstance(form, dict) and form.get("step_id") == expected.get("form_step") in ids
                 and form.get("title") == title and all(form.get(k) == expected[k] for k in ("source", "type", "body_sha256")),
                 "READBACK")
+    return queries
 
 
 def reconcile_readback(row, step, item, scope, state, read):
@@ -742,6 +743,7 @@ def reconcile_readback(row, step, item, scope, state, read):
                          entry["evidence"]["ended_at"], row["ended_at"])
             state.setdefault("readback_visible", {})[target["object"]] = identity
         state["readback"] = dict(source=item, target=target, refs=[item["source_record"]], matched=False,
+                                 clock=state.pop("first_return", None),
                                  operation_ref=entry["evidence"]["receipt"]["ref"])
         return
     source, target, refs = pending["source"], pending["target"], pending["refs"]
@@ -766,7 +768,7 @@ def reconcile_readback(row, step, item, scope, state, read):
             and closure.get("basis") == "durable_readback" and closure.get("prior_records") == refs
             and closure.get("subject") == original["subject"] and closure.get("id") == original["id"]
             and text(closure.get("actual")) and text(closure.get("object_id")), "READBACK")
-    verify_readback_original(pending, row, closure, read, state["files"])
+    pending["queries"] = verify_readback_original(pending, row, closure, read, state["files"])
     stable = closure["object_id"]
     identities = state.setdefault("readback_ids", {})
     require(request["object_id"] in (None, stable) and
@@ -997,6 +999,28 @@ def business_data(row, step, scope):
         return fields
 
 
+def first_return(row, invoked):
+    """Use the verified dispatch time, same-action visual event and Playwright creation guard."""
+    returned = row["first_return_ms"]
+    guards = [p for p in row.get("effect_checks", []) if p.get("phase") == "after"]
+    if (row["stop"] or type(invoked) is not int or type(returned) is not int or len(guards) != 1
+            or len(row["findings"]) != 1 or row["monitoring"].get("verdict")):
+        return
+    signal = row["findings"][0]
+    if signal["source"] != "网页提示" or signal["status"] != "pending":
+        return
+    fi, ei = signal["frame_index"], signal["event_index"]
+    frame = row["signals"]["feedback"][fi]
+    event = frame["events"][ei]
+    identity = guards[0].get("fields", {}).get("identity", {}).get("actual")
+    if (not text(identity) or frame["channels"][event["channel"]]["kind"] != "success"
+            or not recorded_success(row, fi, ei, invoked)
+            or event.get("text") == "（受控内容）" or event.get("receipt_origin") not in ("action", "unbound")
+            or not invoked <= returned <= epoch_ms(guards[0]["at"])):
+        return
+    return dict(submit_ms=invoked, return_ms=returned, identity=" ".join(identity.split()))
+
+
 def project(folder, row, spec, step, scope, basis, state, read):
     children, write_start = actions(row, step, state, read)
     monitor(row, basis, step, write_start)
@@ -1014,6 +1038,8 @@ def project(folder, row, spec, step, scope, basis, state, read):
             event = frame["events"][ei]
             state["readback_success"] = (frame["channels"][event["channel"]]["kind"] == "success"
                                          and recorded_success(row, fi, ei, write_start))
+    if row["write"] and row["write"].get("pending_readback") and "first_return_ms" in row:
+        state["first_return"] = first_return(row, write_start)
     receipt = pages(folder, row, state, write_start)
     write = row["write"]
     unknown = any(a["disposition"] == "unknown" for a in row["actions"]) or write and write["outcome"] == "unknown"
@@ -1074,9 +1100,26 @@ def project(folder, row, spec, step, scope, basis, state, read):
                   action_actor=last.get("actor", "none"), expected_result=step["expected_result"],
                   subactions=children, dispatch_count=sum(a["dispatched"] for a in children),
                   decision_reason=" · ".join(reasons), status=status, reason=row["stop"])
+    # Only the frozen plan can require a negative interaction as evidence.
+    # A successful independent read still describes the page, not the untried behavior.
+    if "negative_probe" in step:
+        for action in row["actions"]:
+            if action["id"] != step["negative_probe"] or action["disposition"] != "skipped":
+                continue
+            impact = "负向操作未执行，行为证据不足 · " + action["reason"]
+            key = json.dumps([row["run_id"], row["step_id"], action["id"]]).encode()
+            result["findings"].append(dict(source="负向操作", status="insufficient",
+                occurrence_id="probe-" + digest(key)[:24], observed_step_id=row["step_id"],
+                impact=impact, recommendation="保留只读核验结果，单独复核未执行的操作"))
+            result["decision_reason"] += " · " + impact
+            if result["status"] == "passed":
+                result.update(status="blocked", reason=impact)
     if "display_order" in step or "display_order" in row:
         from .display_order import project_order
-        project_order(row, step, result)
+        if step.get("display_order", {}).get("local_clock") and not row["stop"]:
+            state.setdefault("clock_orders", []).append((row, step, result, state.get("readback")))
+        else:
+            project_order(row, step, result)
     return result
 
 

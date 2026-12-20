@@ -24,6 +24,19 @@ On the same page, attach only the observed `display_order` values to the heading
 
 The stage compares peers after removing the promoted row, preserving the first page's capacity. A reversed pair fails. Duplicate identities, too few comparable peers or missing proof leave the assertion unverified. Neither counts as a business pass. Keep the original stop, write guards, independent heading read and authorized readback sequence intact. Do not add an action to obtain these values.
 
+For a creation with no attributable server timestamp, explicitly opt into `local_clock` only on the first authorized read of a multi-step durable readback. Freeze `queries` (positive count of final-step full searches) and `fields` (distinct zero-based columns from index two for type, source and any additional identity fields). Require `check_notice`. Return the observed epoch millisecond `first_return_ms` immediately from the write's `afterAction`. The creation guard must independently read the displayed time as its identity.
+
+Publication uses the verified tool invocation or SDK action start and the source's success event, then compares the first heading, time and fields against every verified unique final hit. Both absolute differences must be within the frozen tolerance. A missing instant, event or matching hit leaves the comparison pending. An attributable server timestamp takes precedence. Neither a host-supplied verdict nor this comparison replaces the original dispatch, receipt or safety checks.
+
+## Negative interaction evidence
+
+If the case requires a non-writing attempt on a disabled control, set the step's
+optional `negative_probe` to the ID of its optional read-only click. When that
+click is skipped, report insufficient behavior evidence and retain the actual
+page reading. A visible disabled state cannot prove the attempted behavior.
+This flag permits no extra action or retry. Ordinary optional actions retain
+their existing semantics.
+
 ## Run and return
 
 Use the approved `workflow` command to reserve the stage. Only `E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED` supplies an actionable `exploration_handoff`. Pass that unchanged to the frozen runner.

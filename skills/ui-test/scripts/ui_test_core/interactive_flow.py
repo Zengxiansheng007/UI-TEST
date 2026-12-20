@@ -45,6 +45,12 @@ def operations(step, original, scope, first):
         if kind in {"submit", "publish", "approve", "update", "delete"}:
             require(any(i.get("write") for i in items), "WRITE")
     writing = any(i.get("write") for i in items)
+    if "negative_probe" in step:
+        probe = step["negative_probe"]
+        targets = [a for a in items if a.get("id") == probe]
+        require(identity(probe) and not login and not writing and len(targets) == 1
+                and targets[0].get("optional") is True and targets[0].get("kind") == "click"
+                and step.get("permission", {}).get("effect", "read") == "read", "NEGATIVE_PROBE")
     for name in ("checks", "before_checks", "required_for_next"):
         if name == "checks" or name == "before_checks" and writing or name in step:
             ids = step.get(name)

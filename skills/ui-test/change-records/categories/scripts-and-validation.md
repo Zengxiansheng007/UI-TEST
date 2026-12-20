@@ -10,6 +10,8 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-733 | scripts-and-validation | fixed | 区分负向操作缺证与页面回读通过 | applied |
+| 2026-12-21 | CR-20261221-732 | scripts-and-validation | fixed | 以首返和持久查回核对新增行时间 | applied |
 | 2026-12-21 | CR-20261221-731 | scripts-and-validation | fixed | 独立核对可继续的列表展示断言 | applied |
 | 2026-12-21 | CR-20261221-730 | scripts-and-validation | fixed | 同窗写入歧义须在后续导航前停止 | applied |
 | 2026-12-20 | CR-20261220-729 | scripts-and-validation | fixed | 最终取图时滚动条消失仍保留原定只读查回 | applied |
@@ -231,6 +233,26 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261221-733 - 区分负向操作缺证与页面回读通过
+
+- Section changed: scripts-and-validation
+- Before: 未尝试切换时，页面读值仍可能使整步判为通过。
+- After: 声明负向动作的步骤跳过该动作时保留读值，并单列证据不足。
+- Why: 独立读值只证明当前状态，不能证明未执行的操作。
+- Impact: 仅限计划声明的非写入可选点击。保持后继依赖和失败状态。
+- Validation: 合成入口覆盖跳过、实际派发、普通跳过和错误声明。
+- Detail record: [CR-20261221-733](../entries/2026/2026-12/CR-20261221-733-negative-probe.md)
+
+### CR-20261221-732 - 以首返和持久查回核对新增行时间
+
+- Section changed: scripts-and-validation
+- Before: 无可归属服务器时间时无法判定新增行时间。
+- After: 核对动作原时刻、成功事件、首行和持久查回，复算两端差。
+- Why: 有证据时能识别超限，缺证时继续待核。
+- Impact: 仅显式配置的只读展示断言，沿用原写入和查回限制。
+- Validation: 合成边界、信号与查回缺口见详情。
+- Detail record: [CR-20261221-732](../entries/2026/2026-12/CR-20261221-732-local-clock.md)
 
 ### CR-20261221-731 - 独立核对可继续的列表展示断言
 

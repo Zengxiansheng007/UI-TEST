@@ -108,6 +108,10 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
     require(all(file.name.lower() in hashes for file in folder.iterdir()
                 if re.fullmatch(r"interactive-(?:(?:write|result|readback)-)?\d+\.json", file.name, re.I)), "UNTRACKED")
     require("readback" not in state or stop, "READBACK")
+    # The last authorized read may complete a first-return comparison. Never amend the sealed rows.
+    for order in state.get("clock_orders", []):
+        from .display_order import project_order
+        project_order(*order)
     attribute_late(indexed, steps, plan["run_id"])
     if "linked_call" in plan:
         link_cases(batch, plan, indexed)

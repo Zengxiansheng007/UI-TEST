@@ -16,11 +16,21 @@ def allowed(step, scope):
     """A frozen, non-login POC read with a single, mandatory text heading."""
     p = step["display_order"]
     if not (scope.get("poc") and not step["actions"] and not step.get("credential_entry")
-            and isinstance(p, dict) and set(p) == {
+            and isinstance(p, dict) and set(p) - {"local_clock"} == {
                 "heading", "columns", "edit", "match", "page", "size", "filters",
                 "offset_minutes", "tolerance_ms", "check_notice"}):
         return False
     labels, match, filters = p["columns"], p["match"], p["filters"]
+    if "local_clock" in p:
+        local = p["local_clock"]
+        if not (not p["edit"] and p["check_notice"] and isinstance(labels, list)
+                and isinstance(local, dict) and set(local) == {"queries", "fields"}
+                and type(local["queries"]) is int and local["queries"] > 0
+                and isinstance(local["fields"], dict) and {"type", "source"} <= local["fields"].keys()
+                and all(text(k) and k not in ("title", "published") and type(i) is int and 2 <= i < len(labels)
+                        for k, i in local["fields"].items())
+                and len(set(local["fields"].values())) == len(local["fields"])):
+            return False
     return (text(p["heading"]) and step.get("checks") == [p["heading"]] == step.get("required_for_next")
             and type(p["edit"]) is bool and type(p["check_notice"]) is bool
             and isinstance(labels, list) and len(labels) >= 2 and all(map(text, labels))
@@ -143,7 +153,35 @@ def display_values(policy, facts):
     return "\n".join(lines)
 
 
-def project_order(row, step, result):
+def local_timing(row, policy, facts, pending):
+    """Compare only the first read of a reconciled creation with its own final query rows."""
+    if not pending or pending["target"]["effect"] != "create" or facts.get("notice") is not True:
+        return
+    source, observed = pending["source"], pending.get("clock")
+    request = source["write"]["pending_readback"]
+    ids, title = request["steps"], request["title"]
+    local, queries = policy["local_clock"], pending.get("queries") or []
+    if (not observed or not source.get("reconciliation") or len(ids) < 2 or row["step_id"] != ids[0]
+            or len(queries) != local["queries"] or not facts.get("after")
+            or not any(c["phase"] == "after" and c["id"] == policy["heading"] and c["passed"]
+                       and c["actual"] == c["expected"] == title for c in row["checks"])):
+        return
+    top = facts["after"][0]
+    current = clock(top[1], policy["offset_minutes"])
+    if current is None or top[0] != title or observed["identity"] != top[1]:
+        return
+    fields = dict(title=0, published=1, **local["fields"])
+    for q in queries:
+        if (q["step_id"] != ids[-1] or q["title"] != title or len(q["rows"]) != 1 or q.get("complete") is not True
+                or q.get("ids") != [source["reconciliation"]["object_id"]]
+                or any(not text(top[i]) or q["rows"][0].get(k) != top[i] for k, i in fields.items())):
+            return
+    submit, returned = observed["submit_ms"], observed["return_ms"]
+    return dict(submit_ms=submit, return_ms=returned, deltas_ms=[abs(current-submit), abs(current-returned)],
+                source_step=source["step_id"], readback_step=ids[-1])
+
+
+def project_order(row, step, result, pending=None):
     if "display_order" not in step:
         require("display_order" not in row)
         return
@@ -154,12 +192,20 @@ def project_order(row, step, result):
     page = result.get("page_result")
     has_page = isinstance(page, dict) and text(page.get("actual"))
     checks = compare(row, policy, facts if has_page else None)
+    timing = None
+    if has_page and policy.get("local_clock") and facts and facts.get("server") is None:
+        timing = local_timing(row, policy, facts, pending)
+        if timing:
+            checks["时间"] = max(timing["deltas_ms"]) <= policy["tolerance_ms"]
     failed = [k for k, v in checks.items() if v is False]
     unknown = [k for k, v in checks.items() if v is None]
     status = "failed" if failed else "blocked" if unknown else "passed"
     result["order_comparison"] = dict(status=status, assertions=checks, observed=facts)
     if has_page:
         page["actual"] += "\n" + display_values(policy, facts)
+        if timing:
+            result["order_comparison"]["local_clock"] = timing
+            page["actual"] += f'\n本机时钟（毫秒）　本机提交 {timing["submit_ms"]}　首次返回 {timing["return_ms"]}'
     labels = (["失败 " + "、".join(failed)] if failed else []) + (
         ["证据不足 " + "、".join(unknown)] if unknown else [])
     result["decision_reason"] = result.get("decision_reason", "") + " · 列表业务断言 " + ("；".join(labels) or "通过")

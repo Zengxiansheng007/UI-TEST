@@ -665,6 +665,10 @@ async function runInteractive(host) {
         }
       }
       const confirmed=await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
+      if (poc && !login && !ended && action.write && step.readonly_steps?.length &&
+          Number.isSafeInteger(confirmed?.first_return_ms) &&
+          plan.cases.some(c=>c.steps.some(s=>s.step_id===step.readonly_steps[0] && s.display_order?.local_clock)))
+        row.first_return_ms=confirmed.first_return_ms;
       if (poc && !login && !ended)
         await recordBusinessData(poc,host,step,record,input,confirmed);
     }
