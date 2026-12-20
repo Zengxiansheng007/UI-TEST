@@ -576,3 +576,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 复核保留图片用途、缺口及历史原件。
 - Validation: 5 项正反例与 96 项扩展回归。
 - Detail record: [记录](../entries/2026/2026-12/CR-20261221-730-review-image-support.md)
+
+### CR-20261221-731 - 区分提交前表单和提交结果
+
+- Section changed: scripts-and-validation
+- Before: 单独引用提交前整页也能通过确定性结论检查。
+- After: 提交前图片用于核对写前状态。判后置结果另需有效读值或图片。
+- Why: 尚未派发时的画面不能单独证明提交结果。
+- Impact: 不变更采集、原件、V5 和业务执行。
+- Validation: 六组图像反例及对照，扩展回归 97 项。
+- Detail record: [记录](../entries/2026/2026-12/CR-20261221-731-pre-submit-evidence.md)

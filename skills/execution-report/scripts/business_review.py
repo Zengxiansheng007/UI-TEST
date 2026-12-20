@@ -367,7 +367,8 @@ def validate_opinion(input_data, opinion, *, seal=None):
             direct.add(anchor + "/control_readback")
         for image in step["images"]:
             if (image.get("file") and image.get("support", "direct") == "direct"
-                    and image.get("point") not in ("before", "locator") and image.get("full_page") is not False):
+                    and image.get("point") not in ("before", "locator", "pre_submit")
+                    and image.get("full_page") is not False):
                 direct.update((anchor + "/" + image["file"], anchor + "/images"))
     for key in ("cases", "steps"):
         required = {item["anchor"] for item in input_data[key]}

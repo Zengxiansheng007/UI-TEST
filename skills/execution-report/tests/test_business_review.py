@@ -349,6 +349,7 @@ def test_non_dispatch_of_followup_navigation_keeps_original_write_event(tmp_path
 
 @pytest.mark.parametrize("picture", [
     dict(point="before", full_page=True),
+    dict(point="pre_submit", full_page=True),
     dict(point="locator", full_page=False),
     dict(point="ordinary", support="context", full_page=True),
     dict(point="after", full_page=False),
