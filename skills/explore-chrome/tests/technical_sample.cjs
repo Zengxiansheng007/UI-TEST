@@ -9,4 +9,6 @@ const cases={
  partial:{checks:['attachments','audience'],body:{...accepted,attachments:false,audience:true}},
  server:{http:500,body:{}},
 };
-submit(cases[process.argv[2]]).then(sample=>console.log(JSON.stringify(sample)));
+// Attribution samples include the durable local reservation before dispatch.
+// Dedicated timing fixtures keep their original window.
+submit({...cases[process.argv[2]],responseTimeout:1500}).then(sample=>console.log(JSON.stringify(sample)));

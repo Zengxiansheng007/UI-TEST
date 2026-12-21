@@ -12,8 +12,8 @@ HERE = Path(__file__).parent
 chrome = runpy.run_path(str(HERE.parent / "scripts/publish.py"))
 
 
-def sample(variant="observe"):
-    pair = json.loads(subprocess.check_output(["node", str(HERE / "feedback.test.cjs"), variant], timeout=20))
+def sample(variant="observe", *reserved):
+    pair = json.loads(subprocess.check_output(["node", str(HERE / "feedback.test.cjs"), variant, *reserved], timeout=20))
     plan = dict(run_id="feedback", approval_ref="test", target_url=pair["binding"]["url"],
                 case_id="C", branch_id="A", attempt_ref="one", steps=[pair["step"]])
     receipt = dict(run_id="feedback", binding=pair["binding"], steps=[pair["row"]],
@@ -32,7 +32,8 @@ def test_flash_is_separate_from_business_and_survives_reissue(tmp_path, monkeypa
     source = tmp_path / "plan.json"
     source.write_bytes(json.dumps(plan).encode())
     receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-    chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    ready = chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    receipt["steps"] = sample(variant, ready["output"], receipt["plan_sha256"])[1]["steps"]
     proof = tmp_path / "receipt.json"
     proof.write_bytes(json.dumps(receipt).encode())
     delivery = chrome["seal"](suite, tmp_path, proof)
@@ -86,7 +87,11 @@ def test_publish_checks_trigger_scope_and_order_and_never_trusts_verdict(tmp_pat
         mutate(altered["steps"][0])
         with pytest.raises(ValueError, match="E_CHROME_FEEDBACK"):
             chrome["build_batch"](tmp_path, plan, "approved", altered)
-    change(lambda row: row.pop("feedback"))
+    absent = copy.deepcopy(receipt)
+    absent["steps"][0].pop("feedback")
+    case, = chrome["build_batch"](tmp_path, plan, "approved", absent)["cases"]
+    assert not case["final_passed"]
+    assert case["steps"][0]["monitoring"]["feedback"]["status"] == "missing"
     change(lambda row: row.update(findings=[]))
     change(lambda row: row["feedback"]["binding"].update(pageId=1))
     change(lambda row: row["feedback"]["document"].update(timeOrigin=111))
@@ -137,3 +142,43 @@ def test_missing_event_source_does_not_prove_a_scoped_violation(tmp_path, source
     case, = chrome["build_batch"](tmp_path, plan, "approved", receipt)["cases"]
     item, = case["steps"][0]["findings"]
     assert item["status"] == expected and item["source_step_id"] is None
+
+
+@pytest.mark.parametrize("variant", ["long", "recovery"])
+def test_approved_poc_publishes_the_whole_message_or_a_safe_stop(tmp_path, monkeypatch, variant):
+    main = HERE.parents[1] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    plan, receipt = sample(variant)
+    source = tmp_path / "plan.json"
+    source.write_bytes(json.dumps(plan).encode())
+    receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    poc = dict(project_group="demo", product="sample", system="review",
+               environment="test", source="confirmed-test-data")
+    ready = chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"], poc=poc)
+    receipt["steps"] = sample(variant, ready["output"], receipt["plan_sha256"])[1]["steps"]
+    proof = tmp_path / "receipt.json"
+    proof.write_bytes(json.dumps(receipt).encode())
+    delivery = chrome["seal"](suite, tmp_path, proof)
+    html = Path(delivery["report_html"]).read_text(encoding="utf8")
+    step, = json.loads(Path(delivery["observations"]).read_bytes())["cases"][0]["steps"]
+    if variant == "long":
+        assert step["status"] == "passed" and "原文结尾 037" in step["feedback"]["events"][0]["text"]
+        assert "原文结尾 037" in html
+    else:
+        assert not step.get("action_receipt_ref") and step["status"] == "blocked"
+        assert "凭据" in html and "flash" not in html
+        assert all(not image.get("path") for image in step["images"])
+        assert step["dispatch_count"] == 0
+        case, = json.loads(Path(delivery["observations"]).read_bytes())["cases"]
+        case["steps"][0].pop("poc_stop")
+        with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+            suite.load_package("evidence").chrome_case_attempted(case, "/cases/0/steps")
+
+
+def test_legacy_feedback_does_not_accept_invented_full_text(tmp_path):
+    plan, receipt = sample()
+    receipt["steps"][0]["feedback"]["events"][0]["text"] = "A" * 513
+    with pytest.raises(ValueError, match="E_CHROME_FEEDBACK"):
+        chrome["build_batch"](tmp_path, plan, "approved", receipt)

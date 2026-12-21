@@ -20,6 +20,13 @@ def sample(scenario):
     return plan, receipt
 
 
+def run_prepared(output, scenario, index=None):
+    command = ["node", str(HERE / "read_fixture.cjs"), scenario, str(output)]
+    if index is not None:
+        command.append(str(index))
+    return json.loads(subprocess.check_output(command, input=b"{}", timeout=45))
+
+
 def test_middle_failure_is_delivered_without_granting_formal_eligibility(tmp_path):
     plan, receipt = sample("middle")
     case, = chrome["build_batch"](tmp_path, plan, "approved", receipt)["cases"]
@@ -41,7 +48,8 @@ def test_report_counts_and_disposition(tmp_path, monkeypatch, scenario, complete
     source = tmp_path / "plan.json"
     source.write_bytes(json.dumps(plan).encode())
     receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-    chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    prepared = chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    receipt.update(run_prepared(prepared["output"], scenario))
     proof = tmp_path / "receipt.json"
     proof.write_bytes(json.dumps(receipt).encode())
     delivery = chrome["seal"](suite, tmp_path, proof)
@@ -201,18 +209,24 @@ def test_report_and_review_keep_the_same_attempt_totals(tmp_path, monkeypatch, v
     plan, receipt = transfers("pass" if variant == "transfer" else variant)
     a, b = plan["cases"]
     before, after = receipt["transfers"]
-    if variant == "transfer":
-        b["depends_on"] = ["first"]
-        before["login_retained"] = False
-    else:
+    b["depends_on"] = ["first"]
+    if variant != "transfer":
         b["case_id"] = receipt["cases"][1]["case_id"] = after["case_id"] = a["case_id"]
         b["attempt_ref"] = receipt["cases"][1]["attempt_ref"] = after["attempt_ref"] = "later"
-        b["depends_on"] = ["first"]
     plan["approval_ref"] = "approved"
     source = tmp_path / "original.json"
     source.write_bytes(json.dumps(plan).encode())
     digest = receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-    chrome["prepare"](suite, tmp_path, source, digest)
+    output = Path(chrome["prepare"](suite, tmp_path, source, digest)["output"])
+    # Only the batch host is simulated. Collect each attempt via the approved adapter.
+    (output / ".batch-start.json").write_text(json.dumps(dict(run_id=plan["run_id"], plan_sha256=digest)))
+    initial = run_prepared(output, "middle" if variant == "middle" else "pass", 1)
+    (output / "transfer-1.json").write_text(json.dumps(dict(proof=before, result=initial)))
+    receipt["cases"] = [initial, run_prepared(output, "pass", 2)]
+    (output / "transfer-2.json").write_text(json.dumps(dict(proof=after, result=receipt["cases"][1])))
+    if variant == "transfer":
+        # Corrupt only the second handoff after a valid dependency check.
+        after["login_verified"] = False
     path = tmp_path / "receipt.json"
     path.write_bytes(json.dumps(receipt).encode())
     report = chrome["seal"](suite, tmp_path, path)

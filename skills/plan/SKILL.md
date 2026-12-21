@@ -20,3 +20,10 @@ Check the emitted Packet against the selected main validator. Match its case, br
 ## Safety
 
 Planning supplies no permission to operate a page or call a model. Exclude secrets, record write budgets for each proposed stage and stop for clarification when the business outcome or authorization boundary is unresolved.
+
+For a confirmed Web POC using test data, include the confirmed project identity in
+`scope.poc`. Copy only `project_group`, `product`, `system` and `environment` from the
+matching scope, with `environment` equal to `test`, and set `source` to
+`confirmed-test-data`. Use the producer's original-business policy and credential
+isolation. Preserve stars already shown by the page. If this confirmation is
+missing or changes, stop POC preparation. A Packet grants no permission.

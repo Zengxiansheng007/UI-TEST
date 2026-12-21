@@ -1,0 +1,1238 @@
+"""Project validated interactive rows into the shared observation and timeline shapes."""
+from datetime import datetime
+import json
+import math
+import re
+from pathlib import Path
+
+from .interactive_flow import require, present as text
+from .workflow import digest
+
+
+def same(left, right):
+    return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(right, sort_keys=True, allow_nan=False)
+
+
+def within(start, at, end):
+    require(isinstance(at, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", at)
+            and start <= at <= end, "TIME")
+    datetime.fromisoformat(at)
+    return at
+
+
+def epoch_ms(utc):
+    return round(datetime.fromisoformat(utc).timestamp() * 1000)
+
+
+def owner(case):
+    return {k: case[k] for k in ("case_id", "branch_id", "attempt_ref")}
+
+
+def chrome(row, evidence, action, read, lower):
+    page, tool = row["binding"]["pageId"], action["kind"]
+    require(evidence["actor"] == "chrome-devtools-mcp" and evidence["tool"] == tool
+            and type(evidence["pageId"]) is int and evidence["pageId"] == page
+            and text(evidence["uid"]) and text(evidence["basis"]), "MCP")
+    outcome = action["disposition"]
+    receipt = evidence["receipt"]
+    require(receipt or outcome == "unknown", "MCP")
+    upper = evidence["ended_at"]
+    invoked = None
+    for key, operation in ((evidence["selection_ref"], "take_snapshot"),
+                           (evidence["snapshot_ref"], "take_snapshot"), ((receipt or {}).get("ref"), tool)):
+        if not key:
+            require(operation == tool and outcome == "unknown", "MCP")
+            continue
+        original = read(key)
+        require(original["run_id"] == row["run_id"] and original["ref"] == key and original["tool"] == operation
+                and type(original["pageId"]) is int and original["pageId"] == page, "MCP")
+        if operation == tool:
+            require(original["outcome"] == outcome, "MCP")
+            lower = max(lower, evidence["started_at"])
+        lower = within(lower, original["started_at"], upper)
+        if operation == tool:
+            invoked = epoch_ms(lower)
+        lower = within(lower, original["ended_at"], upper)
+    return invoked
+
+
+SDK_ACTIONS = {"click": ("aiTap", "Tap"), "fill": ("aiInput", "Input"), "hover": ("aiHover", "Hover"),
+               "press_key": ("aiKeyboardPress", "KeyboardPress"), "type_text": ("aiInput", "Input")}
+
+
+def midscene(row, evidence, action, read, state):
+    tool, operation = SDK_ACTIONS[action["kind"]]
+    receipt = evidence["receipt"]
+    ref = receipt["ref"]
+    proof = read(ref)
+    state["sdk"] += 1
+    expected = dict(run_id=row["run_id"], action_id=action["id"], step_id=row["step_id"], sdk_version="1.17.7",
+                    actor="midscene", tool=tool, sequence=state["sdk"],
+                    started_at=evidence["started_at"], ended_at=evidence["ended_at"])
+    require(evidence["actor"] == "midscene" and evidence["tool"] == tool and text(evidence["basis"])
+            and same(dict(proof, ref=ref, sha256=state["files"][ref.lower()]), receipt)
+            and all(same(proof[k], v) for k, v in expected.items()), "SDK")
+    if action["disposition"] != "dispatched":
+        require(action["disposition"] == "unknown" and not (proof["verified"] and proof["returned"]), "SDK")
+        return
+    locate, invoke = proof["locate"], proof["execution"]
+    require(proof["verified"] is True and proof["returned"] is True
+            and invoke["status"] == "finished" and invoke["operation"] == operation, "SDK_TRACE")
+    tasks = [proof["execution_ref"], invoke["task_ref"]]
+    times = [invoke["start_ms"], invoke["end_ms"]]
+    source = state.pop("prior_input", None)
+    if action.get("focused"):
+        require(source and locate["status"] == "inherited" and proof["case_id"] == row["case_id"]
+                and proof["hit"].get("focused") is True and proof["hit"]["approved"] is True
+                and source == (row["case_id"], row["step_id"], locate["source_action_id"], locate["task_ref"],
+                               locate["source_execution_ref"], locate["source_receipt_ref"], locate["source_sha256"]),
+                "SDK_FOCUS")
+    else:
+        require(locate["status"] == "finished", "SDK_TRACE")
+        tasks.append(locate["task_ref"])
+        times[:0] = [locate["start_ms"], locate["end_ms"]]
+        if action["kind"] == "fill" and proof.get("case_id") == row["case_id"]:
+            state["prior_input"] = (row["case_id"], row["step_id"], action["id"], locate["task_ref"],
+                                    proof["execution_ref"], ref, receipt["sha256"])
+        if action.get("write") or action.get("require_hit") or action["kind"] == "type_text":
+            require(proof["hit"]["approved"] is True
+                    and all(type(proof["hit"][k]) is int for k in ("x", "y")), "SDK_HIT")
+    for key in tasks:
+        require(re.fullmatch("[a-f0-9]{64}", key) and key not in state["tasks"], "SDK_TRACE")
+        state["tasks"].add(key)
+    lower = epoch_ms(proof["started_at"])
+    upper = epoch_ms(proof["ended_at"])
+    for at in times:
+        require(type(at) is int and lower <= at <= upper, "SDK_TIME")
+        lower = at
+    return invoke["start_ms"]
+
+
+def actions(row, step, state, read):
+    recorded, planned = row["actions"], step["actions"]
+    require(isinstance(recorded, list) and len(recorded) <= len(planned)
+            and (row["stop"] or len(recorded) == len(planned)), "ACTIONS")
+    lower = row["signals"]["started_at"]
+    result = []
+    write_start = None
+    for number, (entry, original) in enumerate(zip(recorded, planned), 1):
+        extra = {"dispatched", "disposition", "evidence", "reason", "business_data"}
+        require(same({k: v for k, v in entry.items() if k not in extra}, dict(original, step_id=row["step_id"])),
+                "ACTION")
+        proof, outcome = entry["evidence"], entry["disposition"]
+        require(type(entry["dispatched"]) is bool and outcome in {"dispatched", "unknown", "not-dispatched", "skipped"}
+                and (entry["dispatched"] == (outcome == "dispatched") or outcome == "unknown"), "ACTION")
+        if outcome == "skipped":
+            require(original.get("optional") and not original.get("write") and proof is None and text(entry["reason"]),
+                    "OPTIONAL")
+        elif outcome != "dispatched":
+            require(row["stop"] and number == len(recorded), "STOP")
+        if proof is not None:
+            begin = within(lower, proof["started_at"], row["signals"]["ended_at"])
+            end = within(begin, proof["ended_at"], row["signals"]["ended_at"])
+            if row["stage"] == "explore-chrome" or step.get("credential_entry"):
+                invoked = chrome(row, proof, entry, read, lower)
+            else:
+                invoked = midscene(row, proof, entry, read, state)
+            if original.get("write"):
+                write_start = invoked
+            lower = end
+        else:
+            require(outcome != "dispatched", "RECEIPT")
+        actor = (proof or {}).get("actor", "none")
+        tool = (proof or {}).get("tool", original["kind"])
+        ref = ((proof or {}).get("receipt") or {}).get("ref")
+        label = [entry["intent"].replace("{{object}}", row["object_ref"])]
+        if proof:
+            label.append(proof["basis"])
+            if "uid" in proof:
+                label.append(f'页面 {proof["pageId"]} · UID {proof["uid"]} · {proof["snapshot_ref"]}')
+        elif entry.get("reason"):
+            label.append(entry["reason"])
+        result.append(dict(evidence=proof, operation=original["kind"], actor=actor, tool=tool, target=" · ".join(label),
+                           action_actor=actor, action_tool=tool, dispatch_outcome=outcome, action_receipt_ref=ref,
+                           dispatched=entry["dispatched"], parent_step_id=row["step_id"], sequence=number))
+        if outcome == "unknown":
+            # The standard short subaction layout does not turn an unknown dispatch into zero.
+            result[-1].pop("operation")
+            result[-1]["dispatch_outcome"] = "派发状态未知，禁止重提"
+    return result, write_start
+
+
+def check_timing(row, step=None):
+    """The baseline precedes its write. Final checks follow every actual action."""
+    lower, upper = row["signals"]["started_at"], row["signals"]["ended_at"]
+    before_start, before_end = None, upper
+    for action in row["actions"]:
+        proof = action["evidence"]
+        if action.get("write"):
+            before_start, before_end = lower, proof["started_at"] if proof else upper
+        if action["dispatched"]:
+            require(proof, "RECEIPT")
+            lower = proof["ended_at"]
+    # A failed precondition can stop the step before the write action is recorded.
+    if before_start is None and row["stop"] and step:
+        following = step["actions"][len(row["actions"]):]
+        if following and following[0].get("write"):
+            before_start = lower
+    for item in row["checks"]:
+        at = within(row["signals"]["started_at"], item["at"], upper)
+        if item["phase"] == "before":
+            require(before_start is not None and before_start <= at <= before_end, "CHECK_TIME")
+        else:
+            require(at >= lower, "CHECK_TIME")
+
+
+def checks(row, step):
+    check_timing(row, step)
+    actual, before, after = [], [], []
+    failed = False
+    for item in row["checks"]:
+        phase, kind = item["phase"], item["kind"]
+        require(item["actor"] == "playwright" and phase in ("before", "after") and text(item["label"])
+                and kind in ("text", "value", "contains", "visible", "editable", "checked", "enabled", "selected")
+                and type(item["private"]) is bool and text(item["id"]), "CHECK")
+        values = before if phase == "before" else after
+        require(item["id"] not in values, "CHECK")
+        values.append(item["id"])
+        value, expected = item["actual"], item["expected"]
+        if "display_count" in item:
+            count = item["display_count"]
+            required = step.get("required_for_next")
+            require(phase == "after" and not item["private"] and not step.get("credential_entry")
+                    and not step.get("expected_rejection") and required and item["id"] not in required
+                    and (kind in ("text", "contains") and text(expected) or kind == "visible" and expected is True)
+                    and type(count) is int and count in (0, 1)
+                    and value == ("未找到展示项" if count == 0 else "展示项不可见"), "DISPLAY_GAP")
+        elif item["private"]:
+            require(expected == "受控值一致" and value in ("受控值一致", "受控值不一致"), "PRIVATE")
+        else:
+            typ = str if kind in ("text", "value", "contains") else bool
+            require(type(value) is typ and type(expected) is typ, "CHECK")
+        match = "display_count" not in item and (
+            expected in value and bool(expected.strip()) if kind == "contains" else value == expected)
+        require(item["passed"] is match, "CHECK_RESULT")
+        if phase == "before" and row["write"] and row["write"]["outcome"] != "not-dispatched":
+            require(match, "PRECONDITION")
+        failed |= not match
+        actual.append(("写入前 " if phase == "before" else "") + f'{item["label"]} = {value}')
+    require(after or row["stop"], "CHECK_MISSING")
+    require(before or not row["write"] or row["write"]["outcome"] == "not-dispatched", "PRECONDITION")
+    for name, ids in (("checks", after), ("before_checks", before)):
+        if name == "checks" or any(a.get("write") for a in step["actions"]):
+            require(step.get(name), "CHECK_SCOPE")
+        if ids or name in step and not row["stop"]:
+            require(ids == step.get(name), "CHECK_ORDER")
+    if not row["stop"]:
+        require(all(any(c["phase"] == "after" and c["id"] == key and c["passed"]
+                        for c in row["checks"]) for key in step.get("required_for_next", [])), "DEPENDENCY")
+    return failed, "；".join(actual)
+
+
+def rejection_check(row, step):
+    spec, write = step.get("expected_rejection"), row.get("write")
+    if not spec or not write or write["outcome"] != "rejected":
+        return None
+    checks = {c["id"]: c for c in row["checks"] if c["phase"] == "after" and c["passed"]}
+    traffic = write["traffic"]
+    if (not set(spec.values()) <= checks.keys() or len(traffic) > 1 or
+            any(t["transport"] != "finished" or t.get("accepted") is True
+                or not 200 <= (t["http_status"] or 0) < 500 for t in traffic)):
+        return None
+    return checks[spec["rejected"]]
+
+
+def tick(value):
+    return type(value) in (float, int) and math.isfinite(value) and value >= 0
+
+
+def complete_frame(view, tools):
+    interval = view["coverage"]
+    start, end = interval.get("started_ms"), interval.get("ended_ms")
+    marks = view.get("actions") or []
+    if not tick(start) or not tick(end) or end <= start or [m.get("tool") for m in marks] != tools:
+        return False
+    for records in (marks, view["events"]):
+        previous = start
+        for item in records:
+            at = item.get("at_ms")
+            if not tick(at) or not previous <= at <= end:
+                return False
+            previous = at
+    return True
+
+
+def marked_actions(row):
+    return [a for a in row["actions"] if a.get("evidence") or a["disposition"] in ("unknown", "dispatched")]
+
+
+def recorded_success(row, frame_index, event_index, invoked):
+    """A later navigation must not move the write's visual evidence window."""
+    write = row["write"]
+    traffic = write["traffic"]
+    if len(row["findings"]) != 1:
+        return False
+    marked = marked_actions(row)
+    pos = next((i for i, a in enumerate(marked) if a.get("write")), None)
+    if pos is None or not marked[pos]["dispatched"]:
+        return False
+    image = next((pic for pic in row["images"] if pic["point"] == "receipt"
+                  and pic.get("feedback_ref") == dict(frame_index=frame_index, event_index=event_index)), None)
+    if (not image or image.get("missing_reason") or not image["full_page"]
+            or image.get("onsite", {}).get("decision") != "verified" or image["object_ref"] != write["subject"]
+            or not feedback_during_capture(row, image, invoked)):
+        return False
+    if pos == len(marked) - 1:
+        return True
+    view = row["signals"]["feedback"][frame_index]
+    return (len(traffic) == 1 and traffic[0].get("accepted") is True
+            and traffic[0]["transport"] == "finished" and 200 <= (traffic[0]["http_status"] or 0) < 300
+            and view["receipt_end_ms"] <= view["actions"][pos + 2]["at_ms"]
+            and image["completed_at"] <= marked[pos + 1]["evidence"]["started_at"])
+
+
+def verify_feedback(row, required, refusal, invoked):
+    """Reconcile each finding with the original event without reading redacted copy."""
+    expected, successes = [], []
+    for frame_index, view in enumerate(row["signals"]["feedback"]):
+        actions = view.get("actions") or []
+        first = actions[0].get("at_ms") if actions else None
+        for event_index, event in enumerate(view["events"]):
+            channel = event["channel"]
+            require(type(channel) is int and 0 <= channel < len(view["channels"])
+                    and type(event["visible"]) is bool, "FEEDBACK")
+            rule = view["channels"][channel]
+            kind = rule["kind"]
+            if kind == "success":
+                require(rule["selector"] == ".next-message-success,.el-message--success,.ant-message-success", "FEEDBACK")
+            require(kind in {"modal", "toast", "notification", "message", "error", "success"}
+                    and rule["severity"] == ("error" if kind == "error" else "unknown"), "FEEDBACK")
+            if not event["visible"] or kind == "modal" or tick(first) and tick(event.get("at_ms")) and event["at_ms"] < first:
+                continue
+            matched = (refusal and event.get("source") == row["write"]["action_id"]
+                       and refusal["kind"] == "text" and not refusal["private"]
+                       and event["text"] not in ("", "（受控内容）") and event["text"] == refusal["actual"])
+            status = "note" if matched else "failed" if kind == "error" and required else "pending"
+            expected.append([frame_index, event_index, status])
+            if kind == "success" and actions and tick(event.get("at_ms")):
+                if row["write"] and "receipt_origin" in event:
+                    eligible = recorded_success(row, frame_index, event_index, invoked)
+                else:  # Non-write steps and historical seals retain their original criterion.
+                    eligible = tick(actions[-1].get("at_ms")) and event["at_ms"] >= actions[-1]["at_ms"]
+                if eligible:
+                    successes.append(expected[-1])
+    checks, write = row["checks"], row["write"] or {}
+    only_success = (bool(successes) and len(successes) == len(row["findings"]) == len(expected)
+            and not row["stop"] and not row["monitoring"].get("verdict")
+            and any(a["dispatched"] for a in row["actions"])
+            and any(c["phase"] == "after" for c in checks)
+            and all(c["actor"] == "playwright" and c["passed"] for c in checks)
+            and (not any(a.get("write") for a in row["actions"])
+                 or write.get("outcome") == "accepted" and write["subject"] == row["object_ref"]))
+    if only_success:
+        check_timing(row)
+        for occurrence in successes:
+            occurrence[2] = "note"
+    actual = [[f.get("frame_index"), f.get("event_index"), f["status"]]
+              for f in row["findings"] if f["source"] == "网页提示"]
+    native = [f["status"] for f in row["findings"] if f["source"] == "原生弹框"]
+    dialog = row["signals"].get("native")
+    require(same(expected, actual) and native == (["pending"] if dialog else []), "FEEDBACK")
+    if dialog:
+        require(row["stop"] and dialog["type"] in ("confirm", "alert", "prompt", "beforeunload"), "FEEDBACK")
+        within(row["signals"]["started_at"], dialog["at"], row["signals"]["ended_at"])
+    return only_success
+
+
+def late_responses(row, state):
+    pending = state.setdefault("pending_traffic", {})
+    signals = row["signals"]
+    late = signals.get("late_responses", [])
+    expected = []
+    seen = set()
+    for item in late:
+        ref = item["source_step_id"], item["request_index"]
+        require(type(ref[1]) is int and ref in pending and ref not in seen, "LATE_RESPONSE")
+        seen.add(ref)
+        source = pending[ref]
+        # The listener stays attached between steps. An arrival may predate
+        # this step's opening, but never the previously sealed window.
+        at = state["traffic_end"]
+        if "response_at" in item:
+            require(source["http_status"] is None and type(item["http_status"]) is int, "LATE_RESPONSE")
+            at = within(at, item["response_at"], signals["ended_at"])
+        else:
+            require(same(source["http_status"], item["http_status"]), "LATE_RESPONSE")
+        require(item["transport"] in ("finished", "pending", "failed", "cancelled")
+                and ("accepted" not in item or type(item["accepted"]) is bool and source.get("write")
+                     and item["http_status"] is not None)
+                and ("accepted" not in source or item.get("accepted") is source["accepted"]), "LATE_RESPONSE")
+        if item["transport"] == "pending":
+            require("response_at" in item and "ended_at" not in item, "LATE_RESPONSE")
+            pending[ref] = dict(source, **item)
+        else:
+            require("ended_at" in item, "LATE_RESPONSE")
+            at = within(at, item["ended_at"], signals["ended_at"])
+            del pending[ref]
+        confirmed = True
+        if source.get("write"):
+            confirmed = (item.get("accepted") is True and item["transport"] == "finished"
+                         and 200 <= (item["http_status"] or 0) < 300)
+            require(confirmed or row["stop"], "LATE_RESPONSE")
+            require(all(not a["dispatched"] or confirmed and a["evidence"]["started_at"] >= at
+                        for a in row["actions"]), "LATE_RESPONSE")
+        expected.append([*ref, "note" if confirmed else "pending"])
+    actual = [[f.get("source_step_id"), f.get("request_index"), f["status"]]
+              for f in row["findings"] if f["source"] == "迟到响应"]
+    require(same(expected, actual), "LATE_RESPONSE")
+    if any(source.get("write") for source in pending.values()):
+        require(not any(a["dispatched"] for a in row["actions"]), "LATE_RESPONSE")
+    for event in signals["traffic"]:
+        if event["transport"] == "pending":
+            pending[row["step_id"], event["index"]] = event
+    state["traffic_end"] = signals["ended_at"]
+
+
+def monitor(row, basis, step, invoked):
+    data, signals = row["monitoring"], row["signals"]
+    end = row["ended_at"]
+    start = within(row["started_at"], signals["started_at"], end)
+    within(start, signals["ended_at"], end)
+    require(signals["termination"] == "complete" or row["stop"] and signals["termination"] == "cancelled", "MONITOR")
+    require(data["source"] == "standard" and data["kind"] == ("action" if step["actions"] else "read")
+            and data["required"] is bool(basis) and data.get("basis") == basis, "MONITOR")
+    frames, tech = signals["feedback"], signals["technical"]
+    for frame in frames:
+        require(same(frame["binding"], row["binding"]) and frame["step_id"] == row["step_id"]
+                and isinstance(frame["events"], list), "FEEDBACK")
+    refusal = rejection_check(row, step)
+    only_success = verify_feedback(row, bool(basis), refusal, invoked)
+    active = any(tick(f["coverage"].get("started_ms")) for f in frames)
+    count = sum(len(f["events"]) for f in frames) if active else None
+    technical = tech["signals"]
+    failures = [t for t in signals["traffic"] if t["transport"] == "failed" or (t["http_status"] or 0) >= 400]
+    expected_failures = [[t["index"], "pending" if t["write"] and not refusal else "note"] for t in failures]
+    actual_failures = [[f.get("request_index"), f["status"]] for f in row["findings"] if f["source"] == "自然流量"]
+    require(same(expected_failures, actual_failures), "FINDING")
+    trouble = [s for s in technical if set(s["channels"]) & {"error", "pageerror"}]
+    require([f["status"] for f in row["findings"] if f["source"] == "技术异常"]
+            == ["pending"] * len(trouble), "FINDING")
+    notices = set()
+    for finding in row["findings"]:
+        require(finding["status"] in {"failed", "pending", "note", "insufficient"}
+                and all(text(finding[k]) for k in ("occurrence_id", "source", "impact", "recommendation"))
+                and finding.get("observed_step_id", row["step_id"]) == row["step_id"], "FINDING")
+        notices.add(finding["source"])
+    coverage = tech["coverage"]
+    require(coverage["script"] in ("page", "unavailable") and coverage["network"] in ("status-only", "unavailable"),
+            "COVERAGE")
+    if "unavailable" in (coverage["script"], coverage["network"]) or "原生弹框" in notices:
+        require(data["technical"]["status"] in ("partial", "missing"), "COVERAGE")
+    if trouble or failures:
+        require((not trouble or "技术异常" in notices) and (not failures or "自然流量" in notices), "FINDING")
+    tools = ["observe"] + [a["kind"] for a in marked_actions(row)]
+    if "原生弹框" in notices or any(not complete_frame(f, tools) or f["coverage"].get("gap")
+            or {"dynamic-frame", "detached-frame", "popup", "canvas"} & set(f["coverage"].get("limits", []))
+            for f in frames):
+        require(data["feedback"]["status"] in ("partial", "missing") and text(data["feedback"]["reason"]), "COVERAGE")
+    detected = not only_success and bool(notices & {"网页提示", "原生弹框"})
+    late = signals.get("late_responses", [])
+    partial = False
+    for channel, events, seen in ((data["feedback"], count, detected),
+                                   (data["technical"], len(technical) + len(failures) + len(late), trouble or failures or late)):
+        status = channel["status"]
+        require(same(channel["events"], events) and isinstance(channel["reason"], str)
+                and (status in ("missing", "partial") or status == ("detected" if seen else "clear")), "COVERAGE")
+        partial |= status in ("partial", "missing")
+    require((data["feedback"]["status"] == "missing") == (not active)
+            and data.get("verdict") == (("insufficient" if basis else "note") if partial else None), "COVERAGE")
+    if partial and basis:
+        require(any(f["status"] == "insufficient" for f in row["findings"]), "COVERAGE")
+    for index, event in enumerate(signals["traffic"], 1):
+        require(type(event["index"]) is int and event["index"] == index and text(event["method"])
+                and event["transport"] in ("pending", "cancelled", "finished", "failed")
+                and (event["http_status"] is None or type(event["http_status"]) is int), "TRAFFIC")
+        require("accepted" not in event or type(event["accepted"]) is bool, "TRAFFIC")
+        if "receipt_state" in event:
+            state = event["receipt_state"]
+            require(isinstance(state, str) and state in {"accepted", "rejected", "conflict", "invalid", "late",
+                                                         "ambiguous", "duplicate", "unattributed", "missing"}, "TRAFFIC")
+            if state in ("accepted", "rejected"):
+                require(event.get("accepted") is (state == "accepted"), "TRAFFIC")
+            else:
+                require(event.get("accepted") is not True, "TRAFFIC")
+        require(all(re.fullmatch(r"[a-z_]{1,40}", key) for key in event.get("matches", [])), "TRAFFIC")
+        at = within(start, event["started_at"], signals["ended_at"])
+        # Earlier same-window receipts may contain a status without a response clock.
+        if "response_at" in event:
+            require(event["http_status"] is not None, "TRAFFIC")
+            at = within(at, event["response_at"], signals["ended_at"])
+        if event["transport"] == "pending":
+            require("ended_at" not in event, "TRAFFIC")
+        else:
+            within(at, event["ended_at"], signals["ended_at"])
+
+
+def guard_fields(row, step, proof, phase, remaining, expected, lower, upper, *, hit_window=None):
+    require(isinstance(proof, dict) and proof.get("verified") is True and proof.get("phase") == phase
+            and proof.get("action") == row["write"]["action_id"] and proof.get("write") == row["write"]["id"]
+            and proof.get("step_id") == row["step_id"] and proof.get("remaining") == remaining, "RESUME_EFFECT")
+    snapshot = within(lower, proof.get("at"), upper)
+    if hit_window:
+        require(hit_window[0] <= epoch_ms(snapshot) <= hit_window[1], "RESUME_EFFECT")
+    for name, value in expected.items():
+        item = proof["fields"].get(name)
+        kinds = ("enabled", "selected", "editable", "checked") if name == "state" and value is True else ("text", "value")
+        require(isinstance(item, dict) and item.get("id") == name and item.get("phase") == phase
+                and item.get("actor") == "playwright" and item.get("kind") in kinds
+                and item.get("passed") is True and item.get("private") is False and same(item.get("count"), 1)
+                and (text(value) or name == "state" and value is True)
+                and same(item.get("actual"), value) and same(item.get("expected"), value)
+                and (name in ("identity", "state") or item.get("ref") == step["permission"][name]), "RESUME_EFFECT")
+        at = within(snapshot, item["at"], upper)
+        if hit_window:
+            require(epoch_ms(at) <= hit_window[1], "RESUME_EFFECT")
+
+
+def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
+    """Bind each write to its verified creation and both sides of the single claim."""
+    prior = scope["resume_create"]
+    original = target["object"] == prior["object"]
+    require(not ("resume_second" in scope and "resume_cancelled" in scope), "RESUME_EFFECT")
+    if original:
+        source = prior
+    elif "resume_second" in scope:
+        source = scope["resume_second"]
+        require(source["object"] == target["object"] and source["account"] == prior["account"]
+                and target["effect"] != "create", "RESUME_EFFECT")
+    else:
+        source = scope.get("resume_cancelled")
+        if not source or scope["write_targets"][source["write"]]["object"] != target["object"]:
+            return
+    require(row["write"]["subject"] == source["subject"], "RESUME_EFFECT")
+    entry = next(a for a in row["actions"] if a.get("write"))
+    proofs = row.get("effect_checks", [])
+    require(isinstance(proofs, list) and all(isinstance(p, dict) for p in proofs), "RESUME_EFFECT")
+    # Guards on preliminary actions may precede the write. Once the write
+    # starts, only its own permit, hit and optional creation receipt belong here.
+    prefix = {a["id"] for a in row["actions"][:row["actions"].index(entry)] if a["disposition"] == "dispatched"}
+    start = next((i for i, p in enumerate(proofs) if p.get("action") not in prefix), len(proofs))
+    require(all(p.get("phase") == "before" for p in proofs[:start]), "RESUME_EFFECT")
+    proofs = proofs[start:]
+    created = target["effect"] == "create" and (row["write"]["outcome"] == "accepted" or
+                                               "pending_readback" in row["write"])
+    evidence = entry["evidence"]
+    receipt = (evidence or {}).get("receipt") or {}
+    hit = entry["disposition"] == "dispatched" or (receipt.get("hit") or {}).get("approved") is True
+    require(len(proofs) == 1 + hit + created, "RESUME_EFFECT")
+    number = state["writes"]
+    displayed = source["subject"]
+    for key in scope["writes"][:number]:
+        edit = scope["write_targets"][key]
+        if edit["object"] == target["object"] and "rename" in edit:
+            rename = edit["rename"]
+            require(displayed.count(rename["from"]) == 1, "RESUME_EFFECT")
+            displayed = displayed.replace(rename["from"], rename["to"])
+    expected = dict(object=displayed, account=prior["account"], state=step.get("effect_guard", {}).get("state"))
+    if target["effect"] == "delete":
+        expected["identity"] = (source["identity"] if original or "resume_second" in scope
+                                else state.get("current_identity"))
+    guard_fields(row, step, proofs[0], "before", scope["writes"][number-1:], expected,
+                 row["signals"]["started_at"], claimed_at)
+    if hit:
+        # The SDK wrapper starts before locating the target. verifyHit runs
+        # after Locate and before Action Space, with this write already held.
+        located = (receipt.get("locate") or {}).get("end_ms")
+        invoked = (receipt.get("execution") or {}).get("start_ms")
+        require(type(located) is int and type(invoked) is int and located <= invoked, "RESUME_EFFECT")
+        guard_fields(row, step, proofs[1], "before", scope["writes"][number:], expected,
+                     max(claimed_at, evidence["started_at"]), evidence["ended_at"], hit_window=(located, invoked))
+    if created:
+        after = proofs[-1]
+        identity = after["fields"].get("identity", {}).get("actual")
+        guard_fields(row, step, after, "after", scope["writes"][number:], dict(object=displayed, identity=identity),
+                     row["actions"][-1]["evidence"]["ended_at"], finished_at)
+        state["current_identity"] = identity
+
+
+def verify_write(row, step, state, scope, read, write_start):
+    entry = next((a for a in row["actions"] if a.get("write")), None)
+    write = row["write"]
+    traffic = [t for t in row["signals"]["traffic"] if t.get("write")]
+    if write is None:
+        require((entry is None or entry["disposition"] == "not-dispatched" and not entry["evidence"])
+                and not traffic, "WRITE_MISSING")
+        return
+    number = state["writes"] + 1
+    state["writes"] = number
+    subject = write["subject"]
+    outcome = write["outcome"]
+    require(entry and text(subject) and subject == row["object_ref"]
+            and number <= len(scope["writes"]) and scope["writes"][number-1] == entry["write"] == write["id"]
+            and write["action_id"] == entry["id"] and text(write["actual"])
+            and outcome in ("accepted", "rejected", "not-dispatched", "unknown")
+            and (outcome == "accepted" and not step.get("expected_rejection") and "readonly_steps" not in step
+                 or outcome == "unknown" and "pending_readback" in write and "readonly_steps" in step
+                 or rejection_check(row, step) or row["stop"]), "WRITE")
+    if "write_targets" in scope:
+        target = scope["write_targets"][write["id"]]
+        ref = target["object"]
+        subjects = state.setdefault("subjects", {})
+        require(all(step["permission"][field] == target[field] for field in ("object", "effect"))
+                and (ref not in subjects and subject not in subjects.values() if target["effect"] == "create"
+                     else subjects.get(ref) == subject), "WRITE_TARGET")
+        if outcome == "accepted":
+            require(len(traffic) == 1 and traffic[0].get("accepted") is True
+                    and traffic[0]["transport"] == "finished", "TRAFFIC")
+            subjects[ref] = subject
+    else:
+        require(subject == state.setdefault("subject", subject), "WRITE")
+    require((outcome == "not-dispatched") == (entry["disposition"] == "not-dispatched")
+            and (entry["disposition"] == "dispatched" or outcome in ("not-dispatched", "unknown")), "OUTCOME")
+    claim = read(f"interactive-write-{number:02}.json")
+    final = read(f"interactive-result-{number:02}.json")
+    identity = dict(run_id=row["run_id"], id=write["id"], action_id=entry["id"], subject=subject)
+    require(claim == dict(identity, at=claim["at"]) and final == dict(identity, at=final["at"], outcome=outcome), "LEDGER")
+    # finishWrite follows window.finish. The window already bounds every
+    # action, readback and natural response, even on a cancelled step.
+    signals = row["signals"]
+    at = within(signals["started_at"], claim["at"], signals["ended_at"])
+    if "resume_create" in scope:
+        resume_effect(row, step, scope, target, state, at, final["at"])
+    within(signals["ended_at"], final["at"], row["ended_at"])
+    if entry["evidence"]:
+        require(at <= entry["evidence"]["started_at"] <= entry["evidence"]["ended_at"] <= final["at"], "WRITE_TIME")
+    require(all(c["at"] <= at for c in row["checks"] if c["phase"] == "before"), "PRECONDITION")
+    require(same(write["traffic"], traffic) and all(t["write"] == write["id"] for t in traffic), "TRAFFIC")
+    if "pending_readback" in write and not row["stop"]:
+        if scope.get("write_targets", {}).get(write["id"], {}).get("effect") == "delete":
+            require(sum(bool(a.get("write")) for a in row["actions"]) == 1 and entry is row["actions"][-1]
+                    and write["pending_readback"].get("expected", {}).get("deletion", {}).get("submit_ms") == write_start,
+                    "READBACK")
+        require(write_start is not None and all(epoch_ms(t["started_at"]) >= write_start for t in traffic),
+                "WRITE_TIME")
+    if outcome in ("accepted", "rejected"):
+        require(not any(t.get("receipt_state") == "unattributed" for t in signals["traffic"]), "TRAFFIC")
+        require(all(t.get("receipt_state", outcome) == outcome for t in traffic), "TRAFFIC")
+        # The wrapper may include target selection. Compare with the verified
+        # tool invocation or SDK Action Space task, never the wrapper start.
+        require(write_start is not None and all(epoch_ms(t["started_at"]) >= write_start for t in traffic),
+                "WRITE_TIME")
+    if outcome == "rejected":
+        require(len(traffic) <= 1 and all(t.get("accepted") is not True for t in traffic), "REJECTION")
+    if rejection_check(row, step):
+        require(all(c["at"] >= entry["evidence"]["ended_at"] for c in row["checks"] if c["phase"] == "after")
+                and all(at <= t["started_at"] <= t["ended_at"] <= final["at"] for t in traffic), "REJECTION")
+    if outcome == "accepted":
+        after = [c for c in row["checks"] if c["phase"] == "after"]
+        decisive = [write["transition"]] if write.get("transition") else step.get("required_for_next")
+        require(after and all(c["at"] >= entry["evidence"]["ended_at"] for c in after)
+                and (set(decisive) <= {c["id"] for c in after if c["passed"]}
+                     if decisive else all(c["passed"] for c in after)), "RESULT")
+        if len(traffic) == 1 and traffic[0]["transport"] == "pending":
+            require(write.get("transition") and traffic[0]["http_status"] is None
+                    and at <= traffic[0]["started_at"] <= final["at"], "TRANSITION")
+        elif traffic:
+            require(len(traffic) == 1 and traffic[0]["transport"] == "finished"
+                    and traffic[0].get("accepted") is not False
+                    and type(traffic[0]["http_status"]) is int and 200 <= traffic[0]["http_status"] < 300
+                    and at <= traffic[0]["started_at"] <= traffic[0]["ended_at"] <= final["at"], "TRAFFIC")
+        else:
+            require(any(c["id"] == write.get("transition") for c in after), "TRANSITION")
+    if outcome == "not-dispatched" and traffic:
+        # The passive matcher was armed after the claim, before MCP refreshed
+        # the snapshot. Only the verified MCP receipt proves non-dispatch.
+        require(write_start is not None and entry["evidence"]["actor"] == "chrome-devtools-mcp"
+                and all(at <= t["started_at"] for t in traffic), "TRAFFIC")
+
+
+DELETE_REFUSAL = re.compile(
+    r"删除.{0,12}(?:失败|拒绝|回滚|撤销|[未不]成功|无权|未授权)"
+    r"|(?:拒绝|无法|未能|不允许|无权限?|没有权限|未授权|撤销|回滚)(?:本次|此次|该|执行|进行)?删除")
+
+
+def deletion_evidence(source, request, operation, object_id):
+    """Validate the exact deletion independently from a server acknowledgment."""
+    d = request["expected"].get("deletion")
+    require(isinstance(d, dict) and text(object_id) and d.get("object_id") == object_id == request.get("object_id")
+            and text(operation) and d.get("operation_ref") == operation and d.get("title") == request["title"]
+            and text(d.get("message")) and re.fullmatch(r"删除成功[!！。]?", d["message"]), "READBACK")
+    start, shown = d.get("submit_ms"), d.get("notice_ms")
+    require(type(start) is int and type(shown) is int and start < shown <= start + 12000
+            and shown <= epoch_ms(source["signals"]["ended_at"]) <= epoch_ms(source["ended_at"]), "READBACK")
+    for frame in source["signals"].get("feedback", []):
+        for event in frame["events"]:
+            if event.get("receipt_origin") != "action":
+                continue
+            message = (event.get("text") or "").strip()
+            require(not DELETE_REFUSAL.search(message), "READBACK")
+            if re.fullmatch(r"删除成功[!！。]?", message):
+                require(message == d["message"], "READBACK")
+    traffic = [t for t in source["signals"]["traffic"] if t["write"] or "receipt_state" in t]
+    accepted = False
+    if traffic:
+        event = traffic[0]
+        require(len(traffic) == 1 and event["transport"] == "finished"
+                and type(event["http_status"]) is int and 200 <= event["http_status"] < 300
+                and epoch_ms(event["started_at"]) >= start, "READBACK")
+        matched = event["write"] == source["write"]["id"]
+        accepted = matched and event.get("accepted") is True and event.get("receipt_state", "accepted") == "accepted"
+        require(accepted or "accepted" not in event and (
+            matched and event.get("receipt_state") == "missing" or
+            event["write"] is None and event.get("receipt_state") == "unattributed"), "READBACK")
+    require(d.get("network") == ("accepted" if accepted else "unattributed"), "READBACK")
+    titles = list(dict.fromkeys([source["write"]["subject"], request["title"]]))
+    peers = d.get("peers")
+    require(isinstance(peers, list) and [p["title"] for p in peers] == titles, "READBACK")
+    seen = {object_id}
+    for peer in peers:
+        require(isinstance(peer["ids"], list) and isinstance(peer["rows"], list)
+                and len(peer["ids"]) == len(peer["rows"]), "READBACK")
+        for key, record in zip(peer["ids"], peer["rows"]):
+            require(text(key) and key not in seen and record.get("title") == peer["title"]
+                    and all(text(record.get(k)) for k in ("type", "source", "published", "region")), "READBACK")
+            seen.add(key)
+    return {p["title"]: p for p in peers}
+
+
+def verify_readback_original(pending, row, closure, read, hashes):
+    """Replay only the declared same-attempt reads, independent of the host verdict."""
+    source, target, refs = pending["source"], pending["target"], pending["refs"]
+    write = source["write"]
+    request = write["pending_readback"]
+    expected = request.get("expected")
+    ids, title, prior = request["steps"], request["title"], write["subject"]
+    effect = target["effect"]
+    ref = closure.get("evidence_ref")
+    name = f"interactive-readback-{source['sequence']:02}.json"
+    require(isinstance(ref, dict) and ref.get("file") == name and isinstance(expected, dict), "READBACK")
+    facts = read(name)
+    require(ref.get("sha256") == hashes[name] and isinstance(facts, dict), "READBACK")
+    expected_binding = dict(run_id=row["run_id"], plan_sha256=row["plan_sha256"], request_sha256=row["request_sha256"],
+                            binding=row["binding"], source_step_id=source["step_id"], prior_records=refs,
+                            id=write["id"], action_id=write["action_id"], operation_ref=pending["operation_ref"],
+                            object_id=closure["object_id"], readonly_steps=ids)
+    require(all(same(facts.get(key), value) for key, value in expected_binding.items()), "READBACK")
+    within(row["started_at"], facts["observed_at"], row["ended_at"])
+    fields = ("source", "type", "published")
+    peers = (deletion_evidence(source, request, pending["operation_ref"], closure["object_id"])
+             if effect == "delete" else None)
+    queries = facts.get("queries")
+    require(all(text(expected.get(key)) for key in fields)
+            and (effect == "delete" or re.fullmatch(r"[a-f0-9]{64}", expected.get("body_sha256", "")))
+            and isinstance(queries, list) and queries and [q["step_id"] for q in queries] == expected.get("query_steps"),
+            "READBACK")
+    seen, pos = set(), 0
+    for query in queries:
+        key = query["step_id"]
+        require(key in ids and ids.index(key) >= pos and query["complete"] is True
+                and query["title"] in (title, prior) and isinstance(query["rows"], list), "READBACK")
+        pos = ids.index(key)
+        seen.add(query["title"])
+        if effect == "delete":
+            peer = peers[query["title"]]
+            require(same(query["ids"], peer["ids"]) and same(query["rows"], peer["rows"]), "READBACK")
+        elif query["title"] != title:
+            require(query["ids"] == [] and query["rows"] == [], "READBACK")
+        else:
+            require(query["ids"] == [closure["object_id"]] and len(query["rows"]) == 1, "READBACK")
+            hit = query["rows"][0]
+            require(hit["title"] == title and all(hit[k] == expected[k] for k in fields), "READBACK")
+    require({prior, title} <= seen, "READBACK")
+    if effect == "edit":
+        form = facts.get("form")
+        require(isinstance(form, dict) and form.get("step_id") == expected.get("form_step") in ids
+                and form.get("title") == title and all(form.get(k) == expected[k] for k in ("source", "type", "body_sha256")),
+                "READBACK")
+    return queries
+
+
+def reconcile_readback(row, step, item, scope, state, read):
+    """Replay the append-only suffix without rewriting any dispatch or natural receipt."""
+    pending = state.get("readback")
+    write = row["write"]
+    closure = row.get("reconciliation")
+    if not pending:
+        require("reconciliation" not in row, "READBACK")
+        if not write or "pending_readback" not in write:
+            return
+        request = write["pending_readback"]
+        require(isinstance(request, dict) and request.get("steps") == step.get("readonly_steps")
+                and request["steps"] and write["outcome"] == "unknown" and not step.get("expected_rejection")
+                and "write_targets" in scope and not step.get("autosave"), "READBACK")
+        if row["stop"]:
+            return
+        target = scope["write_targets"][write["id"]]
+        entry = row["actions"][-1]
+        traffic = [t for t in row["signals"]["traffic"] if t["write"] or "receipt_state" in t]
+        if target["effect"] == "delete":
+            deletion_evidence(row, request, entry["evidence"]["receipt"]["ref"], request.get("object_id"))
+        require(entry["disposition"] == "dispatched" and entry.get("write") == write["id"]
+                and (target["effect"] == "delete" or not traffic and target["effect"] in ("create", "edit") or
+                     len(traffic) == 1 and traffic[0]["write"] == write["id"] and traffic[0].get("accepted") is True
+                     and traffic[0].get("receipt_state", "accepted") == "accepted"
+                     and traffic[0]["transport"] == "finished" and 200 <= traffic[0]["http_status"] < 300
+                     and traffic[0]["started_at"] >= entry["evidence"]["started_at"]), "READBACK")
+        guards = [p for p in row.get("effect_checks", []) if p.get("action") == entry["id"]]
+        require(guards and guards[0]["phase"] == "before", "READBACK")
+        title = request["title"]
+        before = guards[0]["fields"]
+        number = state["writes"]
+        expected = write["subject"]
+        for key in scope["writes"][:number]:
+            prior = scope["write_targets"][key]
+            if target["object"] == prior["object"] and "rename" in prior:
+                change = prior["rename"]
+                require(expected.count(change["from"]) == 1, "READBACK")
+                expected = expected.replace(change["from"], change["to"])
+        require(text(title) and title == expected and all(c["passed"] for c in row["checks"])
+                and (target["effect"] == "delete" or any(c["phase"] == "after" and c["actual"] == title
+                                                        for c in row["checks"])), "READBACK")
+        account = before["account"]["actual"]
+        accounts = state.setdefault("readback_accounts", {})
+        require(accounts.setdefault(target["object"], account) == account, "READBACK")
+        fields = dict(object=title, account=account, state=step["effect_guard"]["state"])
+        if target["effect"] == "delete":
+            fields["identity"] = state.get("readback_visible", {}).get(target["object"],
+                                                                       before["identity"]["actual"])
+        guard_fields(row, step, guards[0], "before", scope["writes"][number-1:], fields,
+                     row["signals"]["started_at"], entry["evidence"]["started_at"])
+        if target["effect"] == "create":
+            identity = guards[-1]["fields"]["identity"]["actual"]
+            guard_fields(row, step, guards[-1], "after", scope["writes"][number:], dict(object=title, identity=identity),
+                         entry["evidence"]["ended_at"], row["ended_at"])
+            state.setdefault("readback_visible", {})[target["object"]] = identity
+        state["readback"] = dict(source=item, target=target, refs=[item["source_record"]], matched=False,
+                                 clock=state.pop("first_return", None),
+                                 operation_ref=entry["evidence"]["receipt"]["ref"])
+        return
+    source, target, refs = pending["source"], pending["target"], pending["refs"]
+    original = source["write"]
+    request = original["pending_readback"]
+    ids = request["steps"]
+    require(not write and not step.get("credential_entry") and not any(a.get("write") for a in step["actions"])
+            and step.get("permission", {}).get("object", target["object"]) == target["object"]
+            and row["step_id"] == ids[len(refs)-1], "READBACK")
+    if row["stop"]:
+        require(closure is None, "READBACK")
+        return
+    after = [c for c in row["checks"] if c["phase"] == "after"]
+    require(source["object_ref"] == row["object_ref"] and after and all(c["passed"] for c in after)
+            and all(a["disposition"] in ("skipped", "dispatched") for a in row["actions"]), "READBACK")
+    pending["matched"] |= any(c["actual"] == c["expected"] == request["title"] for c in after)
+    if len(refs) < len(ids):
+        require("reconciliation" not in row, "READBACK")
+        refs.append(item["source_record"])
+        return
+    require(pending["matched"] and isinstance(closure, dict) and closure.get("steps") == ids
+            and closure.get("basis") == "durable_readback" and closure.get("prior_records") == refs
+            and closure.get("subject") == original["subject"] and closure.get("id") == original["id"]
+            and text(closure.get("actual")) and text(closure.get("object_id")), "READBACK")
+    pending["queries"] = verify_readback_original(pending, row, closure, read, state["files"])
+    stable = closure["object_id"]
+    identities = state.setdefault("readback_ids", {})
+    require(request["object_id"] in (None, stable) and
+            all((key == target["object"]) == (value == stable) for key, value in identities.items()), "READBACK")
+    identities[target["object"]] = stable
+    state["subjects"][target["object"]] = original["subject"]
+    source["reconciliation"] = dict(closure, final_record=item["source_record"])
+    deletion = target["effect"] == "delete"
+    no_receipt = deletion and request["expected"]["deletion"]["network"] == "unattributed"
+    if deletion:
+        source["decision_reason"] += " · 业务删除成功 · 接口受理" + ("未知" if no_receipt else "已确认")
+    source["write_state"] = "deleted" if deletion else "accepted"
+    if not no_receipt:
+        source["write_result"]["acceptance"] = "accepted"
+    if state.pop("readback_success", False) and not no_receipt:
+        # The source observation was pending at capture time. Classify only
+        # the projected notice after the same object is durably confirmed.
+        source["findings"][0].update(status="note", recommendation="原图中的成功提示、受理回执和独立查回一致")
+        source["monitoring"] = dict(source["monitoring"], feedback=dict(source["monitoring"]["feedback"], status="clear"))
+    source["status"] = "failed" if any(f["status"] == "failed" for f in source["findings"]) else "passed"
+    source["decision_reason"] += (" · 独立查回 " + " → ".join(ids) + " · " + closure["actual"]
+                                  + " · 对象 " + stable + (" · 无可归属网络回执" if not original["traffic"] else ""))
+    del state["readback"]
+
+
+def feedback_during_capture(row, image, invoked):
+    """Correlate a visual candidate only. The outcome still needs independent checks."""
+    ref = image.get("feedback_ref")
+    if not isinstance(ref, dict) or invoked is None:
+        return False
+    frame_index, event_index = ref.get("frame_index"), ref.get("event_index")
+    frames = row["signals"]["feedback"]
+    if type(frame_index) is not int or not 0 <= frame_index < len(frames):
+        return False
+    view = frames[frame_index]
+    events = view["events"]
+    if type(event_index) is not int or not 0 <= event_index < len(events):
+        return False
+    actions = marked_actions(row)
+    if not complete_frame(view, ["observe", *(a["kind"] for a in actions)]):
+        return False
+    mark = next(view["actions"][i]["at_ms"] for i, a in enumerate(actions, 1) if a.get("write"))
+    point = image["point"]
+    start, end = view.get(point + "_start_ms"), view.get(point + "_end_ms")
+    event = events[event_index]
+    wall = event.get("wall_ms")
+    kind = view["channels"][event["channel"]]["kind"]
+    if point == "notice":
+        if event.get("in_dialog") is not False or event.get("receipt_origin") != "unbound" or kind not in ("toast", "message"):
+            return False
+    elif "receipt_origin" in event or "in_dialog" in event:
+        origin = event.get("receipt_origin")
+        if event.get("in_dialog") is not False or not (
+                origin == "action" or origin == "unbound" and kind in ("success", "error")):
+            return False
+    return (event["visible"] and text(event.get("text")) and kind != "modal"
+            and event.get("source") in (None, row["write"]["action_id"])
+            and tick(start) and tick(end) and mark < event["at_ms"] <= start <= end <= view["coverage"]["ended_ms"]
+            and type(wall) is int and invoked <= wall <= epoch_ms(image["captured_at"])
+            and not any(item["node"] == event["node"] and item["at_ms"] <= end for item in events[event_index+1:]))
+
+
+def receipt_gap(row, action):
+    # Only the failed original capture, never a later substitute or a review refusal.
+    images = [i for i in row["images"] if i["point"] == "receipt"]
+    require(len(images) == 1 and action["dispatched"] and action is row["actions"][-1], "RECEIPT_IMAGE")
+    image = images[0]
+    onsite = image["onsite"]
+    reason = image["missing_reason"]
+    timeout = reason == "Playwright timed out while capturing the business page"
+    require((timeout or reason == "未覆盖当前文档，可能只有视口或控件")
+            and image["full_page"] and image["object_ref"] == row["write"]["subject"]
+            and image["moment_ref"] == f'receipt:{row["step_id"]}:{action["id"]}'
+            and onsite["decision"] == "missing" and onsite["reason"] == reason
+            and not image.get("visual_review") and tick(image["document_time_origin"])
+            and same(onsite["checked_origin"], image["document_time_origin"])
+            and bool(image.get("path")) != timeout and ("completed_at" in image) != timeout
+            and any(f["source"] == "回执取证" and f["status"] == "insufficient"
+                    and f["occurrence_id"] == image["request_id"] for f in row["findings"]), "RECEIPT_IMAGE")
+    within(action["evidence"]["ended_at"], image["requested_at"], image["captured_at"])
+    within(image["captured_at"], image.get("completed_at", image["captured_at"]), onsite["at"])
+    within(image["captured_at"], onsite["at"], row["ended_at"])
+    require(all(c["at"] >= onsite["at"] for c in row["checks"] if c["phase"] == "after"), "RECEIPT_IMAGE")
+    return onsite["at"]
+
+
+def final_gutter_gap(row, action, receipt_end):
+    """A narrow exception for a proven capture fault after a dispatched pending write."""
+    images = [i for i in row["images"] if i["point"] == "final"]
+    require(len(images) in (1, 2) and row["write"].get("pending_readback")
+            and action == row["actions"][-1] and action["dispatched"]
+            and any(c["phase"] == "after" for c in row["checks"])
+            and all(c["actor"] == "playwright" and c["passed"] for c in row["checks"]), "FINAL_IMAGE")
+    first, last = images[0], images[-1]
+    origin = first.get("document_time_origin")
+    require(tick(origin) and not first.get("repair_of"), "FINAL_IMAGE")
+    lower = max(receipt_end, *(c["at"] for c in row["checks"] if c["phase"] == "after"))
+    for image in images:
+        a, b = image.get("document_extent"), image.get("document_extent_after")
+        event = image.get("onsite", {})
+        require(a and b and image.get("path") and not image.get("visual_review") and image["full_page"]
+                and image["object_ref"] == row["write"]["subject"] and image.get("moment_ref") == "final"
+                and image.get("missing_reason") == event.get("reason") == "未覆盖当前文档，可能只有视口或控件"
+                and not event.get("repair_error") and image.get("document_time_origin") == origin == b["origin"]
+                and a["dpr"] == b["dpr"] > 0 and a["viewport"] == b["viewport"]
+                and a["viewportHeight"] == b["viewportHeight"] > 0
+                and 0 < a["clientWidth"] < a["viewport"] and b["clientWidth"] == b["viewport"]
+                and image["width"] == a["width"] == a["clientWidth"] * a["dpr"]
+                and b["width"] == b["viewport"] * b["dpr"] and a["width"] + 2 < b["width"]
+                and image["height"] == a["height"] >= b["height"] > a["viewportHeight"] * a["dpr"],
+                "FINAL_IMAGE")
+        within(lower, image["requested_at"], image["captured_at"])
+        lower = within(image["completed_at"], event["at"], row["ended_at"])
+        if image is not last:
+            require(event["decision"] == "retake" and text(event["repair"])
+                    and last.get("repair_of") == first["request_id"] and last.get("original_origin") == origin,
+                    "FINAL_IMAGE")
+            lower = within(lower, event["repaired_at"], row["ended_at"])
+    require(last["onsite"]["decision"] == "missing" and last["onsite"].get("checked_origin") == origin
+            and any(f["source"] == "最终取证" and f["status"] == "insufficient"
+                    and f["occurrence_id"] == last["request_id"] for f in row["findings"]), "FINAL_IMAGE")
+
+
+def pages(folder, row, state, write_start):
+    require(isinstance(row["images"], list) and row["images"], "CAPTURE")
+    points = {}
+    for image in row["images"]:
+        require(all(image[k] == row[k] for k in ("run_id", "stage", "branch_id", "case_id", "attempt_ref", "step_id"))
+                and text(image["point"]) and image["full_page"] is (image["point"] != "locator")
+                and not image.get("data_uri") and text(image["object_ref"]), "IMAGE")
+        within(row["started_at"], image["requested_at"], row["ended_at"])
+        if not image.get("path"):
+            require(text(image["missing_reason"]), "MISSING_IMAGE")
+            continue
+        capture = image["capture_id"]
+        require(re.fullmatch("[a-f0-9-]{36}", capture) and capture not in state["images"], "CAPTURE")
+        state["images"].add(capture)
+        file = folder / "images" / (capture + ".png")
+        receipt = file.with_suffix(".json")
+        require(not file.is_symlink() and not receipt.is_symlink() and file.resolve().is_relative_to(folder.resolve())
+                and Path(image["path"]) == file and digest(file.read_bytes()) == image["sha256"], "IMAGE_BYTES")
+        raw = receipt.read_bytes()
+        state["files"]["images/" + receipt.name] = digest(raw)
+        if image["point"] == "final" and image.get("missing_reason") and not row["stop"]:
+            require(same(json.loads(raw), {k: v for k, v in image.items() if k != "onsite"}), "FINAL_IMAGE")
+        if image["point"] in ("receipt", "notice"):
+            recorded = json.loads(raw)
+            if image.get("onsite", {}).get("decision") == "missing" and image["point"] == "receipt":
+                require(same(recorded, {k: v for k, v in image.items() if k != "onsite"}), "RECEIPT_IMAGE")
+            if image["point"] == "notice":
+                require(recorded["point"] == "notice" and row["write"] and image["object_ref"] == row["write"]["subject"]
+                        and image["moment_ref"] == f'notice:{row["step_id"]}:{row["write"]["action_id"]}'
+                        and (image.get("feedback_ref") is None or feedback_during_capture(row, image, write_start)),
+                        "NOTICE_IMAGE")
+            require(("feedback_ref" in image) == ("feedback_ref" in recorded)
+                    and same(image.get("feedback_ref"), recorded.get("feedback_ref")), "RECEIPT_IMAGE")
+        within(image["requested_at"], image["captured_at"], row["ended_at"])
+        within(image["captured_at"], image["completed_at"], row["ended_at"])
+        if image["full_page"] and not image.get("missing_reason"):
+            require(image["onsite"]["decision"] == "verified" and text(image["visual_review"]["context"]), "IMAGE_REVIEW")
+            points[image["point"]] = image
+    if not row["stop"] and not row["write"]:
+        require(set(points) & {"ordinary", "query", "final", "failure"}, "FINAL_IMAGE")
+    if row["write"]:
+        action = next(a for a in row["actions"] if a.get("write"))
+        before = points.get("pre_submit")
+        require(before and before["object_ref"] == row["write"]["subject"], "BEFORE_IMAGE")
+        if action["evidence"]:
+            require(before["completed_at"] <= action["evidence"]["started_at"], "BEFORE_IMAGE")
+        if row["write"]["outcome"] == "accepted" or not row["stop"]:
+            receipt = points.get("receipt")
+            if receipt:
+                require(receipt["object_ref"] == row["write"]["subject"]
+                        and receipt["captured_at"] >= action["evidence"]["ended_at"], "RECEIPT_IMAGE")
+                end = receipt["completed_at"]
+            else:
+                end = receipt_gap(row, action)
+            if not row["stop"]:
+                final = points.get("final") or points.get("failure")
+                if final:
+                    require(final["captured_at"] >= end, "FINAL_IMAGE")
+                else:
+                    final_gutter_gap(row, action, end)
+            if not receipt:
+                return "gap"
+        if action["dispatched"]:
+            receipt = points.get("receipt")
+            # Old seals predate feedback references. Retain their exact fields.
+            if receipt and "feedback_ref" in receipt:
+                return "observed" if feedback_during_capture(row, receipt, write_start) else "gap"
+
+
+# Apply the same name checks to sealed actions as to newly dispatched actions.
+RESTRICTED = re.compile(
+    r"密码|口令|凭据|令牌|密钥|账号|帐号|用户名|登录名|(?:验证|恢复|认证|备份|登录|重置|安全|找回)(?:代)?码|"
+    r"passw(?:or)?d|passcode|token|secret|cookie|authorization|credential|"
+    r"(?:api|private|access)[_ .-]?key|user[_ .-]?name|account|session[_ .-]?id|"
+    r"(?:recovery|backup|login|reset|verification|auth(?:enticator|entication)?|one[_ .-]?time|two[_ .-]?factor)[_ .-]?code|"
+    r"(?:^|[^a-z])(?:auth|otp|totp|mfa|2fa|pin)(?:$|[^a-z])|"
+    r"(?:sms|email|login|auth)[_ .-]?(?:totp|otp)|"
+    r"(?:^|[^a-z])(?:otp|totp|mfa|2fa|pin)[_ .-]?(?:code|value)", re.I)
+
+
+def business_data(row, step, scope):
+    """Project only the frozen adapter's display fields after validating actor receipts."""
+    fields = {}
+    confirmed_empty = False
+    missing = False
+    for action in row["actions"]:
+        if "business_data" not in action:
+            missing |= action["disposition"] != "skipped"
+            continue
+        data = action["business_data"]
+        typing = action["kind"] in ("fill", "type_text")
+        require(scope.get("poc") and not step.get("credential_entry") and not action.get("secret")
+                and action["disposition"] == "dispatched" and action["dispatched"] and action["evidence"]
+                and not any(RESTRICTED.search(key) for key in (row["step_id"], action["id"], action.get("value_ref", "")))
+                and isinstance(data, dict) and len(data) <= 1, "BUSINESS_DATA")
+        if not data:
+            require(not typing, "BUSINESS_DATA")
+            confirmed_empty = True
+            continue
+        label, value = next(iter(data.items()))
+        require(text(label) and not RESTRICTED.search(label)
+                and (isinstance(value, str) if typing else action["kind"] in ("click", "press_key")
+                     and (type(value) in (str, int, bool) or type(value) is float and math.isfinite(value))), "BUSINESS_DATA")
+        name, n = label, 1
+        while name in fields:
+            n += 1
+            name = f"{label}（{n}）"
+        fields[name] = value
+    if fields or confirmed_empty and not missing:
+        return fields
+
+
+def first_return(row, invoked):
+    """Use the verified dispatch time, same-action visual event and Playwright creation guard."""
+    returned = row["first_return_ms"]
+    guards = [p for p in row.get("effect_checks", []) if p.get("phase") == "after"]
+    if (row["stop"] or type(invoked) is not int or type(returned) is not int or len(guards) != 1
+            or len(row["findings"]) != 1 or row["monitoring"].get("verdict")):
+        return
+    signal = row["findings"][0]
+    if signal["source"] != "网页提示" or signal["status"] != "pending":
+        return
+    fi, ei = signal["frame_index"], signal["event_index"]
+    frame = row["signals"]["feedback"][fi]
+    event = frame["events"][ei]
+    identity = guards[0].get("fields", {}).get("identity", {}).get("actual")
+    if (not text(identity) or frame["channels"][event["channel"]]["kind"] != "success"
+            or not recorded_success(row, fi, ei, invoked)
+            or event.get("text") == "（受控内容）" or event.get("receipt_origin") not in ("action", "unbound")
+            or not invoked <= returned <= epoch_ms(guards[0]["at"])):
+        return
+    return dict(submit_ms=invoked, return_ms=returned, identity=" ".join(identity.split()))
+
+
+def project(folder, row, spec, step, scope, basis, state, read):
+    children, write_start = actions(row, step, state, read)
+    monitor(row, basis, step, write_start)
+    late_responses(row, state)
+    if scope.get("poc"):
+        require(all(c["private"] is False for c in row["checks"]), "POC_ORIGINAL")
+    failed, values = checks(row, step)
+    verify_write(row, step, state, scope, read, write_start)
+    if (row["write"] and row["write"].get("pending_readback") and row["write"]["traffic"]
+            and not row["stop"] and not row["monitoring"].get("verdict") and len(row["findings"]) == 1):
+        notice = row["findings"][0]
+        if notice["source"] == "网页提示" and notice["status"] == "pending":
+            fi, ei = notice["frame_index"], notice["event_index"]
+            frame = row["signals"]["feedback"][fi]
+            event = frame["events"][ei]
+            state["readback_success"] = (frame["channels"][event["channel"]]["kind"] == "success"
+                                         and recorded_success(row, fi, ei, write_start))
+    if row["write"] and row["write"].get("pending_readback") and "first_return_ms" in row:
+        state["first_return"] = first_return(row, write_start)
+    receipt = pages(folder, row, state, write_start)
+    write = row["write"]
+    unknown = any(a["disposition"] == "unknown" for a in row["actions"]) or write and write["outcome"] == "unknown"
+    page_failed = failed
+    failed |= any(f["status"] == "failed" for f in row["findings"])
+    if write and write["outcome"] in ("accepted", "rejected"):
+        failed |= not bool(rejection_check(row, step)) if write["outcome"] == "rejected" else bool(step.get("expected_rejection"))
+    status = "unknown" if unknown else "failed" if failed else "blocked" if row["stop"] else "passed"
+    result = {key: row[key] for key in ("step_id", "sequence", "started_at", "ended_at", "actual_result",
+                                         "object_ref", "stop", "checks", "images", "monitoring", "signals", "findings", "write")}
+    data = business_data(row, step, scope)
+    if data is not None:
+        result["business_data"] = data
+    # event_index in the shared review contract refers to one top-level frame.
+    # Our original event arrays are per frame and cannot use that address.
+    result["findings"] = [dict(item) for item in row["findings"]]
+    for item in result["findings"]:
+        if item["source"] == "网页提示":
+            item["frame_event_index"] = item.pop("event_index")
+    actors = [a for a in children if a["actor"] != "none"]
+    last = actors[-1] if actors else {}
+    reasons = ["用例版本 " + spec["case_version"], "本步对象 " + row["object_ref"]]
+    if "surface_retries" in row:
+        retries = row["surface_retries"]
+        require(scope.get("poc") and type(retries) is int and retries > 0, "POC_SCOPE")
+        result["surface_retries"] = retries
+        reasons.append(f"业务页面检查超时，仅重读 {retries} 次，未重放操作")
+    if write:
+        if receipt:
+            result["receipt_evidence"] = receipt
+        reasons.append(write["actual"])
+        if not write["traffic"]:
+            reasons.append("未记录可归属的自然请求" + ("，独立状态核验 " + write["transition"]
+                           if write.get("transition") else ""))
+        if write["outcome"] == "not-dispatched" and write["traffic"]:
+            reasons.append("请求归属冲突，工具明确未派发。以下匹配流量不能证明本次写入或拒绝，禁止重提")
+        for t in write["traffic"]:
+            reasons.append(f'自然请求 {t["index"]} · {t["method"]} · {t["transport"]} · HTTP {t["http_status"]}')
+            if t.get("matches"):
+                reasons.append("匹配字段 " + "、".join(t["matches"]))
+            if "accepted" in t:
+                reasons.append("自然响应业务标记 " + str(t["accepted"]))
+        result["write_state"] = write["outcome"]
+        if write["outcome"] != "not-dispatched":
+            result["write_result"] = dict(object_id=write["subject"], acceptance=write["outcome"],
+                                          sent="unknown", delivered="unknown")
+    if actors:
+        proof = next(a["evidence"] for a in reversed(row["actions"]) if a["evidence"])
+        result.update(action_tool=proof["tool"], action_receipt_ref=last["action_receipt_ref"],
+                      target_actor="codex" if proof["actor"] == "chrome-devtools-mcp" else "midscene")
+        if "uid" in proof:
+            result["locator"] = dict(uid=proof["uid"], pageId=proof["pageId"], basis=proof["basis"],
+                                     snapshot_receipt_ref=proof["snapshot_ref"])
+    if values:
+        result.update(verification_actor="playwright", page_result=dict(status="failed" if page_failed else "passed", actual=values))
+    result.update(phase="preparation" if step.get("credential_entry") else "test", action=step["intent"],
+                  operation=last.get("tool", "action" if step["actions"] else "read"),
+                  action_actor=last.get("actor", "none"), expected_result=step["expected_result"],
+                  subactions=children, dispatch_count=sum(a["dispatched"] for a in children),
+                  decision_reason=" · ".join(reasons), status=status, reason=row["stop"])
+    # Only the frozen plan can require a negative interaction as evidence.
+    # A successful independent read still describes the page, not the untried behavior.
+    if "negative_probe" in step:
+        for action in row["actions"]:
+            if action["id"] != step["negative_probe"] or action["disposition"] != "skipped":
+                continue
+            impact = "负向操作未执行，行为证据不足 · " + action["reason"]
+            key = json.dumps([row["run_id"], row["step_id"], action["id"]]).encode()
+            result["findings"].append(dict(source="负向操作", status="insufficient",
+                occurrence_id="probe-" + digest(key)[:24], observed_step_id=row["step_id"],
+                impact=impact, recommendation="保留只读核验结果，单独复核未执行的操作"))
+            result["decision_reason"] += " · " + impact
+            if result["status"] == "passed":
+                result.update(status="blocked", reason=impact)
+    if "display_order" in step or "display_order" in row:
+        from .display_order import project_order
+        if step.get("display_order", {}).get("local_clock") and not row["stop"]:
+            state.setdefault("clock_orders", []).append((row, step, result, state.get("readback")))
+        else:
+            project_order(row, step, result)
+    return result
+
+
+def attribute_late(indexed, steps, run_id):
+    """Keep arrival evidence on the observer. Attribute a bound finding to the original action."""
+    for key, observed in indexed.items():
+        signals = observed["signals"]
+        events = signals.get("late_responses", [])
+        if not events:
+            continue
+        target = steps[key][0]
+        observed["technical"] = dict(signals["technical"], late_responses=[])
+        findings = [f for f in observed["findings"] if f["source"] == "迟到响应"]
+        for event, finding in zip(events, findings, strict=True):
+            source_id = event["source_step_id"]
+            original = indexed[source_id]
+            spec = steps[source_id][0]
+            arrival = event.get("response_at") or event["ended_at"]
+            offset = (datetime.fromisoformat(arrival) -
+                      datetime.fromisoformat(signals["started_at"])).total_seconds() * 1000
+            ref = dict(owner(spec), packet_id=spec["packet_id"], run_id=run_id,
+                       action_receipt_ref=original.get("action_receipt_ref"))
+            observed["technical"]["late_responses"].append(dict(event, source_ref=ref, offset_ms=offset))
+            observed["findings"].remove(finding)
+            finding.update(source="迟到自然响应", observed_step_id=key, offset_ms=offset)
+            if spec is not target and original.get("action_receipt_ref"):
+                finding.update(source_packet_id=spec["packet_id"], observed_packet_id=target["packet_id"])
+            original["findings"].append(finding)
+            coverage = original["monitoring"]["technical"]
+            if coverage["status"] == "clear" and finding["status"] == "pending":
+                coverage["status"] = "detected"
+
+
+def link_cases(batch, plan, indexed):
+    caller, child = batch["cases"]
+    call = plan["linked_call"]
+    source, resume = call["source_step"], call["resume_step"]
+    trace = dict(caller=dict(owner(caller), packet_id=plan["cases"][0]["packet_id"]),
+                 callee=dict(owner(child), packet_id=plan["cases"][1]["packet_id"]), source_step=source, resume_step=resume,
+                 timeline=batch["timeline"])
+    batch["linked_calls"] = [trace]
+    caller["linked_call"] = dict(index=0, role="caller")
+    child["linked_call"] = dict(index=0, role="callee")
+    if child["steps"]:
+        sent = indexed[source]
+        trace["call"] = dict(source_sequence=sent["sequence"], authorized=True, actual=dict(object=sent["object_ref"]))
+        if resume in indexed:
+            last = child["steps"][-1]
+            require(last["object_ref"] == sent["object_ref"] == indexed[resume]["object_ref"], "RETURN")
+            trace["returned"] = dict(source_sequence=last["sequence"], authorized=True, actual=dict(object=last["object_ref"]))
+            indexed[resume]["prior_step_ref"] = dict(owner(child), step_id=last["step_id"], sequence=last["sequence"])

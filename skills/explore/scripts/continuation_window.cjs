@@ -9,7 +9,7 @@ async function targetInfo(context, page) {
   }
 }
 
-async function openContinuationWindow(original) {
+async function openContinuationWindow(original, beforeCreate) {
   const context = original.context();
   const control = await context.browser().newBrowserCDPSession();
   let created;
@@ -17,6 +17,7 @@ async function openContinuationWindow(original) {
     const source = await targetInfo(context, original);
     if (!source.browserContextId) throw new Error('Original browser context unavailable');
     const originalWindow = await control.send('Browser.getWindowForTarget', {targetId:source.targetId});
+    beforeCreate?.();
     const creation = control.send('Target.createTarget', {
       url:'about:blank', browserContextId:source.browserContextId, newWindow:true
     }).then(target => { created = target; return target; });

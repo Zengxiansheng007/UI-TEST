@@ -1,0 +1,81 @@
+{
+  "runner": [
+    "tests/test_isolated_runner.py"
+  ],
+  "execution": [
+    "skills/ui-test/tests/test_exploration_navigation.py",
+    "skills/ui-test/tests/test_first_consent.py",
+    "skills/ui-test/tests/test_attempt_binding.py",
+    "tests/test_entry_parity.py",
+    "skills/explore-chrome/tests/interactive.test.cjs",
+    "skills/explore-chrome/tests/test_interactive.py",
+    "skills/explore/tests/stage_monitor.test.cjs",
+    "skills/ui-test/tests/test_interactive.py",
+    "skills/ui-test/tests/interactive.test.cjs",
+    "skills/ui-test/tests/readback_guard.test.cjs",
+    "skills/ui-test/tests/test_readback_replay.py",
+    "skills/ui-test/tests/interactive_resume.test.cjs",
+    "skills/ui-test/tests/interactive_business_data.test.cjs",
+    "skills/ui-test/tests/test_interactive_business_data.py",
+    "skills/explore/tests/interactive.test.cjs",
+    "skills/explore/tests/model_viewport.test.cjs",
+    "skills/explore/tests/model_egress.test.cjs",
+    "skills/explore/tests/model_destination.test.cjs",
+    "skills/explore/tests/model_priority.test.cjs",
+    "skills/explore-chrome/tests/interactive_actor.test.cjs",
+    "skills/explore/tests/serial_attempt.test.cjs",
+    "skills/explore/tests/local_enter.test.cjs"
+  ],
+  "observation": [
+    "skills/explore/tests/observation_deadline.test.cjs",
+    "skills/explore/tests/passive_window.test.cjs",
+    "skills/explore-chrome/tests/technical.test.cjs",
+    "skills/explore-chrome/tests/feedback.test.cjs",
+    "skills/explore-chrome/tests/test_monitoring.py",
+    "skills/explore/tests/takeover_monitor.test.cjs",
+    "skills/explore-chrome/tests/test_feedback.py"
+  ],
+  "report": [
+    "skills/execution-report/tests/test_readback_reference.py",
+    "skills/execution-report/tests/test_portable_report.py",
+    "skills/execution-report/tests/test_timeline.py",
+    "skills/execution-report/tests/test_batch_reader.py",
+    "skills/execution-report/tests/test_business_step.py",
+    "skills/execution-report/tests/test_report_step_facts.py",
+    "skills/execution-report/tests/test_dual_review.py",
+    "skills/execution-report/tests/test_repair_review.py",
+    "skills/ui-test/tests/test_interactive_publish.py",
+    "skills/execution-report/tests/test_business_review.py",
+    "skills/execution-report/tests/test_appearance_review.py"
+  ],
+  "screenshots": [
+    "skills/ui-test/tests/test_poc_evidence.py",
+    "skills/execution-report/tests/test_daily_images.py",
+    "skills/execution-report/tests/test_page_evidence.py",
+    "skills/explore-chrome/tests/chrome_capture.test.cjs",
+    "skills/explore-chrome/tests/scrollbar_capture.test.cjs",
+    "skills/explore/tests/capture_page.test.cjs",
+    "skills/ui-test/tests/test_stage_report_images.py",
+    "skills/ui-test/tests/test_standard_originals.py",
+    "tests/test_offline_originals.py"
+  ],
+  "linked": [
+    "skills/ui-test/tests/test_chrome_batch.py",
+    "skills/ui-test/tests/test_linked_batch.py",
+    "skills/ui-test/tests/chrome_continuation.test.cjs",
+    "skills/explore/tests/linked_stage.test.cjs",
+    "skills/explore-chrome/tests/linked.test.cjs",
+    "skills/explore-chrome/tests/test_linked.py",
+    "skills/ui-test/tests/interactive_name_id.test.cjs"
+  ],
+  "cross-route": [
+    "tests/p1_facts.test.cjs",
+    "tests/p1_consistency.test.cjs"
+  ],
+  "preservation": [
+    "skills/run-catalog/tests/test_first_delivery.py",
+    "skills/ui-test-execution-report/tests/test_v5_cli.py",
+    "skills/artifact-governance/tests/test_evidence_history.py",
+    "skills/playwright-run/tests/test_formal_budget.py"
+  ]
+}

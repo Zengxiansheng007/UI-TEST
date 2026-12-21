@@ -14,7 +14,7 @@ from scripts.ui_test_core.suite import selected_suite
 GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
 
 
-def published(root, stage="midscene", missing=False):
+def published(root, stage="midscene", missing=False, auxiliary=False):
     engine = selected_suite().load_package("execution-report")
     folder = ProjectLayout(root).reserve_run(stage, "R108")
     images = []
@@ -24,6 +24,8 @@ def published(root, stage="midscene", missing=False):
         source.write_bytes(pixels)
         images.append(dict(path=source.name, sha256=hashlib.sha256(pixels).hexdigest(),
                            point=point, object_ref="A", state_ref="accepted", preferred=i == 2))
+    if auxiliary:
+        images[0].update(point="locator", full_page=False, role="ordinary", support="context")
     if missing:
         images.append(dict(point="failure", missing_reason="capture-timeout"))
     case = dict(run_id="R108", case_id="A", branch_id="main", attempt_ref="1",
@@ -34,6 +36,49 @@ def published(root, stage="midscene", missing=False):
     delivery = engine.publish_stage_report(stage, "R108", cases, folder, started_at=stamp)
     catalog_delivery(root, "R108", stage, cases, delivery, started_at=stamp, ended_at=stamp, status="passed")
     return engine, folder, Path(delivery["report_html"])
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("lost", [False, True])
+def test_keep_auxiliary_limit(tmp_path, stage, lost):
+    project = tmp_path / "project"
+    project.mkdir()
+    engine, folder, daily = published(project, stage, missing=True, auxiliary=True)
+    original = daily.read_bytes()
+    if lost:
+        (folder / "样本 #0.gif").rename(folder / "lost.gif")
+    target = tmp_path / "copy.html"
+    engine.export_portable(folder / "stage.json", target)
+    data = engine.inspect_portable(target)
+    assert data["missing"] == 1 + int(lost)
+    row, = [item for item in data["images"] if item["point"] == "locator"]
+    prefix = f'<div id="{row["anchor"]}"><p class="evidence-limit">辅助画面，不能证明本步结果。</p>'
+    doc = target.read_text("utf8")
+    assert original == daily.read_bytes() and prefix in original.decode()
+    assert doc.count(prefix) == 1 and "capture-timeout" in doc
+    if lost:
+        assert prefix + '<p class="ui-image-missing">' in doc
+        assert not row["href"] and "导出时原图丢失" in row["export_issue"]
+    else:
+        assert prefix + '<div class="ui-image-evidence">' in doc
+        assert row["href"] == "#" + row["anchor"]
+        assert row["sha256"] == hashlib.sha256(GIF + bytes([0])).hexdigest()
+
+
+@pytest.mark.parametrize("change", ["step_id", "sha256", "href", "unknown-markup"])
+def test_auxiliary_is_bound(tmp_path, change):
+    project = tmp_path / "project"
+    project.mkdir()
+    engine, folder, daily = published(project, auxiliary=True)
+    rows = json.loads((folder / "evidence-index.json").read_bytes())["images"]
+    doc = daily.read_text("utf8")
+    if change == "unknown-markup":
+        doc = doc.replace("辅助画面，不能证明本步结果。", "未经识别的文字")
+    else:
+        row, = [item for item in rows if item["point"] == "locator"]
+        row[change] = "other"
+    with pytest.raises(ValueError, match="E_STAGE_PORTABLE_INDEX"):
+        engine.portable_report.portable_document(doc, daily, folder, rows)
 
 
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome", "playwright"])

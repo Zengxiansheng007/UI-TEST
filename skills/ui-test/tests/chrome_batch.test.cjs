@@ -134,3 +134,9 @@ test('approved batch dialog keeps target checks while the document is suspended'
     assert.equal(result.cases[0].steps[0].status,targetChanges?'unknown':'passed');
   }
 });
+
+test('resume never starts a fresh plan or creates a new window as a substitute',async()=>{
+  const handoff=await fixture(),calls=[];
+  await assert.rejects(runChromeBatch({handoff,resume:true,call:async tool=>calls.push(tool)}),/E_CHROME_RESUME/);
+  assert.deepEqual(calls,[]);
+});

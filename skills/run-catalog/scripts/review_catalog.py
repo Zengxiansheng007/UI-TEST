@@ -22,9 +22,9 @@ CREATE TABLE IF NOT EXISTS stage_reviews(
 
 
 def insert_review(db, root, stage):
-    if stage["stage_type"] != "explore-chrome" or not stage.get("report_owner"):
+    if stage["stage_type"] not in ("explore-chrome", "midscene") or not stage.get("report_owner"):
         return
-    folder = ProjectLayout(root).run_dir("explore-chrome", stage["stage_id"])
+    folder = ProjectLayout(root).run_dir(stage["stage_type"], stage["stage_id"])
     owner = stage["report_owner"]
     try:
         modules = [owner["start_module"], *owner.get("modules", [])]

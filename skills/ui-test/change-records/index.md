@@ -6,6 +6,98 @@
 
 ## Latest Changes
 
+- [CR-20261221-735 · 独立判定业务删除与接口受理](entries/2026/2026-12/CR-20261221-735-deletion-proof.md)
+
+- [CR-20261221-733 · 区分负向操作缺证与页面回读通过](entries/2026/2026-12/CR-20261221-733-negative-probe.md)
+
+- [CR-20261221-732 · 以首返和持久查回核对新增行时间](entries/2026/2026-12/CR-20261221-732-local-clock.md)
+
+- [CR-20261221-731 · 独立核对可继续的列表展示断言](entries/2026/2026-12/CR-20261221-731-display-order.md)
+
+- [CR-20261221-730 · 同窗写入歧义须在后续导航前停止](entries/2026/2026-12/CR-20261221-730-window-guard.md)
+
+- [CR-20261220-729 · 最终取图时滚动条消失仍保留原定只读查回](entries/2026/2026-12/CR-20261220-729-final-gutter.md)
+
+- [CR-20261220-728 · 按计划只读查回串行写入的持久效果](entries/2026/2026-12/CR-20261220-728-durable-readback.md)
+
+- [CR-20261220-727 · 区分页面读取超时与范围失效，保留写入后的业务回读](entries/2026/2026-12/CR-20261220-727-observation-recovery.md)
+
+- [CR-20261220-141 · 按自然响应核实写入并拒绝冲突结论](entries/2026/2026-12/CR-20261220-141-web-consistency.md)
+
+- [CR-20261219-726 · 两份受理回执接续原任务](entries/2026/2026-12/CR-20261219-726-two-receipts.md)
+
+- [CR-20261219-725 · 按许可占用和命中时刻核对接续写入](entries/2026/2026-12/CR-20261219-725-resume-effects.md)
+
+- [CR-20261219-722 · 保留展示异常并按已核实前提继续](entries/2026/2026-12/CR-20261219-722-display-continuation.md)
+
+- [CR-20261218-719 · 串行批次的对象绑定和写入复核](entries/2026/2026-12/CR-20261218-719-serial-objects.md)
+
+- [CR-20261215-718 · 修正交互反馈测试句柄的收尾参数](entries/2026/2026-12/CR-20261215-718-web-consistency.md)
+
+- [CR-20261215-717 · 收证前复查当步许可并保留撤销停点](entries/2026/2026-12/CR-20261215-717-web-consistency.md)
+
+- [CR-20261215-714 · 核实导航落点、当例前提和标准恢复证据](entries/2026/2026-12/CR-20261215-714-web-consistency.md)
+
+- [CR-20261215-713 · 区分独立例停点、实际派发和对账缺证](entries/2026/2026-12/CR-20261215-713-web-consistency.md)
+
+- [CR-20261215-712 · 独立窗口按有效许可导航，按逐步原件只读对账](entries/2026/2026-12/CR-20261215-712-web-consistency.md)
+
+- [CR-20261215-711 · 按原授权、两份预留和调用顺序只读对账](entries/2026/2026-12/CR-20261215-711-web-consistency.md)
+
+- [CR-20261215-523 · 核对关联受理的合并原文与焦点按键的独立本地取图](entries/2026/2026-12/CR-20261215-523-web-consistency.md)
+
+- [CR-20261215-710 · 复查任务授权、接收范围与现场提示](entries/2026/2026-12/CR-20261215-710-web-consistency.md)
+
+- [CR-20261215-531 · 发送断线后只读对账与独立新数据](entries/2026/2026-12/CR-20261215-531-web-consistency.md)
+
+- [CR-20261215-528 · Midscene 分项授权、撤销和派发前复查](entries/2026/2026-12/CR-20261215-528-web-consistency.md)
+
+- [CR-20261215-532 · P1 原目标只读补查与新增目标集中选择](entries/2026/2026-12/CR-20261215-532-web-consistency.md)
+
+- [CR-20261214-527 · 跨对话复用同一项目的 Midscene 许可](entries/2026/2026-12/CR-20261214-527-web-consistency.md)
+
+- [CR-20261214-536 · 核对本次获准的模型视口和唯一操作对象](entries/2026/2026-12/CR-20261214-536-web-consistency.md)
+
+- [CR-20261214-530 · 按同一任务核对送审、审批和发送](entries/2026/2026-12/CR-20261214-530-web-consistency.md)
+
+- [CR-20261214-534 · 按任务在模型发送前核对请求和费用上限](entries/2026/2026-12/CR-20261214-534-web-consistency.md)
+
+- [CR-20261214-537 · 两条探索路线逐时点保留已确认 POC 的业务原件](entries/2026/2026-12/CR-20261214-537-web-consistency.md)
+
+- [CR-20261214-529 · 按实际运行包复核并绑定 Midscene 每次派发](entries/2026/2026-12/CR-20261214-529-web-consistency.md)
+
+- [CR-20261214-533 · 逐次核对模型接收组合与恢复尝试](entries/2026/2026-12/CR-20261214-533-web-consistency.md)
+
+- [CR-20261214-538 · 正式 Playwright 保留获准 POC 原图并隔离凭据](entries/2026/2026-12/CR-20261214-538-web-consistency.md)
+
+- [CR-20261214-526 · Midscene 首次业务许可集中核对](entries/2026/2026-12/CR-20261214-526-web-consistency.md)
+
+- [CR-20261214-535 · 已确认测试 POC 留存业务原文并隔离认证画面](entries/2026/2026-12/CR-20261214-535-web-consistency.md)
+
+- [CR-20261214-713 · 单列未归属的短暂提示原图](entries/2026/2026-12/CR-20261214-713-web-consistency.md)
+
+- [CR-20261214-613 · 按对话框归属和写入时段核对即时提示](entries/2026/2026-12/CR-20261214-613-web-consistency.md)
+
+- [CR-20261214-513 · 按写动作核对整页回执并保留各步可见内容](entries/2026/2026-12/CR-20261214-513-web-consistency.md)
+
+- [CR-20261214-524 · 按原步骤管理两条路线的多次交互、独立回读与关联返回](entries/2026/2026-12/CR-20261214-524-web-consistency.md) 绑定授权版本和回读清单，按帧复核提示，分开核验业务效果、显示断言和迟到响应。 逐帧复核时段和实际动作，保留确认框待审与具名成功组件的独立核验，区分跨步响应和传输终态。 按实际动作核对同页回读时点，写前基线对应当次写入，结果须在末次动作结束后读取，纯读仅按观察窗核对。 按两路线的动作开始时刻核对写请求，观察收尾后才可登记写入结论。 以实际 MCP 工具调用或 Midscene 定位后的动作起点核验写请求，保留冲突流量并停步。 保留 MCP 未派发回执和匹配但归属冲突的请求，登记停点且不重试。
+
+- [CR-20261214-521 · 补充所选包的真实导入与关联身份绑定边界](entries/2026/2026-12/CR-20261214-521-web-consistency.md)
+
+- [CR-20261213-521 · 从三个入口核对动态目标、交互选择与关联用例的适用能力](entries/2026/2026-12/CR-20261213-521-web-consistency.md)
+
+- [CR-20261213-514 · 保留采集故障并在离开唯一现场前复查整页](entries/2026/2026-12/CR-20261213-514-web-consistency.md)
+
+- [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
+- [CR-20261213-506 · 原批次关联中断只读对账并共享写入次数](entries/2026/2026-12/CR-20261213-506-web-consistency.md)
+
+- [CR-20261213-505 · 在原批次调用审核并接续同一对象](entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
+- [CR-20261213-503 · 交互式 Chrome 步骤沿用标准执行和来源核对](entries/2026/2026-12/CR-20261213-503-web-consistency.md)
+
+- [CR-20261213-512 · 正式执行按步骤保留整页和现场时点](entries/2026/2026-12/CR-20261213-512-web-consistency.md)
+
 - [CR-20261213-418 · 跨例依赖与受阻现场](entries/2026/2026-12/CR-20261213-418-review-fixes.md)
 
 - [CR-20261213-417 · 批内原生确认](entries/2026/2026-12/CR-20261213-417-batch-handoff.md) · 原生弹框期间保留已批准计划、页面编号、浏览器目标、地址与窗口校验。只由 Chrome 执行器在原触发步骤核对弹框类型、消息和处理许可后处理一次。弹框关闭后重新读取同页状态。
@@ -87,6 +179,12 @@ See issue-specific detail records.
 # UI-Test Change Records
 
 ## Latest Changes
+
+- [CR-20261221-730 · 同窗写入歧义须在后续导航前停止](entries/2026/2026-12/CR-20261221-730-window-guard.md)
+
+- [CR-20261219-721 · 采集和投影时拦截认证字段](entries/2026/2026-12/CR-20261219-721-credential-labels.md)
+
+- [CR-20261219-720 · 逐步交付已核验的业务数据](entries/2026/2026-12/CR-20261219-720-business-data.md)
 
 Trace all behavior, contract, validation, security and downstream changes in the workspace candidate before any global installation.
 
@@ -245,3 +343,7 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261127-072 · Approved multi-stage workflow](entries/2026/2026-11/CR-20261127-072-selected-workflow.md)
 
 - [CR-20261127-074 · Independent report reader](entries/2026/2026-11/CR-20261127-074-offline-report.md)
+
+- [CR-20261219-723 · 从同一任务已核实的创建结果接续](entries/2026/2026-12/CR-20261219-723-resume-created.md)
+
+- [CR-20261219-724 · 对账后完成从未派发的原动作](entries/2026/2026-12/CR-20261219-724-cancelled-action.md)

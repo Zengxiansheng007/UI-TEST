@@ -18,6 +18,22 @@ FIELDS = {"run_id", "source_sha256", "revision", "reply_id", "group_id",
 JOURNAL = "anomaly-decisions.json"
 
 
+def _verified_deletion(step, result):
+    """Only the sealed, reconciled deletion can settle a missing interface decision."""
+    write = step.get("write") or {}
+    closure = step.get("reconciliation") or {}
+    request = write.get("pending_readback") or {}
+    deletion = (request.get("expected") or {}).get("deletion") or {}
+    ref = closure.get("evidence_ref") or {}
+    return (step.get("write_state") == "deleted" and write.get("outcome") == "unknown"
+            and closure.get("basis") == "durable_readback" and deletion.get("network") == "unattributed"
+            and bool(write.get("subject")) and write["subject"] == closure.get("subject") == result.get("object_id")
+            and bool(write.get("id")) and write["id"] == closure.get("id")
+            and bool(request.get("object_id")) and request["object_id"] == closure.get("object_id") == deletion.get("object_id")
+            and bool(request.get("steps")) and request["steps"] == closure.get("steps")
+            and bool(ref.get("file")) and len(ref.get("sha256") or "") == 64)
+
+
 def write_outcome_unknown(step):
     """A verified sent/delivered target need not assert an earlier acceptance layer."""
     result = step.get("write_result") or {}
@@ -26,16 +42,27 @@ def write_outcome_unknown(step):
         return True
     level = result.get("level")
     verified = level in ("sent", "delivered") and result.get(level) == "verified"
-    return result.get("acceptance") == "unknown" and not verified
+    return result.get("acceptance") == "unknown" and not verified and not _verified_deletion(step, result)
 
 
 def _passed(step, effective):
     required = (step.get("write_result") or {}).get("required", {})
     return (step["status"] == "passed" and not write_outcome_unknown(step)
+            and all((step.get(field) or {}).get("status", "not-required") not in {"failed", "unknown", "blocked", "error"}
+                    for field in ("readback", "page_result", "interface_result", "control_result"))
+            and (step.get("monitoring") or {}).get("verdict") != "insufficient"
             and all(value == "passed" for value in required.values())
             and all(f["status"] == "note" or f["status"] == "pending"
                     and effective.get(f.get("occurrence_id"), {}).get("decision") == "unrelated"
                     for f in step.get("findings", [])))
+
+
+def passed_without_extras(case):
+    """Separate successful required checks from unresolved extra findings, without deciding them."""
+    return (case.get("attempt_progress") == "complete" and case.get("status") != "failed"
+            and bool(case["steps"]) and all(_passed(dict(step, findings=[
+                row for row in step.get("findings", []) if row["status"] != "pending"
+            ]), {}) for step in case["steps"]))
 
 
 def _progress(cases, effective):
@@ -53,10 +80,10 @@ def _progress(cases, effective):
     return rows
 
 
-def _check_reply(answer, view, index, effective, seen):
+def _check_reply(answer, view, index, effective, seen, *, choices=DECISIONS):
     if (not isinstance(answer, dict) or set(answer) != FIELDS
             or not _label(answer["reply_id"]) or not _label(answer["basis"])
-            or not isinstance(answer["decision"], str) or answer["decision"] not in DECISIONS
+            or not isinstance(answer["decision"], str) or answer["decision"] not in choices
             or type(answer["revise"]) is not bool or type(answer["revision"]) is not int):
         raise ValueError("E_REVIEW_REPLY_REQUIRED")
     group = next((g for g in view["groups"] if g["group_id"] == answer["group_id"]), None)
@@ -71,7 +98,7 @@ def _check_reply(answer, view, index, effective, seen):
     members = {m["occurrence_id"] for m in group["members"]}
     if not set(selected) <= set(displayed) <= members:
         raise ValueError("E_REVIEW_REPLY_SCOPE")
-    if not answer["revise"] and any(effective.get(key, {}).get("decision") in {"defect", "unrelated"}
+    if not answer["revise"] and any(effective.get(key, {}).get("decision") in choices - {"defer", "request_evidence"}
                                     for key in selected):
         raise ValueError("E_REVIEW_EXPLICIT_REVISION_REQUIRED")
 
@@ -95,11 +122,22 @@ def _replay(view, document, history):
     original = view["groups"]
     effective = {}
     seen = set()
+    pending, cases, summary = _statistics(original, document, effective)
+    original_cases, summaries = cases, [summary]
     for index, answer in enumerate(history):
         _check_reply(answer, view, index, effective, seen)
         seen.add(answer["reply_id"])
         for key in answer["selected"]:
             effective[key] = answer
+        pending, cases, summary = _statistics(original, document, effective)
+        summaries.append(summary)
+    return dict(view, groups=pending, original_groups=original, group_count=len(pending),
+                occurrence_count=summary["pending_occurrences"], revision=len(history), history=history,
+                effective=effective, original_cases=original_cases, cases=cases, summary=summary,
+                summary_history=summaries)
+
+
+def _statistics(original, document, effective):
     pending = []
     for group in original:
         members = [m for m in group["members"] if effective.get(m["occurrence_id"], {}).get("decision")
@@ -115,8 +153,7 @@ def _replay(view, document, history):
                    passed=sum(c["final_passed"] for c in cases), pending_groups=len(pending),
                    pending_occurrences=total, confirmed_defects=sum(a["decision"] == "defect" for a in effective.values()),
                    unknown_writes=sum(c["unknown_write"] for c in cases))
-    return dict(view, groups=pending, original_groups=original, group_count=len(pending), occurrence_count=total,
-                revision=len(history), history=history, effective=effective, cases=cases, summary=summary)
+    return pending, cases, summary
 
 
 def _digest(history):
@@ -144,6 +181,12 @@ def review_anomalies(source):
                 raise ValueError("E_REVIEW_JOURNAL_CONFLICT")
         if view["history"] and registered != _registration(view):
             view["sync_required"] = True
+        elif view["history"]:
+            try:
+                reporter = selected_suite().load_package("execution-report")
+                view["review_version"] = reporter.registered_review_version(original, registered)
+            except (OSError, ValueError):
+                view["sync_required"] = True
     return view
 
 
@@ -154,14 +197,15 @@ def _check_registration(original, view):
     folder, root = original.parent, original.parents[2]
     record = load_strict_json(folder / "stage.json")
     if (not record.get("report_owner", {}).get("sha256")
-            or folder != ProjectLayout(root).run_dir("explore-chrome", view["run_id"])):
+            or folder != ProjectLayout(root).run_dir(view["stage"], view["run_id"])):
         raise ValueError("E_REVIEW_STAGE_IDENTITY")
     ref = original.relative_to(root).as_posix()
     expected = {}
     for case in load_strict_json(original)["cases"]:
         key = (case["case_id"], case.get("branch_id", case["case_id"]))
         attempts = expected.setdefault(key, [])
-        if case.get("attempt_progress") != "not_started" and case["steps"]:
+        if (case.get("attempt_progress") != "not_started" and case["steps"]
+                or view["stage"] == "midscene" and case["status"] == "blocked" and not case["steps"]):
             attempts.append((case["attempt_ref"], ref))
     actual = [((case["case_id"], case["branch_id"]),
                [(a["attempt_ref"], a.get("execution_ref")) for a in case["attempts"]])
@@ -190,13 +234,13 @@ def _sync(source, answer):
         if answer is not None and not any(_digest(answer) == _digest(a) for a in view["history"]):
             if view.get("sync_required"):
                 raise ValueError("E_REVIEW_SYNC_REQUIRED")
-            report_path(folder, "explore-chrome", run)
+            report_path(folder, view["stage"], run)
             view = _view(original, [*view["history"], answer])
             publish(folder / JOURNAL, view["history"])
-        elif not view["history"]:
+        elif not view["history"] or answer is not None and not view.get("sync_required"):
             return view
         reporter = selected_suite().load_package("execution-report")
-        reporter.refresh_review(original, view, _registration(view))
+        view["review_version"] = reporter.refresh_review(original, view, _registration(view))
         view.pop("sync_required", None)
         try:
             selected_suite().load_package("run-catalog").refresh_catalog(root)
@@ -217,6 +261,29 @@ def sync_anomalies(source):
     return _sync(source, None)
 
 
+def initial_summary(saved, stage, view, batch):
+    """V1 stored only two counters. Require the exact original attempt-level verdicts."""
+    if (view["history"] or stage.get("anomaly_review") is not None or "anomaly_review" in saved
+            or view["stage"] != "midscene" or "page_quality" in saved
+            or set(saved) != {"run_id", "stage", "cases", "summary"}):
+        return False
+    compact = {key: view["summary"][key] for key in ("completed", "passed")}
+    if saved["summary"] != compact or not all(type(v) is int for v in saved["summary"].values()):
+        return False
+    rows, cases = saved["cases"], batch["cases"]
+    projected = {(c["case_id"], c["branch_id"]): c for c in view["original_cases"]}
+    if not isinstance(rows, list) or len(rows) != len(cases):
+        return False
+    for row, case in zip(rows, cases):
+        identity = ("case_id", "branch_id", "attempt_ref", "run_id", "status", "attempt_progress")
+        state = projected[(case["case_id"], case.get("branch_id", case["case_id"]))]
+        if (not isinstance(row, dict) or any(row.get(k) != case.get(k) for k in identity)
+                or row.get("progress") != state["progress"] or row.get("final_passed") is not state["final_passed"]
+                or row.get("final_passed") is not case.get("final_passed")):
+            return False
+    return True
+
+
 def catalog_review(stage):
     """Read effective counts through the same reply validation used by review."""
     original = stage.with_name("observations.json")
@@ -234,7 +301,7 @@ def catalog_review(stage):
         raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
     unsynced = ["stage.json", "report"] if view.get("sync_required") else []
     try:
-        if not report_path(stage.parent, "explore-chrome", view["run_id"]).is_file():
+        if not report_path(stage.parent, view["stage"], view["run_id"]).is_file():
             unsynced.append("report")
     except ValueError as exc:
         if str(exc) != "E_STAGE_REPORT_DIGEST":
@@ -242,8 +309,11 @@ def catalog_review(stage):
         unsynced.append("report")
     try:
         saved = load_strict_json(summary)
-        if (saved.get("run_id") != view["run_id"] or saved.get("stage") != "explore-chrome"
-                or saved.get("summary") != view["summary"]
+        if (saved.get("run_id") != view["run_id"] or saved.get("stage") != view["stage"]
+                or (saved.get("summary") != view["summary"] and not initial_summary(
+                    saved, load_strict_json(stage), view, batch))
+                or (not view["history"] and (saved.get("anomaly_review") is not None
+                                             or load_strict_json(stage).get("anomaly_review") is not None))
                 or (view["history"] and saved.get("anomaly_review") != _registration(view))):
             unsynced.append(summary.name)
     except (OSError, ValueError, AttributeError):

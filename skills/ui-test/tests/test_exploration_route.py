@@ -34,6 +34,7 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
                             target_url="http://127.0.0.1:8442/", approval_ref=request["scope"]["approval_ref"],
                             steps=[dict(step_id="check", action="read", intent="Read the synthetic title",
                                         expected_result="Read back fixture title",
+                                        target=dict(strategy="snapshot", selector="#title", role="heading", name="fixture title"),
                                         verify={"visible": {"selector": "#title", "text": "fixture title"}})]))
     request["explore"] = dict(run_id="probe72", executor="chrome", steps=chrome_steps.name,
                               files={p.name: sha(p) for p in (chrome_steps, tmp_path / "source.json")})
@@ -47,13 +48,10 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
     payload = dict(run_id="probe72", plan_sha256=handoff["plan_sha256"], steps=[],
                    started_at="2026-12-09T10:00:00+00:00", ended_at="2026-12-09T10:00:01+00:00")
     if has_readback:
-        binding = dict(pageId=1, targetId="controlled-tab-id", timeOrigin=1000, url="http://127.0.0.1:8442/")
-        payload["binding"] = binding
-        payload["steps"] = [dict(step_id="check", status="passed", action_tool="take_snapshot",
-                                 locator=dict(pageId=1, uid="1_1", snapshot_excerpt="controlled fixture title"),
-                                 readback=dict(binding=binding, verification_actor="playwright", status="passed",
-                                               actual_result="fixture title",
-                                               page_result=dict(selector="#title", actual="fixture title", status="passed")))]
+        # A hand-written result alone cannot stand in for the reserved step.
+        payload.update(json.loads(subprocess.check_output(
+            ["node", str(Path(__file__).with_name("chrome_readback.cjs")), handoff["output"],
+             handoff["plan_sha256"]], timeout=30)))
     else:
         payload["reason"] = "Official Chrome DevTools MCP tool unavailable"
     write(receipt, payload)
@@ -74,6 +72,9 @@ def test_chrome_handoff_returns_originals_and_preserves_stop(tmp_path, has_readb
     assert "Chrome DevTools MCP" in html
     if has_readback:
         assert steps[0]["step_id"] == "check"
+        coverage = observations["cases"][0]["steps"][0]["monitoring"]
+        assert coverage["source"] == "standard" and coverage["verdict"] == "note"
+        assert coverage["feedback"]["status"] == coverage["technical"]["status"] == "missing"
         assert "chrome-devtools-mcp" in html and "playwright" in html
     else:
         assert steps == []

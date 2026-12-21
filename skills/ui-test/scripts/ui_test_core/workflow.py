@@ -228,6 +228,7 @@ def confirm_chrome_batch(chrome, plan, entries, scope, run_id):
                 or not chrome.text(case["case_version"])
                 or any(case[key] != entry[key] for key in ("case_version", "attempt_ref", "target_url",
                                                             "approval_ref", "depends_on", "session_guard"))
+                or case.get("linked_call") != entry.get("linked_call")
                 or case.get("stopped_before") != entry.get("stopped_before")
                 or [s["step_id"] for s in case["steps"]] != [s["step_id"] for s in packet["steps"]]):
             raise ValueError("E_WORKFLOW_CHROME_PLAN_IDENTITY")
@@ -253,6 +254,59 @@ def confirm_chrome_batch(chrome, plan, entries, scope, run_id):
     return choice
 
 
+def initial_consent(suite, project, request, result, packets, cases, *, interactive=False):
+    """Check the verified execution file against the selected Packet before taking a run claim."""
+    exp = request["explore"]
+    if interactive:
+        # authorized() has already checked every sealed action against the original packets.
+        targets = request["scope"].get("write_targets", {})
+        cases = [{"id": case["case_id"], "branch_id": case["branch_id"], "steps": [
+            dict(step_id=s["step_id"], action=s["intent"], permission=s.get("permission", {}),
+                 operation="local" if s.get("credential_entry") else "aiAction"
+                 if any(not a.get("focused") for a in s["actions"]) else "read",
+                 observe={"write": next((targets.get(a["write"], {}).get("effect", a["write"])
+                                         for a in s["actions"] if a.get("write")), None)})
+            for s in case["steps"]]} for case in cases]
+    writes = {"publish":{"publish","send"}, "submit":{"create","submit","send"},
+              "approve":{"approve"}, "update":{"edit"}, "delete":{"delete"}}
+    for packet, case in zip(packets, cases, strict=True):
+        if (case["id"], case.get("branch_id", case["id"])) != (
+                packet["case"]["case_id"], packet["branch"]["branch_id"]):
+            raise ValueError("E_CONSENT_CASE")
+        for action, step in zip(packet["steps"], case["steps"], strict=True):
+            scope = step.get("permission", {})
+            if (action["step_id"] != step["step_id"] or action.get("intent", step["action"]) != step["action"]
+                    or scope.get("project", packet["scope"]["product"]) != packet["scope"]["product"]
+                    or "module" in scope and scope["module"] not in packet["scope"]["module_path"]
+                    or scope.get("environment", packet["scope"]["environment"]) != packet["scope"]["environment"]
+                    or action["action"] in writes and scope.get("effect") not in writes[action["action"]]
+                    or action["action"] == "assert" and scope.get("effect") != "read"):
+                raise ValueError("E_CONSENT_PACKET")
+    data = dict(consent=request.get("midscene_consent"), cases=cases, runId=exp["run_id"], outputRoot=str(project))
+    if "model_calls" in request["scope"]:
+        data["requestLimit"] = request["scope"]["model_calls"]
+    data["execution"] = dict(plan=request["plan"], explore=exp, scope=request["scope"],
+                             packets=packets, request_sha256=result["request_sha256"])
+    evaluate_consent(suite, project, data, result)
+    return data
+
+
+def evaluate_consent(suite, project, data, result):
+    script = suite.skill_path("explore") / "scripts/first_consent.cjs"
+    try:
+        child = subprocess.run([shutil.which("node") or "node", str(script)], cwd=project,
+                               input=json.dumps(data).encode(), capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("E_CONSENT_TIMEOUT") from exc
+    if child.returncode:
+        raise ValueError("E_CONSENT_INPUT")
+    result["consent"] = json.loads(child.stdout)
+    if result["consent"].get("stop_reason"):
+        raise ValueError(result["consent"]["stop_reason"])
+    if "attempt" in result["consent"]:
+        data["attempt"] = result["consent"]["attempt"]
+
+
 def workflow(suite, request_path, approved_sha256):
     raw = request_path.read_bytes()
     fingerprint = digest(raw)
@@ -264,6 +318,11 @@ def workflow(suite, request_path, approved_sha256):
         project = Path(request["project"]).resolve(strict=True)
         if not Path(request["project"]).is_absolute() or Path(request["suite"]).resolve() != suite.root:
             raise ValueError("E_WORKFLOW_SELECTED_INSTALLATION")
+        consent = request.get("midscene_consent")
+        if (isinstance(consent, dict) and isinstance(consent.get("instruction"), dict)
+                and consent["instruction"].get("mode") in {"inspect", "change"}):
+            evaluate_consent(suite, project, {"consent": consent, "outputRoot": str(project)}, result)
+            return dict(result, status=result["consent"]["status"])
         if not isinstance(request["scope"], dict) or not request["scope"].get("approval_ref"):
             raise ValueError("E_WORKFLOW_AUTHORIZATION_SCOPE")
         exp = request["explore"]
@@ -274,24 +333,50 @@ def workflow(suite, request_path, approved_sha256):
         plan = request["plan"]
         executor = exp.get("executor")
         _, method = select_exploration(executor)
+        if {"resume_create", "resume_cancelled", "resume_second"} & request["scope"].keys() and exp.get("mode") != "interactive":
+            raise ValueError("E_INTERACTIVE_RESUME")
+        if exp.get("mode") == "interactive":
+            from .interactive_flow import interactive_workflow
+            return interactive_workflow(suite, project, layout, request, result, request_path)
         runner_file = exp["steps"] if method == "explore-chrome" else exp["runner"]
         verify_files(project, exp["files"], [plan["file"], runner_file])
         source = json.loads(path_in(project, plan["file"]).read_bytes())
         batch = plan["kind"] == "packets" and method == "explore-chrome"
+        consent_batch = plan["kind"] == "packets" and method != "explore-chrome" and "midscene_consent" in request
         if plan["kind"] == "source":
             packet, missing = owned(suite, "plan", "build_plan").build(source)
             if missing:
                 return dict(result, reason="E_WORKFLOW_PLAN_MISSING", missing=missing)
-        elif plan["kind"] == "packet" or batch:
+        elif plan["kind"] == "packet" or batch or consent_batch:
             packet = source
         else:
             raise ValueError("E_WORKFLOW_PLAN_KIND")
-        if not batch:
-            choice = select_packet(packet, exploration_executor=executor)
-            if not choice["ok"] or choice["route"] != "explore" or packet["state"] in {"blocked", "done"}:
+        packets = [item["packet"] for item in packet] if batch else packet if consent_batch else [packet]
+        poc = request["scope"].get("poc")
+        if "poc" in request["scope"] or any("poc" in item["scope"] for item in packets):
+            from .poc_evidence import confirmed_poc, original_policy
+            if not packets or any(not confirmed_poc(poc, item["scope"]) or poc != item["scope"].get("poc")
+                                  or not original_policy(item["evidence_policy"]) for item in packets):
+                raise ValueError("E_WORKFLOW_POC_SCOPE")
+            if method != "explore-chrome" and not exp.get("steps"):
+                raise ValueError("E_WORKFLOW_POC_STEPS_REQUIRED")
+        for current in (packet if consent_batch else [] if batch else [packet]):
+            choice = select_packet(current, exploration_executor=executor)
+            if not choice["ok"] or choice["route"] != "explore" or current["state"] in {"blocked", "done"}:
                 raise ValueError("E_WORKFLOW_PACKET_NOT_READY_FOR_EXPLORATION")
-            if packet["run"]["run_id"] != run_id:
+            if current["run"]["run_id"] != run_id:
                 raise ValueError("E_WORKFLOW_PACKET_IDENTITY")
+        consent_data = None
+        if method != "explore-chrome" and ("midscene_consent" in request or "steps" in exp):
+            if not exp.get("steps"):
+                return dict(result, reason="E_WORKFLOW_PLAN_MISSING", missing=["explore.steps"])
+            verify_files(project, exp["files"], [exp["steps"]])
+            cases = json.loads(path_in(project, exp["steps"]).read_bytes())
+            consent_data = initial_consent(suite, project, request, result, packet if consent_batch else [packet], cases)
+            if poc:
+                consent_data["poc"] = poc
+            if not result["consent"]["allowed"]:
+                return dict(result, reason="E_MIDSCENE_CONSENT")
         stage = "midscene"
         chrome_plan = None
         if method == "explore-chrome":
@@ -313,6 +398,8 @@ def workflow(suite, request_path, approved_sha256):
         path_in(project, str(trace.relative_to(project)))
         trace.mkdir(parents=True, exist_ok=True)
         identity = dict(plan=plan, explore=exp, suite=str(suite.root), scope=request["scope"])
+        if consent_data:
+            identity["consent"] = request["midscene_consent"]
         binding = digest(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf8"))
         if chrome_plan:
             # 授权按项目与批准引用唯一保留。换批次、改尝试、拆成单例都不会增加次数。
@@ -327,9 +414,14 @@ def workflow(suite, request_path, approved_sha256):
                    PYTHONPATH=os.pathsep.join([str(suite.root), str(suite.root/"scripts"), os.environ.get("PYTHONPATH", "")]))
         if new:
             publish(trace / "explore-authorization.json", {"request_sha256": fingerprint, "binding_sha256": binding})
+            if consent_data:
+                attempt = consent_data["attempt"]
+                publish(trace / "midscene-attempt.json", attempt)
+                for p in packet if consent_batch else [packet]:
+                    p.setdefault("artifact_refs", []).append("midscene-attempt.json")
             publish(trace / "packet.json", packet)
             if chrome_plan:
-                handoff = chrome.prepare(suite, project, chrome_plan, chrome_sha)
+                handoff = chrome.prepare(suite, project, chrome_plan, chrome_sha, poc=poc)
                 if batch:
                     handoff.update(batch_entry=str(suite.root / "scripts/chrome_batch.cjs"),
                                    observation_skill=str(suite.skill_path("explore")),
@@ -337,6 +429,15 @@ def workflow(suite, request_path, approved_sha256):
                 return dict(result, reason="E_WORKFLOW_CHROME_HANDOFF_REQUIRED",
                             exploration_handoff={**handoff, "child_skill": choice["skill"],
                                                  "packet": str(trace / "packet.json")})
+            env.pop("UI_TEST_CONSENT_FILE", None)
+            env.pop("UI_TEST_EXPLORE_STEPS", None)
+            if consent_data:
+                handoff = trace / "midscene-consent.json"
+                publish(handoff, consent_data)
+                env["UI_TEST_CONSENT_FILE"] = str(handoff)
+                env["UI_TEST_EXPLORE_STEPS"] = str(path_in(project, exp["steps"]))
+            if consent_data:
+                verify_files(project, exp["files"], [plan["file"], runner_file, exp["steps"]])
             code = invoke([shutil.which("node") or "node", str(path_in(project, runner_file))], project, env)
             publish(trace / "explore-exit.json", {"exit": code})
         if chrome_plan:
@@ -353,7 +454,8 @@ def workflow(suite, request_path, approved_sha256):
                 evidence.chrome_case_attempted(case, f"/cases/{index}/steps")
         result["deliveries"]["explore"] = delivery
         delivery["execution_method"] = method
-        if chrome_plan and all("attempt_progress" in case for case in obs["cases"]):
+        view = None
+        if all("attempt_progress" in case for case in obs["cases"]):
             view = suite.load_package("review").review_anomalies(delivery["observations"])
             if view.get("sync_required"):
                 raise ValueError("E_REVIEW_SYNC_REQUIRED")
@@ -372,7 +474,17 @@ def workflow(suite, request_path, approved_sha256):
                        chrome_plan and case["status"] in {"not_executed", "not-executed"}]
             formal_review = (request.get("formal") or {}).get("reviewed_blockers")
             result["exploration_blockers"] = blocked
+            if view and view["history"]:
+                # Keep the original blocker binding for authorization. Never ask
+                # again about a settled occurrence when reopening this batch.
+                reason = owned(suite, "execution-report", "stage_report").case_reason
+                rows = {(c["case_id"], c["branch_id"], c["attempt_ref"]): c for c in obs["cases"]}
+                result["exploration_blockers"] = [
+                    dict(b, reason=reason(rows[b["case_id"], b["branch_id"], b["attempt_ref"]], view))
+                    for b in blocked]
             if chrome_plan or not blocked or formal_review != blocked or request.get("build"):
+                if view and view["history"] and not view["groups"] and all(c["final_passed"] for c in view["cases"]):
+                    return dict(result, reason="E_WORKFLOW_EXPLORATION_REVIEWED")
                 raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
         if request.get("build"):
             result["deliveries"]["script-build"] = build_script(suite, request["build"], project, env, obs, delivery)

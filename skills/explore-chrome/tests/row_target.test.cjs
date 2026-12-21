@@ -117,3 +117,35 @@ test('write expectation for a different row stops before the click',async()=>{
   assert.equal(row.dispatch_count,0);
   assert.equal(row.status,'blocked');
 });
+
+test('verbose MCP rows keep complete cell identity through reorder and refuse ambiguity',async()=>{
+  function complete(rows) {
+    const view=table(rows);
+    for(const action of view.candidates){
+      action.association='same-row';
+      action.ownerName+=' Send';
+    }
+    return view;
+  }
+  function verbose(rows,prefix) {
+    return 'uid=1 region "Ready"\n  uid=2 table\n'+rows.map((values,i)=>{
+      const id=prefix+'_'+i;
+      return '    uid='+id+'r row\n'+[...values,'Send'].map((v,j)=>
+        '      uid='+id+'c'+j+' cell "'+v+'"').join('\n')+
+        '\n        uid='+id+' button "Send"';
+    }).join('\n');
+  }
+  const before=[first,source],after=[source,first];
+  const text=verbose(after,2);
+  const pass=await observe(rowTarget,[complete(before),complete(after),complete(after)],[verbose(before,1),text]);
+  assert.deepEqual(pass.clicks,[{pageId:31,uid:'2_0'}]);
+  assert.match(pass.row.locator.snapshot_excerpt,/cell "Q-2"/);
+  for(const invalid of [text.replace('"Ready"','"Other"'),text.replace('cell "Q-2"','cell "Q-3"'),
+      text.replace('cell "Report B"','cell "Report A"'),text.replace('        uid=2_0 button','    uid=2_0 button'),
+      text.replace('cell "Send"','cell "Other"'),verbose([source,source],3),
+      text.replace('button "Send"','button "Send"\n        uid=4 button "Send"')]){
+    const blocked=await observe(rowTarget,[complete(after)],[invalid,invalid]);
+    assert.deepEqual(blocked.clicks,[]);
+    assert.equal(blocked.row.status,'blocked');
+  }
+});

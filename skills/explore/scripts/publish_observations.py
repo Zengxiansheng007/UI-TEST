@@ -31,7 +31,13 @@ def deliver(batch, output, *, archived=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--bind-plan":
+    if sys.argv[1] == "--prepare-monitor":
+        from stage_monitor import validation
+        print(json.dumps(str(validation(suite, json.load(sys.stdin)))))
+    elif sys.argv[1] == "--bind-plans":
+        from ui_test_core.execution_version import bind_exploration
+        print(json.dumps([bind_exploration(sys.argv[2], plan) for plan in json.load(sys.stdin)]))
+    elif sys.argv[1] == "--bind-plan":
         from ui_test_core.execution_version import bind_exploration
         print(json.dumps(bind_exploration(sys.argv[2], json.load(sys.stdin))))
     elif sys.argv[1] == "--event":
@@ -65,4 +71,12 @@ if __name__ == "__main__":
             raise ValueError("E_EXPLORATION_ARCHIVE")
         print(json.dumps(deliver(json.loads(source.read_text(encoding="utf8")), source.parent, archived=True)))
     else:
-        print(json.dumps(deliver(json.load(sys.stdin), Path(sys.argv[1]).resolve())))
+        from stage_monitor import project
+        output = Path(sys.argv[1]).resolve()
+        batch = project(suite, output, sys.stdin.buffer.read())
+        delivery = deliver(batch, output)
+        if any(case["status"] == "blocked" for case in batch["cases"]):
+            delivery["review_required"] = True
+        if "summary" in batch:
+            delivery["summary"] = batch["summary"]
+        print(json.dumps(delivery))

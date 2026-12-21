@@ -1,0 +1,191 @@
+'use strict';
+// A pending write owns a single, pre-planned read-only suffix. The ledger
+// stays unknown. Only this live execution can earn permission to advance.
+const {isDeepStrictEqual:equal}=require('node:util');
+const text=v=>typeof v==='string' && v.trim().length>0;
+function check(ok) {if (!ok) throw Error('E_INTERACTIVE_READBACK');}
+
+function trafficPermits(events,write,effect) {
+  const related=events.filter(t=>t.write || t.receipt_state!==undefined);
+  if (!related.length) return ['create','edit','delete'].includes(effect);
+  if (effect==='delete' && related.length===1) {
+    const [event]=related;
+    if (!Object.hasOwn(event,'accepted') && event.transport==='finished' &&
+        Number.isInteger(event.http_status) && event.http_status>=200 && event.http_status<300 &&
+        (event.write===null && event.receipt_state==='unattributed' ||
+         event.write===write && event.receipt_state==='missing')) return true;
+  }
+  const [t]=related;
+  return related.length===1 && t.write===write && t.accepted===true &&
+    (t.receipt_state===undefined || t.receipt_state==='accepted') &&
+    t.transport==='finished' && Number.isInteger(t.http_status) && t.http_status>=200 && t.http_status<300;
+}
+
+const fields=['source','type','published'];
+const deleteRefusal=/删除.{0,12}(?:失败|拒绝|回滚|撤销|[未不]成功|无权|未授权)|(?:拒绝|无法|未能|不允许|无权限?|没有权限|未授权|撤销|回滚)(?:本次|此次|该|执行|进行)?删除/u;
+// A site-specific notice is a separate observation. Never infer it from
+// transport, and never interpret an unclaimed response as acceptance.
+function deleteProof(proof,row,action,title,traffic) {
+  const d=proof.expected.deletion;
+  const start=Date.parse(action.evidence.started_at);
+  const end=Date.parse(action.evidence.ended_at);
+  check(d && text(proof.object_id) && d.object_id===proof.object_id && d.title===title &&
+    text(d.operation_ref) && d.operation_ref===action.evidence.receipt.ref &&
+    row.actions.filter(a=>a.write).length===1 && row.actions.at(-1).id===action.id &&
+    Number.isSafeInteger(d.submit_ms) && Number.isSafeInteger(d.notice_ms) &&
+    start<=d.submit_ms && d.submit_ms<=end && d.submit_ms<d.notice_ms && d.notice_ms<=d.submit_ms+12000 &&
+    /^删除成功[!！。]?$/u.test(d.message) && text(d.message) &&
+    d.network===(traffic[0]?.accepted===true?'accepted':'unattributed'));
+  const titles=[...new Set([row.object_ref,title])];
+  const seen=new Set([d.object_id]);
+  check(Array.isArray(d.peers) && equal(d.peers.map(p=>p.title),titles));
+  for (const peer of d.peers) {
+    check(Array.isArray(peer.ids) && Array.isArray(peer.rows) && peer.ids.length===peer.rows.length);
+    for (const [i,id] of peer.ids.entries()) {
+      const other=peer.rows[i];
+      check(text(id) && !seen.has(id) && other?.title===peer.title &&
+        fields.every(k=>text(other[k])) && text(other.region));
+      seen.add(id);
+    }
+  }
+  return structuredClone(d);
+}
+
+function validExpected(expected,ids,effect) {
+  check(expected && fields.every(k=>text(expected[k])) &&
+    Array.isArray(expected.query_steps) && expected.query_steps.length &&
+    expected.query_steps.every((key,i,all)=>ids.includes(key) && (!i || ids.indexOf(all[i-1])<=ids.indexOf(key))) &&
+    (effect==='delete' || text(expected.body_sha256) && /^[a-f0-9]{64}$/.test(expected.body_sha256)) &&
+    (effect!=='edit' || ids.includes(expected.form_step)));
+}
+
+// These are independent observations, not a second executor-supplied verdict.
+function verifyEvidence(facts,request,source,action,effect,id) {
+  const {title,expected,steps}=request;
+  const prior=source.object_ref;
+  const renamed=title!==prior;
+  check(facts?.run_id===source.run_id && facts.id===action.write && text(action.evidence.receipt.ref) &&
+    facts.operation_ref===action.evidence.receipt.ref && facts.object_id===id &&
+    equal(facts.readonly_steps,steps) && Array.isArray(facts.queries) &&
+    equal(facts.queries.map(q=>q.step_id),expected.query_steps));
+  const seen=new Set();
+  for (const query of facts.queries) {
+    check(query.complete===true && [title,prior].includes(query.title) &&
+      Array.isArray(query.ids) && Array.isArray(query.rows));
+    seen.add(query.title);
+    if (effect==='delete') {
+      const priorRows=expected.deletion.peers.find(p=>p.title===query.title);
+      check(equal(query.ids,priorRows.ids) && equal(query.rows,priorRows.rows));
+    } else if (query.title!==title) {
+      check(!query.ids.length && !query.rows.length);
+    } else {
+      const [hit]=query.rows;
+      check(equal(query.ids,[id]) && query.rows.length===1 && hit?.title===title &&
+        fields.every(k=>hit[k]===expected[k]));
+    }
+  }
+  check(seen.has(title) && (!renamed || seen.has(prior)));
+  const original={run_id:facts.run_id,id:facts.id,operation_ref:facts.operation_ref,object_id:id,
+    readonly_steps:steps.slice(),queries:facts.queries.map(({step_id,title,ids,rows})=>({
+      step_id,title,complete:true,ids:ids.slice(),rows:rows.map(({title,source,type,published,region})=>({
+        title,source,type,published,...(text(region) && {region})}))}))};
+  if (effect==='edit') {
+    const form=facts.form;
+    check(form?.step_id===expected.form_step && form.title===title && form.source===expected.source &&
+      form.type===expected.type && form.body_sha256===expected.body_sha256);
+    original.form={step_id:form.step_id,title,source:form.source,type:form.type,body_sha256:form.body_sha256};
+  }
+  return original;
+}
+
+function durableReadback(plan,scope,host,saveEvidence) {
+  const confirmed=new Map(),identities=new Map();
+  let active;
+  function begin(row,step,proof,action,traffic) {
+    const ids=step.readonly_steps, target=scope.write_targets?.[action.write];
+    check(plan.serial_batch===true && !plan.linked_call && !step.expected_rejection && !step.autosave &&
+      target && typeof host.readbackProof==='function' && text(proof.actual) &&
+      Array.isArray(ids) && ids.length && equal(ids,proof.readonly_steps) &&
+      equal(ids,plan.order.slice(row.sequence,row.sequence+ids.length)) &&
+      action.disposition==='dispatched' && action.dispatched && action.evidence &&
+      step.actions.at(-1).write===action.write && !active &&
+      trafficPermits(traffic,action.write,target.effect) && row.checks.every(c=>c.passed));
+    const before=row.effect_checks.find(c=>c.verified && c.phase==='before' && c.action===action.id);
+    const title=before?.fields.object.actual;
+    check(text(title) && (proof.object_id==null || text(proof.object_id)) &&
+      (target.effect==='delete' || row.checks.some(c=>c.phase==='after' && c.actual===title)));
+    validExpected(proof.expected,ids,target.effect);
+    const identity=proof.object_id??null;
+    const {source,type,published,query_steps,form_step,body_sha256}=proof.expected;
+    const request={steps:ids,object_id:identity,title,expected:{source,type,published,query_steps:query_steps.slice(),
+      ...(target.effect==='delete'?{deletion:deleteProof(proof,row,action,title,traffic)}:{body_sha256}),...(target.effect==='edit' && {form_step})}};
+    active={row,action,target,title,ids,checks:[],refs:[],identity,request};
+    return request;
+  }
+  function before(step) {
+    if (!active) return;
+    check(step.step_id===active.ids[active.refs.length-1] && !step.credential_entry &&
+      (!Object.hasOwn(step.permission??{},'object') || step.permission.object===active.target.object) &&
+      host.subject()===active.row.object_ref &&
+      !step.autosave && !step.actions.some(a=>a.write) && (step.permission?.effect??'read')==='read');
+  }
+  function anchor(row) {
+    if (row!==active?.row) return;
+    const events=row.signals.traffic;
+    check(trafficPermits(events,row.write.id,active.target.effect));
+    if (active.target.effect==='delete') {
+      const d=active.request.expected.deletion;
+      for (const frame of row.signals.feedback??[]) {
+        for (const event of frame.events) {
+          if (event.receipt_origin!=='action') continue;
+          const message=event.text?.trim()??'';
+          check(!deleteRefusal.test(message));
+          if (/^删除成功[!！。]?$/u.test(message)) check(message===d.message);
+        }
+      }
+      const event=events.find(t=>t.write || t.receipt_state!==undefined);
+      check(d.network===(event?.accepted===true?'accepted':'unattributed') &&
+        (!event || Date.parse(event.started_at)>=d.submit_ms) &&
+        d.notice_ms<=Date.parse(row.signals.ended_at) && d.notice_ms<=Date.now());
+    }
+  }
+  async function observe(row) {
+    if (!active || active.row===row) return;
+    const {row:source,action,target,title,ids,checks,identity,refs}=active;
+    check(!row.write && row.object_ref===source.object_ref && host.subject()===source.object_ref &&
+      equal(row.binding,source.binding) && row.step_id===ids[refs.length-1] &&
+      row.actions.every(a=>!a.write && ['dispatched','skipped'].includes(a.disposition)));
+    const after=row.checks.filter(c=>c.phase==='after');
+    check(after.length && after.every(c=>c.passed && c.actor==='playwright'));
+    checks.push(...after);
+    if (refs.length!==ids.length) return;
+    check(checks.some(c=>c.actual===title && c.expected===title));
+    const proof=await host.readbackProof(action.write,structuredClone(checks),
+      structuredClone(source.write.traffic),structuredClone(action));
+    const id=proof?.object_id;
+    check(proof?.outcome==='accepted' && proof.basis==='durable_readback' && text(proof.actual) &&
+      text(id) && (identity===null || id===identity) && host.subject()===source.object_ref &&
+      [...identities].every(([key,value])=>(target.object===key)===(id===value)));
+    const facts=verifyEvidence(structuredClone(proof.evidence),active.request,source,action,target.effect,id);
+    const evidence_ref=saveEvidence({...facts,source_step_id:source.step_id,action_id:action.id,
+      binding:source.binding,plan_sha256:source.plan_sha256,request_sha256:source.request_sha256,
+      prior_records:refs.slice(),observed_at:new Date().toISOString()},source.sequence);
+    row.reconciliation={evidence_ref,id:action.write,subject:source.object_ref,object_id:id,basis:proof.basis,
+      actual:proof.actual,steps:ids,prior_records:refs.slice()};
+  }
+  function seal(row,receipt) {
+    if (!active || row.stop) return;
+    active.refs.push(receipt);
+    if (!row.reconciliation) return;
+    identities.set(active.target.object,row.reconciliation.object_id);
+    confirmed.set(active.action.write,{refs:[...active.refs,row.reconciliation.evidence_ref],subject:active.row.object_ref});
+    active=undefined;
+  }
+  function reconciled(prior,hash) {
+    const item=confirmed.get(prior.id);
+    return prior.outcome==='unknown' && item?.subject===prior.subject &&
+      item.refs.every(r=>hash(r.file)===r.sha256);
+  }
+  return {begin,before,anchor,observe,seal,reconciled};
+}
+module.exports={durableReadback};

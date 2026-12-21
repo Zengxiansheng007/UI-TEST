@@ -1,0 +1,229 @@
+# Interactive exploration with linked steps
+
+Use this path for a single test-environment case or one caller with one linked case. It supports a business key generated once during an authorized step, followed by independently verified page transitions. The scope must authorize the key rule and the later operations. If a required identifier, destination, object or effect is uncertain, stop the dependent actions. Keep the original attempt for reconciliation.
+
+## Before any page action
+
+1. Resolve the selected suite and the round's exploration child. Check the real actor, page ownership, guards, observations, full-page review, controlled inputs, raw model visibility where applicable and the report entry. Consult [the traffic boundary](browser-traffic.md). Keep the ordinary read-only reference path for zero-action reviews.
+2. Use the [workflow request](selected-workflow.md). Keep the original packets in the approved `plan.file` array with `kind: packets`. Set `explore.mode` to `interactive`, specify `executor` for this round, and bind the step plan, actual Node runner, packets and all project adapters by SHA-256 in `explore.files`. Keep credential values out of every file. Use a unique approval reference per authorized attempt.
+3. Bind `scope.environment` to `test`, `target_ref` to the approved project entry, `case_version`, `disclosure`, the ordered `writes` identifiers and any explicit model request ceiling in `model_calls` (zero for Chrome, omit for unlimited Midscene). Only an explicitly authorized first-step `credential_entry` can use the controlled Chrome login in either route. Use two local credential references and a login click. Report that step's actual actor. Do not expose login images or credentials to a model.
+
+## Steps and ownership
+
+The step plan contains `run_id`, `executor`, `approval_ref`, `cases` and the complete `order` of unique original step IDs. Each case carries its packet, case, branch, version and attempt references. Each step preserves its original `step_id`, `intent` and `expected_result`. Give each subaction a unique `id`, its own intent and `kind` (click, hover, fill, press_key or type_text). Fills use `value_ref`. For an actual line break, fill the first line, send `press_key` with `key: Enter` and `focused: true`, then append the second line via `type_text` with its own non-credential value reference. Require an independent focus, caret and partial-value check before either continuation. The focused Midscene key press must refer to the preceding input's locator evidence. Mark a business click with its `write` identifier. Pair dialog opening, confirmation and result with the original step. Only explicitly optional non-writing actions may be skipped, with an observed reason. Use an empty action list for a read. Bind the ordered check IDs in `checks` and, for writes, `before_checks`. Identify only necessary continuation facts in `required_for_next`. The selected monitor also derives mandatory no-error windows from original expectations.
+
+When display assertions and essential facts share a step, list every after-check in `checks` and all facts needed to continue in `required_for_next`. Include the same-page Playwright locator even if a caption is missing. A public, nonessential text, contains or positive visibility assertion with zero matches or one hidden match records `display_count` and fails that assertion. Keep the independent state read and verify any write effect separately. The step stays failed even if later steps or cases complete. Without a declared dependency set, missing fields stop the step. Multiple matches, lost reads, preconditions, login and expected rejection checks retain their existing safeguards. Do not treat an unknown write as a display issue or reuse its allowance.
+
+For a linked case include `linked_call` with `caller`, `callee`, `source_step` and `resume_step`. The caller steps on either side of the call are adjacent in its packet. Insert all callee steps between them in the shared order. Carry the same independently verified business identity into the call and return. A new status alone cannot establish object identity.
+
+## Optional list comparison
+
+Use `display_order` only for a confirmed test-data POC read without actions. Omit it on ordinary paths. Give the plan a single mandatory text check in both `checks` and `required_for_next`. Set `heading` to its ID. Freeze the display columns in order (heading, timestamp, then any remaining identity fields), the expected positive page and page size of at least three, and the accepted strings for each filter. The policy fields are `columns`, `page`, `size`, `filters`, `match` (additional zero-based identity columns), `edit`, `offset_minutes`, `tolerance_ms` and `check_notice`. Use a fixed UTC offset and a nonnegative comparison tolerance approved for this list.
+
+On the same page, attach only the observed `display_order` values to the heading locator descriptor. Supply `before` and `after` row arrays in display order, `page`, `size` and `filters` (a string or nonempty list of strings per key). Keep the original first return. Use `YYYY-MM-DD HH:mm[:ss]` with a consistent display precision. For an edit retain `original_time` and identify the previous row by the bound object, time and match columns. For an insertion compare the first timestamp against the observed `server` epoch milliseconds. Supply the observed `notice` boolean only where applicable. Do not provide a computed pass or reuse later data to replace a missing instant.
+
+The stage compares peers after removing the promoted row, preserving the first page's capacity. A reversed pair fails. Duplicate identities, too few comparable peers or missing proof leave the assertion unverified. Neither counts as a business pass. Keep the original stop, write guards, independent heading read and authorized readback sequence intact. Do not add an action to obtain these values.
+
+For a creation with no attributable server timestamp, explicitly opt into `local_clock` only on the first authorized read of a multi-step durable readback. Freeze `queries` (positive count of final-step full searches) and `fields` (distinct zero-based columns from index two for type, source and any additional identity fields). Require `check_notice`. Return the observed epoch millisecond `first_return_ms` immediately from the write's `afterAction`. The creation guard must independently read the displayed time as its identity.
+
+Publication uses the verified tool invocation or SDK action start and the source's success event, then compares the first heading, time and fields against every verified unique final hit. Both absolute differences must be within the frozen tolerance. A missing instant, event or matching hit leaves the comparison pending. An attributable server timestamp takes precedence. Neither a host-supplied verdict nor this comparison replaces the original dispatch, receipt or safety checks.
+
+## Negative interaction evidence
+
+If the case requires a non-writing attempt on a disabled control, set the step's
+optional `negative_probe` to the ID of its optional read-only click. When that
+click is skipped, report insufficient behavior evidence and retain the actual
+page reading. A visible disabled state cannot prove the attempted behavior.
+This flag permits no extra action or retry. Ordinary optional actions retain
+their existing semantics.
+
+## Run and return
+
+Use the approved `workflow` command to reserve the stage. Only `E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED` supplies an actionable `exploration_handoff`. Pass that unchanged to the frozen runner.
+
+~~~js
+const {runInteractive}=require(handoff.entry);
+await runInteractive({...selectedHost,handoff,approvedSha256,runner:__filename});
+~~~
+
+The host binds one live Playwright Page. Chrome uses its matching numeric pageId, official MCP tools and call receipts, and a Codex choice from the latest snapshot. Persist sanitized references for each selected snapshot and actual tool call, including run, page, tool, outcome and start/end timestamps. Midscene uses the actual selected SDK in an isolated process with a verified `midsceneRoot`, approved model scope and `verifyHit` before writing. The two children own all business actions.
+
+The project adapter supplies `validatePage`, `guard`, `read` (same-page Playwright locators with labels, expected values and private flags), `reviewPage` for direct visual inspection, approved masks and local `resolveInput`. Provide the verified `subject`, passive `matchTraffic` and `writeProof` for writes. The proof must cite the observed outcome. Do not infer success from the tool, a list refresh or a status code. Preparation and verification callbacks must never submit or replay an action. Check the original again immediately before any write. The journal reserves each intent once. An ambiguous effect stops the dependent steps.
+
+Invoke the same approved workflow after the runner returns. It rechecks the journal, observations, pictures, actor evidence and linked order before the shared publisher registers one report. Reopening checks the same evidence. A reservation without a confirmed terminal receipt has no replay allowance. Preserve that stop and its evidence. A pending anomaly may leave the business path fully executed while still requiring review. Use the delivered link for the [two independent checks](selected-workflow.md) and preserve the distinction between investigated issues, coverage gaps and unexecuted steps.
+
+## Reconciling an interactive receipt
+
+Use one nonempty authorized version across both cases. The ordered after-check IDs are mandatory on every step. A write also needs its ordered preconditions. Every continuation check must be one of that step’s after-checks. A positive proof may name a verified after-check in `transition`. Without that independent transition, require one matching completed natural request and the planned necessary checks, or all checks if none were distinguished. A separate failed display check remains failed even when the write took effect. Never infer delivery from acceptance.
+
+Only for an explicitly approved negative test, set `expected_rejection` on the write step to an object whose `rejected` and `unchanged` values name two distinct after-checks. Require both, a matching refusal and no contradictory request. Only an alert carrying this action ID and the exact non-private refusal readback can be treated as the expected message. Keep unrelated observations separate. An unexpected write stops the negative branch.
+
+Use error components for error severity. Ordinary confirmation dialogs have no error severity. Mixed messages remain pending for review. Link each finding to its original frame and event before publishing. Keep the same passive listener for this run. A late response retains the original request identity and the actual arrival window. An unresolved write cannot authorize another action. If a verified transition permits a read while transport is pending, stop dependent actions on a denial or an unconfirmed response. Never amend the earlier assertion or send again.
+
+### Observation boundaries
+
+For each document, keep a finite, increasing start and end and ordered in-window marks for observation and each actual action. A read-only step needs no click. Preserve missing intervals and interrupted frames as gaps, even when another frame is complete. A required gap prevents a clean verdict. Keep the evidence and continue only while the remaining preconditions hold.
+
+A native dialog blocks the page. Keep its type and time for review and do not answer it. Only annotate a known success component after the action, complete independent same-page checks, confirmed effect on the same object for a write, and no conflicting findings. Message text alone cannot establish success.
+
+A request stays bound to its original step and one-based index until transport ends. Record `response_at` on receipt of headers and `ended_at` on completion, failure or cancellation. A later window may have only the terminal event. Keep previous snapshots immutable and do not invent a response for a cancelled request. Earlier same-window statuses may lack an arrival timestamp. Read historical reports in place. Never infer a missing terminal time from a legacy response time when validating new evidence.
+
+Compare each Playwright check with host UTC timestamps from the action receipts. A write baseline belongs between the previous action's end and that write's claim. Preserve a failed baseline if the step stopped just before the planned write. Every result check must be at or after the last dispatched action ends, including any navigation after a write. An observation-only step uses its own observation interval. Reject conflicting times even if the page shows a success message.
+
+Claim a write inside the observation window before dispatch. A matching request may arrive while the executor is still preparing. For Chrome, read the original write tool's `started_at` from the referenced MCP receipt. For Midscene, use `execution.start_ms` of the verified SDK action after Locate. The outer wrapper, snapshot and planning timestamps cannot establish dispatch. Preserve any matching request that started earlier than that invocation and stop with an unknown result. It cannot establish acceptance or refusal. Close the window before recording the write result, so all action receipts, checks and in-window traffic precede that result. Equal host timestamps are valid at millisecond resolution. Keep historical originals unchanged. Never infer an absent invocation time during read-only verification.
+
+If the original Chrome tool receipt explicitly confirms non-dispatch, retain that receipt and the stop even when one or more requests match during the snapshot refresh or a response arrives later. Keep the full matching traffic in both records. Reconcile the claim, the tool receipt and the window before publishing. Mark the matches as unattributed. They cannot establish acceptance or refusal, release the reservation or start a dependent case. Missing dispatch evidence cannot establish non-dispatch from traffic.
+
+For both executors, keep the feedback window open around the write. On tool return, consume the existing same-document stream for up to four seconds. A candidate must be new after the write mark and actual invocation, visibly present, nonempty and distinct from a confirmation dialog. Keep the original event address and bracket the full-page shot before on-site review. Check the original for readability and relevance under the approved evidence policy. A notification during capture never proves success. Preserve a separate final result or stop image and independent checks. Keep a reviewed current page when no prompt can be established and report the receipt gap without another write. A lost transient moment cannot be restored later.
+
+Check the notice and its ancestors for dialog membership independently of channel precedence. Keep dialog and unbound status, message or toast events for anomaly review. For the receipt image, prefer an explicit match to this action among visible candidates. Without attribution only a dedicated success or error component outside dialogs can identify a candidate. Report a gap when no candidate can be verified. Preserve the original event reference and redacted origin (action, other, unbound). For a write followed by navigation, a single success component may be annotated only when tied to the reviewed receipt image between this write and the next action, with one attributed, explicitly accepted completed response, independent same-object checks after the last action, full monitoring and no conflict. Older sealed results retain their original disposition.
+
+For an unbound toast or message outside a dialog during that window, immediately take one additional full-page image (`notice`), tied to the write and to the visible event where available. Inspect the saved image after the primary receipt capture. The supplemental picture cannot establish acceptance, replace the primary receipt or stand in for the stable final result. When the notice disappears, keep the timing gap. Never repeat a write to recover a picture.
+
+## Confirmed Web POC
+
+For an approved test-data POC, use the selected plan producer and the same
+`scope.poc` in each Packet and the approved interactive request. Match the
+confirmed project group, product, system and test environment, with
+`source` set to `confirmed-test-data`. `business_values: poc-original` and
+`credential_isolation: true` preserve business display names, original stars
+and task text without asserting redaction. Never migrate old evidence by
+changing its flags. The project confirmation supplies no execution permission.
+
+Use the [local boundary checks](../scripts/poc_boundary.cjs) with a frozen
+project adapter. `currentPoc(page)` must re-read the approved project, data
+source and environment from trusted runtime bindings and the actual tab.
+Return `{poc, surface}` with the verified identity and either `business` or
+`credentials`. Report an unknown surface if any frame, recovery prompt,
+non-text content or transient state cannot be isolated. Never derive permission
+from a page label or simply echo the request. `credentialFree(value)` is a
+local-only check against known authentication material. Return true only when
+the given in-memory payload is clear. Never send secrets into page scripts.
+Do not enable browser tracing, raw transport logs or unapproved replay.
+
+For the approved login, supply `resolveCredential(ref)`, `credentialCall`
+and `chooseCredential` on the controlled local path only. Use the bound
+Chrome tools and the ordinary receipt metadata without saving inputs, raw
+snapshots or login text. Never delegate login or recovery to a model. Require
+a visible post-login business read before collecting a result image. Use
+business-only checks and labels. The approved POC ignores legacy business masks
+and private read flags. If the binding or isolation is lost, keep the stopped
+attempt and the missing-evidence reason. Reconfirm the boundary before any
+new attempt. Do not retry an unknown write.
+
+### 交互探索的实际业务数据
+
+仅在已确认测试数据的 POC 内，由冻结的项目适配器在 `afterAction` 完成原有核验后按需返回
+`{business_data: {'标题': observed}}`。每个已派发动作仅传一个明确获准、同页可见且已核实的字段。
+`fill` 和 `type_text` 使用本次实际输入的原字符串，须与本次执行器解析的值逐字一致。
+`click` 或 `press_key` 选择选项时，只传动作后已回读的选项名称或状态，允许字符串、有限数字及布尔值。
+不从计划、默认值、隐藏字段、网络或其他对象推断，不传账号、认证、凭据或恢复信息。
+宿主的本地凭据检查通过后，仍须拦截指向账号、密码、密钥、令牌、恢复码等认证材料的字段名或引用。
+写入原始记录前省略此类展示数据，复核原件时拒绝含有此类字段的投影。该规则只检查字段名和标识，
+保留已确认的业务显示名称与原始业务文本。
+不得为了补齐报告新增操作、重试或改变原有断言。操作与业务结果仍由原有凭证和独立核验决定。
+
+已确认无输入或选择的非填入动作可返回 `{business_data:{}}`。无法确认时不传。
+主入口将通过凭据检查的已核实字段按动作顺序合入 `observations.cases[].steps[].business_data`，
+重复字段追加序号。仅全部实际动作均确认没有数据时输出空对象。
+登录步骤、未接入的宿主及缺少依据的步骤不新增字段。保留历史原件，不补写旧回执。
+
+## Midscene model destination
+
+已确认 POC 的 Midscene 交互入口必须同时提供本次指令和逐步许可。无动作的独立断言在进入、回读及取图前复查当前许可。已派发动作仍需按本对象核对原结果，不可重发。
+
+在交互宿主的 modelService 中按所选 explore 包 references/first-consent.md 提供显式主备组合与内存凭据解析。同一项目同一 task_id 从原 consent.journal 延续请求上限，合并 scope.model_calls 和 consent.instruction.model_calls 取较严值。仅新任务未指定上限时不限制总次数。费用保证、重试可见性和停点处理沿用该文件的“模型请求硬上限”一节。progress 的 modelActions 是业务动作计数。以本轮 consent.journal 按 request_id 统计主、备及重试的实际尝试，分别核对结果与用量。未核实的角色、组合和页面先停。只就差异补问，不能重复原写入。
+
+## 显式串行批次
+
+仅在用户已逐项批准的独立用例序列中声明 `plan.serial_batch=true`，按 Packet、用例、步骤的原顺序展开 `order`。它与 `linked_call` 互斥。重复核对另一对象时另设步骤编号并保留原始来源锚点。一个步骤至多一个写入动作，全部写入按 `scope.writes` 顺序执行。
+
+- 每个 `action.write` 是唯一的许可编号。以该编号索引 `scope.write_targets` 的 `{object,effect}`。在步骤 `permission` 原样声明对象引用、效果、测试环境、账号、入口与单次额度。原 Packet 的 submit、update、delete 依次对应 create、edit、delete。每个对象须先创建，每种效果最多一次，最后才逐条清理。后续写入须先核实本轮前置效果和对象归属。缺少实际派发依据时停止。
+- 两条路线都通过 `effectFields` 在写入前独立核实 object、account、state 和适用的 recipients。创建成功后在同页读取 object 和稳定的 identity，删除前再核对同一 identity。按对象分别保留首次创建的完整名称作为 `subject()` 与 `object_ref`。不同对象不得共用名称。
+- 仅编辑目标可额外冻结 `rename: {from,to}`。原始名称须恰有一处匹配，按字面值替换。编辑的写入前与后续删除前以新名称核实 `object.expected`，令原始名称继续绑定所有原件。保存后的实际字段另用同页读值确认。默认要求单条已完成且明确受理的自然请求。下述预定查回流程允许在创建、编辑或删除缺少可归属请求时分别核实业务效果。任何情况下都禁止重复提交同一项已派发的写入。
+
+### 串行写入后按原计划只读查回
+
+适用于两条 Web 探索路线中已获准的显式串行批次。执行前把非空的 `readonly_steps` 写在相应写入步骤上，逐项列出 `order` 中紧随其后的同一对象核对步骤。写入必须是该步最后一个动作。关联调用、预期拒绝、自动保存和登录均不使用此流程。未预定查回时，不能在写入未知后临时加步骤。
+
+1. 写前核实授权、账号、原对象、状态及可比较的原值。创建先在约定范围内完整查重，编辑先锁定原标识并确认新值确有变化，删除先核对本轮创建依据、改名链和唯一目标。派发一次即占用该次机会。保留实际工具回执、原始时间线和首次返回，查询或重置前先核页面原状。只被动观察页面自然请求。
+2. 冻结宿主的 `writeProof(id, checks, traffic, action)` 在实际派发和写前写后核对均有依据时，返回 `outcome` 为 `pending`、与计划一致的 `readonly_steps`、现场说明 `actual` 和已知的 `object_id`。暂缺编号时可留空，须有完整业务名称和首次返回的身份依据。原始写入登记为 `unknown`，仅开放上述连续只读步骤。写入未确认派发、回执冲突、拒绝、多候选或已归属响应未完成时停止依赖项。不能把冲突解释为未观察到请求。
+3. 继续使用原执行器与业务页。每一步均由同页 Playwright 独立核实，保持原始 `subject()`、账号和页面绑定。只读步骤不得含写入、自动保存、重新认证或改变读态的动作。至少一项查回读值须与写前的完整目标名称精确一致。查回被打断、核验失败、授权失效、切页或无法排除同名时，保存停点，不能重试写入。
+4. 最后一步由 `readbackProof(id, checks, traffic, action)` 核对累计读值、原写入流量及原派发回执。只有下表所需证据充分才返回 `outcome` 为 `accepted`、`basis` 为 `durable_readback`、非空稳定 `object_id` 及 `actual`。同一对象改名后须沿用原标识，不同对象不得共用标识。末步单列 `reconciliation`，保留原始未知、步骤顺序及原件摘要。只在本次执行中核实这些原件后，才可继续下一项已获准操作。不能凭查回重开旧批次、重置次数或追认历史结果。
+
+#### 查回原件与执行边界
+
+只读步骤的 `permission.object` 如有声明，须与写入目标一致。未声明时沿用源对象。进入步骤、准备页面后、准备每个动作后及实际派发前都核对 `subject()`，包括改名后仍指向原对象。对象变化时停止，不派发该动作。同一观察窗口出现另一条无法归属的候选写入时，即使普通匹配器仅返回写入名称、已有肯定响应，也要停止依赖操作。
+
+- `writeProof` 的 `pending` 同时提供 `expected`。由写前核对和首次返回确定 `source`、`type`、`published` 及按查询顺序排列的 `query_steps`。同一步多次查询要重复列出该步 ID。创建和编辑另提供实提交正文的 `body_sha256`，编辑提供复开表单的 `form_step`。提交前的值不得由后续查询覆盖。
+- `readbackProof` 在完成查回后提供 `evidence`。包含 `run_id`、写入 `id`、原派发 `operation_ref`、稳定 `object_id`、`readonly_steps` 和 `queries`。每次查询包含 `step_id`、`title`、`complete`、同序的 `ids` 与 `rows`。必须完成约定范围的所有页面，不能把输入框文字当作查询结果。当前标题的唯一目标行保留 `title`、`type`、`source`、`published` 及适用的 `region`。编辑查回时原题须查无。删除查回按写前同名对照核验，无法核实时保留待核并停止。
+- 编辑时 `evidence.form` 另含复开步骤 `step_id`、`title`、`type`、`source` 和现场独立读取的 `body_sha256`。不得从已提交值复制该摘要。原始页面和请求内容的权限边界不变。
+- 执行器将上述字段、原写入步和动作、页面、时间及前序记录引用写到同一运行目录的 `interactive-readback-NN.json`，编号对应原写入步。末步 `reconciliation.evidence_ref` 固定文件与 SHA-256。对后续写入重核引用，发布时从该原件重算查询与表单是否符合预期。旧交付保持原样可读，未留证的未知写入不能按本契约重新确认。
+
+| 效果 | 同页查回要求 |
+|---|---|
+| 创建 | 完整查询后只有一个与本轮提交值、来源、归属和首次返回一致的对象，取得稳定标识。未归属网络回执时只说明查到的业务结果。 |
+| 编辑 | 以新值查得唯一原标识，复开核对变更及未变字段后只返回。涉及改名还要核对旧名下无该对象，其他同名记录未变。 |
+| 删除 | 本轮对象唯一、只确认一次、当次页面明确提示删除成功、独立刷新或重新查询全部结果查无目标，且同名对照未变。核对原名和现名。无反证时可确认业务删除，接口受理缺失或无法归属时仍保留未知。 |
+
+删除时将提示原文、实际调用与提示时刻、操作回执引用、稳定对象标识、现名、网络归属及原名至现名的同名对照写入 `expected.deletion`。在本次交互观察窗内核验明确的“删除成功”提示。仅允许无匹配、一条未归属候选或一条匹配但未给出受理判定的响应作为未知继续查回。有响应时须已完成且状态正常。拒绝、回滚、冲突和多候选不能证明成功。每份对照均按实际标识与业务字段逐条比较。独立查询完整且一致时，业务状态为 `deleted`，原始派发账本及未证实的接口受理保留未知。禁止重发。
+
+以下规则只涉及把监测提示归为附注，业务结果按上表分别核实。须同时具备经现场核验的完整回执原图、采集时点可见且与图中事件相符的同对象成功提示、唯一明确受理的自然回执和独立查回，且仅有该条待核网页提示、无其他监测裁决或停点。提示失时、缺图或无明确受理时保留原待核或缺证。后拍图、首行标题、单个 HTTP 200 或按钮回执都不能独立证明业务结果。查回不消除其他异常，不推断送达或未观察到的服务端状态。
+
+变更记录 CR-20261220-728
+
+## Midscene 关联任务的实际写入核对
+
+对按本次许可执行的写入，在冻结步骤上用 effect_guard.state 指定可写状态。把业务位置和意图绑定到主 Packet，仅对最终产生写入的动作设置 write。审批页打开弹窗和随后确认共用一个步骤，确认写 approve。不把清单再次出现、补图或关联返回作为另一次操作。先按实际状态排除已处理、未知及重复目标，列表候选不可唯一识别时保存页面，禁止逐个点选。
+
+在冻结宿主实现 effectFields({step_id, action, phase, scope, subject})。它只提供获准业务字段的 Playwright 定位器及核实过的期望，禁止填入凭据或预先判断通过。宿主先从许可对应的受控项目材料取得预期，不能根据页面现值反推。用 validatePage 核实当前项目、环境和页面，用 guard 及 verifyHit 确认动作控件归属。运行入口会在每个相关动作及 SDK 实际命中前重新读值。
+
+- before 提供 account、object、state 及适用的 recipients。每项为 {locator, kind, expected, source}，以 text 或 value 精确对比，state 也可核实 enabled、selected、checked、editable 的 true。source 只放受控业务来源说明，账号、对象和接收人另用 ref 对应许可引用。object.expected 等于本轮 subject() 的完整业务名称。选择器保留所有候选，不能用 first 或序号挑中一条。多行同名时先用已知身份信息只读限定。一般项目按原有规则设置 private，获准 POC 保留业务值。
+- 关联步骤按 submit（或 create、publish）、approve、send 逐项确认。三者都声明同一接收范围。送审后在 after 提供 object 和 identity，两者结合应能唯一标识本次对象。后续 before 复读 identity。可用同一申请时间配合完整名称及当前状态，不能要求不同模块内部编号相等。后续每次写前优先直接核实 recipients。若后页不显示接收人，须在同页核对能随接收范围变动的 recipient_version（与其他字段相同的定位器结构，ref 为 scope.recipients）。送审前与接收人共同核实该版本，或在首次受理的 after 同时回读该版本与实际接收人。只接受能证明该组内容未变的业务修订号。申请时间、任务名称及组名不能替代。无此依据则停。可见接收人变化、条目不唯一或现场不可核查均停止。查看本步原件 effect_checks 的字段、候选数、来源和 remaining 复核。宿主须按写入标识对照实际自然响应，不因弹窗关闭而认定审核成功。
+- 对单独自动保存的写入用 autosave 为 true，按获准 edit 效果声明一项 fill、失焦 press_key（Tab）或点击操作。before_checks 和写入保护要放在该动作前。只准创建不覆盖删除。不能核实自动保存时机则停止。主动请求、重放、重复提交及凭技术回执推断送达均不允许。
+
+### 首次受理的名称与编号同格
+
+首次关联送审受理后，若同一格显示完整名称、斜线和十进制编号，先按当前任务、列表状态和申请时间核实唯一行。从该行的业务编号核对中取得编号字符串，保留前导零。以这一格作为 object 的真实 Playwright 定位器，kind 为 text，expected 仍是原始名称。另传 `name_id: {delimiter: '/', identifier: '017'}`。宿主和核验器均不得把多个位置的读值拼成页面原文。核验器用 raw-text 严格核对整格，保留实际值及本次预期。多行、同名无法消歧、编号异常、名称含斜线或缺少独立申请标识时停止。不可将该编号当作接收范围版本或人员身份。
+
+### 从同一任务已核实的创建结果接续
+
+Midscene 显式串行交互批次中，若先前仅完成一次创建，随后在无写入的步骤停止，可用原项目和任务进入新的执行批次。先核对已封存的原始交互记录、单次成功回执与写入登记。在 scope.resume_create 中引用原 run_id、dispatch_ref、step_id、write、object、subject、account、identity。subject 必须是当时的完整名称，identity 是同页独立读取的稳定标识。此引用本身不提供写入许可。
+
+在原用例和剩余步骤的顺序内保留必要的登录、导航与唯一对象核查。移除已用创建许可及对应动作和决策。只为剩余写入登记新回执。每次写入前重新核对原件，同页校验操作账号、当前名称与目标状态，删除前再核对原始标识。封存时保留 batch.resume_create 及原步骤来源。缺原件、未知结果、重复效果、错误账号或身份、目标不唯一、授权变化时停止关联写入。其他执行器不接受此接续引用。
+
+变更记录 CR-20261219-723
+
+### 对账后完成从未派发的原动作
+
+仅支持同一 Midscene 显式串行任务，且已通过 resume_create 核实原创建。若后续另一对象的首个创建动作在模型传输失败时终止，须同时核对原始派发账本、SDK 原件、业务请求与只读回查。仅定位失败、操作取消且无起止时刻、没有发起业务请求、原对象存在且目标完整查询无记录时，才可通过配套的 explore 原件核验。只有空列表、只有失败截图或只有传输故障均不足。仍有疑点时保留停点，不重提。
+
+scope.resume_cancelled 只引用前次 run_id、dispatch_ref、step_id、write、subject、check 及其 sha256。必须保留原任务与已占用的额度。同一目标、同一意图、同一原始许可只允许一次未派发动作接续。原始停止及未知标识不变，后续绑定到新批次。核对前次派发、同页账号、标题、写前状态及原有对象的稳定标识，在删除前重新核对各自的创建证明。
+
+同一 Midscene 显式串行任务完成第二次创建后，如需从只读步骤接续，保留 scope.resume_create，改用与其字段相同的 scope.resume_second 引用同一任务中第二个已受理对象。两个引用分别锁定原始批次、步骤、许可、对象、主体、账号及首次可见标识。仅允许经过原始历史校验的后缀计划。两项创建均从当前计划和许可中移除，不接受额外对象或同批的 resume_cancelled。每次写入前校验原件、当前账号和目标，删除前核对相应对象的原始标识。封存时保留两份来源。
+
+变更记录 CR-20261219-724
+
+
+### 用同一次自然响应判定写入
+
+站点返回多个结果字段或可能含有重复键时，匹配器在核对页面、对象和动作后返回 `{write, matches, decideReceipt}`。回调只在内存中判读本次原始响应文本，按站点约定返回 `accepted`、`rejected`、`missing` 或 `conflict`。字段冲突、缺失、重复或判读异常不能作为成功依据。只留分类，不存请求体、响应体或认证信息。无关的刷新和列表查询不关联写入。同窗发现同类操作且无法唯一归属时返回 `{candidate: write}`，即使已有一条正向回执，也要保留歧义并停止依赖项。保留现场，禁止自动追加查回步骤或重复提交。
+
+写入后若同一步还有导航等动作，执行器在准备前、授权时和实际调用前复查当前窗口。发现未归属的同类候选、多条匹配或已判明的回执歧义，保留原回执和停止现场，不再派发后续动作。写入按结果未知处理。无冲突时仍按原计划执行，后续步骤的只读查回继续受原有对象和权限限制。
+
+回执、可见提示和独立回读分列。启用上述判读后，写入结算和报告复查都要核对同一个 `receipt_state`。历史缺少该字段的记录沿用原证据范围，不从后续查回推定当时的受理结果。
+
+
+### 仅恢复只读检查，保留即时回执缺口
+
+- 已确认 POC 的业务页检查只读。适配器应将正文读取超时以固定的 `TimeoutError` 类型交回，屏蔽异常原文。仅同一页和同一组框架、许可仍有效时重读一次。再次超时记录 `E_INTERACTIVE_POC_TIMEOUT`，不调用模型、不重放操作。登录、页面或项目变化、凭据、授权失败均不能借此恢复。原件记录 `surface_retries`。
+- 已派发的写入是本步最后一个动作时，若即时截图因页面尺寸变化未覆盖文档，或截图调用超时，先复核许可、绑定和同一文档。保留原图或缺图原因、采集时刻和取证缺口，继续独立回读、结算和最终整页核查。报告标记回执缺口及质量未通过，不追认已消失的反馈。
+- 仍需核实写入效果、对象与下一步依赖。串行对象按原计划核对自然回执和适用的同页查回。提交前未获核验、现场核查拒绝、换页、唯一现场将丢失或未满足预定查回条件时保留停点。禁止为取图、补回执或恢复重复提交。
+
+### 最终取图时滚动条消失
+
+仅在单次派发已确认、原计划已列同对象连续查回、写前图已核、同页写后独立读值通过时，允许对稳定结果图的以下故障保留缺证并继续原定只读查回。整页截图覆盖了取图前的文档，但取图时垂直滚动条消失。内容区从窄于视口变为与视口同宽，图像宽度未覆盖新的页面宽度。缩放、视口和文档不变，文档仍高于视口且高度未增加。
+
+宿主核实仍是原对象的稳定可见状态时，可以通过 `repairPage` 申请一次同文档重新测量及取图。执行器保留原图、原始缺口、时点及关联编号，补图仍需独立核图。补图不得替代提交前、即时回执和其他瞬时图。没有补成且仍属上述缺口时，标明最终图证据不足，发布复核原件和取图前后尺寸。用户拒绝、复核失败、换页、身份变化、其他尺寸变化或缺原件时仍停止。查回不能把缺图改判为已核，不能追加查询或重复写入。后续依赖仍按原计划的写入查回凭据单独判断。
+
+变更记录 CR-20261220-727

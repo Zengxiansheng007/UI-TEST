@@ -18,11 +18,11 @@ function step(name,i){
       response:{origin:binding.url.slice(0,-1),method:'POST',pathname:'/write/'+i,timeoutMs:500,
         object:{source:'json',key:'id',value:id},business:{key:'accepted',value:true}}}};
 }
-async function sample(mode='valid'){
+async function sample(mode='valid',reserved,exercise){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'chain-'));
-  const output=path.join(root,'run');
+  const output=reserved??path.join(root,'run');
   try {
-    await fs.mkdir(output);
+    if (!reserved) await fs.mkdir(output);
     const steps=names.map(step);
     if(mode.startsWith('single-')){
       steps.length=1;
@@ -53,16 +53,26 @@ async function sample(mode='valid'){
       plan.cases=[prior,later];
       delete plan.steps;
     }
-    const raw=JSON.stringify(plan);
+    if (mode==='link-pending') steps[0].verify.visible={selector:'#state',text:id+' 已送审',require_change:true};
+    if(mode.startsWith('link')){
+      const meta={attempt_ref:'1',branch_id:'main',approval_ref:'current',target_url:binding.url,case_version:'1',
+        session_guard:field('signed','创建人'),depends_on:[]};
+      const linked_call={packet_id:'pb',resume_step:'w2',object:field('id',id),
+        state:{...field('state','待审核'),after:'已审核'},permission:{...field('allowed','允许'),after:'允许'}};
+      plan.cases=[{...meta,packet_id:'pa',case_id:'A',steps:[steps[0],steps[2]],linked_call},
+        {...meta,packet_id:'pb',case_id:'B',steps:[steps[1]]}];
+      for(const k of ['case_id','branch_id','attempt_ref','steps'])delete plan[k];
+    }
+    const raw=reserved?await fs.readFile(path.join(output,'chrome-plan.json')):JSON.stringify(plan);
     const plan_sha256=createHash('sha256').update(raw).digest('hex');
     const approval=path.join(output,'.chrome-plan-approval.json');
-    await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
-    await fs.writeFile(approval,JSON.stringify({run_id:'run',approval_ref:'current',plan_sha256}));
+    if (!reserved) await fs.writeFile(path.join(output,'chrome-plan.json'),raw);
+    if (!reserved) await fs.writeFile(approval,JSON.stringify({run_id:'run',approval_ref:'current',plan_sha256}));
     const clicks=[];
     let index=0;
-    const values={'#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
+    const values={'#signed':'创建人','#id':id,'#body':'A\nB','#who':'甲','#allowed':'允许','#state':'草稿',
       '#records0':'无','#records1':'无','#records2':'无','#preview':'AB'};
-    const bound={binding,
+    const bound={binding,capturePage:require('./page_sample.cjs').capturePage,
       async assertBefore({selector,before_text}){
         return {selector,actual:before_text,verification_actor:'playwright'};
       },async assertCurrent(){},async assertTarget(){return true;},
@@ -80,6 +90,12 @@ async function sample(mode='valid'){
       },
       beginSignals(step){return ()=>({signals:[],coverage:{script:'page',network:step.verify.response?'object':'status-only'},elapsed_ms:12});},
       async begin({response,visible}){
+        if(mode==='link-pending' && visible) return {async cancel(){},async finish(){
+          const doc={url:binding.url,timeOrigin:binding.timeOrigin};
+          return {binding,document:{before:doc,after:doc},verification_actor:'playwright',actual_result:visible.text,
+            page_result:{status:'passed',selector:visible.selector,actual:visible.text,baseline:{state:'visible',actual:id+' 草稿'}},
+            interface_result:{...response,status:'insufficient',events:[{transport:'pending',start_ms:2}]}};
+        }};
         if(visible) return {async cancel(){},async finish(){
           const status=visible.text==='AB'?'passed':'failed';
           return {binding,verification_actor:'playwright',actual_result:'AB',status,
@@ -111,12 +127,14 @@ async function sample(mode='valid'){
         return {ref:'snap'+(++snapshot),text:'uid=17 heading "详情"\nuid='+index+' button "'+names[index]+'"'};
       }
       clicks.push(names[index]);
+      if(mode==='link-user'&&index===0)values['#signed']='另一人';
+      if(mode==='link-revoke'&&index===1)values['#allowed']='禁止';
       values['#state']=mode==='cached'?'草稿':stages[index+1];
       values['#records'+index]=mode==='double'?id+'\n'+id:mode==='other'?'T-03':id;
       if(mode.startsWith('single-'))throw Error('lost');
       return {ref:'act'+index};
     }
-    const options={output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
+    const options={reviewPage:require('./page_sample.cjs').reviewPage,output,plan_sha256,bound,plan,tools:['click','take_snapshot'],call};
     if(mode.startsWith('single-batch')){
       options.caseIndex=2;
       if(mode.endsWith('-ready')){
@@ -136,6 +154,11 @@ async function sample(mode='valid'){
       } catch(error) {return {clicks,reason:error.message};}
       return {clicks};
     }
+    if(mode.startsWith('link')){
+      options.caseIndex=mode==='link-direct'?2:1;
+      if (exercise) return await exercise({plan,options,values,clicks,approval,root});
+      return {plan,result:await runChromeCase(options),clicks};
+    }
     if(mode==='single-unbound')
       return {clicks,result:await runChromeStep({bound,step:steps[0],call,tools:options.tools})};
     const result=mode==='standalone'?await runChromeStep({...options,step:steps[0]}):await runChromeCase(options);
@@ -154,4 +177,4 @@ async function sample(mode='valid'){
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 module.exports={sample};
-if(require.main===module)sample(process.argv[2]).then(x=>console.log(JSON.stringify(x)));
+if(require.main===module)sample(process.argv[2],process.argv[3]).then(x=>console.log(JSON.stringify(x)));

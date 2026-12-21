@@ -8,6 +8,37 @@ Record changes to scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-736 | scripts-and-validation | changed | 复核已由同页查回确认的删除结果 | applied |
+| 2026-12-15 | CR-20261215-532 | scripts-and-validation | changed | P1 原目标只读补查与新增目标集中选择 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-520 | scripts-and-validation | changed | 同一运行的日常重建、离线复核与原件查回 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-14 | CR-20261214-519 | scripts-and-validation | changed | 日常报告同版独立校验与逐项裁决 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-510 | scripts-and-validation | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-509 | scripts-and-validation | changed | 两条探索路线按批复核与限定引用 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-13 | CR-20261213-505 | scripts-and-validation | changed | 查回关联用例实际观察到的迟到回执 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
 | 2026-12-13 | CR-20261213-420 | scripts-and-validation | fixed | 向 Chrome 补探核对传入本次批准 | validated |
 
 
@@ -43,6 +74,83 @@ Record changes to scripts-and-validation.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261221-736 - 复核已由同页查回确认的删除结果
+
+- Section changed: scripts-and-validation
+- Before: 未归属接口回执阻止独立查回及结果复核。
+- After: 以唯一对象、一次确认、当次成功提示与完整独立查无核实业务结果，接口未知仍按未知保留。
+- Why: 接口归属和页面业务结果有不同的证据要求。
+- Impact: 限同一串行任务的预定删除查回，保留原件与防重。
+- Validation: 执行、发布与复核的正反回归通过。
+- Detail record: [CR-20261221-736](../entries/2026/2026-12/CR-20261221-736-deletion-proof.md)
+
+### CR-20261215-532 - P1 原目标只读补查与新增目标集中选择
+
+- Section changed: scripts-and-validation
+- Before: Midscene 只按显式步骤清单补探，原范围缺证也需重新选择。
+- After: 对照封存计划与原始观察，已准的原目标读值仅做必要抵达和补查。新增目标及缺少的许可一次列出，逐项核对选择和许可。保留原失败、监测缺口与待审事实。重开复用交接。Chrome 逐项批准和异常决定继续独立。
+- Why: Web 探索执行一致性与阶段报告 T32
+- Impact: 既有运行原件保留。合成页面、受控替身。正式业务、外部模型和独立宿主边界另验。
+- Validation: tests/p1_consistency.test.cjs 及 P1 双路线、授权和尝试回归。详见本地 T32 验收。
+- Detail record: [CR-20261215-532](../entries/2026/2026-12/CR-20261215-532-web-consistency.md)
+
+
+### CR-20261214-520 - 同一运行的日常重建、离线复核与原件查回
+
+- Section changed: scripts-and-validation
+- Before: 补拍、历史摘要及搬移图片缺少同链接重建和单文件独立校验。
+- After: 核对原运行、回执和原图。重建保留旧版及决定，预期修订单列。按同版复用业务意见，导出件独立核验。
+- Why: Web 探索执行一致性与阶段报告 T20
+- Impact: 既有运行原件保留。只在本地合成副本验证。真实审阅、授权和安装由宿主独立核实。
+- Validation: test_report_lifecycle.py、test_portable_report.py；本机隔离样本核对历史摘要、补拍与负例。
+- Detail record: [CR-20261214-520](../entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
+
+### CR-20261214-519 - 日常报告同版独立校验与逐项裁决
+
+- Section changed: scripts-and-validation
+- Before: 两路独立判定缺少同版展示、恢复和用户处理入口。
+- After: 沿用已选套件登记、业务两轮封存、格式逐图验收与批末答复约束。原链接保存进度、覆盖、争议及答复。更正材料重新双检。
+- Why: Web 探索执行一致性与阶段报告 T19
+- Impact: 既有运行原件保留。程序核对同版身份和范围，实际独立上下文及其操作仍须宿主核验。无业务重放或安装。
+- 实查补验：复判保留待审依据，必验通过与最终暂缓分列，核对执行原件与报告索引。
+- Validation: test_dual_review.py 及 T19 的实现与回归记录。先复现两处缺失，另查出显式纠正误失败后统计未变，修复后五项通过。
+- Detail record: [CR-20261214-519](../entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
+
+### CR-20261213-510 - 按原始事实引用双路线 P0 并限定 P1 补探
+
+- Section changed: scripts-and-validation
+- Before: 原来只重放 Chrome 答复，部分独立读值无法跨路线复用。改名后的写入和评审提议缺少一致的历史核对。
+- After: 两包独立核实原计划、同次读值、原图指针、差异和两种复核历史。新提议和初稿按已批准项、必要抵达与预留记录限制派发。
+- Why: Web 探索执行一致性与阶段报告 T10
+- Impact: 既有运行原件保留。隔离样本，仅验证候选入口。执行者仍需核对真实身份、动作及本轮批准。
+- Validation: T10/验收.md。四种组合、终态与禁错、改判、只读复入、暂缓、局部批准与跨路线禁重提。
+- Detail record: [CR-20261213-510](../entries/2026/2026-12/CR-20261213-510-web-consistency.md)
+
+
+### CR-20261213-509 - 两条探索路线按批复核与限定引用
+
+- Section changed: scripts-and-validation
+- Before: Chrome 独有的阶段查回导致 Midscene 待审组无法通过已登记报告、项目和主入口查回。原引用未核对回读冲突。
+- After: 依登记身份定位本批，重放逐次答复和有效统计，按原件与当前报告版本刷新。仅明确记住且环境、预期、证据均相符时提供跨批参考。
+- Why: Web 探索执行一致性与阶段报告 T09
+- Impact: 既有运行原件保留。仅隔离合成输入，未接入客户业务或安装到全局。
+- Validation: T09/实现与回归.md。双路线四例、单例多项、重开、目录查回、跨批正反例及报告版本。
+- Detail record: [CR-20261213-509](../entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
+
+### CR-20261213-505 - 查回关联用例实际观察到的迟到回执
+
+- Section changed: scripts-and-validation
+- Before: 按原用例查找观察步骤，使批末复核丢失另一用例的迟到响应。
+- After: 通过关联计划、双方 Packet、尝试身份和原动作回执核实真实观察位置与事件指针。冲突时不采用同名步骤。
+- Why: Web 探索执行一致性与阶段报告 T05
+- Impact: 既有运行原件保留。隔离验证。实际项目执行、分发与安装另验。
+- Validation: test_anomaly_review.py 及 T05 实际迟到拒绝的标准发布入口。
+- Detail record: [CR-20261213-505](../entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
 
 ### CR-20261213-420 - 向 Chrome 补探核对传入本次批准
 

@@ -6,6 +6,33 @@ const {isDeepStrictEqual:equal} = require('node:util');
 const {checkFields,reason:guardReason} = require('./write_chain.cjs');
 const {assessWrite,validWrite} = require('./write_result.cjs');
 const {writeFile} = require('node:fs/promises');
+const {createHash} = require('node:crypto');
+
+// Keep a separate, exclusive record before returning control to the caller.
+// Canonical JSON with typed binary64 numbers avoids rounding and key-order
+// differences across JS/Python. Never duplicate screenshot or page content.
+function canonical(value) {
+  if (typeof value==='number') {
+    const bytes=Buffer.alloc(8);
+    bytes.writeDoubleBE(value || 0);
+    return ['number',bytes.toString('hex')];
+  }
+  if (Array.isArray(value)) return ['array',value.map(canonical)];
+  if (value && typeof value==='object')
+    return ['object',Object.keys(value).sort().map(k=>[k,canonical(value[k])])];
+  return value;
+}
+
+async function keepObservation({output,caseIndex,plan_sha256,bound,step},row) {
+  if (!output || !plan_sha256 || !row) return;
+  const name='.chrome-observation-'+(caseIndex??0)+'-'+step.step_id+'.sha256';
+  // Guarded reads and recovery append their own checks after the executor returns.
+  const {guard_before,guard_after,...observed}=row;
+  const data=JSON.parse(JSON.stringify([plan_sha256,step,bound.binding,observed]));
+  const digest=createHash('sha256').update(JSON.stringify(canonical(data))).digest('hex');
+  try { await writeFile(resolve(output,name),digest,{flag:'wx'}); }
+  catch { row.evidence_source='external'; }
+}
 
 const {resolveSelection,assessSelection} = require('./native_selection.cjs');
 
@@ -57,17 +84,44 @@ function findTargets(snapshot, target, frame) {
   return matches;
 }
 
+const {snapshotNode} = require('./snapshot_node.cjs');
+
+// The host may choose an object, never the operation, proof or verification.
+async function chooseCurrent({step,bound,call,chooseTarget,row}) {
+  const {pageId}=bound.binding, {frame}=bound;
+  const {role,name_prefix}=step.target;
+  row.candidates=[];
+  const snapshot=await call('take_snapshot',{pageId});
+  if (snapshot?.error || !snapshot?.ref || typeof snapshot.text!=='string')
+    throw Error('E_CHROME_SNAPSHOT');
+  row.candidate_receipt_ref=snapshot.ref;
+  if (!name_prefix?.trim() || !chooseTarget) throw Error('E_CHROME_SELECTION');
+  const nodes=scopedLines(snapshot.text,frame).map(snapshotNode);
+  const candidates=nodes.filter(n=>n?.role===role && n.name?.startsWith(name_prefix))
+    .map(({uid,role,name})=>({uid,role,name}));
+  row.candidates=candidates.map(n=>n.role+' '+n.name);
+  if (!candidates.length) throw Error('E_CHROME_SELECTION');
+  const choice=await chooseTarget(structuredClone({step,pageId,frame:frame??null,
+    snapshot:{text:snapshot.text,ref:snapshot.ref},candidates}));
+  const hits=candidates.filter(n=>n.uid===choice?.uid);
+  if (hits.length!==1 || typeof choice.basis!=='string' || !choice.basis.trim() ||
+      candidates.filter(n=>n.name===hits[0].name).length!==1)
+    throw Error('E_CHROME_SELECTION');
+  await bound.assertCurrent();
+  return {...hits[0],basis:choice.basis,actor:'codex',snapshot_receipt_ref:snapshot.ref};
+}
+
 const {runReserved,isCompound,runActions} = require('./step_actions.cjs');
 
 async function runChromeCase(options) {
-  if (options.plan?.read_guard && !options.plan.steps?.some(s=>s.verify?.write))
+  if (options.plan?.read_guard && !options.output && !options.plan.steps?.some(s=>s.verify?.write))
     return runGuardedReads(options);
   return runReserved(options,execute,runGuardedReads);
 }
 
 async function runChromeStep(options) {
   const {step}=options;
-  if (step.verify?.write && !step.write_guard && !step.native_dialog && !isCompound(step)
+  if ((step.verify?.write || step.target?.name_prefix) && !step.write_guard && !step.native_dialog && !isCompound(step)
       && options.output && options.plan_sha256) {
     const result=await runReserved(options,execute,runGuardedReads,step);
     return result.steps[0];
@@ -76,7 +130,31 @@ async function runChromeStep(options) {
 }
 
 async function execute(options,context) {
-  const {step,call}=options;
+  const {step,output,plan_sha256}=options;
+  if (output && plan_sha256) {
+    const {readFileSync,existsSync}=require('node:fs');
+    const file=resolve(output,'.chrome-plan-approval.json');
+    const approval=existsSync(file) && JSON.parse(readFileSync(file));
+    if (approval && Object.hasOwn(approval,'poc')) {
+      const raw=readFileSync(resolve(output,'chrome-plan.json'));
+      const plan=JSON.parse(raw);
+      const item=plan.cases?plan.cases[options.caseIndex-1]:plan;
+      if (approval.plan_sha256!==plan_sha256 || createHash('sha256').update(raw).digest('hex')!==plan_sha256 ||
+          approval.run_id!==plan.run_id || approval.approval_ref!==plan.approval_ref ||
+          (item.target_url??plan.target_url)!==options.bound.binding.url || !item.steps.some(s=>equal(s,step)))
+        throw Error('E_CHROME_PLAN_APPROVAL');
+      options={...options,bound:options.bound.withPoc(options,approval.poc)};
+    }
+  }
+  const {poc}=options.bound;
+  const call=!poc?options.call:async(tool,args)=>{
+    await options.bound.assertCurrent();
+    await poc.clean(args);
+    const result=await options.call(tool,args);
+    if (tool==='take_snapshot') await poc.clean(result.text);
+    return result;
+  };
+  const pages=require('./chrome_pages.cjs').pageCollector(options);
   let monitor,row,dialogs,endSignals,stopped=false,sequence=0;
   const state={get stopped(){return stopped;}};
   const check=async promise=>{
@@ -93,7 +171,7 @@ async function execute(options,context) {
     await monitor?.mark(tool);
     // A query's second browser operation follows its independent field check.
     dialogs?.mark(tool,step.target.strategy==='query' && tool==='click' ? 3 : ++sequence);
-    endSignals ??= bound.beginSignals?.(step);
+    endSignals ??= bound.beginSignals?.(step,context?.pendingWrites);
     armed?.markDispatched?.();
     let answer;
     try { answer=await call(tool,args); }
@@ -106,6 +184,7 @@ async function execute(options,context) {
       stopped=true;
       return {...answer,error:true};
     }
+    if (step.verify.write && answer?.outcome!=='not-dispatched') pages?.returned();
     return answer;
   }
   const observedCall=async(tool,args)=>{
@@ -116,6 +195,20 @@ async function execute(options,context) {
     return result;
   };
   try {
+    if (poc) {
+      try {await options.bound.assertCurrent();await poc.clean(step);}
+      catch {
+        row={step_id:step.step_id,status:'blocked',dispatch_count:0,
+          reason:'未能核实测试项目或隔离认证画面，未派发',image_missing_reason:'未核实业务画面'};
+        return row;
+      }
+    }
+    if (step.capture_viewport===true) await pages?.viewport();
+    if (step.verify?.write && await pages?.before()===false) {
+      row={step_id:step.step_id,status:'blocked',dispatch_count:0,
+        reason:'提交前整页待补，保留本例原现场，未派发',image_missing_reason:'保留提交前采集故障，未派发'};
+      return row;
+    }
     row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
     if (dialogs?.record) row.native_dialog=dialogs.record;
     if (stopped) {
@@ -146,10 +239,25 @@ async function execute(options,context) {
         row.feedback=feedback;
       }
     }
+    if (poc && row) {
+      try {
+        await poc.inspect();
+        await poc.clean(row);
+      } catch {
+        const dispatched=!!(step.verify.write && row.dispatch_count);
+        for (const key of ['feedback','readback','native_dialog','candidates','locator','target_evidence'])
+          delete row[key];
+        row.poc_stop=poc.stopped();
+        row.status=dispatched?'unknown':'blocked';
+        row.reason='测试项目或凭据边界无法确认，停止后续操作';
+      }
+    }
+    if (row) await pages?.finish(row,stopped);
+    await keepObservation(options,row);
   }
 }
 
-async function perform({bound,step,call,dispatch,startFeedback,state,check,tools,output,caseIndex,host,locateViewport},context) {
+async function perform({bound,step,call,dispatch,startFeedback,state,check,tools,output,caseIndex,host,locateViewport,chooseTarget},context) {
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -309,12 +417,17 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
       else Object.assign(args,{x:row.locator.x,y:row.locator.y});
     } else {
       await bound.assertCurrent();
+      const choice = Object.hasOwn(step.target,'name_prefix')
+        ? await chooseCurrent({step,bound,call,chooseTarget,row}) : null;
+      if (choice && context && !await context.authorized())
+        return stop('blocked','交互选择后原计划或授权已变化');
+      const target = choice ? {...step.target,name:choice.name} : step.target;
       const candidates = [];
-      if (!await bound.assertTarget(step.target,candidates)) {
+      if (!await bound.assertTarget(target,candidates)) {
         row.candidates = candidates;
         return stop('blocked','确认范围内没有唯一的可见业务目标');
       }
-      const scoped = !bound.frame && capabilities.get('take_snapshot').inputSchema?.properties?.selector;
+      const scoped = !choice && !bound.frame && capabilities.get('take_snapshot').inputSchema?.properties?.selector;
       if (step.action === 'read') {
         armed = await bound.begin(step.verify,{allowNavigation:false});
       }
@@ -328,7 +441,7 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
         row.action_tool = action;
         row.action_receipt_ref = snapshot.ref;
       }
-      const matches = findTargets(snapshot.text,step.target,bound.frame);
+      const matches = findTargets(snapshot.text,target,bound.frame);
       if (matches.length !== 1) {
         row.candidates = matches.map(item => item.snapshot_excerpt);
         row.candidate_receipt_ref = snapshot.ref;
@@ -336,12 +449,27 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
       }
       const [selected] = matches;
       row.locator = {strategy:'snapshot',pageId,selector:step.target.selector,...(bound.frame && {frame:bound.frame}),...selected,snapshot_receipt_ref:snapshot.ref};
+      if (choice) {
+        row.locator.choice=choice;
+        delete row.candidates;
+        delete row.candidate_receipt_ref;
+      }
+      if (step.action!=='read') {
+        if (step.verify.visible?.before_text !== undefined) await bound.assertBefore(step.verify.visible);
+        if (!await bound.assertTarget(target) || context && !await context.authorized())
+          return stop('blocked','派发前目标或授权已变化');
+      }
       args.uid = selected.uid;
       if (step.action === 'fill') args.value = step.value;
     }
     if (!row.target_evidence && !visual) await bound.assertCurrent();
     armed ??= step.write_guard || context?.navigation ? await bound.begin(step.verify,{allowNavigation:false}) : await bound.begin(step.verify);
   } catch (error) {
+    if (error.message === 'E_CHROME_PRECONDITION' && step.verify.visible?.before_text!==undefined) {
+      row.candidates=[step.verify.visible.selector+' · '+(error.actual ?? '无法唯一读取')];
+      return stop('blocked','当前必要前提已变化或无法确认，未派发依赖动作');
+    }
+    if (error.message === 'E_CHROME_SELECTION') return stop('blocked','交互选择缺失、超出批准范围或目标不唯一');
     if (error.message === 'E_CHROME_FRAME_IDENTITY') return stop('blocked','未能确认本步唯一的目标框架及文档');
     return stop('blocked','执行前无法确认当前目标、视口或核验订阅');
   }
@@ -422,7 +550,8 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
     }
   }
   try {
-    const result = await check(armed.finish());
+    const result = await check(armed.finish(context?.pendingWrites,step.step_id,
+      context?.linkedOwner && {...context.linkedOwner,action_receipt_ref:row.action_receipt_ref}));
     row.readback = step.action === 'select' ? assessSelection(step,result,row.locator) : write ? assessWrite(step.verify,result) : result;
   } catch (error) {
     const reason = error?.message === 'E_CHROME_PAGE_CHANGED' ? '独立回读时原业务标签页或授权页面已变化' :
@@ -492,9 +621,10 @@ async function runGuardedReads({plan,bound,...adapter}) {
       }
       break;
     }
-    const row = await runChromeStep({...adapter,bound,step});
+    const row = await execute({...adapter,bound,step},adapter.readContext);
     row.guard_before = before;
     receipt.steps.push(row);
+    if (row.capture_pause) {receipt.reason=row.capture_pause;break;}
     if (!row.readback) {
       receipt.reason = row.reason;
       break;
@@ -519,4 +649,6 @@ async function runGuardedReads({plan,bound,...adapter}) {
   return receipt;
 }
 
-module.exports = {runChromeStep,runChromeCase};
+module.exports = {runChromeStep,runChromeCase,
+  createInteractiveActor:require('./interactive.cjs').createInteractiveActor,
+  revisitStable:options=>require('./revisit.cjs').revisitStable('explore-chrome',options)};
