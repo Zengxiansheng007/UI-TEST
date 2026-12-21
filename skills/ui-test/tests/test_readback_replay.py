@@ -26,6 +26,13 @@ def sample(effect):
     old = dict(step_id="old", title="Original", ids=[], rows=[], complete=True)
     current = dict(step_id="lookup" if edit else "old", title="Revised", complete=True,
                    ids=["42"] if edit else [], rows=[dict(title="Revised", **fields)] if edit else [])
+    if effect == "delete":
+        request["object_id"] = "42"
+        source.update(signals=dict(traffic=[], started_at="2026-12-20T09:59:58.950Z",
+                                   ended_at="2026-12-20T09:59:59.500Z"), ended_at="2026-12-20T09:59:59.999Z")
+        expected["deletion"] = dict(operation_ref="tool.json", object_id="42", title="Revised", message="删除成功",
+                                    submit_ms=1797760799000, notice_ms=1797760799300, network="unattributed",
+                                    peers=[dict(title=name, ids=[], rows=[]) for name in ("Original", "Revised")])
     facts["queries"] = [current, old] if edit else [old, current]
     if edit:
         facts["form"] = dict(step_id="detail", title="Revised", body_sha256="a"*64, source="Local", type="Post")
@@ -73,3 +80,109 @@ def test_unproven_edit_or_delete_is_not_accepted(effect, fault):
         facts["observed_at"] = "2026-12-20T10:00:03.000Z"
     with pytest.raises(ValueError, match="READBACK|TIME"):
         replay(pending, row, facts)
+
+CONTRARY = ["删除已回滚", "删除失败", "删除不成功", "无权限删除", "本次删除已撤销", "未授权删除", "拒绝本次删除", "删除操作被拒绝"]
+
+
+@pytest.mark.parametrize("variant", ["ok", "no-notice", "other-click", "stale", "changed-peer", "target",
+                                     "missing-notice", "unrelated", "other-message", "window-end", "late", *CONTRARY])
+def test_deletion_replay_keeps_the_witness_and_other_records(variant):
+    pending, row, facts = sample("delete")
+    source = pending["source"]
+    source["actions"] = [dict(id="save", write="action", disposition="dispatched", dispatched=True,
+                             evidence=dict(started_at="2026-12-20T09:59:59.000Z", receipt=dict(ref="tool.json")))]
+    request = source["write"]["pending_readback"]
+    request["object_id"] = "42"
+    peer = dict(title="Original", type="Post", source="Local", published="10", region="Site")
+    peers = [dict(title="Original", ids=["41"], rows=[peer]), dict(title="Revised", ids=[], rows=[])]
+    facts["queries"][0].update(ids=["41"], rows=[dict(peer)])
+    witness = dict(operation_ref="tool.json", object_id="42", title="Revised", message="删除成功",
+                   submit_ms=1797760799000, notice_ms=1797760799300, peers=peers, network="unattributed")
+    request["expected"]["deletion"] = witness
+    if variant == "no-notice":
+        witness["message"] = "dialog closed"
+    if variant == "other-click":
+        witness["operation_ref"] = "other"
+    if variant == "stale":
+        witness["notice_ms"] = witness["submit_ms"] - 1
+    if variant == "changed-peer":
+        facts["queries"][0]["rows"][0]["source"] = "Different"
+    if variant == "target":
+        peers[0]["ids"] = facts["queries"][0]["ids"] = ["42"]
+    if variant in ("window-end", "late"):
+        witness["notice_ms"] = 1797760799500 + (variant == "late")
+    if variant in CONTRARY or variant in ("unrelated", "other-message"):
+        origin = "other" if variant == "unrelated" else "action"
+        message = {"unrelated": "删除失败", "other-message": "无权限查看统计"}.get(variant, variant)
+        source["signals"]["feedback"] = [dict(events=[dict(receipt_origin="action", text="删除成功"),
+                                                       dict(receipt_origin=origin, text=message)])]
+    if variant == "missing-notice":
+        del request["expected"]["deletion"]
+        facts["queries"][0].update(ids=[], rows=[])
+    if variant in ("ok", "unrelated", "other-message", "window-end"):
+        replay(pending, row, facts)
+    else:
+        with pytest.raises(ValueError, match="READBACK"):
+            replay(pending, row, facts)
+
+@pytest.mark.parametrize("network", ["no-request", "unattributed", "missing", "accepted", "mixed", "rejected"])
+def test_delete_business_and_receipt_are_independent(network):
+    from ui_test_core.interactive_projection import reconcile_readback
+    pending, row, facts = sample("delete")
+    source = pending["source"]
+    pending.update(matched=False)
+    pending["target"]["object"] = "obj"
+    source.update(object_ref="Original", write_state="unknown", write_result={"acceptance": "unknown"},
+                  decision_reason="initial", findings=[])
+    source["write"].update(outcome="unknown", traffic=[])
+    source["write"]["pending_readback"]["expected"]["deletion"]["network"] = (
+        "accepted" if network == "accepted" else "unattributed")
+    event = dict(write="action", receipt_state=network, transport="finished", http_status=200,
+                 started_at="2026-12-20T09:59:59.030Z")
+    if network in ("rejected", "accepted"):
+        event["accepted"] = network == "accepted"
+    if network == "unattributed":
+        event["write"] = None
+    if network == "mixed":
+        event.update(receipt_state="accepted", accepted=True)
+        source["signals"]["traffic"].append(dict(event, write=None, receipt_state="unattributed"))
+    if network != "no-request":
+        source["signals"]["traffic"].append(event)
+        if event["write"]:
+            source["write"]["traffic"].append(event)
+    raw = json.dumps(facts).encode()
+    name = "interactive-readback-02.json"
+    stamp = hashlib.sha256(raw).hexdigest()
+    row.update(write=None, step_id="old", object_ref="Original", stop=None, actions=[],
+               checks=[dict(phase="after", passed=True, expected="Revised", actual="Revised")],
+               reconciliation=dict(steps=["old"], basis="durable_readback", id="action", actual="gone",
+                                   prior_records=pending["refs"], subject="Original", object_id="42",
+                                   evidence_ref=dict(file=name, sha256=stamp)))
+    state = dict(readback=pending, files={name: stamp}, subjects={"obj": "Original"})
+    def apply():
+        reconcile_readback(row, {"actions": []}, {"source_record": {"file": "last"}}, {}, state,
+                           lambda _: json.loads(raw))
+    if network in ("mixed", "rejected"):
+        with pytest.raises(ValueError, match="READBACK"):
+            apply()
+        return
+    apply()
+    assert source["status"] == "passed" and source["write"]["outcome"] == "unknown"
+    assert source["write_result"]["acceptance"] == ("accepted" if network == "accepted" else "unknown")
+    assert source["write_state"] == "deleted" and "业务删除成功" in source["decision_reason"]
+    assert "readback" not in state
+
+
+def test_review_accepts_only_the_reconciled_business_deletion():
+    from ui_test_core.suite import selected_suite
+    decisions = selected_suite().load_package("review").decisions
+    step = dict(write_state="deleted", write_result=dict(acceptance="unknown", object_id="Original"),
+                write=dict(id="remove", subject="Original", outcome="unknown", pending_readback=dict(
+                    object_id="42", steps=["lookup"], expected=dict(deletion=dict(object_id="42", network="unattributed")))),
+                reconciliation=dict(id="remove", object_id="42", subject="Original", basis="durable_readback",
+                                    steps=["lookup"], evidence_ref={"file": "a", "sha256": "a"*64}))
+    assert not decisions.write_outcome_unknown(step)
+    for change in (dict(subject="Other"), dict(object_id="41"), dict(id="save"), dict(steps=[]), dict(evidence_ref=None)):
+        assert decisions.write_outcome_unknown(dict(step, reconciliation=dict(step["reconciliation"], **change)))
+    assert decisions.write_outcome_unknown(dict(step, reconciliation=None))
+    assert decisions.write_outcome_unknown(dict(step, write_result={"acceptance": "conflict"}))

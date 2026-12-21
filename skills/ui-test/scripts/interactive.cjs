@@ -708,6 +708,8 @@ async function runInteractive(host) {
           if (proof?.outcome==='pending') {
             requireFact(writeTimesMatch(traffic,writeAction().evidence,h),'WRITE_TIME');
             const pending=readback.begin(row,step,proof,writeAction(),traffic);
+            if (pending.expected.deletion)
+              requireFact(pending.expected.deletion.submit_ms===writeInvocation(writeAction().evidence,h),'WRITE_TIME');
             if (h.scope.write_targets[claimed.write].effect==='create')
               await effects.verify(row,step,claimed,'after');
             result('unknown',proof.actual+'，待独立查回，禁止重复提交');
@@ -768,7 +770,8 @@ async function runInteractive(host) {
       // Multiple matches cannot override a confirmed MCP non-dispatch.
       // Retain every event, the original stop and the single claimed intent.
       if (row.write.outcome!=='not-dispatched' && (row.write.traffic.length>1 ||
-          row.signals.traffic.some(r=>r.receipt_state==='unattributed'))) {
+          (row.signals.traffic.some(r=>r.receipt_state==='unattributed') &&
+            !(row.write.pending_readback?.expected.deletion && !stop)))) {
         row.write.outcome='unknown';
         stop=row.stop='E_INTERACTIVE_EXTRA_WRITE_REQUEST';
       }

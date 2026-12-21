@@ -605,6 +605,10 @@ def verify_write(row, step, state, scope, read, write_start):
     require(all(c["at"] <= at for c in row["checks"] if c["phase"] == "before"), "PRECONDITION")
     require(same(write["traffic"], traffic) and all(t["write"] == write["id"] for t in traffic), "TRAFFIC")
     if "pending_readback" in write and not row["stop"]:
+        if scope.get("write_targets", {}).get(write["id"], {}).get("effect") == "delete":
+            require(sum(bool(a.get("write")) for a in row["actions"]) == 1 and entry is row["actions"][-1]
+                    and write["pending_readback"].get("expected", {}).get("deletion", {}).get("submit_ms") == write_start,
+                    "READBACK")
         require(write_start is not None and all(epoch_ms(t["started_at"]) >= write_start for t in traffic),
                 "WRITE_TIME")
     if outcome in ("accepted", "rejected"):
@@ -642,6 +646,55 @@ def verify_write(row, step, state, scope, read, write_start):
                 and all(at <= t["started_at"] for t in traffic), "TRAFFIC")
 
 
+DELETE_REFUSAL = re.compile(
+    r"删除.{0,12}(?:失败|拒绝|回滚|撤销|[未不]成功|无权|未授权)"
+    r"|(?:拒绝|无法|未能|不允许|无权限?|没有权限|未授权|撤销|回滚)(?:本次|此次|该|执行|进行)?删除")
+
+
+def deletion_evidence(source, request, operation, object_id):
+    """Validate the exact deletion independently from a server acknowledgment."""
+    d = request["expected"].get("deletion")
+    require(isinstance(d, dict) and text(object_id) and d.get("object_id") == object_id == request.get("object_id")
+            and text(operation) and d.get("operation_ref") == operation and d.get("title") == request["title"]
+            and text(d.get("message")) and re.fullmatch(r"删除成功[!！。]?", d["message"]), "READBACK")
+    start, shown = d.get("submit_ms"), d.get("notice_ms")
+    require(type(start) is int and type(shown) is int and start < shown <= start + 12000
+            and shown <= epoch_ms(source["signals"]["ended_at"]) <= epoch_ms(source["ended_at"]), "READBACK")
+    for frame in source["signals"].get("feedback", []):
+        for event in frame["events"]:
+            if event.get("receipt_origin") != "action":
+                continue
+            message = (event.get("text") or "").strip()
+            require(not DELETE_REFUSAL.search(message), "READBACK")
+            if re.fullmatch(r"删除成功[!！。]?", message):
+                require(message == d["message"], "READBACK")
+    traffic = [t for t in source["signals"]["traffic"] if t["write"] or "receipt_state" in t]
+    accepted = False
+    if traffic:
+        event = traffic[0]
+        require(len(traffic) == 1 and event["transport"] == "finished"
+                and type(event["http_status"]) is int and 200 <= event["http_status"] < 300
+                and epoch_ms(event["started_at"]) >= start, "READBACK")
+        matched = event["write"] == source["write"]["id"]
+        accepted = matched and event.get("accepted") is True and event.get("receipt_state", "accepted") == "accepted"
+        require(accepted or "accepted" not in event and (
+            matched and event.get("receipt_state") == "missing" or
+            event["write"] is None and event.get("receipt_state") == "unattributed"), "READBACK")
+    require(d.get("network") == ("accepted" if accepted else "unattributed"), "READBACK")
+    titles = list(dict.fromkeys([source["write"]["subject"], request["title"]]))
+    peers = d.get("peers")
+    require(isinstance(peers, list) and [p["title"] for p in peers] == titles, "READBACK")
+    seen = {object_id}
+    for peer in peers:
+        require(isinstance(peer["ids"], list) and isinstance(peer["rows"], list)
+                and len(peer["ids"]) == len(peer["rows"]), "READBACK")
+        for key, record in zip(peer["ids"], peer["rows"]):
+            require(text(key) and key not in seen and record.get("title") == peer["title"]
+                    and all(text(record.get(k)) for k in ("type", "source", "published", "region")), "READBACK")
+            seen.add(key)
+    return {p["title"]: p for p in peers}
+
+
 def verify_readback_original(pending, row, closure, read, hashes):
     """Replay only the declared same-attempt reads, independent of the host verdict."""
     source, target, refs = pending["source"], pending["target"], pending["refs"]
@@ -662,6 +715,8 @@ def verify_readback_original(pending, row, closure, read, hashes):
     require(all(same(facts.get(key), value) for key, value in expected_binding.items()), "READBACK")
     within(row["started_at"], facts["observed_at"], row["ended_at"])
     fields = ("source", "type", "published")
+    peers = (deletion_evidence(source, request, pending["operation_ref"], closure["object_id"])
+             if effect == "delete" else None)
     queries = facts.get("queries")
     require(all(text(expected.get(key)) for key in fields)
             and (effect == "delete" or re.fullmatch(r"[a-f0-9]{64}", expected.get("body_sha256", "")))
@@ -674,7 +729,10 @@ def verify_readback_original(pending, row, closure, read, hashes):
                 and query["title"] in (title, prior) and isinstance(query["rows"], list), "READBACK")
         pos = ids.index(key)
         seen.add(query["title"])
-        if effect == "delete" or query["title"] != title:
+        if effect == "delete":
+            peer = peers[query["title"]]
+            require(same(query["ids"], peer["ids"]) and same(query["rows"], peer["rows"]), "READBACK")
+        elif query["title"] != title:
             require(query["ids"] == [] and query["rows"] == [], "READBACK")
         else:
             require(query["ids"] == [closure["object_id"]] and len(query["rows"]) == 1, "READBACK")
@@ -707,8 +765,10 @@ def reconcile_readback(row, step, item, scope, state, read):
         target = scope["write_targets"][write["id"]]
         entry = row["actions"][-1]
         traffic = [t for t in row["signals"]["traffic"] if t["write"] or "receipt_state" in t]
+        if target["effect"] == "delete":
+            deletion_evidence(row, request, entry["evidence"]["receipt"]["ref"], request.get("object_id"))
         require(entry["disposition"] == "dispatched" and entry.get("write") == write["id"]
-                and (not traffic and target["effect"] in ("create", "edit") or
+                and (target["effect"] == "delete" or not traffic and target["effect"] in ("create", "edit") or
                      len(traffic) == 1 and traffic[0]["write"] == write["id"] and traffic[0].get("accepted") is True
                      and traffic[0].get("receipt_state", "accepted") == "accepted"
                      and traffic[0]["transport"] == "finished" and 200 <= traffic[0]["http_status"] < 300
@@ -776,9 +836,14 @@ def reconcile_readback(row, step, item, scope, state, read):
     identities[target["object"]] = stable
     state["subjects"][target["object"]] = original["subject"]
     source["reconciliation"] = dict(closure, final_record=item["source_record"])
-    source["write_state"] = "accepted"
-    source["write_result"]["acceptance"] = "accepted"
-    if state.pop("readback_success", False):
+    deletion = target["effect"] == "delete"
+    no_receipt = deletion and request["expected"]["deletion"]["network"] == "unattributed"
+    if deletion:
+        source["decision_reason"] += " · 业务删除成功 · 接口受理" + ("未知" if no_receipt else "已确认")
+    source["write_state"] = "deleted" if deletion else "accepted"
+    if not no_receipt:
+        source["write_result"]["acceptance"] = "accepted"
+    if state.pop("readback_success", False) and not no_receipt:
         # The source observation was pending at capture time. Classify only
         # the projected notice after the same object is durably confirmed.
         source["findings"][0].update(status="note", recommendation="原图中的成功提示、受理回执和独立查回一致")

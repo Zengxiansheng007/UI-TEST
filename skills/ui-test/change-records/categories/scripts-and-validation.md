@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-735 | scripts-and-validation | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | scripts-and-validation | fixed | 区分负向操作缺证与页面回读通过 | applied |
 | 2026-12-21 | CR-20261221-732 | scripts-and-validation | fixed | 以首返和持久查回核对新增行时间 | applied |
 | 2026-12-21 | CR-20261221-731 | scripts-and-validation | fixed | 独立核对可继续的列表展示断言 | applied |
@@ -233,6 +234,16 @@ Changes affecting scripts-and-validation.
 See the linked change records.
 
 ## Detailed Records
+
+### CR-20261221-735 - 独立判定业务删除与接口受理
+
+- Section changed: scripts-and-validation
+- Before: 未归属接口回执阻止独立查回及结果复核。
+- After: 以唯一对象、一次确认、当次成功提示与完整独立查无核实业务结果，接口未知仍按未知保留。
+- Why: 接口归属和页面业务结果有不同的证据要求。
+- Impact: 限同一串行任务的预定删除查回，保留原件与防重。
+- Validation: 执行、发布与复核的正反回归通过。
+- Detail record: [CR-20261221-735](../entries/2026/2026-12/CR-20261221-735-deletion-proof.md)
 
 ### CR-20261221-733 - 区分负向操作缺证与页面回读通过
 

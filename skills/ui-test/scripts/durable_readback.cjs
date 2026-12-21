@@ -7,7 +7,14 @@ function check(ok) {if (!ok) throw Error('E_INTERACTIVE_READBACK');}
 
 function trafficPermits(events,write,effect) {
   const related=events.filter(t=>t.write || t.receipt_state!==undefined);
-  if (!related.length) return effect==='create' || effect==='edit';
+  if (!related.length) return ['create','edit','delete'].includes(effect);
+  if (effect==='delete' && related.length===1) {
+    const [event]=related;
+    if (!Object.hasOwn(event,'accepted') && event.transport==='finished' &&
+        Number.isInteger(event.http_status) && event.http_status>=200 && event.http_status<300 &&
+        (event.write===null && event.receipt_state==='unattributed' ||
+         event.write===write && event.receipt_state==='missing')) return true;
+  }
   const [t]=related;
   return related.length===1 && t.write===write && t.accepted===true &&
     (t.receipt_state===undefined || t.receipt_state==='accepted') &&
@@ -15,6 +22,35 @@ function trafficPermits(events,write,effect) {
 }
 
 const fields=['source','type','published'];
+const deleteRefusal=/删除.{0,12}(?:失败|拒绝|回滚|撤销|[未不]成功|无权|未授权)|(?:拒绝|无法|未能|不允许|无权限?|没有权限|未授权|撤销|回滚)(?:本次|此次|该|执行|进行)?删除/u;
+// A site-specific notice is a separate observation. Never infer it from
+// transport, and never interpret an unclaimed response as acceptance.
+function deleteProof(proof,row,action,title,traffic) {
+  const d=proof.expected.deletion;
+  const start=Date.parse(action.evidence.started_at);
+  const end=Date.parse(action.evidence.ended_at);
+  check(d && text(proof.object_id) && d.object_id===proof.object_id && d.title===title &&
+    text(d.operation_ref) && d.operation_ref===action.evidence.receipt.ref &&
+    row.actions.filter(a=>a.write).length===1 && row.actions.at(-1).id===action.id &&
+    Number.isSafeInteger(d.submit_ms) && Number.isSafeInteger(d.notice_ms) &&
+    start<=d.submit_ms && d.submit_ms<=end && d.submit_ms<d.notice_ms && d.notice_ms<=d.submit_ms+12000 &&
+    /^删除成功[!！。]?$/u.test(d.message) && text(d.message) &&
+    d.network===(traffic[0]?.accepted===true?'accepted':'unattributed'));
+  const titles=[...new Set([row.object_ref,title])];
+  const seen=new Set([d.object_id]);
+  check(Array.isArray(d.peers) && equal(d.peers.map(p=>p.title),titles));
+  for (const peer of d.peers) {
+    check(Array.isArray(peer.ids) && Array.isArray(peer.rows) && peer.ids.length===peer.rows.length);
+    for (const [i,id] of peer.ids.entries()) {
+      const other=peer.rows[i];
+      check(text(id) && !seen.has(id) && other?.title===peer.title &&
+        fields.every(k=>text(other[k])) && text(other.region));
+      seen.add(id);
+    }
+  }
+  return structuredClone(d);
+}
+
 function validExpected(expected,ids,effect) {
   check(expected && fields.every(k=>text(expected[k])) &&
     Array.isArray(expected.query_steps) && expected.query_steps.length &&
@@ -37,7 +73,10 @@ function verifyEvidence(facts,request,source,action,effect,id) {
     check(query.complete===true && [title,prior].includes(query.title) &&
       Array.isArray(query.ids) && Array.isArray(query.rows));
     seen.add(query.title);
-    if (effect==='delete' || query.title!==title) {
+    if (effect==='delete') {
+      const priorRows=expected.deletion.peers.find(p=>p.title===query.title);
+      check(equal(query.ids,priorRows.ids) && equal(query.rows,priorRows.rows));
+    } else if (query.title!==title) {
       check(!query.ids.length && !query.rows.length);
     } else {
       const [hit]=query.rows;
@@ -79,7 +118,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
     const identity=proof.object_id??null;
     const {source,type,published,query_steps,form_step,body_sha256}=proof.expected;
     const request={steps:ids,object_id:identity,title,expected:{source,type,published,query_steps:query_steps.slice(),
-      ...(target.effect!=='delete' && {body_sha256}),...(target.effect==='edit' && {form_step})}};
+      ...(target.effect==='delete'?{deletion:deleteProof(proof,row,action,title,traffic)}:{body_sha256}),...(target.effect==='edit' && {form_step})}};
     active={row,action,target,title,ids,checks:[],refs:[],identity,request};
     return request;
   }
@@ -92,7 +131,23 @@ function durableReadback(plan,scope,host,saveEvidence) {
   }
   function anchor(row) {
     if (row!==active?.row) return;
-    check(trafficPermits(row.signals.traffic,row.write.id,active.target.effect));
+    const events=row.signals.traffic;
+    check(trafficPermits(events,row.write.id,active.target.effect));
+    if (active.target.effect==='delete') {
+      const d=active.request.expected.deletion;
+      for (const frame of row.signals.feedback??[]) {
+        for (const event of frame.events) {
+          if (event.receipt_origin!=='action') continue;
+          const message=event.text?.trim()??'';
+          check(!deleteRefusal.test(message));
+          if (/^删除成功[!！。]?$/u.test(message)) check(message===d.message);
+        }
+      }
+      const event=events.find(t=>t.write || t.receipt_state!==undefined);
+      check(d.network===(event?.accepted===true?'accepted':'unattributed') &&
+        (!event || Date.parse(event.started_at)>=d.submit_ms) &&
+        d.notice_ms<=Date.parse(row.signals.ended_at) && d.notice_ms<=Date.now());
+    }
   }
   async function observe(row) {
     if (!active || active.row===row) return;

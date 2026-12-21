@@ -67,9 +67,16 @@ for (const fault of ['ok','wrong-body','stale-id','still-present','wrong-operati
     const action={id:'click',write:operation,disposition:'dispatched',dispatched:true,evidence:{receipt:{ref:'tool'}}};
     const traffic=[{write:operation,transport:'finished',http_status:200,accepted:true}];
     const check={phase:'after',passed:true,actual:'New',expected:'New',actor:'playwright'};
-    const source={step_id:'write',sequence:1,object_ref:'Old',binding:{pageId:1},run_id:'run',checks:[check],
+    const source={step_id:'write',sequence:1,object_ref:'Old',binding:{pageId:1},run_id:'run',checks:[check],actions:[action],
       effect_checks:[{phase:'before',verified:true,action:'click',fields:{object:{actual:'New'}}}],
       write:{id:operation,traffic}};
+    if(remove) {
+      action.evidence.started_at='2026-01-01T00:00:00.000Z';
+      action.evidence.ended_at='2026-01-01T00:00:00.500Z';
+      expected.deletion={title:'New',object_id:'025',operation_ref:'tool',message:'删除成功',network:'accepted',
+        submit_ms:Date.parse(action.evidence.started_at),notice_ms:Date.parse(action.evidence.ended_at),
+        peers:['Old','New'].map(title=>({title,ids:[],rows:[]}))};
+    }
     gate.begin(source,{actions:[action],readonly_steps:['read']},{expected,readonly_steps:['read'],actual:'New',
       object_id:'025'},action,traffic);
     gate.seal(source,{file:'source',sha256:'a'.repeat(64)});
@@ -86,5 +93,60 @@ for (const fault of ['ok','wrong-body','stale-id','still-present','wrong-operati
     const old={id:operation,subject:'Old',outcome:'unknown'};
     assert.equal(gate.reconciled(old,f=>({source:'a',fact:'b',terminal:'c'})[f].repeat(64)),true);
     assert.equal(gate.reconciled(old,f=>({source:'a',fact:'9',terminal:'c'})[f].repeat(64)),false);
+  });
+}
+const contrary=['删除已回滚','删除失败','删除不成功','无权限删除','本次删除已撤销','未授权删除','拒绝本次删除','删除操作被拒绝'];
+for (const variant of ['accepted','unattributed','none','stale','no-notice','duplicate','conflict','wrong-id',
+    'changed-peer','missing-old','extra-action','unrelated','other-message','no-feedback','window-end','late',...contrary]) {
+  test('delete needs its own page proof and fresh complete lookup: '+variant,async()=>{
+    const check={phase:'after',passed:true,actor:'playwright',actual:'Changed',expected:'Changed'};
+    const action={id:'confirm',write:'remove',disposition:'dispatched',dispatched:true,
+      evidence:{started_at:'2026-01-01T00:00:00.000Z',ended_at:'2026-01-01T00:00:00.200Z',receipt:{ref:'click'}}};
+    const related={write:null,receipt_state:'unattributed',transport:'finished',http_status:200,started_at:'2026-01-01T00:00:00.100Z'};
+    const traffic=variant==='none'?[]:variant==='accepted'?[{...related,write:'remove',receipt_state:'accepted',accepted:true}]:
+      variant==='duplicate'?[related,related]:variant==='conflict'?[{...related,write:'remove',receipt_state:'conflict'}]:[related];
+    const peer={title:'Changed',source:'Local',published:'10',type:'Post',region:'Site'};
+    const peers=[{title:'Old',ids:[],rows:[]},{title:'Changed',ids:['5'],rows:[peer]}];
+    const queries=structuredClone(peers).map(q=>({...q,step_id:'verify',complete:true}));
+    if(variant==='changed-peer') queries[1].rows[0].source='Other';
+    if(variant==='missing-old') queries.shift();
+    const deletion={operation_ref:'click',object_id:variant==='wrong-id'?'8':'4',title:'Changed',peers,
+      submit_ms:Date.parse(action.evidence.started_at),notice_ms:Date.parse(action.evidence.started_at)+(variant==='stale'?-1:50),
+      network:variant==='accepted'?'accepted':'unattributed',message:variant==='no-notice'?'':'删除成功'};
+    const expected={source:'Local',type:'Post',published:'10',query_steps:['verify','verify'],deletion};
+    const source={run_id:'r',sequence:1,step_id:'commit',object_ref:'Old',binding:{pageId:3},checks:[check],
+      actions:variant==='extra-action'?[action,action]:[action],effect_checks:[{verified:true,phase:'before',action:'confirm',fields:{object:{actual:'Changed'}}}],
+      write:{id:'remove',traffic:traffic.filter(x=>x.write)},signals:{traffic}};
+    let saved;
+    const gate=durableReadback({serial_batch:true,order:['commit','verify']},{write_targets:{remove:{effect:'delete',object:'obj'}}},
+      {subject:()=> 'Old',readbackProof:()=>({outcome:'accepted',basis:'durable_readback',actual:'absent',object_id:'4',
+        evidence:{run_id:'r',id:'remove',operation_ref:'click',object_id:'4',readonly_steps:['verify'],queries}})},d=>{saved=d;return {file:'proof'};});
+    source.signals.started_at=action.evidence.started_at;
+    source.signals.ended_at='2026-01-01T00:00:00.300Z';
+    if (variant==='window-end' || variant==='late')
+      deletion.notice_ms=Date.parse(source.signals.ended_at)+(variant==='late'?1:0);
+    if (variant!=='no-feedback') {
+      const events=[{receipt_origin:'action',text:'删除成功'}];
+      if (variant==='unrelated') events.push({receipt_origin:'other',text:'删除失败'});
+      if (variant==='other-message') events.push({receipt_origin:'action',text:'无权限查看统计'});
+      if (contrary.includes(variant)) events.push({receipt_origin:'action',text:variant});
+      source.signals.feedback=[{events}];
+    }
+    async function attempt(){
+      const req=gate.begin(source,{actions:[action],readonly_steps:['verify']},{actual:'submitted',expected,object_id:'4',
+        readonly_steps:['verify']},action,source.write.traffic);
+      gate.anchor(source);
+      gate.seal(source,{file:'raw'});
+      await gate.observe({step_id:'verify',checks:[check],object_ref:'Old',binding:source.binding,actions:[]});
+      return req;
+    }
+    if(['accepted','none','unattributed','unrelated','other-message','no-feedback','window-end'].includes(variant)){
+      const req=await attempt();
+      assert.deepEqual(req.expected.deletion,deletion);
+      assert.deepEqual(saved.queries,queries);
+    }else{
+      await assert.rejects(attempt(),/READBACK/);
+      assert.equal(saved,undefined);
+    }
   });
 }

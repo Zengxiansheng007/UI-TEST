@@ -18,6 +18,22 @@ FIELDS = {"run_id", "source_sha256", "revision", "reply_id", "group_id",
 JOURNAL = "anomaly-decisions.json"
 
 
+def _verified_deletion(step, result):
+    """Only the sealed, reconciled deletion can settle a missing interface decision."""
+    write = step.get("write") or {}
+    closure = step.get("reconciliation") or {}
+    request = write.get("pending_readback") or {}
+    deletion = (request.get("expected") or {}).get("deletion") or {}
+    ref = closure.get("evidence_ref") or {}
+    return (step.get("write_state") == "deleted" and write.get("outcome") == "unknown"
+            and closure.get("basis") == "durable_readback" and deletion.get("network") == "unattributed"
+            and bool(write.get("subject")) and write["subject"] == closure.get("subject") == result.get("object_id")
+            and bool(write.get("id")) and write["id"] == closure.get("id")
+            and bool(request.get("object_id")) and request["object_id"] == closure.get("object_id") == deletion.get("object_id")
+            and bool(request.get("steps")) and request["steps"] == closure.get("steps")
+            and bool(ref.get("file")) and len(ref.get("sha256") or "") == 64)
+
+
 def write_outcome_unknown(step):
     """A verified sent/delivered target need not assert an earlier acceptance layer."""
     result = step.get("write_result") or {}
@@ -26,7 +42,7 @@ def write_outcome_unknown(step):
         return True
     level = result.get("level")
     verified = level in ("sent", "delivered") and result.get(level) == "verified"
-    return result.get("acceptance") == "unknown" and not verified
+    return result.get("acceptance") == "unknown" and not verified and not _verified_deletion(step, result)
 
 
 def _passed(step, effective):

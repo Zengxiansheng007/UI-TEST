@@ -8,6 +8,7 @@ Record changes to scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-21 | CR-20261221-736 | scripts-and-validation | changed | 复核已由同页查回确认的删除结果 | applied |
 | 2026-12-15 | CR-20261215-532 | scripts-and-validation | changed | P1 原目标只读补查与新增目标集中选择 | applied |
 
 
@@ -73,6 +74,16 @@ Record changes to scripts-and-validation.
 - CR-20261207-103 · P1 case revision and user decisions
 
 ## Detailed Records
+
+### CR-20261221-736 - 复核已由同页查回确认的删除结果
+
+- Section changed: scripts-and-validation
+- Before: 未归属接口回执阻止独立查回及结果复核。
+- After: 以唯一对象、一次确认、当次成功提示与完整独立查无核实业务结果，接口未知仍按未知保留。
+- Why: 接口归属和页面业务结果有不同的证据要求。
+- Impact: 限同一串行任务的预定删除查回，保留原件与防重。
+- Validation: 执行、发布与复核的正反回归通过。
+- Detail record: [CR-20261221-736](../entries/2026/2026-12/CR-20261221-736-deletion-proof.md)
 
 ### CR-20261215-532 - P1 原目标只读补查与新增目标集中选择
 
