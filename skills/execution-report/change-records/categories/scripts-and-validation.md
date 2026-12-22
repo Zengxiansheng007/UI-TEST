@@ -152,6 +152,7 @@ The selected report owner reads recorded observations or V5 sessions independent
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-874 | scripts-and-validation | changed | 按原稿判断唯一必验整页是否充分 | applied |
+| 2026-12-22 | CR-20261222-852 | scripts-and-validation | changed | 区分派发、受理、生效、发送与送达 | applied |
 
 ## Detailed Records
 
@@ -670,3 +671,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: execution-report 的探索交接
 - Validation: test_four_results.py、test_page_evidence.py、test_business_step.py、test_revisit.py。仅离线合成回归，分组结果见本地 checks/165
 - Detail record: [CR-20261222-874](../entries/2026/2026-12/CR-20261222-874-integration.md)
+
+### CR-20261222-852 - 区分派发、受理、生效、发送与送达
+
+- Section changed: scripts/four_results.py, scripts/write_effects.py, tests/test_native_receipts.py
+- Before: 1712ed1
+- After: 按原稿中的结果层级和已核实断言展示写入效果。未知、同对象拒绝冲突保留缺口，预期拒绝且禁止效果未发生时可通过，已证实不符保留失败。
+- Why: #162 需要区分写入效果、冲突与未知
+- Impact: execution-report 的探索交接
+- Validation: pytest tests/test_native_receipts.py tests/test_four_results.py
+- Detail record: [CR-20261222-852](../entries/2026/2026-12/CR-20261222-852-integration.md)

@@ -684,3 +684,25 @@ test('an overlapping unattributed mutation vetoes an otherwise clear response in
     assert.notEqual(rows[0].accepted,true);
   }
 });
+
+for (const outcome of ['disconnected','accepted','unknown']) test('spent effect survives new run, account and action names: '+outcome,()=>{
+  const project=mkdtempSync(join(tmpdir(),'project-'));
+  const handoff=(run,account,write,stage)=>{
+    const output=join(project,'运行',run);
+    require('node:fs').mkdirSync(output,{recursive:true});
+    return {project,output,run_id:run,stage,scope:{environment:'test',account,writes:[write],
+      write_targets:{[write]:{object:'temp.'+run,effect:'create'}}}};
+  };
+  const first=handoff('r1','Alice','insert-a','explore-chrome');
+  const action={id:'commit',write:'insert-a'};
+  const before=a=>({verified:true,phase:'before',action:a.id,write:a.write,remaining:[a.write]});
+  claimWrite(first,action,'Case A',before(action));
+  if(outcome!=='disconnected')finishWrite(first,action,'Case A',outcome);
+  for(const stage of ['midscene','explore-chrome']){
+    const next=handoff('r2-'+stage,'Bob','create-b',stage);
+    const alias={id:'redo',write:'create-b'};
+    assert.throws(()=>claimWrite(next,alias,'Case A',before(alias)),/E_INTERACTIVE_EFFECT_SPENT/);
+    assert.equal(require('node:fs').readdirSync(next.output).length,0);
+  }
+  claimWrite(handoff('fresh','Bob','insert-a','explore-chrome'),action,'Case B',before(action));
+});

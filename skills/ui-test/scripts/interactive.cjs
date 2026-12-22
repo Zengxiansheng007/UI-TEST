@@ -94,10 +94,26 @@ function claimWrite(h,action,subject,proof) {
     }
   }
   if (target) requireFact(created===(target.effect!=='create'),'WRITE_PRECONDITION');
-  if (h.attempt) {
+  if (h.attempt)
     requireFact(text(action.step_id) && proof?.step_id===action.step_id,'EFFECT_PROOF');
-    require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,action.step_id,subject);
+  // Reserve the actual business effect before any route-specific dispatch.
+  // Run, account, packet, temporary aliases and model do not renew it.
+  // A proven non-dispatch may only resume via the existing cancellation ledger.
+  if (h.project && !(h.attempt && h.scope.resume_cancelled && h.scope.resume_cancelled.step_id===action.step_id)) {
+    const folder=join(h.project,'临时','workflow');
+    fs.mkdirSync(folder,{recursive:true});
+    const intent=target?.effect ?? ({insert:'create',update:'edit'})[action.write] ?? action.write;
+    const key=sha(JSON.stringify([h.scope.environment,subject,intent]));
+    try {
+      emit(join(folder,'interactive-effect-'+key+'.json'),{run_id:h.run_id,id:action.write,
+        step_id:action.step_id,action_id:action.id,at:now()});
+    } catch (error) {
+      requireFact(error.code!=='EEXIST','EFFECT_SPENT');
+      throw error;
+    }
   }
+  if (h.attempt)
+    require(join(h.child_skill,'scripts','attempt_binding.cjs')).claimEffect(h.attempt,action.step_id,subject);
   emit(writeFile(h,index),{run_id:h.run_id,id:action.write,action_id:action.id,subject,at:now()});
 }
 function finishWrite(h,action,subject,outcome) {

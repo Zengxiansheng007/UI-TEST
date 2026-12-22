@@ -186,3 +186,48 @@ def test_review_accepts_only_the_reconciled_business_deletion():
         assert decisions.write_outcome_unknown(dict(step, reconciliation=dict(step["reconciliation"], **change)))
     assert decisions.write_outcome_unknown(dict(step, reconciliation=None))
     assert decisions.write_outcome_unknown(dict(step, write_result={"acceptance": "conflict"}))
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("fault", ["ok", "page", "receipt", "actor", "filter", "missing", "failed", "clock", "ids", "no-notice", "wrong-receipt", "old-notice"])
+def test_native_lookup_rechecks_query_and_actor(actor, fault):
+    pending, row, facts = sample("delete")
+    pending["source"].update(verification_actor=actor, action_receipt_ref="tool.json",
+                            checks=[dict(phase="after", actor=actor, actual="删除成功", passed=True,
+                                         at="2026-12-20T09:59:59.400Z")])
+    actions = []
+    for i, query in enumerate(facts["queries"]):
+        ref = "search-" + str(i)
+        actions.append(dict(dispatched=True, evidence=dict(receipt=dict(ref=ref), started_at=row["started_at"])))
+        query["lookup"] = dict(actor=actor, result="success", completed_at=facts["observed_at"], operation_ref=ref,
+                               filters=dict(title=query["title"], published=["", ""], source="", effective=["", ""]),
+                               total=0, page_size=10, pages=[dict(number=1, ids=[])])
+    pending["reads"] = {"old":dict(row, actions=actions, native_readback=dict(verification_actor=actor),
+                                 checks=[dict(phase="after", at=row["ended_at"])])}
+    lookup = facts["queries"][0]["lookup"]
+    if fault == "ok":
+        return replay(pending, row, facts)
+    if fault == "page":
+        lookup["pages"] = []
+    elif fault == "receipt":
+        lookup["operation_ref"] = "tool.json"
+    elif fault == "actor":
+        lookup["actor"] = "playwright"
+    elif fault == "filter":
+        lookup["filters"]["source"] = "Other"
+    elif fault == "missing":
+        del facts["queries"][0]["lookup"]
+    elif fault == "failed":
+        lookup["result"] = "failed"
+    elif fault == "no-notice":
+        pending["source"]["checks"][0]["actual"] = "已关闭"
+    elif fault == "wrong-receipt":
+        pending["source"]["action_receipt_ref"] = "other"
+    elif fault == "old-notice":
+        pending["source"]["checks"].append(dict(phase="before", actual="删除成功"))
+    elif fault == "clock":
+        lookup["completed_at"] = "2026-12-20T09:59:59.000Z"
+    else:
+        lookup["pages"][0]["ids"] = ["42"]
+    with pytest.raises(ValueError, match="READBACK"):
+        replay(pending, row, facts)

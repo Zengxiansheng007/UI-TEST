@@ -36,6 +36,12 @@ function deleteProof(proof,row,action,title,traffic) {
     start<=d.submit_ms && d.submit_ms<=end && d.submit_ms<d.notice_ms && d.notice_ms<=d.submit_ms+12000 &&
     /^删除成功[!！。]?$/u.test(d.message) && text(d.message) &&
     d.network===(traffic[0]?.accepted===true?'accepted':'unattributed'));
+  if (row.native_readback) {
+    check(row.native_readback.action_receipt_ref===d.operation_ref &&
+      !row.checks.some(c=>c.phase==='before' && c.actual===d.message) &&
+      row.checks.some(c=>c.phase==='after' && c.actor===row.native_readback.verification_actor &&
+        c.passed && c.actual===d.message && Date.parse(c.at)>=d.notice_ms));
+  }
   const titles=[...new Set([row.object_ref,title])];
   const seen=new Set([d.object_id]);
   check(Array.isArray(d.peers) && equal(d.peers.map(p=>p.title),titles));
@@ -60,7 +66,24 @@ function validExpected(expected,ids,effect) {
 }
 
 // These are independent observations, not a second executor-supplied verdict.
-function verifyEvidence(facts,request,source,action,effect,id) {
+function verifyLookup(query,row,source,action) {
+  const info=query.lookup;
+  const native=row?.native_readback;
+  const actor=source.stage==='midscene'?'midscene':'codex';
+  const receipt=row?.actions.find(a=>a.dispatched && a.evidence?.receipt?.ref===info?.operation_ref);
+  check(info && native?.verification_actor===actor && info.actor===actor &&
+    row.stage===source.stage && text(info.operation_ref) && info.operation_ref!==action.evidence.receipt.ref &&
+    receipt && Date.parse(receipt.evidence.started_at)>=Date.parse(row.started_at) &&
+    Date.parse(info.completed_at)>=Date.parse(receipt.evidence.started_at) &&
+    row.checks.some(c=>c.phase==='after' && Date.parse(c.at)>=Date.parse(info.completed_at)) &&
+    info.result==='success' && equal(info.filters,{title:query.title,published:['',''],source:'',effective:['','']}) &&
+    info.total===query.ids.length && Number.isSafeInteger(info.page_size) && info.page_size>0 &&
+    Array.isArray(info.pages) && info.pages.length===Math.max(1,Math.ceil(info.total/info.page_size)) &&
+    info.pages.every((page,i)=>page.number===i+1 &&
+      equal(page.ids,query.ids.slice(i*info.page_size,(i+1)*info.page_size))));
+}
+
+function verifyEvidence(facts,request,source,action,effect,id,reads) {
   const {title,expected,steps}=request;
   const prior=source.object_ref;
   const renamed=title!==prior;
@@ -68,12 +91,17 @@ function verifyEvidence(facts,request,source,action,effect,id) {
     facts.operation_ref===action.evidence.receipt.ref && facts.object_id===id &&
     equal(facts.readonly_steps,steps) && Array.isArray(facts.queries) &&
     equal(facts.queries.map(q=>q.step_id),expected.query_steps));
-  const seen=new Set();
+  const seen=new Set(),lookups=new Set();
   for (const query of facts.queries) {
     check(query.complete===true && [title,prior].includes(query.title) &&
       Array.isArray(query.ids) && Array.isArray(query.rows));
     seen.add(query.title);
     if (effect==='delete') {
+      if (source.native_readback) {
+        verifyLookup(query,reads.get(query.step_id),source,action);
+        check(!lookups.has(query.lookup.operation_ref));
+        lookups.add(query.lookup.operation_ref);
+      }
       const priorRows=expected.deletion.peers.find(p=>p.title===query.title);
       check(equal(query.ids,priorRows.ids) && equal(query.rows,priorRows.rows));
     } else if (query.title!==title) {
@@ -86,7 +114,8 @@ function verifyEvidence(facts,request,source,action,effect,id) {
   }
   check(seen.has(title) && (!renamed || seen.has(prior)));
   const original={run_id:facts.run_id,id:facts.id,operation_ref:facts.operation_ref,object_id:id,
-    readonly_steps:steps.slice(),queries:facts.queries.map(({step_id,title,ids,rows})=>({
+    readonly_steps:steps.slice(),queries:facts.queries.map(({step_id,title,ids,rows,lookup})=>({
+      ...(effect==='delete' && source.native_readback && {lookup}),
       step_id,title,complete:true,ids:ids.slice(),rows:rows.map(({title,source,type,published,region})=>({
         title,source,type,published,...(text(region) && {region})}))}))};
   if (effect==='edit') {
@@ -119,7 +148,11 @@ function durableReadback(plan,scope,host,saveEvidence) {
     const {source,type,published,query_steps,form_step,body_sha256}=proof.expected;
     const request={steps:ids,object_id:identity,title,expected:{source,type,published,query_steps:query_steps.slice(),
       ...(target.effect==='delete'?{deletion:deleteProof(proof,row,action,title,traffic)}:{body_sha256}),...(target.effect==='edit' && {form_step})}};
-    active={row,action,target,title,ids,checks:[],refs:[],identity,request};
+    if (target.effect==='delete' && row.native_readback) {
+      check(identity===before.fields.identity?.actual &&
+        (!identities.has(target.object) || identities.get(target.object)===identity));
+    }
+    active={row,action,target,title,ids,checks:[],reads:new Map(),refs:[],identity,request};
     return request;
   }
   function before(step) {
@@ -156,7 +189,12 @@ function durableReadback(plan,scope,host,saveEvidence) {
       equal(row.binding,source.binding) && row.step_id===ids[refs.length-1] &&
       row.actions.every(a=>!a.write && ['dispatched','skipped'].includes(a.disposition)));
     const after=row.checks.filter(c=>c.phase==='after');
-    check(after.length && after.every(c=>c.passed && c.actor==='playwright'));
+    const native=source.native_readback;
+    const actor=native?(source.stage==='midscene'?'midscene':'codex'):'playwright';
+    if (native) check(native.verification_actor===actor && row.native_readback?.verification_actor===actor &&
+      row.stage===source.stage);
+    check(after.length && after.every(c=>c.passed && c.actor===actor));
+    active.reads.set(row.step_id,row);
     checks.push(...after);
     if (refs.length!==ids.length) return;
     check(checks.some(c=>c.actual===title && c.expected===title));
@@ -166,7 +204,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
     check(proof?.outcome==='accepted' && proof.basis==='durable_readback' && text(proof.actual) &&
       text(id) && (identity===null || id===identity) && host.subject()===source.object_ref &&
       [...identities].every(([key,value])=>(target.object===key)===(id===value)));
-    const facts=verifyEvidence(structuredClone(proof.evidence),active.request,source,action,target.effect,id);
+    const facts=verifyEvidence(structuredClone(proof.evidence),active.request,source,action,target.effect,id,active.reads);
     const evidence_ref=saveEvidence({...facts,source_step_id:source.step_id,action_id:action.id,
       binding:source.binding,plan_sha256:source.plan_sha256,request_sha256:source.request_sha256,
       prior_records:refs.slice(),observed_at:new Date().toISOString()},source.sequence);

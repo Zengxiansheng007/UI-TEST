@@ -15,6 +15,9 @@ function effectFile(output,approval,step) {
   return join(dirname(output),'.ui-effect-'+key+'.json');
 }
 async function reserveEffect(output,approval,step,claim,key) {
+  // Changing an approval reference does not release an earlier dispatch.
+  // Keep the approval-bound receipt for replay of existing attempts.
+  await exclusive(effectFile(output,null,step),{...claim,key});
   await exclusive(effectFile(output,approval,step),{...claim,key});
 }
 
@@ -105,6 +108,7 @@ async function restore(options,plan,ordered,context,bound) {
   for(const [i,step] of ordered.entries()) {
     if (!step.write_guard) continue;
     const held=await budget(output,plan,step);
+    const spent=await budget(output,{approval_ref:null},step);
     const event=trace.timeline[i];
     const expected=event?.claim;
     const key=hash(JSON.stringify([plan.approval_ref,[step.write_guard.object.text],'click',step.target.name]));
@@ -112,8 +116,8 @@ async function restore(options,plan,ordered,context,bound) {
     const claim={run_id:plan.run_id,step_id:step.step_id,operation:'click',plan_sha256};
     const valid=i<count ? expected===key && equal(held,{...claim,key}) && equal(original,claim)
       : held===null && original===null;
-    if (!valid) changed.push('budget_'+i);
-    effects.push({step_id:step.step_id,claim:held?.key??expected??null,remaining:held||original||expected?0:1});
+    if (!valid || !equal(held,spent)) changed.push('budget_'+i);
+    effects.push({step_id:step.step_id,claim:held?.key??expected??null,remaining:spent||held||original||expected?0:1});
   }
   const failed=result.reason || result.linked.result.reason ||
     (unresolved(result) && '前序自然请求回执未确认') ||

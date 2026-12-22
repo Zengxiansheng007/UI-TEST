@@ -117,3 +117,4 @@ See the current detail record for the scope of installation testing.
 - [CR-20261222-862 · 逐项采信本次原生断言并核对封存件](entries/2026/2026-12/CR-20261222-862-integration.md)
 
 - [CR-20261222-874 · 按原稿判断唯一必验整页是否充分](entries/2026/2026-12/CR-20261222-874-integration.md)
+- [CR-20261222-852 · 区分派发、受理、生效、发送与送达](entries/2026/2026-12/CR-20261222-852-integration.md)

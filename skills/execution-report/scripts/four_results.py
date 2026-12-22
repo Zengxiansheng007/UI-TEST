@@ -5,6 +5,7 @@ import json
 
 from ui_test_core.case_results import _COMPARATORS
 from .process_check import process_check
+from .write_effects import effect_details, write_effect
 
 BUSINESS = dict(passed="通过", failed="失败", undetermined="未判定", not_started="未启动")
 PROGRESS = dict(complete="到达计划终点", interrupted="中断", not_started="未启动")
@@ -81,8 +82,9 @@ def _attempt(case, stage, trusted, index, project=None):
             from .page_proof import required_original
             if not source_ok or not required_original(step):
                 gaps.append(sid + " · 缺少唯一必验整页")
-        if source_ok and step.get("write_result") and step["write_result"].get("acceptance") == "conflict":
-            gaps.append(sid + " · 写入结果冲突")
+        effect, unresolved = write_effect(step, req, checks, action) if eligible else (None, None)
+        if unresolved:
+            gaps.append(sid + " · " + unresolved)
         if not step or not same or not source_ok or (not read and not action):
             gaps.append(sid + " · 未核实原步骤")
         if not any(c["kind"] == "business" for c in checks) and (read or req.get("expected_result")):
@@ -100,6 +102,7 @@ def _attempt(case, stage, trusted, index, project=None):
             else:
                 gaps.append(sid + " / " + row["id"])
         steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"),
+                          **({"write_effect": effect} if effect else {}),
                           disposition="referenced" if step.get("reference_only") else
                           "observed" if read and (qualified or native) else "executed" if action and not read else "not-run",
                           object_ref=step.get("object_id") or step.get("action_target") or
@@ -194,7 +197,7 @@ def check_text(check):
 def business_checks(step):
     rows = [f'<dt>业务必验 · {_label(check["id"])}</dt><dd>{check_text(check)}</dd>'
             for check in step["checks"] if check["kind"] == "business"]
-    return "".join(rows) or "<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>"
+    return ("".join(rows) or "<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>") + effect_details(step)
 
 
 def check_details(step, source):

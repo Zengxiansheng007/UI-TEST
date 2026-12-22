@@ -680,6 +680,13 @@ def deletion_evidence(source, request, operation, object_id):
     start, shown = d.get("submit_ms"), d.get("notice_ms")
     require(type(start) is int and type(shown) is int and start < shown <= start + 12000
             and shown <= epoch_ms(source["signals"]["ended_at"]) <= epoch_ms(source["ended_at"]), "READBACK")
+    if source.get("verification_actor") in ("codex", "midscene"):
+        checks = source.get("checks", [])
+        require(source.get("action_receipt_ref") == operation
+                and not any(c["phase"] == "before" and c.get("actual") == d["message"] for c in checks)
+                and any(c["phase"] == "after" and c.get("actor") == source["verification_actor"]
+                        and c.get("passed") is True and c.get("actual") == d["message"]
+                        and epoch_ms(c["at"]) >= shown for c in checks), "READBACK")
     for frame in source["signals"].get("feedback", []):
         for event in frame["events"]:
             if event.get("receipt_origin") != "action":
@@ -715,6 +722,30 @@ def deletion_evidence(source, request, operation, object_id):
     return {p["title"]: p for p in peers}
 
 
+def native_lookup(query, pending, actor):
+    """Require a new query action, clean filters and every page of the returned set."""
+    lookup = query.get("lookup")
+    observation = pending.get("reads", {}).get(query["step_id"])
+    require(isinstance(lookup, dict) and observation
+            and observation.get("native_readback", {}).get("verification_actor") == actor == lookup.get("actor"),
+            "READBACK")
+    ref = lookup.get("operation_ref")
+    actions = [a["evidence"] for a in observation["actions"] if a.get("dispatched")
+               and a["evidence"]["receipt"]["ref"] == ref]
+    at = lookup.get("completed_at")
+    require(text(ref) and ref != pending["operation_ref"] and len(actions) == 1 and text(at)
+            and observation["started_at"] <= actions[0]["started_at"] <= at
+            and any(c["phase"] == "after" and c["at"] >= at for c in observation["checks"])
+            and lookup.get("result") == "success" and same(lookup.get("filters"), dict(
+                title=query["title"], published=["", ""], source="", effective=["", ""])), "READBACK")
+    within(observation["started_at"], at, observation["ended_at"])
+    size, ids = lookup.get("page_size"), query["ids"]
+    require(type(size) is int and size > 0 and isinstance(ids, list) and same(lookup.get("total"), len(ids)),
+            "READBACK")
+    pages = [dict(number=1+i//size, ids=ids[i:i+size]) for i in range(0, max(1, len(ids)), size)]
+    require(same(lookup.get("pages"), pages), "READBACK")
+
+
 def verify_readback_original(pending, row, closure, read, hashes):
     """Replay only the declared same-attempt reads, independent of the host verdict."""
     source, target, refs = pending["source"], pending["target"], pending["refs"]
@@ -742,7 +773,7 @@ def verify_readback_original(pending, row, closure, read, hashes):
             and (effect == "delete" or re.fullmatch(r"[a-f0-9]{64}", expected.get("body_sha256", "")))
             and isinstance(queries, list) and queries and [q["step_id"] for q in queries] == expected.get("query_steps"),
             "READBACK")
-    seen, pos = set(), 0
+    seen, lookups, pos = set(), set(), 0
     for query in queries:
         key = query["step_id"]
         require(key in ids and ids.index(key) >= pos and query["complete"] is True
@@ -750,6 +781,11 @@ def verify_readback_original(pending, row, closure, read, hashes):
         pos = ids.index(key)
         seen.add(query["title"])
         if effect == "delete":
+            if source.get("verification_actor") in ("codex", "midscene"):
+                native_lookup(query, pending, source["verification_actor"])
+                reference = query["lookup"]["operation_ref"]
+                require(reference not in lookups, "READBACK")
+                lookups.add(reference)
             peer = peers[query["title"]]
             require(same(query["ids"], peer["ids"]) and same(query["rows"], peer["rows"]), "READBACK")
         elif query["title"] != title:
@@ -813,6 +849,10 @@ def reconcile_readback(row, step, item, scope, state, read):
         require(accounts.setdefault(target["object"], account) == account, "READBACK")
         fields = dict(object=title, account=account, state=step["effect_guard"]["state"])
         if target["effect"] == "delete":
+            if "native_readback" in row:
+                require(request["object_id"] == before["identity"]["actual"]
+                        and state.get("readback_ids", {}).get(target["object"], request["object_id"]) == request["object_id"],
+                        "READBACK")
             fields["identity"] = state.get("readback_visible", {}).get(target["object"],
                                                                        before["identity"]["actual"])
         guard_fields(row, step, guards[0], "before", scope["writes"][number-1:], fields,
@@ -839,6 +879,9 @@ def reconcile_readback(row, step, item, scope, state, read):
     after = [c for c in row["checks"] if c["phase"] == "after"]
     require(source["object_ref"] == row["object_ref"] and after and all(c["passed"] for c in after)
             and all(a["disposition"] in ("skipped", "dispatched") for a in row["actions"]), "READBACK")
+    if source.get("verification_actor") in ("codex", "midscene"):
+        require(all(c["actor"] == source["verification_actor"] for c in after), "READBACK")
+        pending.setdefault("reads", {})[row["step_id"]] = row
     pending["matched"] |= any(c["actual"] == c["expected"] == request["title"] for c in after)
     if len(refs) < len(ids):
         require("reconciliation" not in row, "READBACK")
@@ -1195,6 +1238,8 @@ def project(folder, row, spec, step, scope, basis, state, read):
         if write["outcome"] != "not-dispatched":
             result["write_result"] = dict(object_id=write["subject"], acceptance=write["outcome"],
                                           sent="unknown", delivered="unknown")
+            if "native_readback" in row and rejection_check(row, step):
+                result["write_result"]["expected_rejection"] = True
     if actors:
         proof = next(a["evidence"] for a in reversed(row["actions"]) if a["evidence"])
         result.update(action_tool=proof["tool"], action_receipt_ref=last["action_receipt_ref"],

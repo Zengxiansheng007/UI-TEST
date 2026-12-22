@@ -261,6 +261,7 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-825 | scripts-and-validation | changed | 交互只读步骤按实际原生核验核对模型许可 | applied |
 | 2026-12-22 | CR-20261222-835 | scripts-and-validation | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
+| 2026-12-22 | CR-20261222-851 | scripts-and-validation | changed | 写入跨运行防重与同路线删除核验 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
@@ -1193,3 +1194,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: test_interactive_publish.py、test_poc_evidence.py、interactive.test.cjs。仅离线合成回归，分组结果见本地 checks/165
 - Detail record: [CR-20261222-871](../entries/2026/2026-12/CR-20261222-871-integration.md)
+
+### CR-20261222-851 - 写入跨运行防重与同路线删除核验
+
+- Section changed: references/interactive-exploration.md, scripts/durable_readback.cjs, scripts/interactive.cjs, scripts/observer/linked_recovery.cjs, scripts/ui_test_core/interactive_flow.py, scripts/ui_test_core/interactive_projection.py, tests/interactive.test.cjs, tests/interactive_resume.test.cjs, tests/readback_guard.test.cjs, tests/test_readback_replay.py, tests/write_reconciliation.test.cjs
+- Before: 1712ed1
+- After: 保留原有自动保存、身份与批准核对。增加交互与关联派发的跨运行防重。删除独立核实明确新提示、原对象、同路线回执、查询完成、筛选、逐页标识及同名对照。回读缺证时拒绝补判。
+- Why: #162 需要区分写入效果、冲突与未知
+- Impact: ui-test 的探索交接
+- Validation: node --test tests/interactive.test.cjs tests/readback_guard.test.cjs tests/write_reconciliation.test.cjs 和 pytest tests/test_readback_replay.py tests/test_interactive.py
+- Detail record: [CR-20261222-851](../entries/2026/2026-12/CR-20261222-851-integration.md)

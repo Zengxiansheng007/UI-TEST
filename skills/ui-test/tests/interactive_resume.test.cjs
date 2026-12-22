@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {mkdtempSync,readdirSync}=require('node:fs');
+const {mkdtempSync,mkdirSync,readdirSync}=require('node:fs');
 const {join}=require('node:path');
 const {tmpdir}=require('node:os');
 const {effectGuard}=require('../scripts/effect_guard.cjs');
@@ -9,7 +9,9 @@ const {readChecks,claimWrite,finishWrite}=require('../scripts/interactive.cjs');
 const binding=require('../../explore/scripts/attempt_binding.cjs');
 
 function fixture(t) {
-  const output=mkdtempSync(join(tmpdir(),'resume-create-'));
+  const project=mkdtempSync(join(tmpdir(),'resume-create-'));
+  const output=join(project,'运行','current');
+  mkdirSync(output,{recursive:true});
   const original={run_id:'previous',dispatch_ref:'prior-dispatch',step_id:'A11',write:'create-A',
     object:'generated.A',subject:'Old A',account:'Tester',identity:'First\nA'};
   const writes=['create-B','edit-A','delete-A','delete-B'];
@@ -22,12 +24,12 @@ function fixture(t) {
     account:'operator',environment:'test',count:1,effect:write_targets[write].effect,object:write_targets[write].object}}));
   const attempt={task_id:'task',run_id:'current',executor:'midscene',mode:'interactive',serial_batch:true,
     scope:structuredClone(scope),decisions};
-  const handoff={scope,stage:'midscene',project:output,output,run_id:attempt.run_id,
+  const handoff={scope,stage:'midscene',project,output,run_id:attempt.run_id,
     child_skill:join(__dirname,'../../explore'),attempt,model_decision:{task_id:'task',decisions}};
   let available=true,verified=0,claims=0;
   const saved=binding.verifyResumeCreate;
   binding.verifyResumeCreate=(root,current)=>{
-    assert.equal(root,output);
+    assert.equal(root,project);
     assert.deepEqual(current,attempt);
     if (!available) throw Error('E_RESUME_ORIGINAL');
     verified++;
@@ -105,6 +107,7 @@ test('a resume needs the same verified source before launch and every write',asy
   assert.throws(()=>claimWrite(h,first.action,'Old B',proof),/RESUME/);
   assert.equal(f.counts()[1],0);
   assert.deepEqual(readdirSync(h.output),[]);
+  assert.deepEqual(readdirSync(h.project),['运行']);
 });
 
 test('a resumed object still needs unique subject, live account, state and original identity',async t=>{
