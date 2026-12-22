@@ -132,7 +132,7 @@ function observeTraffic(page,match) {
     rows.filter(row=>row.write===armed).length>1);
   return {open,end,safe,blocks,extraWrite,late:arrivals,start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
     async flush(){await Promise.all(pending.splice(0));},
-    writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,partial:()=>partial};
+    writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,available:()=>!unavailable,partial:()=>partial};
 }
 
 function finding(source,impact,status) {
@@ -350,13 +350,16 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     }
     const techMissing=technical.coverage.script==='unavailable';
     const partial=traffic.partial() || technical.coverage.network==='unavailable' || blocked;
+    // 两个监听器独立注册。脚本监听失败不抹去仍可用的自然请求窗口或已收到的事件。
+    const techObserved=!techMissing || technical.coverage.network!=='unavailable' || traffic.available() ||
+      technical.signals.length || requests.length || late_responses.length;
     const covered=feedback.some(v=>tick(v.coverage.started_ms));
     const state=(missing,part,found)=>missing?'missing':part?'partial':found?'detected':'clear';
     const monitoring={source:'standard',kind:step.actions.length?'action':'read',required,
       feedback:{status:state(!covered,gaps.size||blocked,findings.some(f=>['网页提示','原生弹框'].includes(f.source))),
         events:covered?feedback.reduce((n,v)=>n+v.events.length,0):null,
         reason:covered?[...gaps].join('、'):'未能建立网页提示观察'},
-      technical:{status:state(techMissing && partial,techMissing || partial,trouble.length+failures.length+late_responses.length),
+      technical:{status:state(!techObserved,techMissing || partial,trouble.length+failures.length+late_responses.length),
         events:technical.signals.length+failures.length+late_responses.length,
         reason:techMissing || partial?'技术通道部分不可用或请求来源不可确认':'限同页脚本信号与可归属的自然请求'}};
     if (required) monitoring.basis=basis;
