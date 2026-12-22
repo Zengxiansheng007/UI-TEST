@@ -37,3 +37,11 @@ test('native receipt is evaluated independently of screenshot and network availa
     }
   }
 });
+
+test('an explicitly foreign write notice cannot establish a forbidden error for this object',()=>{
+  const {feedbackFindings}=require('../scripts/interactive_monitor.cjs');
+  const view={actions:[{at_ms:2}],channels:[{kind:'error'}],events:[
+    {visible:true,node:2,text:'Related error',at_ms:4,channel:0,receipt_origin:'action'},
+    {visible:true,node:3,text:'Foreign error',at_ms:5,channel:0,receipt_origin:'other'}]};
+  assert.deepEqual(feedbackFindings(view,true).map(f=>f.status),['failed','pending']);
+});

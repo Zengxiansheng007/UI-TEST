@@ -75,3 +75,30 @@ def test_bound_native_notice_uses_current_receipt_without_auxiliary_image(actor)
                                   verification_actor=actor, evidence={"pointer":"/0/value"})])
         collect_feedback([plan], [row], [step], binding, owner)
         assert [f["status"] for f in step["findings"]] == ["note" if receipt == "new" else "pending", "pending"]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("path_kind", ["plan", "interactive"])
+def test_route_native_proof_survives_incidental_review_and_loses_to_forbidden_error(tmp_path, stage, path_kind):
+    from importlib import import_module
+    from test_native_receipts import sample, outcome
+    from ui_test_core.suite import selected_suite
+
+    package = selected_suite().load_package("execution-report")
+    assess = import_module(package.__name__ + ".four_results").assess_batch
+    path, batch = sample(tmp_path, stage)
+    case = batch["cases"][0]
+    step = case["steps"][0]
+    event = "event_index" if path_kind == "plan" else "frame_event_index"
+    step.update(monitoring=dict(source="standard", required=False,
+                                feedback=dict(status="detected"), technical=dict(status="clear")),
+                findings=[dict(status="pending", impact="Unexpected error", **{event: 0})])
+    assert outcome(assess, path, batch)["business"] == "passed"
+    case["original_requirements"]["expected_result"] = "全程无报错"
+    step["monitoring"].update(required=True, basis="全程无报错", technical=dict(status="missing"))
+    assert outcome(assess, path, batch)["business"] == "undetermined"
+    step["findings"][0]["status"] = "failed"
+    result = outcome(assess, path, batch)
+    assert result["business"] == "failed"
+    assert result["steps"][0]["checks"][0]["actual"] == 0
+    assert result["steps"][0]["checks"][1]["actual"] == ["Unexpected error"]

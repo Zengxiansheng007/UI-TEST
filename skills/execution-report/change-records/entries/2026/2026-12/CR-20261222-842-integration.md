@@ -40,7 +40,7 @@
 
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
-| 兼容性 | python -m pytest -q skills/execution-report/tests/test_monitoring_outcomes.py 和 test_four_results.py 以及交互首发 HTML 回归 | 阶段监听 18 项、报告与覆盖 46 项、交互和禁错 34 项通过，部分重叠 | 受控样本。红绿日志位于隔离验证目录 checks/161，未作为真实业务验收 |
+| 兼容性 | python -m pytest -q skills/execution-report/tests/test_monitoring_outcomes.py 和 test_four_results.py 以及交互首发 HTML 回归 | 阶段监听 18 项、报告与覆盖 46 项、交互和禁错 34 项、原生层合并回归 32 项、两路线各两种观察来源 4 项通过，部分重叠 | 受控样本。红绿日志位于隔离验证目录 checks/161，未作为真实业务验收 |
 
 ## Safety And Privacy
 

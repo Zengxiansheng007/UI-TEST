@@ -322,7 +322,8 @@ def verify_feedback(row, required, refusal, invoked):
             matched = (refusal and event.get("source") == row["write"]["action_id"]
                        and refusal["kind"] in ("text", "native") and not refusal["private"]
                        and event["text"] not in ("", "（受控内容）") and event["text"] == refusal["actual"])
-            status = "note" if matched else "failed" if kind == "error" and required else "pending"
+            forbidden = kind == "error" and required and event.get("receipt_origin") != "other"
+            status = "note" if matched else "failed" if forbidden else "pending"
             expected.append([frame_index, event_index, status])
             if kind == "success" and actions and tick(event.get("at_ms")):
                 if native_read:

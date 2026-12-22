@@ -158,7 +158,8 @@ function feedbackFindings(view,required,frame_index=0,refusal) {
     if (kind==='modal') continue;
     const expected=refusal && ev.source===refusal.action && ['text','native'].includes(refusal.check.kind) &&
       !refusal.check.private && ev.text && ev.text!=='（受控内容）' && ev.text===refusal.check.actual;
-    const status=expected?'note':kind==='error' && required?'failed':'pending';
+    const forbidden=kind==='error' && required && ev.receipt_origin!=='other';
+    const status=expected?'note':forbidden?'failed':'pending';
     result.push({...finding('网页提示','本步新增提示，节点 '+ev.node+'（'+kind+'）',status),
       frame_index,event_index});
   }
