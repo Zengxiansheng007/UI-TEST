@@ -247,6 +247,7 @@ Track scripts and validation changes in `explore-chrome`.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-923 | scripts-and-validation | changed | 核对同一条记录中的合法状态值和迟到响应 | applied |
+| 2026-12-22 | CR-20261222-926 | scripts-and-validation | fixed | 重发封存回执时保留首次审查队列 | applied |
 
 ## Detailed Records
 
@@ -941,3 +942,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: 原拒绝反例可复现，修复后状态值正反、迟到响应、错请求、错对象与证据入口共 34 项回归。
 - Detail record: [CR-20261222-923](../entries/2026/2026-12/CR-20261222-923-integration.md)
+
+### CR-20261222-926 - 重发封存回执时保留首次审查队列
+
+- Section changed: scripts/publish.py, tests/test_feedback.py
+- Before: 06e8210
+- After: 尚无人工答复也重建初判，并返回待审交接。
+- Why: #161 待审异常在重发时未计入。
+- Impact: 限封存回执的重发，不改变业务判定。
+- Validation: 反馈、写入及人工复核回归，四份封存原件回查。
+- Detail record: [CR-20261222-926](../entries/2026/2026-12/CR-20261222-926-integration.md)

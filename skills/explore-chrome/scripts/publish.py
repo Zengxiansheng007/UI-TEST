@@ -1609,16 +1609,23 @@ def seal(suite, project, receipt_path):
             existing = existing_delivery(output)
             if existing is not None:
                 view = None
-                if (output / "anomaly-decisions.json").exists() or "anomaly_review" in json.loads(
-                        (output / "stage.json").read_bytes()):
+                versioned = any((case.get("original_requirements") or {}).get("version") == "1.3"
+                                for case in batch["cases"])
+                # 初判已有待审项时仍没有人工答复文件，重发须从封存原件重建同一复核视图。
+                registered = "anomaly_review" in json.loads((output / "stage.json").read_bytes())
+                if (registered or (output / "anomaly-decisions.json").exists()
+                        or versioned and all("attempt_progress" in case for case in batch["cases"])):
                     view = suite.load_package("review").review_anomalies(original)
                     if view.get("sync_required"):
                         raise ValueError("E_REVIEW_SYNC_REQUIRED")
-                if any((case.get("original_requirements") or {}).get("version") == "1.3"
-                       for case in batch["cases"]):
+                if versioned:
                     cases = reporter.assess_batch(batch, output)
                     if view is not None:
                         reporter.project_review(cases, view)
+                        existing["review_summary"] = view["summary"]
+                        if view["groups"]:
+                            existing["review_handoff"] = dict(skill="review", report=existing["report_html"],
+                                                              revision=view["revision"])
                     existing["assessment_summary"] = reporter.assessment_summary(cases)
                 from ui_test_core.case_delivery import finish_case_delivery
                 return finish_case_delivery(batch, output, existing)

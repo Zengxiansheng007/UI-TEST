@@ -182,3 +182,32 @@ def test_legacy_feedback_does_not_accept_invented_full_text(tmp_path):
     receipt["steps"][0]["feedback"]["events"][0]["text"] = "A" * 513
     with pytest.raises(ValueError, match="E_CHROME_FEEDBACK"):
         chrome["build_batch"](tmp_path, plan, "approved", receipt)
+
+
+def test_reissue_keeps_initial_pending_without_a_human_journal(tmp_path, monkeypatch):
+    main = HERE.parents[1] / "ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    suite = selected_suite(main)
+    plan, receipt = sample("observe")
+    plan["original_case"] = dict(version="1.3", case_id="C", source="approved.md#C",
+        steps=[dict(step_id="check", action="check", operation="click", expected_result="完成",
+                    result_checks=[dict(id="page_result", selector="#result", expected="T-02 completed")])])
+    source = tmp_path / "plan.json"
+    source.write_bytes(json.dumps(plan).encode())
+    receipt["plan_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    ready = chrome["prepare"](suite, tmp_path, source, receipt["plan_sha256"])
+    receipt["steps"] = sample("observe", ready["output"], receipt["plan_sha256"])[1]["steps"]
+    proof = tmp_path / "receipt.json"
+    proof.write_bytes(json.dumps(receipt).encode())
+    original = chrome["seal"](suite, tmp_path, proof)
+    files = [Path(original[key]) for key in ("report_html", "observations", "stage_record", "step_evidence")]
+    before = [p.read_bytes() for p in files]
+    assert original["assessment_summary"]["pending_occurrences"] == 1
+    assert original["assessment_summary"]["passed"] == 1
+    assert "anomaly_review" not in json.loads(files[2].read_bytes())
+    replay = chrome["seal"](suite, tmp_path, proof)
+    assert replay["assessment_summary"] == original["assessment_summary"]
+    assert [p.read_bytes() for p in files] == before
+    assert replay["review_summary"] == original["review_summary"]
+    assert replay["review_handoff"] == original["review_handoff"]
