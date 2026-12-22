@@ -1282,6 +1282,56 @@ def existing_delivery(output):
     return None
 
 
+def matches_relocated_seal(output, batch, archived):
+    """Compare only project prefixes. Never open a path from the old image receipt."""
+    from ui_test_core.path_planner import validate_existing_path_containment
+    from ui_test_core.strict_json import load_strict_json
+
+    original = output / "observations.json"
+    index = output / "step-evidence.json"
+    for file in (original, index, output / APPROVAL, output / "chrome-plan.json"):
+        validate_existing_path_containment(output, file)
+        if not file.is_file():
+            return False
+    ledger = load_strict_json(index)
+    if (ledger.get("source_name") != original.name
+            or ledger.get("source_sha256") != hashlib.sha256(original.read_bytes()).hexdigest()
+            or load_strict_json(original) != archived):
+        return False
+
+    previous = None
+    for i, (case, stored) in enumerate(zip(batch["cases"], archived["cases"], strict=True)):
+        for j, (step, prior) in enumerate(zip(case["steps"], stored["steps"], strict=True)):
+            for image, sealed in zip(step["images"], prior["images"], strict=True):
+                if image.get("path") == sealed.get("path"):
+                    continue
+                if not text(image.get("path")) or not text(sealed.get("path")) or not image.get("capture_id"):
+                    return False
+                local = Path(image["path"])
+                old = Path(sealed["path"])
+                if (not local.is_relative_to(output) or not old.is_absolute() or ".." in old.parts
+                        or str(old) != sealed["path"] or old.is_relative_to(output)):
+                    return False
+                relative = local.relative_to(output)
+                suffix = (output.parent.name, output.name, *relative.parts)
+                prefix = old.parts[:-len(suffix)]
+                if old.parts[-len(suffix):] != suffix or not prefix or previous not in (None, prefix):
+                    return False
+                previous = prefix
+                validate_existing_path_containment(output, local)
+                validate_existing_path_containment(output, output / "images" / (image["capture_id"] + ".json"))
+                owner = dict(run_id=batch["run_id"], step_id=step["step_id"],
+                             **{key: case[key] for key in CASE_KEYS})
+                rows = [row for row in ledger["steps"] if all(row.get(k) == v for k, v in owner.items())]
+                target = dict(path=relative.as_posix(), sha256=image["sha256"])
+                if (len(rows) != 1 or rows[0]["pointer"] != f"/cases/{i}/steps/{j}"
+                        or rows[0]["screenshots"].count(target) != 1
+                        or hashlib.sha256(local.read_bytes()).hexdigest() != image["sha256"]):
+                    return False
+                image["path"] = sealed["path"]
+    return previous is not None and json.dumps(batch, sort_keys=True) == json.dumps(archived, sort_keys=True)
+
+
 def seal(suite, project, receipt_path):
     from ui_test_core.artifact_layout import ProjectLayout
     from ui_test_core.file_lock import exclusive_file_lock
@@ -1340,8 +1390,11 @@ def seal(suite, project, receipt_path):
                 case.pop("dispatch_count")
                 if case["status"] == "not_executed":
                     case["status"] = "blocked"
-        if archived is not None and batch != archived:
-            raise ValueError("E_CHROME_RECEIPT_ALREADY_SEALED")
+        relocated = archived is not None and batch != archived
+        if relocated:
+            if approved is None or not matches_relocated_seal(output, batch, archived):
+                raise ValueError("E_CHROME_RECEIPT_ALREADY_SEALED")
+            batch = archived
         if reporter.scan_sensitive(batch):
             raise ValueError("E_STAGE_SENSITIVE_FIELDS")
         publish_image_receipts(output, batch, archived=archived is not None)
@@ -1355,7 +1408,7 @@ def seal(suite, project, receipt_path):
                         raise ValueError("E_REVIEW_SYNC_REQUIRED")
                 from ui_test_core.case_delivery import finish_case_delivery
                 return finish_case_delivery(batch, output, existing)
-            if approved is None:
+            if approved is None or relocated:
                 raise ValueError("E_CHROME_LEGACY_DELIVERY_INCOMPLETE")
         if archived is None:
             # A direct renderer call cannot make its own monitoring labels authoritative.

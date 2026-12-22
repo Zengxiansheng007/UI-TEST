@@ -175,6 +175,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-804 | downstream-and-handoff | changed | 核对异地副本的截图归属后重发封存报告 | applied |
 | 2026-12-22 | CR-20261222-817 | downstream-and-handoff | changed | 执行前保留原稿要求，封存部分实值 | applied |
 
 ## Detailed Records
@@ -694,6 +695,16 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: pytest test_linked.py、test_delivery_origin.py
 - Detail record: [CR-20261222-802](../entries/2026/2026-12/CR-20261222-802-integration.md)
+
+### CR-20261222-804 - 核对异地副本的截图归属后重发封存报告
+
+- Section changed: scripts/publish.py, tests/test_chrome_receipts.py
+- Before: b051af3
+- After: 仅在批准文件、原观察摘要、步骤身份、指针、截图相对位置和摘要、原截图回执及全部重建事实一致时允许替换比较所用的目录前缀。只读取副本内图片，不访问原盘。缺少原交付时拒绝重建，原件字节保持不变。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: test_chrome_receipts.py 35 项通过，EA08 两路各三项历史反查及七组反例通过，动作增量 0
+- Detail record: [CR-20261222-804](../entries/2026/2026-12/CR-20261222-804-integration.md)
 
 ### CR-20261222-817 - 执行前保留原稿要求，封存部分实值
 
