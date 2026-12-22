@@ -114,3 +114,95 @@ def test_credential_aliases_filtered_from_both_outputs_without_scanning_business
     html = Path(out["report_html"]).read_text("utf8")
     assert "PRIVATE_SAMPLE" not in html and all(v in html for v in business.values())
     assert json.loads(Path(packet["blind"]).read_text("utf8"))["steps"][0]["business_data"] == business
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_preferred_viewport_cannot_displace_an_original_for_the_same_result(tmp_path, stage):
+    state = dict(point="query", object_ref="T-07", state_ref="v3-ready", moment_ref="after")
+    frames = [image(tmp_path, "locator", **state, full_page=False, preferred=True),
+              image(tmp_path, "page", **state, full_page=True)]
+    _, out = deliver(tmp_path, stage, [dict(step_id="S", status="passed", images=frames)])
+    page = Path(out["report_html"]).read_text("utf8")
+    assert '<figure id="case-1-step-1-image-2">' in page and page.count("<figure ") == 1
+    assert '<li id="case-1-step-1-image-1">' in page.split('<details class="sources">')[1]
+    rows = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+    assert [row["full_page"] for row in rows] == [False, True]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("operation", ["login", "recovery"])
+def test_credential_surfaces_cannot_supply_business_pictures_or_inputs(tmp_path, stage, operation):
+    frame = image(tmp_path, "private-screen", point="ordinary", full_page=True)
+    protected = dict(step_id="C1", status="passed", operation=operation, images=[frame],
+                     business_data={"输入": "PRIVATE_SAMPLE"})
+    business = dict(step_id="B1", status="passed", operation="read", business_data={"显示名": "林沐 · 张**"})
+    engine, out = deliver(tmp_path, stage, [protected, business])
+    blind = engine.prepare_business_review(out, tmp_path.parent / (tmp_path.name + "-blind"))
+    html = Path(out["report_html"]).read_text("utf8")
+    assert "林沐 · 张**" in html and "凭据不展示" in html
+    for artifact in (out["report_html"], out["evidence_index"], blind["blind"]):
+        raw = Path(artifact).read_text("utf8")
+        assert "PRIVATE_SAMPLE" not in raw and "private-screen" not in raw
+    assert not json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+    assert not list((tmp_path / "review-images").glob("*"))
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("kind", ["locator", "before"])
+def test_full_page_dimensions_do_not_turn_context_into_result_evidence(tmp_path, stage, kind):
+    frame = image(tmp_path, "context", point="query", moment_ref=kind, full_page=True,
+                  run_id="batch", case_id="A", attempt_ref="1", step_id="S", object_ref="A7",
+                  capture_id="only", captured_at="2026-12-23T00:00:01Z", preferred=True)
+    _, out = deliver(tmp_path, stage, [dict(step_id="S", status="passed", images=[frame])])
+    page = Path(out["report_html"]).read_text("utf8")
+    assert 'data-page-proof="missing"' in page
+    assert "<figure " not in page and "仅有辅助画面" in page
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_do_not_fill_an_unexecuted_step_from_this_or_a_different_attempt(tmp_path, stage):
+    current = image(tmp_path, "stale", point="final", full_page=True, attempt_ref="1")
+    for attempt, error in (("1", "E_STAGE_UNEXECUTED_IMAGE"), ("old", "E_STAGE_IMAGE_IDENTITY")):
+        step = dict(step_id="S", status="not_executed", images=[dict(current, attempt_ref=attempt)])
+        with pytest.raises(ValueError, match=error):
+            deliver(tmp_path, stage, [step])
+    assert not (tmp_path / "evidence-index.json").exists()
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_preserve_the_entire_observed_block_and_distinguish_a_later_failure(tmp_path, stage):
+    actual = "甲 · 张**\n乙 · 林沐\n丙 · 周**\n" + "反馈 <第 3 行> " * 160 + "结尾"
+    images = [image(tmp_path, name, point=point, full_page=True, object_ref="乙", state_ref=state)
+              for name, point, state in [("提交前", "pre_submit", "draft"), ("受理", "receipt", "accepted"),
+                                         ("结果失败", "failure", "failed")]]
+    step = dict(step_id="S", status="failed", action="审核乙", actual_result=actual, images=images,
+                business_data={"发起人": "林沐", "审核人": "张**", "接收人": "周**"})
+    _, out = deliver(tmp_path, stage, [step])
+    page = Path(out["report_html"]).read_text("utf8")
+    assert actual.replace("<", "&lt;").replace(">", "&gt;") in page
+    assert all(label in page for label in ("发起人", "审核人", "接收人"))
+    assert page.count("<figure ") == 3
+    assert all(f"{name}</figcaption>" in page for name in ("提交前", "受理", "结果失败"))
+    rows = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+    assert [r["state_ref"] for r in rows] == ["draft", "accepted", "failed"]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_a_late_retake_cannot_recover_a_transient_receipt(tmp_path, stage):
+    event = dict(run_id="batch", case_id="A", attempt_ref="1", step_id="S", object_ref="A7",
+                 point="receipt", moment_ref="receipt", full_page=True, document_time_origin=7)
+    first = dict(event, request_id="old", missing_reason="dismissed", requested_at="2026-12-23T12:00:00Z",
+                 onsite=dict(decision="retake", repair="storage fixed", repaired_at="2026-12-23T12:00:01Z"))
+    late = image(tmp_path, "late", **event, captured_at="2026-12-23T12:00:02Z", capture_id="new",
+                 repair_of="old", visual_review=dict(context="A7"), original_origin=7)
+    final = image(tmp_path, "result", **dict(event, point="final", moment_ref="final"),
+                  captured_at="2026-12-23T12:00:03Z", capture_id="last")
+    step = dict(step_id="S", status="passed", images=[first, late, final])
+    _, out = deliver(tmp_path, stage, [step])
+    page = Path(out["report_html"]).read_text("utf8")
+    assert 'data-page-proof="missing"' in page
+    assert 'dismissed' in page and '2026-12-23T12:00:02Z' in page
+    assert '<figure id="case-1-step-1-image-2">' not in page
+    assert '<figure id="case-1-step-1-image-3">' in page
+    rows = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+    assert rows[1]["support"] == "context" and rows[1]["href"]

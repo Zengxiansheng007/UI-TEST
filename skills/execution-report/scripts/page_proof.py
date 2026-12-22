@@ -4,6 +4,18 @@
 from html import escape
 
 
+def invalid_retake(image):
+    """只允许在执行方可原地复核的节点补拍，不能事后重建已消失的提示。"""
+    return bool(image.get("repair_of")) and image.get("point") not in ("ordinary", "query", "final", "pre_submit")
+
+
+def direct_picture(image):
+    """定位和操作前的上下文不能因标为整页或首选就变成本步的结果图。"""
+    return (not invalid_retake(image) and image.get("point") not in ("before", "locator")
+            and image.get("moment_ref") not in ("before", "locator")
+            and image.get("support", "direct") == "direct" and image.get("full_page") is not False)
+
+
 def onsite_history(entries):
     records = []
     labels = {"pause": "保留唯一现场", "revisit": "同页已核对稳定状态，可在原许可内只读重访",
@@ -33,12 +45,12 @@ def page_proof(step, entries, *, gaps=None):
     originals = set()
     faults = {}
     for _, _, image, _, _, available in entries:
-        if image.get("full_page") is not True:
+        if image.get("full_page") is not True or not direct_picture(image):
             continue  # Separate optional locator pictures cannot satisfy or invalidate a page.
         point = image.get("point", "unknown")
         moment = (point, image.get("moment_ref"), image.get("object_ref"))
         if (not available or image.get("missing_reason")
-                or image.get("support") == "context" or not image.get("captured_at")
+                or not image.get("captured_at")
                 or not image.get("capture_id") or not image.get("object_ref")
                 or not all(image.get(k) for k in ("run_id", "case_id", "step_id", "attempt_ref"))):
             if image.get("request_id"):
@@ -80,7 +92,7 @@ def page_proof(step, entries, *, gaps=None):
             {"timeout", "failure", "unknown", "blocked"} & set(usable)):
         reason = "缺少失败或停点整页"
     elif set(usable) <= {"pre_submit", "notice", "receipt"} and not any(
-            image.get("final_goal") and available and image.get("full_page") is True
+            image.get("final_goal") and available and image.get("full_page") is True and direct_picture(image)
             for _, _, image, _, _, available in entries):
         reason = "缺少稳定结果整页"
     elif step.get("receipt_evidence") == "gap":
@@ -99,11 +111,11 @@ def page_proof(step, entries, *, gaps=None):
 
 def required_original(step):
     """A contextual viewport, later revisit or mismatched repair is not the original fact."""
-    pages = [p for p in step.get("images", []) if p.get("full_page") is True]
+    pages = [p for p in step.get("images", []) if p.get("full_page") is True and direct_picture(p)]
     if not pages:
         return False
     for page in pages:
-        if page.get("step_id") != step["step_id"] or page.get("revisit_of") or page.get("support") == "context":
+        if page.get("step_id") != step["step_id"] or page.get("revisit_of"):
             return False
         if page.get("missing_reason"):
             if not page.get("request_id") or not any(p.get("repair_of") == page["request_id"] for p in pages):

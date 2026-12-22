@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .daily_images import DailyImages
-from .page_proof import page_proof, onsite_history
+from .page_proof import direct_picture, invalid_retake, page_proof, onsite_history
 from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
@@ -67,13 +67,20 @@ def without_inline_pixels(value):
 
 def case_pictures(stage, case, anchor, images):
     """Select only inside this case attempt. Missing semantic fields keep legacy references independent."""
+    from .business_step import authentication
     rows, winners = {}, {}
     for position, step in enumerate(case["steps"], 1):
         check_image_identity(stage, case, step)
         entries = rows[position] = []
+        # 登录和恢复步骤的画面不得复制到日常版、打包版或复核索引。
+        # 登录后的业务读值和图片由独立业务步骤提供，原件保持不变。
+        if stage in {"midscene", "explore-chrome"} and authentication(step):
+            continue
         for number, image in enumerate(step_images(step), 1):
             if image.get("locator_only"):
                 continue  # Raw locator originals stay local to the verified run, outside the report.
+            if invalid_retake(image):
+                image = {**image, "support": "context"}
             if image.get("point") in {"pre_submit", "notice", "receipt", "final", "query", "author",
                                       "failure", "blocked", "unknown", "timeout"}:
                 image = {**image, "role": "key"}  # Bound to this capture, independent of the verdict recorded later.
@@ -104,7 +111,8 @@ def case_pictures(stage, case, anchor, images):
             picture = render_image_evidence(view, caption, inline_metadata=False, resolved_source=resolved)
             available = resolved[0] is not None
             entries.append((ref, group, image, caption, picture, available))
-            if available and image.get("role") == "key" and image.get("support", "direct") == "direct":
+            # 只在合格业务图中比较指定优先级，旧版缺省类型仍按原记录展示。
+            if available and image.get("role") == "key" and direct_picture(image):
                 preferred = image.get("preferred") is True
                 if group not in winners or preferred > winners[group][0]:
                     winners[group] = (preferred, ref)
@@ -314,8 +322,7 @@ AUXILIARY_LIMIT = '<p class="evidence-limit">辅助画面，不能证明本步�
 
 def ordinary_priority(image):
     """Rank within this step only. A successful locator capture is still context."""
-    if (image.get("point") in ("before", "locator") or image.get("moment_ref") in ("before", "locator")
-            or image.get("support", "direct") != "direct" or image.get("full_page") is False):
+    if not direct_picture(image):
         return 0
     if image.get("full_page") is True:
         return 3 if image.get("point") in ("ordinary", "after") else 2
