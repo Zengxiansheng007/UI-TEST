@@ -128,6 +128,11 @@ Track references and assets changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-831 | references-and-assets | changed | 按当前业务对象派发并以最新快照逐项判断 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-873 | references-and-assets | changed | 按必验事实保护 Chrome 当前页面 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -531,3 +536,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: node --test skills/explore-chrome/tests/semantic.test.cjs, pytest skills/explore-chrome/tests/test_semantic.py
 - Detail record: [CR-20261222-831](../entries/2026/2026-12/CR-20261222-831-integration.md)
+
+### CR-20261222-873 - 按必验事实保护 Chrome 当前页面
+
+- Section changed: skills/explore-chrome/references/p0-runtime.md, skills/explore-chrome/scripts/chrome_pages.cjs, skills/explore-chrome/tests/attribution.cjs, skills/explore-chrome/tests/chain_sample.cjs, skills/explore-chrome/tests/onsite.test.cjs
+- Before: 12c9b5a + 1da3c13 + efd51ed
+- After: 从已批准计划与同版原稿识别唯一必验整页，普通图采集失败保留原缺口与写前检查，不因此跳过已批准动作。
+- Why: #165 分开核实业务事实与原图质量
+- Impact: explore-chrome 的探索交接
+- Validation: onsite.test.cjs、scrollbar_capture.test.cjs、test_linked.py、test_original_page.py。仅离线合成回归，分组结果见本地 checks/165
+- Detail record: [CR-20261222-873](../entries/2026/2026-12/CR-20261222-873-integration.md)

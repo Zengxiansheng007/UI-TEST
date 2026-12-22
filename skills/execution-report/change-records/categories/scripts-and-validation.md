@@ -147,6 +147,11 @@ The selected report owner reads recorded observations or V5 sessions independent
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-862 | scripts-and-validation | changed | 逐项采信本次原生断言并核对封存件 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-874 | scripts-and-validation | changed | 按原稿判断唯一必验整页是否充分 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-734 - 便携导出保留辅助画面及其证明限制
@@ -644,3 +649,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: execution-report 的探索交接
 - Validation: test_native_receipts.py、test_four_results.py 和 test_case_result_seal.py
 - Detail record: [CR-20261222-862](../entries/2026/2026-12/CR-20261222-862-integration.md)
+
+### CR-20261222-874 - 按原稿判断唯一必验整页是否充分
+
+- Section changed: skills/execution-report/scripts/four_results.py, skills/execution-report/scripts/page_proof.py, skills/execution-report/tests/test_four_results.py
+- Before: 12c9b5a + 1da3c13 + efd51ed
+- After: 逐项读值独立保留，原时点必验整页缺失时整例不补判，排除定位视口、失配补拍或事后重访。辅助图缺口仍归入报告质量。
+- Why: #165 分开核实业务事实与原图质量
+- Impact: execution-report 的探索交接
+- Validation: test_four_results.py、test_page_evidence.py、test_business_step.py、test_revisit.py。仅离线合成回归，分组结果见本地 checks/165
+- Detail record: [CR-20261222-874](../entries/2026/2026-12/CR-20261222-874-integration.md)

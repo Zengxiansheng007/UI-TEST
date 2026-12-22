@@ -208,6 +208,11 @@ Track downstream-and-handoff decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-833 | downstream-and-handoff | changed | 沿用原观察和续窗入口 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-872 | downstream-and-handoff | changed | 按必验事实保护 Midscene 当前页面 | applied |
+
 ## Detailed Records
 
 ### CR-20261220-140 - model-egress
@@ -770,3 +775,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: node --test skills/explore-chrome/tests/chrome_page.test.cjs, skills/ui-test/tests/chrome_batch.test.cjs
 - Detail record: [CR-20261222-833](../entries/2026/2026-12/CR-20261222-833-integration.md)
+
+### CR-20261222-872 - 按必验事实保护 Midscene 当前页面
+
+- Section changed: skills/explore/references/exploration-delivery.md, skills/explore/scripts/stage_capture.cjs, skills/explore/tests/linked_stage.test.cjs, skills/explore/tests/onsite_mid.test.cjs
+- Before: 12c9b5a + 1da3c13 + efd51ed
+- After: 只有明确必验原图且下一步将丢失唯一现场时，才因缺图暂停。保留读值并区分缺图与未执行。
+- Why: #165 分开核实业务事实与原图质量
+- Impact: explore 的探索交接
+- Validation: onsite_mid.test.cjs、linked_stage.test.cjs、test_standard_originals.py。仅离线合成回归，分组结果见本地 checks/165
+- Detail record: [CR-20261222-872](../entries/2026/2026-12/CR-20261222-872-integration.md)

@@ -198,6 +198,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-834 | scripts-and-validation | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-873 | scripts-and-validation | changed | 按必验事实保护 Chrome 当前页面 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -791,3 +796,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: 同一候选 48 项封存兼容回归通过。对一份真实未派发和两份真实完成回执核对摘要及操作前后文件哈希。未调用额外网页动作。
 - Detail record: [CR-20261222-834](../entries/2026/2026-12/CR-20261222-834-integration.md)
+
+### CR-20261222-873 - 按必验事实保护 Chrome 当前页面
+
+- Section changed: skills/explore-chrome/references/p0-runtime.md, skills/explore-chrome/scripts/chrome_pages.cjs, skills/explore-chrome/tests/attribution.cjs, skills/explore-chrome/tests/chain_sample.cjs, skills/explore-chrome/tests/onsite.test.cjs
+- Before: 12c9b5a + 1da3c13 + efd51ed
+- After: 从已批准计划与同版原稿识别唯一必验整页，普通图采集失败保留原缺口与写前检查，不因此跳过已批准动作。
+- Why: #165 分开核实业务事实与原图质量
+- Impact: explore-chrome 的探索交接
+- Validation: onsite.test.cjs、scrollbar_capture.test.cjs、test_linked.py、test_original_page.py。仅离线合成回归，分组结果见本地 checks/165
+- Detail record: [CR-20261222-873](../entries/2026/2026-12/CR-20261222-873-integration.md)

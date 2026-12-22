@@ -202,6 +202,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-861 | safety-and-governance | changed | 两路原生结果按项核实身份与来源 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-871 | safety-and-governance | changed | 交互取图保留可核实的辅助故障 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -766,3 +771,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
 - Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)
+
+### CR-20261222-871 - 交互取图保留可核实的辅助故障
+
+- Section changed: skills/ui-test/references/interactive-exploration.md, skills/ui-test/scripts/interactive.cjs, skills/ui-test/scripts/ui_test_core/interactive_projection.py, skills/ui-test/tests/interactive.test.cjs, skills/ui-test/tests/interactive_non_dispatch.cjs, skills/ui-test/tests/poc_sample.cjs, skills/ui-test/tests/test_interactive_publish.py, skills/ui-test/tests/test_poc_evidence.py
+- Before: 12c9b5a + 1da3c13 + efd51ed
+- After: 按原稿识别唯一必验整页。提交前和结果取图失败仍核当前许可、同文档、原时间和对象，允许安全继续，复核故障不能改写写入结果。
+- Why: #165 分开核实业务事实与原图质量
+- Impact: ui-test 的探索交接
+- Validation: test_interactive_publish.py、test_poc_evidence.py、interactive.test.cjs。仅离线合成回归，分组结果见本地 checks/165
+- Detail record: [CR-20261222-871](../entries/2026/2026-12/CR-20261222-871-integration.md)

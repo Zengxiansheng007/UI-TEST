@@ -18,12 +18,16 @@ if (fault==='withdrawn') withdraw();
 let current={...handoff.scope.poc},surface='business',captures=0,reviewed=0,read=0,actions=0;
 const frame={page:()=>page,evaluate:()=>({width:120,height:120,origin:1})};
 Object.assign(page,{frames:()=>[],mainFrame:()=>frame,isClosed:()=>false,url:()=>url,
-  screenshot:()=>{captures++;return png;}});
+  screenshot:()=>{
+    captures++;
+    if(fault==='unreviewed-disk') throw Object.assign(Error('disk'),{code:'ENOSPC'});
+    return png;
+  }});
 const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>fault==='read-secret'?secret:name};
 runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,page,
   validatePage:()=>{if (!invalid) return true; invalid=false;return false;},guard:()=>true,read:()=>{read++;return [{id:'seen',kind:'text',label:'审核人',
     locator,expected:name,private:true}];},
-  reviewPage:fault==='unreviewed'?undefined:({image})=>{reviewed++;return {...image,readable:true,context:'Synthetic'};},
+  reviewPage:fault.startsWith('unreviewed')?undefined:({image})=>{reviewed++;return {...image,readable:true,context:'Synthetic'};},
   prepareStep:()=>{
     prepared++;
     if (fault==='during-prepare') withdraw();

@@ -1947,4 +1947,7 @@ def test_auxiliary_disk_failure_preserves_preconditions_and_independent_writes(t
     assert "explore" in result["deliveries"], result.get("reason")
     html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
     assert "ENOSPC" in html and 'data-page-proof="missing"' in html
-    assert "截图待补 1 例" in html and "报告质量未通过" in html
+    # Both linked attempts also lack a confirmed immediate feedback window.
+    caller, review = load(folder / "observations.json")["cases"]
+    assert caller["steps"][1]["receipt_evidence"] == review["steps"][1]["receipt_evidence"] == "gap"
+    assert "截图待补 2 例" in html and "报告质量未通过" in html

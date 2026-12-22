@@ -260,6 +260,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-835 | scripts-and-validation | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-871 | scripts-and-validation | changed | 交互取图保留可核实的辅助故障 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1156,3 +1161,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: 同一候选 48 项封存兼容回归通过。对一份真实未派发和两份真实完成回执核对摘要及操作前后文件哈希。未调用额外网页动作。
 - Detail record: [CR-20261222-835](../entries/2026/2026-12/CR-20261222-835-integration.md)
+
+### CR-20261222-871 - 交互取图保留可核实的辅助故障
+
+- Section changed: skills/ui-test/references/interactive-exploration.md, skills/ui-test/scripts/interactive.cjs, skills/ui-test/scripts/ui_test_core/interactive_projection.py, skills/ui-test/tests/interactive.test.cjs, skills/ui-test/tests/interactive_non_dispatch.cjs, skills/ui-test/tests/poc_sample.cjs, skills/ui-test/tests/test_interactive_publish.py, skills/ui-test/tests/test_poc_evidence.py
+- Before: 12c9b5a + 1da3c13 + efd51ed
+- After: 按原稿识别唯一必验整页。提交前和结果取图失败仍核当前许可、同文档、原时间和对象，允许安全继续，复核故障不能改写写入结果。
+- Why: #165 分开核实业务事实与原图质量
+- Impact: ui-test 的探索交接
+- Validation: test_interactive_publish.py、test_poc_evidence.py、interactive.test.cjs。仅离线合成回归，分组结果见本地 checks/165
+- Detail record: [CR-20261222-871](../entries/2026/2026-12/CR-20261222-871-integration.md)
