@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-965 | safety-and-governance | fixed | 核实关键图来源并隔离登录及恢复画面 | applied |
 | 2026-12-20 | CR-20261220-117 | safety-and-governance | fixed | 盲审和格式复核按稳定 ID 关联查回步骤 | applied |
 | 2026-12-19 | CR-20261219-802 | safety-and-governance | fixed | 两出口共用登录和恢复凭据标签过滤 | applied |
 | 2026-12-19 | CR-20261219-801 | safety-and-governance | changed | 受控账号不展示值，未知状态不推定输入或结果 | applied |
@@ -374,3 +375,13 @@ Record changes to safety-and-governance.
 - Impact: execution-report 的探索交接
 - Validation: test_four_results.py、test_page_evidence.py、test_business_step.py、test_revisit.py。仅离线合成回归，分组结果见本地 checks/165
 - Detail record: [CR-20261222-874](../entries/2026/2026-12/CR-20261222-874-integration.md)
+
+### CR-20261223-965 - 核实关键图来源并隔离登录及恢复画面
+
+- Section changed: scripts/stage_report.py, scripts/page_proof.py, scripts/business_step.py, tests/test_report_step_facts.py
+- Before: fc43456，关键图优先级可能覆盖整页要求，恢复输入及认证图片存在出现在交付物中的风险。
+- After: 在可证明该状态的图中选择代表图，保留辅助图索引。探索报告与复核不复制登录、恢复步骤画面。
+- Why: #165 要求按原时点核实整页并隔离凭据。
+- Impact: 共用截图选择与整页判据，探索的输入和交付投影。原观察和 V5 均不改写。
+- Validation: 受控反例、双路离线交付和索引回归，详见 CR-20261223-965 及本机 checks/165/continue。
+- Detail record: [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-picture-selection.md)
