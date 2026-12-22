@@ -316,3 +316,5 @@ Record changes to scripts-and-validation.
 - Impact: review 的探索交接
 - Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
 - Detail record: [CR-20261222-813](../entries/2026/2026-12/CR-20261222-813-integration.md)
+
+- [CR-20261223-966](../entries/2026/2026-12/CR-20261223-966-native-p1.md) · 重开 P1 引用逐项复核原生读值和原件。基线 fc43456，离线原件与受控回归见详单。

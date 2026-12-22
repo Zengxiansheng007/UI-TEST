@@ -720,3 +720,5 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
 - Detail record: [CR-20261222-881](../entries/2026/2026-12/CR-20261222-881-integration.md)
+
+- [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md) · Chrome 按本轮逐项选择生成原生缺项计划。基线 fc43456，离线原件与受控回归见详单。

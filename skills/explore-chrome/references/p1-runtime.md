@@ -69,3 +69,13 @@ Check `p1_handoff`, the shared offline report and the original evidence. `classi
 按所选原件查回原步骤和分支尝试。两种来源的只读终态都要有绑定的独立读值。scope.images 指向原观察当时记录的图，使用前按原图摘要及尝试核对，缺图不作视觉证明。查看 scope.findings 中的原判、差异、当前有效决定和历史。单独列明未验证的无错要求。复核答复不授予补探权限。既有交接的原件或有效历史改变时，重新离线比对并保留原交接。
 
 逐项确认新操作和必要的安全抵达，按 required_by 核对其用途。写入须声明实际风险和可绑定的对象、命令及结果。改名、换定位或新编号不会恢复已用的写入许可。除原尝试外还需查当前项目同目标的 P1 预留，Midscene 在派发前保存 midscene-write.json，评审提议的文件带运行号前缀。预留缺少回执时停止，先查原件。跨项目或页面变化由办理人另行核对，不从新地址推定可重提。只查看已有交接时仅将 p1_handoff 交给评审，禁止为查回重新发起探索。
+
+## v1.3 逐项引用与补探
+
+拿到完整初稿后，指定本轮路线和确切 P0 尝试。用 target_url 绑定原页面，p0.version 取该次业务版本，无业务版本时用 sha256: 加原计划摘要。p0.steps 取原稿动作、操作方式、预期、输入和 result_checks，保留 step_id。原计划没有 condition 时按原浏览器绑定的完整网址填入，business_object 优先取计划同名字段，缺省用 Midscene 的原目标或 Chrome 语义目标的 name。无法唯一识别时停止。不得从末态倒推之前的情形。
+
+初稿每步用 source_step_id 指向原来那个时点。同一动作有多项独立断言时，可分别选择相同 id、判据、对象和时点的 result_checks。新目标不带原步骤引用。拿到 p0_ref 时核对 scope.native 的原始执行者、回执、读值及原件指针。原步骤的失败、待审和辅助缺项仍保留。原生断言不要求第二工具、固定选择器、辅助图或接口成功。涉及视觉必验或全程无错时显式填写 evidence_required，保留缺口，不能用文字读值证明。
+
+已证不符、写入未知和无法安全抵达时不重试。瞬时结果用 transient 标明。仅对能在同对象安全重读的 read 步骤指定 recoverable 为 true。保留 prior_ref 的已证项和 missing，本次只对 missing 派发。新阶段统一交一个报告，current_ref 只代表新观察。全覆盖、仅查历史或没有获准项时交还已有证据，独立入口结束。
+
+每步在业务层写 result_checks，chrome 内写 action、risk_level、语义 target 和 verify.native 为 true。缺口及必要抵达只按本轮逐项批准的 approved_step_ids 准备。需要集中征询时改用 collect_selection 为 true，不同时传 approved_step_ids。按 question.items 一次性展示候选和依赖。用户回答后保持原请求字段不变，追加 p1_answer 的 source 为 user、ref、text、question_ref 和 decisions（按编号 approve、defer、deny），重新核对请求摘要。拒绝、暂缓、未答复或未获准抵达均不可派发。此选择不提供模型、账号、业务操作或写入权限。缺实际权限时停在计划交接。重开沿用同一运行号，已有计划不重发。

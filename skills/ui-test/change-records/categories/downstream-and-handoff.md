@@ -1108,3 +1108,5 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
 - Detail record: [CR-20261222-917](../entries/2026/2026-12/CR-20261222-917-integration.md)
+
+- [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。

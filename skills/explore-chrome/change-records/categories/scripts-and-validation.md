@@ -952,3 +952,5 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: 限封存回执的重发，不改变业务判定。
 - Validation: 反馈、写入及人工复核回归，四份封存原件回查。
 - Detail record: [CR-20261222-926](../entries/2026/2026-12/CR-20261222-926-integration.md)
+
+- [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md) · Chrome 按本轮逐项选择生成原生缺项计划。基线 fc43456，离线原件与受控回归见详单。
