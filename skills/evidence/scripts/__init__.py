@@ -236,6 +236,26 @@ def chrome_case_attempted(case, prefix):
                     or type(child.get("dispatched")) is not bool for child in children):
                 raise gap
             count += sum(child["dispatched"] for child in children)
+        elif step.get("operation") == "read" and step.get("action_tool") == "take_snapshot" and "dispatch_count" in step:
+            # Native reads observe a page without dispatching a business action.
+            # Preserve legacy counts when no per-step count was recorded.
+            if type(step["dispatch_count"]) is not int or step["dispatch_count"] != 0:
+                raise gap
+            locator = step.get("locator")
+            binding = case.get("browser_binding")
+            if (not isinstance(locator, dict) or locator.get("strategy") != "semantic"
+                    or not isinstance(binding, dict) or locator.get("pageId") != binding.get("pageId")):
+                raise gap
+            # A stopped read can lack a reply. A completed observation must
+            # refer to this snapshot. The result assessor owns business success.
+            if step.get("status") == "passed" or "native_trace" in step:
+                trace = step.get("native_trace")
+                ref = step.get("action_receipt_ref")
+                if (not isinstance(trace, dict) or trace.get("tool") != "take_snapshot"
+                        or step.get("verification_actor") != "codex" or not isinstance(ref, str) or not ref.strip()
+                        or trace.get("execution_ref") != ref or trace.get("action_receipt_ref") != ref
+                        or trace.get("pageId") != binding.get("pageId")):
+                    raise gap
         elif step.get("from_step") and step.get("operation") == "read":
             if step.get("dispatch_count") != 0:
                 raise gap

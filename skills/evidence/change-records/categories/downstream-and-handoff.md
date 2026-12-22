@@ -31,6 +31,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-819 | downstream-and-handoff | changed | 区分未启动原稿和动作记录 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-906 | downstream-and-handoff | changed | 核对 Chrome 原生只读快照的零派发计数 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -95,3 +100,13 @@
 - Impact: evidence 的探索交接
 - Validation: pytest test_evidence_entry.py 及未启动对照
 - Detail record: [CR-20261222-819](../entries/2026/2026-12/CR-20261222-819-integration.md)
+
+### CR-20261222-906 - 核对 Chrome 原生只读快照的零派发计数
+
+- Section changed: scripts/__init__.py、tests/test_evidence_entry.py
+- Before: 70f84da
+- After: 原生 read + take_snapshot 明确记录整型零派发时核对语义定位与绑定页面。已完成观察须对应同页同次 Codex 原生快照，未收到回复的停点仍保留。旧格式缺少步骤计数时沿用原计数。
+- Why: #117 #160 #165 原生快照属于观察，计入派发会误拒有效回执
+- Impact: evidence 的探索交接
+- Validation: pytest -q skills/evidence/tests/test_evidence_entry.py，5 项通过。隔离回执副本派发 0、1、0，逐项结果通过。
+- Detail record: [CR-20261222-906](../entries/2026/2026-12/CR-20261222-906-integration.md)
