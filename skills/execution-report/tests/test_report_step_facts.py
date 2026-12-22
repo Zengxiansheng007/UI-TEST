@@ -209,10 +209,14 @@ def test_a_late_retake_cannot_recover_a_transient_receipt(tmp_path, stage):
 
 
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
-@pytest.mark.parametrize("mode", ["origin", "neighbor", "unreviewed", "early", "valid", "state", "reused-request"])
+@pytest.mark.parametrize("mode", ["origin", "neighbor", "unreviewed", "early", "valid", "state", "reused-request",
+                                  "different-observation", "same-observation", "missing-observation"])
 def test_preferred_retake_needs_the_original_failed_request_and_review(tmp_path, stage, mode):
     event = dict(run_id="batch", case_id="A", attempt_ref="1", step_id="S", object_ref="A7",
                  point="final", moment_ref="result", state_ref="v2", full_page=True, document_time_origin=7)
+    if mode.endswith("-observation"):
+        event.pop("state_ref")
+        event["observation"] = "草稿"
     lost = dict(event, request_id="first", missing_reason="disk full", requested_at="2026-12-23T12:00:00Z",
                 onsite=dict(decision="retake", repair="storage fixed", repaired_at="2026-12-23T12:00:01Z"))
     retake = image(tmp_path, "retake", **event, preferred=True, request_id="second", capture_id="replacement",
@@ -226,6 +230,10 @@ def test_preferred_retake_needs_the_original_failed_request_and_review(tmp_path,
         retake.pop("visual_review")
     elif mode == "state":
         retake["state_ref"] = "v1"
+    elif mode == "different-observation":
+        retake["observation"] = "已发布"
+    elif mode == "missing-observation":
+        retake.pop("observation")
     elif mode == "reused-request":
         retake["request_id"] = "first"
     elif mode == "early":
@@ -235,7 +243,7 @@ def test_preferred_retake_needs_the_original_failed_request_and_review(tmp_path,
     untouched = json.dumps(step)
     engine, out = deliver(tmp_path, stage, [step])
     html = Path(out["report_html"]).read_text("utf8")
-    valid = mode == "valid"
+    valid = mode in ("valid", "same-observation")
     assert ('data-page-proof="present"' in html) is valid
     assert ('data-page-proof="missing"' in html) is not valid
     winner, alternate = (2, 3) if valid else (3, 2)
