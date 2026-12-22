@@ -265,6 +265,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-875 | downstream-and-handoff | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-901 | downstream-and-handoff | changed | 保留原稿的整行、区域及验证条件 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1018,3 +1023,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-875](../entries/2026/2026-12/CR-20261222-875-integration.md)
+
+### CR-20261222-901 - 保留原稿的整行、区域及验证条件
+
+- Section changed: scripts/ui_test_core/case_results.py, scripts/ui_test_core/native_results.py, tests/test_semantic_identity.py
+- Before: 70f84da
+- After: 原稿、生成的检查项与原生实测必须对应。阻止同值错行、错弹窗或去掉变更要求后过判。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 错行及嵌套框架反例先失败，修复后 34 项 Node 和 89 项 Python 检查通过
+- Detail record: [CR-20261222-901](../entries/2026/2026-12/CR-20261222-901-integration.md)

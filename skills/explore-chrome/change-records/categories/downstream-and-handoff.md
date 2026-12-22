@@ -203,6 +203,11 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-876 | downstream-and-handoff | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-902 | downstream-and-handoff | changed | 限定快照的框架、行和弹窗归属 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -790,3 +795,13 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-876](../entries/2026/2026-12/CR-20261222-876-integration.md)
+
+### CR-20261222-902 - 限定快照的框架、行和弹窗归属
+
+- Section changed: scripts/semantic.cjs, tests/semantic_identity.test.cjs
+- Before: 70f84da
+- After: 按最近的框架限定候选、父级与读值，记录实际单元格和原属性。需要变化的目标必须有基线。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: 错行及嵌套框架反例先失败，修复后 34 项 Node 和 89 项 Python 检查通过
+- Detail record: [CR-20261222-902](../entries/2026/2026-12/CR-20261222-902-integration.md)
