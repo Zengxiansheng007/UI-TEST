@@ -138,6 +138,11 @@ Track references and assets changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-881 | references-and-assets | changed | 按原生业务事实核实受理及预期拒绝 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-920 | references-and-assets | changed | 核准拒绝状态字段与新反馈，区分只读快照和业务写入 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -561,3 +566,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
 - Detail record: [CR-20261222-881](../entries/2026/2026-12/CR-20261222-881-integration.md)
+
+### CR-20261222-920 - 核准拒绝状态字段与新反馈，区分只读快照和业务写入
+
+- Section changed: references/p0-runtime.md, scripts/publish.py, scripts/semantic.cjs, scripts/step_actions.cjs, tests/semantic_identity.test.cjs, tests/test_native_effects.py, tests/test_write_chain.py
+- Before: f032041
+- After: 拒绝时校验完整行、区域、弹窗、批准的状态字段及基线，不以编号不变证明无效果。旧同名提示不唯一时不认新受理。历史格式只允许密封原件核对，新接续核实同一对象并独立保留辅助项。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: 5 个新反例先复现。46 项 Node 与 24 项 Python 及旧格式定向核验通过，辅助项的两条跨包测试依赖共同验证。
+- Detail record: [CR-20261222-920](../entries/2026/2026-12/CR-20261222-920-integration.md)

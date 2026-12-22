@@ -95,13 +95,16 @@ async function resolveTarget({step,snapshot,pageId,chooseTarget,row}) {
     snapshot_receipt_ref:snapshot.ref,snapshot_excerpt:node.line};
 }
 
-function observe(nodes,rule) {
+function fields(nodes,rule) {
   const label=rule.target??rule.label;
   // Verbose MCP repeats the field label under LabelText and the value under
   // generic containers. Static text is only a target for an explicit text check.
-  const hits=nodes.filter(n=>n.name===label && (!rule.role || n.role===rule.role) &&
+  return nodes.filter(n=>n.name===label && (!rule.role || n.role===rule.role) &&
     (rule.attribute==='text' || !['StaticText','text','InlineTextBox'].includes(n.role)) && belongs(n,rule));
-  if (!named(label) || !named(rule.area) || hits.length!==1) return;
+}
+function observe(nodes,rule) {
+  const hits=fields(nodes,rule);
+  if (!named(rule.target??rule.label) || !named(rule.area) || hits.length!==1) return;
   const [n]=hits;
   const values=n.children.filter(p=>['StaticText','text'].includes(p.role));
   const selected=n.children.filter(p=>p.role==='option' && p.flags.includes('selected'));
@@ -126,15 +129,21 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
   const nodes=tree(after,step.verify?.frame);
   requireState(!before || after.ref!==before.ref && after.ref!==actionRef,'缺操作后的独立快照');
   const facts=[],results=[];
-  const object_id=step.case_binding?.object_id??step.object_id??step.verify?.response?.object?.value;
-  const native_trace={tool:'take_snapshot',execution_ref:after.ref,action_receipt_ref:actionRef,
+  const object_id=nativeObject(step);
+  const prior=before && tree(before,step.verify?.frame);
+  const native_trace={native_version:2,tool:'take_snapshot',execution_ref:after.ref,action_receipt_ref:actionRef,
     snapshot_sha256:hash(after.text),before_ref:before?.ref,pageId:binding.pageId,host:{source:host.source,version:host.version}};
   for (const check of step.result_checks) {
     const {id:result_id,expected,source,wait}=check;
     const result={result_id,expected,source,wait,verification_actor:'codex'};
     results.push(result);
     const actual=observe(nodes,check);
-    const old=before && observe(tree(before,step.verify?.frame),check);
+    const old=prior && observe(prior,check);
+    const feedback=['status','alert','log'].includes(actual?.role);
+    if (prior && feedback && !old && fields(prior,check).length) {
+      Object.assign(result,{status:'unreadable',reason:'操作前同名提示有歧义，无法证明本次新增'});
+      continue;
+    }
     if (!actual || (check.require_change && !old) || (old && (check.require_change || ['status','alert','log'].includes(actual.role)) &&
           equal(actual.value,old.value))) {
       Object.assign(result,{status:'unreadable',reason:actual?'旧反馈未变化':'区域或实际值不唯一'});
@@ -161,8 +170,9 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
     await writeFile(path,data,{flag:'wx'});
     for (const r of results) if (r.evidence) Object.assign(r.evidence,{file,sha256});
   }
-  const mismatch=results.some(r=>r.status==='mismatch');
-  const status=mismatch?'failed':results.every(r=>r.status==='passed')?'passed':'blocked';
+  const business=results.filter((_,i)=>(step.result_checks[i].kind??'business')==='business');
+  const mismatch=business.some(r=>r.status==='mismatch');
+  const status=mismatch?'failed':business.length && business.every(r=>r.status==='passed')?'passed':'blocked';
   const actual_result=results.map(r=>r.result_id+' · '+(r.reason??String(r.actual))).join('，');
   return {verification_actor:'codex',binding,status,actual_result,results,object_id,native_trace,
     interface_result:{status:'unknown',reason:'未取得可归属接口依据'}};
@@ -210,10 +220,13 @@ async function assessNativeWrite(step,result,observeResponse,snap,authorized) {
   const observed=new Set(notices.map(r=>outcome(r.actual,id)));
   let acceptance=observed.size===1?[...observed][0]:observed.size?'conflict':'unknown';
   if (level==='rejected') {
-    const index=step.result_checks.findIndex(c=>business(c) && c.id==='unchanged' && Array.isArray(c.row) && c.row.includes(id));
+    const stateField=step.verify.write.state_field??'State';
+    const index=step.result_checks.findIndex(c=>business(c) && c.id==='unchanged' && equal(c.row,step.target.row) &&
+      c.area===step.target.area && c.dialog===step.target.dialog && c.target===stateField &&
+      (c.compare??'equal')==='equal' && !step.target.row.includes(c.expected));
     const state=result.results[index];
     const local=state?.assertion && !['status','alert','log'].includes(state.assertion.role) &&
-      state.assertion.before!==undefined;
+      state.assertion.before!==undefined && state.assertion.before===step.result_checks[index].expected;
     effect.required={unchanged:!local?'unknown':equal(state.assertion.before,state.actual)?'passed':'failed'};
   }
   if (natural!=='unknown' && observed.size && (observed.size>1 || natural!==acceptance)) {
@@ -290,7 +303,7 @@ async function performNative(opts,context,row) {
     const args=read?{pageId,verbose:true}:{pageId,uid:row.locator.uid};
     if (action==='fill') args.value=step.value;
     row.action_tool=action;
-    row.dispatch_count=read?0:1;
+    row.dispatch_count=1;
     const input=action==='fill' ? args.value : undefined;
     const answer=await dispatch(bound,action,args);
     if (answer?.ref) row.action_receipt_ref=answer.ref;
@@ -337,4 +350,7 @@ function validSemanticWrite(step) {
       ['accepted','rejected'].includes(write?.level) && write.allow_receipt_only===false &&
       response.business?.key==='accepted' && response.business.value===(write.level==='accepted');
 }
-module.exports={validSemanticWrite,performNative,resolveTarget,assertions,checkHit};
+function nativeObject(step) {
+  return step.case_binding?.object_id??step.object_id??step.verify?.response?.object?.value;
+}
+module.exports={nativeObject,validSemanticWrite,performNative,resolveTarget,assertions,checkHit};

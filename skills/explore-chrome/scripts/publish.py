@@ -322,7 +322,9 @@ def semantic_plan(step):
             and response["object"]["value"] in target.get("row", []) and isinstance(write,dict)
             and all(owner.get("object_id", response["object"]["value"]) == response["object"]["value"]
                     for owner in (step, step.get("case_binding") or {}))
-            and set(write) == {"level","allow_receipt_only"} and write["level"] in ("accepted","rejected")
+            and set(write) in ({"level","allow_receipt_only"}, {"level","allow_receipt_only","state_field"})
+            and ("state_field" not in write or write["level"] == "rejected" and text(write["state_field"]))
+            and write["level"] in ("accepted","rejected")
             and write["allow_receipt_only"] is False and response["business"]["key"] == "accepted"
             and response["business"]["value"] is (write["level"] == "accepted"))
 
@@ -369,8 +371,12 @@ def verify_native_effect(step, row, read, require):
             require(proof.get("before") != actual)
             if outcome(actual):
                 notices.append(item)
-        elif (check["id"] == "unchanged" and isinstance(check.get("row"), list) and identity in check["row"]
-              and proof["role"] != "log" and "before" in proof):
+        elif (check["id"] == "unchanged" and check.get("row") == step["target"]["row"]
+              and check.get("area") == step["target"].get("area")
+              and check.get("dialog") == step["target"].get("dialog")
+              and check.get("target") == spec["write"].get("state_field", "State")
+              and check.get("compare", "equal") == "equal" and check["expected"] not in check["row"]
+              and proof["role"] != "log" and "before" in proof and proof["before"] == check["expected"]):
             unchanged = "passed" if type(proof["before"]) is type(actual) and proof["before"] == actual else "failed"
     states = {outcome(item["actual"]) for item in notices}
     acceptance = next(iter(states)) if len(states) == 1 else "conflict" if states else "unknown"
@@ -393,7 +399,8 @@ def verify_native_effect(step, row, read, require):
     expected["acceptance"] = acceptance
     if level == "rejected":
         expected["required"] = {"unchanged": unchanged}
-    statuses = {r["status"] for r in read["results"]}
+    statuses = {r["status"] for c, r in zip(step["result_checks"], read["results"], strict=True)
+                if c.get("kind", "business") == "business"}
     if ("mismatch" in statuses or level == "rejected" and unchanged == "failed"
             or acceptance in ("accepted", "rejected") and level != acceptance):
         verdict = "failed"
@@ -404,7 +411,7 @@ def verify_native_effect(step, row, read, require):
     require(read.get("write_result") == expected and row.get("status") == verdict)
 
 
-def semantic_proof(step, row, binding):
+def semantic_proof(step, row, binding, *, sealed_native=False):
     read, locator = row.get("readback"), row.get("locator")
     def require(condition):
         if not condition:
@@ -430,6 +437,8 @@ def semantic_proof(step, row, binding):
             text(trace.get("execution_ref")) and trace.get("action_receipt_ref") == row["action_receipt_ref"])
     if step["action"] == "read":
         require(trace["execution_ref"] == row["action_receipt_ref"])
+        if trace.get("native_version") == 2:
+            require(type(row.get("dispatch_count")) is int and row["dispatch_count"] == 1)
     else:
         require(trace.get("before_ref") == locator["snapshot_receipt_ref"] and
                 trace["execution_ref"] not in (trace["before_ref"],row["action_receipt_ref"],row.get("selection_ref")))
@@ -442,7 +451,14 @@ def semantic_proof(step, row, binding):
         require(all(proof.get(k)==v for k,v in trace.items()) and proof.get("passed") is (item["status"]=="passed")
                 and proof.get("excerpt"))
     if "write" in step["verify"]:
-        verify_native_effect(step, row, read, require)
+        # 仅在已有封存记录逐字节校验后允许比较旧投影。新发布和写入续行不适用。
+        if sealed_native and "native_version" not in trace:
+            # 旧版只允许按原对象还原，不能由该分支首发或补发写入权限。
+            expected_id = step["verify"]["response"]["object"]["value"]
+            require(read.get("object_id", expected_id) == expected_id
+                    and read.get("write_result", {}).get("object_id") == expected_id)
+        else:
+            verify_native_effect(step, row, read, require)
     else:
         require("write_result" not in read)
     from ui_test_core.native_inputs import chrome_data
@@ -962,7 +978,7 @@ def readback_checks(plan_step, row, binding, *, require_origin):
     return verification
 
 
-def recorded_step(plan_step, row, binding, output, case, *, require_origin, versioned=False):
+def recorded_step(plan_step, row, binding, output, case, *, require_origin, versioned=False, sealed_native=False):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
     locator, actor, readback = row.get("locator"), row.get("action_tool"), row.get("readback")
@@ -1058,7 +1074,7 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin, vers
             verification["target_evidence"] = evidence
         verification["action_count"] = int(actor is not None)
     if strategy == "semantic":
-        verification.update(semantic_proof(plan_step,row,binding))
+        verification.update(semantic_proof(plan_step,row,binding,sealed_native=sealed_native))
     elif "write" in plan_step["verify"]:
         if (strategy == "row" and row.get("dispatch_count")
                 and plan_step["verify"]["response"]["object"]["value"] not in locator["identity"]):
@@ -1210,7 +1226,7 @@ def guarded_reads(plan, rows, recorded):
     return bool(recorded and recorded[-1]["disposition"] == "finish")
 
 
-def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=False, historical=False, source=None, observation_key=None, preceding=None):
+def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=False, historical=False, source=None, observation_key=None, preceding=None, sealed_native=False):
     identity = {"run_id": run_id, **{key: plan[key] for key in CASE_KEYS}}
     planned = plan["steps"] if historical else monitoring["required_steps"](plan)
     source = source or monitoring["evidence_source"](receipt)
@@ -1257,7 +1273,7 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         validate_case(plan, linked_pair=preceding is not None)
     source_fields = case_results_contract()["original_requirements"](plan) if "original_case" in plan else {}
     recorded = [recorded_step(step, row, binding, output, identity, require_origin=require_origin,
-                              versioned=bool(source_fields))
+                              versioned=bool(source_fields), sealed_native=sealed_native)
                 for step, row in zip(planned, rows)]
     if recovery:
         navigation["reconcile"](planned, rows, recorded, binding)
@@ -1338,6 +1354,7 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         raise ValueError("E_CHROME_STOP_REASON")
     # A verified prefix can pass its approved scope without authorizing downstream execution.
     status = "not_executed" if not rows else "observed" if passed and not before else "blocked"
+    native_steps = {s["step_id"] for s in recorded if (s.get("native_trace") or {}).get("native_version") == 2}
     return dict(**identity, **source_fields, **{key: plan[key] for key in ("start_module", "topic") if key in plan},
                 status=status, **({"reason": reason} if reason else {}),
                 dispatch_count=sum(sum(child["dispatched"] for child in step["subactions"])
@@ -1347,12 +1364,13 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                 stopped_before=before, browser_binding=binding,
                 planned_steps=[dict(step_id=step["step_id"], action=step["intent"],
                                     expected_result=step["expected_result"],
+                                    **({"verify": {"native": True}} if step["step_id"] in native_steps else {}),
                                     **{k: step[k] for k in ("result_checks", "case_plan_sha256", "case_binding") if k in step})
                                for step in planned],
                 steps=recorded, attempt_progress="not_started" if not rows else "complete" if reached else "interrupted")
 
 
-def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, legacy_stop=False, historical=False, check_observations=False):
+def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, legacy_stop=False, historical=False, check_observations=False, sealed_native=False):
     if receipt["plan_sha256"] != plan_sha256:
         raise ValueError("E_CHROME_RECEIPT_PLAN")
     started, ended = (datetime.fromisoformat(receipt[key]) for key in ("started_at", "ended_at"))
@@ -1376,7 +1394,7 @@ def build_batch(output, plan, plan_sha256, receipt, *, require_origin=False, leg
                 cases=[build_case(output, {**case, "approval_ref": plan.get("approval_ref")}, row,
                                   plan["run_id"], require_origin=require_origin, legacy_stop=legacy_stop,
                                   historical=historical, source=monitoring["evidence_source"](receipt, row),
-                                  preceding=paired.get(index-1),
+                                  preceding=paired.get(index-1), sealed_native=sealed_native,
                                   observation_key=(plan_sha256, index) if check_observations else None)
                        for index, (case, row) in enumerate(zip(cases, rows, strict=True), int("cases" in plan))])
     if check_observations:
@@ -1553,15 +1571,19 @@ def seal(suite, project, receipt_path):
         historical = archived is not None and not any(
             "monitoring" in step for case in archived["cases"] for step in case["steps"])
         check_observations = archived is None or archived.get("observation_version") == 1
+        stamp = output / ".chrome-projection.sha256"
+        sealed_native = (archived is not None and check_observations and existing_delivery(output) is not None
+                         and stamp.is_file() and not stamp.is_symlink() and stamp.read_bytes() ==
+                         hashlib.sha256(json.dumps(archived, sort_keys=True).encode()).hexdigest().encode())
         batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
-                            historical=historical, check_observations=check_observations)
+                            historical=historical, check_observations=check_observations, sealed_native=sealed_native)
         # A versioned viewport gap was introduced after the legacy stop shape.
         if archived is not None and "capture_gap_version" not in archived and batch != archived and any(
                 case["attempt_progress"] == "complete" and (case["stopped_before"]
                     or case["steps"] and case["steps"][-1].get("write_result")) for case in batch["cases"]):
             # Compare the previous stop projection only for re-delivery of a sealed record.
             batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
-                                legacy_stop=True, historical=historical, check_observations=check_observations)
+                                legacy_stop=True, historical=historical, check_observations=check_observations, sealed_native=sealed_native)
         _project_capture_gaps(batch, plan, receipt, archived)
         if archived is not None and "summary" not in archived:
             # Older sealed originals did not store derived progress. Compare their exact original shape.

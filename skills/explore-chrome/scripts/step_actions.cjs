@@ -5,6 +5,7 @@ const {join,dirname,relative,sep} = require('node:path');
 const {isDeepStrictEqual:equal} = require('node:util');
 const {setTimeout:delay} = require('node:timers/promises');
 const {checkPlan,reason} = require('./write_chain.cjs');
+const {nativeObject}=require('./semantic.cjs');
 const {resolveButton} = require('./row_target.cjs');
 
 const sha = bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -38,7 +39,7 @@ function observationDigest(plan_sha256,step,binding,row) {
 async function nativeDependency({output,project,plan_sha256},run_id,item,index,binding,step,row) {
   const read=row.readback, trace=read?.native_trace, locator=row.locator;
   const checks=step.result_checks, isRead=step.action==='read';
-  const object=step.case_binding?.object_id??step.object_id;
+  const object=nativeObject(step);
   const action={read:'take_snapshot',select:'fill',fill:'fill',click:'click'}[step.action];
   if (!project || !Number.isSafeInteger(binding?.pageId) || !binding.targetId ||
       !Number.isFinite(binding.timeOrigin) || !step.verify?.native || row.evidence_source==='external' || row.deviation ||
@@ -46,7 +47,7 @@ async function nativeDependency({output,project,plan_sha256},run_id,item,index,b
       read.object_id!==object || !checks?.length || read.results?.length!==checks.length ||
       trace?.tool!=='take_snapshot' || trace.host?.source!=='chrome-devtools-mcp' || !trace.host.version ||
       trace.pageId!==binding.pageId || locator?.pageId!==binding.pageId ||
-      !action || row.action_tool!==action || row.dispatch_count!==(isRead?0:1) ||
+      !action || row.action_tool!==action || row.dispatch_count!==(isRead && trace.native_version!==2?0:1) ||
       locator.identity?.name!==step.target.name || locator.identity?.role!==step.target.role ||
       (step.target.row && !equal(locator.identity.row,step.target.row)) ||
       !trace.execution_ref || trace.execution_ref===row.selection_ref ||
@@ -57,7 +58,9 @@ async function nativeDependency({output,project,plan_sha256},run_id,item,index,b
   if (step.verify.write && (read.write_result?.acceptance!==step.verify.write.level ||
       read.write_result?.object_id!==step.verify.response.object.value || !row.claim))
     return false;
-  const digest=read.results[0]?.evidence?.sha256;
+  const required=checks.filter(c=>(c.kind??'business')==='business');
+  if (!required.length || !checks.every((c,i)=>read.results[i].result_id===c.id)) return false;
+  const digest=read.results.find(r=>r.evidence)?.evidence.sha256;
   if (!/^[0-9a-f]{64}$/.test(digest)) return false;
   const path=join(output,'native-'+digest+'.json'), file=relative(project,path).split(sep).join('/');
   const seal=join(output,'.chrome-observation-'+index+'-'+step.step_id+'.sha256');
@@ -67,8 +70,12 @@ async function nativeDependency({output,project,plan_sha256},run_id,item,index,b
     const raw=await readFile(path);
     if (sha(raw)!==digest) return false;
     const facts=JSON.parse(raw);
-    return Array.isArray(facts) && facts.length===checks.length && checks.every((check,n)=>{
-      const r=read.results[n], f=facts[n];
+    const recorded=read.results.filter(r=>r.evidence);
+    if (!Array.isArray(facts) || facts.length!==recorded.length) return false;
+    return checks.every((check,i)=>{
+      const r=read.results[i];
+      if (['technical','diagnostic'].includes(check.kind)) return true;
+      const n=recorded.indexOf(r), f=facts[n];
       return r?.status==='passed' && r.result_id===check.id && r.verification_actor==='codex' &&
         equal(r.expected,check.expected) && r.assertion?.passed===true && r.assertion.excerpt?.length &&
         Object.entries(trace).every(([k,v])=>equal(r.assertion[k],v)) &&
