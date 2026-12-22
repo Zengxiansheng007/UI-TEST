@@ -20,7 +20,7 @@ function requirements(cases) {
       const fields = permission.effect==='read' ? common.filter(key=>key!=='count') : [...common];
       if (['publish','send'].includes(permission.effect) || permission.recipients !== undefined)
         fields.push('recipients');
-      if (operation.startsWith('ai')) {
+      if (operation.startsWith('ai') || item.original_case?.version==='1.3' || step.native_verification===true) {
         fields.push(...model);
         if (Object.hasOwn(permission,'reasoning_effort') || Object.hasOwn(permission,'service_tier'))
           fields.push('reasoning_effort','service_tier');

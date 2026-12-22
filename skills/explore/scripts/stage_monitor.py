@@ -36,7 +36,8 @@ def external(case):
     """Keep legacy business facts separate from any claims about the standard host."""
     for step in case["steps"]:
         claimed = any(k in step for k in ("monitoring", "feedback", "technical", "findings", "action_receipt_ref"))
-        for key in ("monitoring", "feedback", "technical", "findings", "action_receipt_ref", "dispatch_outcome"):
+        for key in ("monitoring", "feedback", "technical", "findings", "action_receipt_ref", "dispatch_outcome",
+                    "results", "native_actions", "native_trace"):
             step.pop(key, None)
         for key in ("action_actor", "observation_actor", "verification_actor"):
             if key in step:

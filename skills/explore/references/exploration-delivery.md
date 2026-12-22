@@ -11,16 +11,25 @@
 在 [批次入口](../scripts/exploration_stage.cjs) 将获准的有序 `steps` 交给 `runExplorationStage`。先按 [监测与同页回读](#shared-monitoring-in-the-stage-entry) 核实原用例、当前页、模型可见范围及实际执行者。P1 仅对获准补探执行这些步骤。
 
 - **动态目标**（如结果中刚生成的条目）用本轮回读的唯一业务标识与状态核实对象，保留原预期和实际定位依据。不能仅凭同名、排序或模型判断派发。
-- **交互式**选择在获准 `aiTap` 上设置 `interactive`。由 `chooseTarget` 只返回当前候选的 uid 与依据。歧义、失效或不能重验时停止。由绑定该页的 Midscene 操作，Playwright 独立回读同页、文档与框架。
+- **交互式**选择在获准 `aiTap` 上设置 `interactive`。由 `chooseTarget` 只返回当前候选的 uid 与依据。歧义、失效或不能重验时停止。由绑定该页的 Midscene 操作。核实同页、文档与框架，按下文选择核验方式。
 - **关联用例**按 [关联审核、接续与纯读](#关联审核接续与纯读) 绑定 `linked_call`、`authorize`、原证据及接续点。清单中的同次审核只办一次。返回后核实当前对象、结果、权限与余量。
 
 派发前核实网页反馈与技术异常两通道、写入授权和防重记录、同页核验、登记及阶段报告能力。对象、授权或写入余量与防重无法核实，先停相关动作。结果未知保留原尝试，停止依赖项且不重发。仅缺辅助监测，记录原步骤、通道、时段、原因和影响，必验充分可附注继续。必验缺证不得判通过，保留独立安全后续。缺同页核验或登记能力则说明停点，不能用回调或事后成功文字补标准覆盖。
 
 交付本次 observations、步骤证据、阶段登记与报告，列明实际覆盖、缺口和停点。独立调用交付即返回，下一阶段由主入口决定。
 
+## 按原稿执行和判断
+
+在批次或主交互用例内提供 original_case.version 为 1.3 的原稿。每步绑定 step_id、action、operation 和 expected_result，保留指定的 target、value 以及逐项 result_checks。交互计划中 intent 对应 action。按原顺序执行，不从预期补出查询、刷新或重提。已见首行且必验充分即可交付。若原稿另列打开来源菜单、选择和再次查询，保留首查事实，分别核实选中值及第二次结果，未完成处明确停点。
+
+- 计划中的 aiTap、aiInput 须由所选 SDK 在已绑定页面完成定位与动作，以 modelService.verifyHit 确认真实命中。read 只观察，不派发业务动作。业务项包含 id、area、target、expected，按适用情况提供 wait 和 compare。核对本次同屏唯一值及 aiAssert 原生判断，按项关联模型请求、SDK 执行摘要、原件路径及指针。保留原值不符的失败。未断言、歧义或证据冲突均不得判通过。
+- 仅当计划中的 interactive 选择获准使用 recovery 为 relocate-once 的只读恢复，且尚未发出工具动作、无关联或确认写入时，才可在候选缺失时复核页面并重新查找一次。歧义、换页或派发不明时停止。不得用 Playwright 代点。
+- 只有额外声明 expect 或 observe 才采集相应的辅助核验。辅助读值失败或无可归属响应单列说明，不能替代或否决原生判据。写入及身份保护继续有效。未升级的原稿沿用既有独立核验。
+- 离线报告按步骤索引本次原件与授权范围内的回放。保留敏感原件在获准目录，不把完整 SDK 日志或模型请求并入日常报告。单独调用不依赖另一条探索路线。
+
 ## Interactive actor
 
-在主流程的受控交互运行中，保留原步骤及执行顺序。由标准宿主逐个下发获准动作，在同一次观察内完成同页回读、整页取证和阶段交付。用所选包的 [交互适配器](../scripts/interactive.cjs) 或批次入口的同名导出。只读步骤由宿主独立核验。原有 `runExplorationStage` 的静态计划、关联身份和恢复约束保持不变。
+在主流程的受控交互运行中，保留原步骤及执行顺序。由标准宿主逐个下发获准动作，在同一次观察内完成同页回读、整页取证和阶段交付。用所选包的 [交互适配器](../scripts/interactive.cjs) 或批次入口的同名导出。1.3 的非登录步骤由宿主调用 actor.verify(spec)，包括只读。spec 绑定本轮 case_id、branch_id、step_id、attempt_id、action_receipt_ref 和 result_checks。beforeVerify(spec) 须按宿主封存内容、当前授权和页面身份复核并返回 true。每次模型观察及断言前后均复核，不能用此前动作许可替代。旧步骤仍由宿主独立核验。原有 `runExplorationStage` 的静态计划、关联身份和恢复约束保持不变。
 
 - 独立进程中，在加载 SDK 之前调用 `createInteractiveAgent({page,midsceneRoot})`。使用本机批准的运行目录，网页端及实际依赖 core、shared 适配版本为 1.17.7。原视口须已获准，禁止携带登录凭据、隐藏状态、调试输出和额外上传。登录在获准的无模型准备阶段处理。通过 SDK 自身的进程内文件日志目录和控制台回调隔离敏感输出，保留主流程审计及动作摘要。模型定位和实际动作均由该页面代理完成。
 - `createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit})` 绑定已有运行目录及本页。调用 `ready()` 校验，按序 `await actor.act(action)`，最终 `await actor.close()`。只传非敏的步骤号和本轮唯一动作号。动作提供 `step_id`、`id`、单目标 `intent` 和 `kind`。支持 click、hover、fill、press_key。fill 使用获准的非敏字符串 value 或由 resolveInput 按 value_ref 读取的获准内容，press_key 使用 key。

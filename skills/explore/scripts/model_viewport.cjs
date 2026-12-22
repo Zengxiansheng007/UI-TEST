@@ -7,14 +7,25 @@ const scopeName='poc-business-viewport+adjacent-rows+display-names';
 // and extra fields, including previous responses, arbitrary context and DOM.
 const locator='6c2d4d40ad26aea2da945f9d88fff01fd6eaf6f472a669ce44ee08afcd726add';
 
+// Midscene 1.17.7 default Chinese insight protocol. Only one current image,
+// no reference images, DOM, temporal sequence, custom context or prompt suffix.
+const insightSystem='ce65f40ea013de6f46e1c9aa1033f081a18be0c4fcbe568b4867ba708fbfae13';
+const insightPrefix='This is the current screenshot to evaluate. Unless <DATA_DEMAND> explicitly asks for comparison or matching against reference images, base your answer on this screenshot and its contents when provided.';
+function demandText(method,target) {
+  const demand=method==='aiAssert'?{StatementIsTruthy:'Boolean, based on the current screenshot and its contents if provided, unless the user explicitly asks to compare with reference images, whether the following statement is true: '+target}:target;
+  return '\n<PageDescription>\n\n</PageDescription>\n\n<DATA_DEMAND>\n'+
+    (typeof demand==='string'?demand:JSON.stringify(demand,null,2))+'\n</DATA_DEMAND>\n  ';
+}
+
 function matches(body,image,text,expectedSystem=locator,priority) {
+  const insight=expectedSystem===insightSystem;
   const system=body.input?.[0]?.content;
   return !!image && typeof system==='string' && sha(system)===expectedSystem && equal(body,{
-    store:false,text:{format:{type:'json_object'}},reasoning:{effort:priority?'high':'low',context:'current_turn'},
+    store:false,...(!insight && {text:{format:{type:'json_object'}}}),reasoning:{effort:priority?'high':'low',context:'current_turn'},
     ...(priority && {service_tier:'priority'}),
     model:body.model,stream:false,input:[
       {role:'system',content:system},
-      {role:'user',content:[{type:'input_image',image_url:image,detail:'original'},
+      {role:'user',content:[...(insight?[{type:'input_text',text:insightPrefix}]:[]),{type:'input_image',image_url:image,detail:insight?'high':'original'},
                             {type:'input_text',text}]}]});
 }
 
@@ -61,9 +72,9 @@ function viewport({page,poc,active,deny}) {
     if (!poc && owner.scope.viewport!==scopeName) return;
     await inspect(owner);
     const system=body.input?.[0]?.content;
-    const text='Find: '+owner.target;
+    const text=owner.insight?demandText(owner.insight.method,owner.target):'Find: '+owner.target;
     const image=owner.image;
-    if (endpoint!=='/responses' || !matches(body,image,text)) deny(owner,'INPUT');
+    if (endpoint!=='/responses' || !matches(body,image,text,owner.insight?insightSystem:locator)) deny(owner,'INPUT');
     try {await poc.clean([system,text]);} catch {deny(owner,'SURFACE');}
     return {source:'current-business-viewport',image_sha256:sha(Buffer.from(image.split(',')[1],'base64')),
       text_sha256:sha(text),system_sha256:sha(system),object_sha256:sha(owner.scope.object)};
@@ -105,7 +116,7 @@ function saveInput(journal,id,body,proof) {
   if (!fs.existsSync(directory)) fs.mkdirSync(directory);
   if (!fs.lstatSync(directory).isDirectory() || fs.lstatSync(directory).isSymbolicLink())
     throw Error('E_MIDSCENE_MODEL_INPUT');
-  const [image,text]=body.input[1].content;
+  const [image,text]=body.input[1].content.slice(-2);
   const save=(extension,bytes,expected)=>{
     const ref=id+extension;
     const file=path.join(directory,ref);
@@ -135,7 +146,7 @@ function inspectPost(details,url,options,key) {
       !equal(options.headers,headers) || body_sha256!==sha(bytes) ||
       (!priority && (service_tier!==undefined || reasoning_effort!==undefined))) return;
   const body=JSON.parse(bytes);
-  const [image,text]=body.input[1].content;
+  const [image,text]=body.input[1].content.slice(-2);
   const prefix='data:image/jpeg;base64,';
   const data=Buffer.from(image.image_url.slice(prefix.length),'base64');
   if (JSON.stringify(body)!==bytes || body.model!==route.model || !data.length ||
