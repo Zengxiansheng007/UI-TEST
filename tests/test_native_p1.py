@@ -472,3 +472,27 @@ def test_broken_review_receipt_blocks_reopen(tmp_path, source, consumer):
         save(receipt, dict(original, **changes))
         refused = review(file)
         assert refused.returncode and "Native P1 evidence changed" in refused.stderr
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+def test_scrollbar_on_same_document_reuses_original_on_first_and_repeat_review(tmp_path, source, consumer):
+    # Replay the actual two measurements persisted by savePage, not a guessed gutter width.
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    request["draft"]["steps"][0]["evidence_required"] = "original-page"
+    first = dict(width=1600, height=893, dpr=1, viewport=1600, viewportHeight=893, clientWidth=1600)
+    last = dict(first, origin=71, width=1585, height=1050, clientWidth=1585)
+    picture = attach_image(request, source, size=(1585, 1065), document_time_origin=71,
+                           document_extent=first, document_extent_after=last)
+    item, handoff = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference" and item["execution"] == "not-executed"
+    assert item["p0_ref"]["scope"]["native"]["original_page"] == "verified"
+    for _ in range(2):
+        result = review(handoff)
+        assert not result.returncode, result.stderr
+    receipt = picture.parent / ("a"*36 + ".json")
+    original = json.loads(receipt.read_bytes())
+    original.pop("document_time_origin")
+    save(receipt, original)
+    refused = review(handoff)
+    assert refused.returncode and "Native P1 evidence changed" in refused.stderr
+    assert not (tmp_path / "report").exists()
+    assert list((tmp_path / "运行").iterdir()) == [tmp_path / "运行" / "batch"]

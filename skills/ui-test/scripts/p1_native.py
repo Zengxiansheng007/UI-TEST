@@ -29,6 +29,11 @@ def original_page(report, observations, archive, case, step, folder):
             expected = dict(owner)
             if "branch_id" in image or ambiguous:
                 expected["branch_id"] = case["branch_id"]
+            # The reflow exception requires both measurements in the original
+            # receipt. Never upgrade a legacy receipt with observation-only fields.
+            if image.get("document_extent_after") is not None:
+                for key in ("document_time_origin", "document_extent", "document_extent_after"):
+                    expected[key] = image[key]
             path = observations.verify_capture(image, expected, folder)
             if image.get("missing_reason"):
                 continue

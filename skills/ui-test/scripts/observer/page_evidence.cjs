@@ -166,8 +166,13 @@ function verifiedOriginal(file,image) {
     const bytes=fs.readFileSync(file);
     if (bytes.length<33 || image.width!==bytes.readUInt32BE(16) || image.height!==bytes.readUInt32BE(20) ||
         createHash('sha256').update(bytes).digest('hex')!==image.sha256) return false;
-    const before=image.document_extent;
-    const measured=coverage(before,image.document_extent_after??before);
+    // savePage stores the first time origin outside the extent. Only the
+    // matching second measurement can justify a narrower page after reflow.
+    const {document_extent:first,document_extent_after:after,document_time_origin:origin}=image;
+    if (after && (!Number.isFinite(origin) || after.origin!==origin ||
+        first.origin!==undefined && first.origin!==origin)) return false;
+    const before=after?{...first,origin}:first;
+    const measured=coverage(before,after??before);
     return measured?.width>0 && measured.height>0 && !problem(bytes,image,measured);
   } catch { return false; }
 }

@@ -44,3 +44,36 @@ for(const route of ['explore','explore-chrome']){
     }
   });
 }
+
+test('P1 replays the two recorded page extents without assuming a scrollbar or document identity',async t=>{
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+  const {savePage,verifiedOriginal}=require('../skills/ui-test/scripts/observer/page_evidence.cjs');
+  const {synthetic}=require('../skills/explore-chrome/tests/page_sample.cjs');
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'p1-extent-'));
+  t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+  const before={origin:71,dpr:1,viewport:1600,viewportHeight:893,clientWidth:1600,width:1600,height:893};
+  const after={...before,width:1585,clientWidth:1585,height:1050};
+  async function capture(width,height,last=after){
+    const sizes=[before,last];
+    const page={frames:()=>[],evaluate:async()=>sizes.shift(),screenshot:async()=>synthetic(width,height)};
+    const image=await savePage(page,folder,{full_page:true,point:'query'});
+    return JSON.parse(fs.readFileSync(path.join(folder,'images',image.capture_id+'.json')));
+  }
+  const image=await capture(1585,1065);
+  const verify=record=>verifiedOriginal(record.path,record);
+  const saved=structuredClone(image);
+  assert.equal(verify(image),true);
+  assert.deepEqual(image,saved);
+  for(const record of [
+    {...image,document_time_origin:undefined},
+    {...image,document_extent_after:{...after,origin:undefined}},
+    {...image,document_extent:{...image.document_extent,clientWidth:undefined}},
+    {...image,document_extent_after:{...after,origin:99}},
+    {...image,document_extent:{...image.document_extent,origin:99}},
+    await capture(1580,1065),await capture(1585,893),
+  ]) assert.equal(verify(record),false);
+  const wide=await capture(1600,1065);
+  assert.equal(verify({...wide,document_extent_after:{...after,origin:99}}),false);
+  const stable=await capture(1600,893,before);
+  assert.equal(verify({...stable,document_time_origin:undefined}),true);
+});

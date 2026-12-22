@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-782 | downstream-and-handoff | fixed | 按原始测量回放滚动条出现后的整页覆盖 | applied |
 | 2026-12-23 | CR-20261223-777 | downstream-and-handoff | fixed | 按现场记录复核原生整页与新受理提示 | applied |
 | 2026-12-23 | CR-20261223-462 | downstream-and-handoff | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
 | 2026-12-23 | CR-20261223-362 | downstream-and-handoff | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
@@ -1200,3 +1201,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 原生 P1 资格查询和整页原件只读检查。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-777](../entries/2026/2026-12/CR-20261223-777-p1-original-review.md)
+
+### CR-20261223-782 - 按原始测量回放滚动条出现后的整页覆盖
+
+- Section changed: scripts/observer/page_evidence.cjs 与 scripts/p1_native.py 的整页原件复核。
+- Before: 首测时间原点单独封存，离线复算未读取该值，误拒同文档新增垂直滚动条后的完整页面。
+- After: 核对同一回执中的首测时间原点、首测和复测尺寸。恢复首测参数供原覆盖算法核对，拒绝跨文档及不完整的缩宽依据。
+- Why: #163 要求 P1 引用已有合格事实。
+- Impact: 两种来源的必验整页首次查回及重开评审。保持原图、历史记录和采集逻辑不变。
+- Validation: 8 项尺寸与文档检查和 2 项跨路线复核通过。新增行敏感模式扫描未命中，见 checks/163/extent-ff9cac1/scan.log。
+- Detail record: [CR-20261223-782](../entries/2026/2026-12/CR-20261223-782-p1-scrollbar.md)
