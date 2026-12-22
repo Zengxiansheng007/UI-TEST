@@ -5,7 +5,7 @@ from struct import unpack
 
 from ui_test_core.strict_json import load_strict_json
 from .image_viewer import read_bitmap
-from .page_proof import onsite_pair
+from .page_proof import checked_visual, onsite_pair
 from .observations import projection_matches, verify_capture
 from .revisit_evidence import Revisit, project_revisits
 
@@ -74,7 +74,7 @@ def review_images(source, index):
         return images
     for refs in bound_rows(source, batch, images):
         for proof, row in refs.values():
-            if (not row["href"] or row.get("support") == "context" or not proof.get("visual_review") or proof.get("missing_reason")
+            if (not row["href"] or row.get("support") == "context" or not checked_visual(proof) or proof.get("missing_reason")
                     or not proof.get("capture_id") or proof.get("support") != "direct"):
                 continue
             revisit = isinstance(proof, Revisit)

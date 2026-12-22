@@ -1,7 +1,29 @@
 """Distinguish a page original from viewport, historical and failed evidence."""
 
 
+from datetime import datetime
 from html import escape
+
+
+def checked_visual(image):
+    """Require the collector's actual onsite verdict and its contemporaneous basis."""
+    review = image.get("visual_review")
+    if not isinstance(review, dict):
+        return False
+    context = review.get("context")
+    onsite = image.get("onsite")
+    if (not isinstance(context, str) or not context.strip() or len(context) > 512
+            or onsite is not None and (not isinstance(onsite, dict) or onsite.get("decision") != "verified")):
+        return False
+    try:
+        captured = datetime.fromisoformat(image["captured_at"])
+        completed = datetime.fromisoformat(image.get("completed_at", image["captured_at"]))
+        reviewed = datetime.fromisoformat(review["at"])
+        return (reviewed.tzinfo is not None and captured <= completed <= reviewed
+                and (not onsite or "at" not in onsite or reviewed <= datetime.fromisoformat(onsite["at"])))
+    except (TypeError, ValueError, KeyError):
+        return False
+
 
 
 def invalid_retake(image):
@@ -85,7 +107,7 @@ def inspect_pages(records):
         ref = image.get("repair_of")
         if ref:
             _, original = faults.get(ref, (None, {}))
-            if not image.get("visual_review") or not onsite_pair(original, image):
+            if not checked_visual(image) or not onsite_pair(original, image):
                 missing.add(moment)
                 continue
             del faults[ref]
@@ -149,7 +171,7 @@ def required_original(step):
         if page.get("missing_reason"):
             if not page.get("request_id") or not any(p.get("repair_of") == page["request_id"] for p in pages):
                 return False
-        elif not (page.get("path") and page.get("capture_id") and page.get("visual_review")):
+        elif not (page.get("path") and page.get("capture_id") and checked_visual(page)):
             return False
     gaps = []
     entries = [(None, None, p, None, None, bool(p.get("path"))) for p in pages]

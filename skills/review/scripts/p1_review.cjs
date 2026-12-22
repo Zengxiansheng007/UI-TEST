@@ -221,12 +221,12 @@ function chromePointPlan(point, caseId, runId, approvalRef){
       business_object:step.business_object,expected_result:step.expected_result,data:step.data}]};
 }
 
-function checkChromePlan(plan, python, chromeDir){
+function checkChromePlan(plan, python, chromeDir, suite){
   const raw=JSON.stringify(plan,null,2);
   const planHash=digest(raw);
   // check-plan only imports the standard library. Avoid unrelated site hooks on the approval path.
   const result=spawnSync(python??'python',['-B','-S',path.join(chromeDir,'scripts/publish.py'),
-    'check-plan','--approved-sha256',planHash],{input:raw,encoding:'utf8',windowsHide:true,timeout:10000});
+    '--suite',suite,'check-plan','--approved-sha256',planHash],{input:raw,encoding:'utf8',windowsHide:true,timeout:10000});
   if(result.error || result.status!==0) fail(result.stderr?.trim() || 'Chrome plan validation unavailable');
   return {raw,planHash};
 }
@@ -312,7 +312,7 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
         evidence(ref).archive.stage!==ref.stage) fail('Prior observation outside handoff scope');
   }
   const hash=digest(original);
-  const validateChrome=plan=>checkChromePlan(plan,python,chromeDir);
+  const validateChrome=plan=>checkChromePlan(plan,python,chromeDir,suite);
   const release=await ownReview(lock,python);
   try{
     let state;

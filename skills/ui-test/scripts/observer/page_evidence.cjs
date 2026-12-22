@@ -159,4 +159,17 @@ async function savePage(page,output,image,{masks=[],missingReason,check,authoriz
   }
 }
 
-module.exports={savePage};
+// Reopen only a report-owner resolved original. Use the collector's pixel and
+// coverage checks without requesting a page, browser context or fresh capture.
+function verifiedOriginal(file,image) {
+  try {
+    const bytes=fs.readFileSync(file);
+    if (bytes.length<33 || image.width!==bytes.readUInt32BE(16) || image.height!==bytes.readUInt32BE(20) ||
+        createHash('sha256').update(bytes).digest('hex')!==image.sha256) return false;
+    const before=image.document_extent;
+    const measured=coverage(before,image.document_extent_after??before);
+    return measured?.width>0 && measured.height>0 && !problem(bytes,image,measured);
+  } catch { return false; }
+}
+
+module.exports={savePage,verifiedOriginal};

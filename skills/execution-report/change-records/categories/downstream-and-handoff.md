@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-780 | downstream-and-handoff | fixed | 校验整页及补拍的现场复核依据 | applied |
 | 2026-12-23 | CR-20261223-985 | downstream-and-handoff | fixed | 代表图与报告核对同一条补拍链 | applied |
 | 2026-12-23 | CR-20261223-965 | downstream-and-handoff | fixed | 核实关键图来源并隔离登录及恢复画面 | applied |
 | 2026-12-23 | CR-20261223-162 | downstream-and-handoff | fixed | 按同一对象分列写入结果 | applied |
@@ -691,3 +692,13 @@ Record changes to downstream-and-handoff.
 - Impact: execution-report 的两路探索证据
 - Validation: 两路线错误对象各复现一次，pytest test_native_receipts.py 50 项通过。日志 red-other 和 green-other。
 - Detail record: [CR-20261223-162](../entries/2026/2026-12/CR-20261223-162-integration.md)
+
+### CR-20261223-780 - 校验整页及补拍的现场复核依据
+
+- Section changed: scripts/page_proof.py、scripts/review_repairs.py、scripts/observations.py
+- Before: 现场复核标记为真值时，即使没有画面依据或现场已拒绝，也可能将其列为可用补拍。
+- After: 核对记录中的时间顺序、非空画面依据和现场决定，校对回执已有的文档尺寸。缺失依据的图片保留在历史中，不自动升为必验原件或直接证明。
+- Why: #163 要求核对原件适用性，不能用缺失的辅助证据否定独立事实。
+- Impact: 原生探索评定、补拍选择和历史缺口核对。已有报告和写入许可不变。
+- Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
+- Detail record: [CR-20261223-780](../entries/2026/2026-12/CR-20261223-780-p1-original-review.md)

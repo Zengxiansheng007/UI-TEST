@@ -194,7 +194,7 @@ def test_a_late_retake_cannot_recover_a_transient_receipt(tmp_path, stage):
     first = dict(event, request_id="old", missing_reason="dismissed", requested_at="2026-12-23T12:00:00Z",
                  onsite=dict(decision="retake", repair="storage fixed", repaired_at="2026-12-23T12:00:01Z"))
     late = image(tmp_path, "late", **event, captured_at="2026-12-23T12:00:02Z", capture_id="new",
-                 repair_of="old", visual_review=dict(context="A7"), original_origin=7)
+                 repair_of="old", visual_review=dict(context="A7", at="2026-12-23T12:00:03Z"), original_origin=7)
     final = image(tmp_path, "result", **dict(event, point="final", moment_ref="final"),
                   captured_at="2026-12-23T12:00:03Z", capture_id="last")
     step = dict(step_id="S", status="passed", images=[first, late, final])
@@ -209,7 +209,7 @@ def test_a_late_retake_cannot_recover_a_transient_receipt(tmp_path, stage):
 
 
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
-@pytest.mark.parametrize("mode", ["origin", "neighbor", "unreviewed", "early", "valid", "state", "reused-request"])
+@pytest.mark.parametrize("mode", ["origin", "neighbor", "unreviewed", "early", "valid", "state", "reused-request", "boolean", "blank", "rejected"])
 def test_preferred_retake_needs_the_original_failed_request_and_review(tmp_path, stage, mode):
     event = dict(run_id="batch", case_id="A", attempt_ref="1", step_id="S", object_ref="A7",
                  point="final", moment_ref="result", state_ref="v2", full_page=True, document_time_origin=7)
@@ -217,13 +217,19 @@ def test_preferred_retake_needs_the_original_failed_request_and_review(tmp_path,
                 onsite=dict(decision="retake", repair="storage fixed", repaired_at="2026-12-23T12:00:01Z"))
     retake = image(tmp_path, "retake", **event, preferred=True, request_id="second", capture_id="replacement",
                    captured_at="2026-12-23T12:00:02Z", original_origin=7, repair_of="first",
-                   visual_review=dict(context="A7"))
+                   visual_review=dict(context="A7", at="2026-12-23T12:00:03Z"))
     if mode == "origin":
         retake["original_origin"] = 3
     elif mode == "neighbor":
         retake["repair_of"] = "other"
     elif mode == "unreviewed":
         retake.pop("visual_review")
+    elif mode == "boolean":
+        retake["visual_review"] = True
+    elif mode == "blank":
+        retake["visual_review"] = dict(context=" ", at="2026-12-23T12:00:03Z")
+    elif mode == "rejected":
+        retake["onsite"] = dict(decision="missing")
     elif mode == "state":
         retake["state_ref"] = "v1"
     elif mode == "reused-request":

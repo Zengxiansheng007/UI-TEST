@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-778 | scripts-and-validation | fixed | Midscene 分开引用页面事实、接口和原图 | applied |
 | 2026-12-23 | CR-20261223-774 | 读取器与离线反例 | fixed | 在 Midscene 逐项核对可复用的页面事实 | applied |
 | 2026-12-21 | CR-20261221-141 | scripts-and-validation | validation | 串行恢复测试覆盖审批确认的完整时段 | applied |
 | 2026-12-20 | CR-20261220-140 | scripts-and-validation | changed | 核对最终发送字节和回执地址，覆盖本机回环与错配反例 | applied |
@@ -918,3 +919,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: Midscene 初稿比对、证据引用与补查范围。未变更既有权限或历史原件。
 - Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
 - Detail record: [CR-20261223-774](../entries/2026/2026-12/CR-20261223-774-p1-source-review.md)
+
+### CR-20261223-778 - Midscene 分开引用页面事实、接口和原图
+
+- Section changed: scripts/p1_facts.cjs、references/p1-exploration.md
+- Before: 受理已查明仍因接口未知而丢失独立页面读值，必验整页未绑定对象和时点。
+- After: 按本轮目标核可辨整页和现场依据。按原始提示复核受理，接口未知或归属不足分列，不推定接口通过。
+- Why: #163 要求核对原件适用性，不能用缺失的辅助证据否定独立事实。
+- Impact: Midscene 初稿比对和离线评审。已有报告和写入许可不变。
+- Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
+- Detail record: [CR-20261223-778](../entries/2026/2026-12/CR-20261223-778-p1-original-review.md)

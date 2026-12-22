@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-779 | downstream-and-handoff | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
 | 2026-12-19 | CR-20261219-902 | downstream-and-handoff | fixed | 取图前后按两轴核实整页覆盖 | applied |
 | 2026-12-19 | CR-20261219-901 | downstream-and-handoff | fixed | 取图时出现纵向滚动条的整页校验 | applied |
 | 2026-12-15 | CR-20261215-717 | downstream-and-handoff | changed | 收证前复查当步许可并保留撤销停点 | applied |
@@ -902,3 +903,13 @@ Record changes to downstream-and-handoff.
 - Impact: Chrome 计划准备、原件引用与防重提检查。未变更既有权限或历史原件。
 - Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
 - Detail record: [CR-20261223-775](../entries/2026/2026-12/CR-20261223-775-p1-source-review.md)
+
+### CR-20261223-779 - Chrome 复核同对象原图、页面受理和未派发证明
+
+- Section changed: scripts/p1_exploration.cjs、scripts/p1_facts.cjs、scripts/publish.py、references/p1-runtime.md
+- Before: 已证受理会因辅助接口未知而丢失。图片未核业务对象及时点，异地子包读取未派发原件可能使用邻近主包。
+- After: 依据已选主包和解释器核对原尝试及评审提议。分列页面受理与接口，核对原图用途和像素。未派发证明无法核实时仍停止。
+- Why: #163 要求核对原件适用性，不能用缺失的辅助证据否定独立事实。
+- Impact: Chrome P1 准备、离线评审和发布器核对。已有报告和写入许可不变。
+- Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
+- Detail record: [CR-20261223-779](../entries/2026/2026-12/CR-20261223-779-p1-original-review.md)

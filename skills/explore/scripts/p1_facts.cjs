@@ -181,7 +181,9 @@ function monitored(step, selected, actual, row) {
 // independent proof of the effect before even a page-only reference is eligible.
 function pageOnly(step,actual) {
   const response=actual.interface_result;
-  return !!step.result_checks && actual.write_result?.acceptance==='unknown' &&
+  const acceptance=actual.write_result?.acceptance;
+  const pageAccepted=acceptance==='accepted' && ['unknown','insufficient'].includes(response?.status);
+  return !!step.result_checks && (acceptance==='unknown' || pageAccepted) &&
     !['failed','mismatch','conflict','rejected'].includes(response?.status) &&
     !step.observe && !step.expect && (!step.chrome || equal(step.chrome.verify,{native:true}));
 }
@@ -204,6 +206,10 @@ function objectMatches(step, prior, plan, actual) {
   if (!plan.write_guard && !verify?.write) return !request?.write;
   const result=actual.interface_result;
   if(pageOnly(step,actual)) {
+    if(actual.write_result.acceptance==='accepted' &&
+       (actual.write_result.level!=='accepted' || actual.write_result.object_id!==id || actual.object_id!==id ||
+        verify?.write?.level!=='accepted' || verify.response?.object?.value!==id ||
+        result.actual===false || result.events?.some(e=>e.accepted===false))) return false;
     const ids=[actual.object_id,actual.write_result.object_id,result?.object?.value,result?.response_object,
       verify?.response?.object?.value].filter(v=>v!=null);
     return text(id) && step.object_id===id && (actual.object_id===id || actual.write_result.object_id===id) &&
@@ -358,6 +364,28 @@ function technicalChecks(step,source,actual,ids) {
   });
 }
 
+// Bind a usable original to this business object and the collector's exact
+// post-action moment. Locator and submission context never prove a later result.
+function originalAtStep(inspected,context,plan,actual,object) {
+  if(!inspected.original_page) return false;
+  const chrome=context.route==='explore-chrome';
+  const subject=plan.business_object??(plan.verify??plan.observe)?.response?.object?.value??object;
+  const point=actual.status==='failed'?'failure':actual.status==='blocked'?'blocked':
+    (plan.verify??plan.observe)?.write?'final':['read','aiQuery'].includes(actual.operation)?'query':'ordinary';
+  if(plan.timepoint && ![point,'after','after-scroll'].includes(plan.timepoint)) return false;
+  const expected=chrome || actual.object_ref ? point : point+'-'+(actual.dispatch_count||0);
+  const {main}=runtime(context);
+  const {verifiedOriginal}=require(require('node:path').join(main,'scripts/observer/page_evidence.cjs'));
+  return actual.images.some(image=>{
+    const file=inspected.original_page[image.capture_id];
+    if(!file || image.point!==point || image.object_ref!==subject || image.full_page!==true ||
+       image.missing_reason || image.locator_only || (image.support??'direct')!=='direct') return false;
+    const scroll=image.moment_ref==='after-scroll' && !!plan.reveal && image.revealed===true;
+    if(plan.timepoint==='after-scroll' ? !scroll : !scroll && image.moment_ref!==expected) return false;
+    return verifiedOriginal(file,image);
+  });
+}
+
 function nativeFact(step,prior,plan,actual,context) {
   const {row,route}=context, chrome=route==='explore-chrome';
   const source=unique(row.original_requirements?.steps,prior.step_id);
@@ -406,10 +434,13 @@ function nativeFact(step,prior,plan,actual,context) {
   const inspected=qualified(context).get(prior.step_id);
   if(!inspected) return disabled('native-original-unverified');
   const {ids,effective}=inspected;
-  if(pageOnly(step,actual) && (effective==='mismatch' ||
-      (writeAction(plan) || actual.write_state || op!=='read') &&
-      actual.write_state!=='write_succeeded_verified' && !['verified','passed'].includes(effective)))
-    return disabled('ambiguous-or-unconfirmed-outcome');
+  if(pageOnly(step,actual)) {
+    const accepted=actual.write_result.acceptance==='accepted';
+    const verified=actual.write_state==='write_succeeded_verified' || ['verified','passed'].includes(effective);
+    const write=writeAction(plan) || actual.write_state || op!=='read';
+    if(effective==='mismatch' || (accepted ? !inspected.accepted_notice : write && !verified))
+      return disabled('ambiguous-or-unconfirmed-outcome');
+  }
   const results=[],missing=[];
   for(const check of wanted) {
     const criterion=source.result_checks.filter(c=>c.id===check.id);
@@ -422,13 +453,16 @@ function nativeFact(step,prior,plan,actual,context) {
     action_receipt_ref:actual.action_receipt_ref??null,condition,business_object:object,source_step_id:prior.step_id};
   const technical=technicalChecks(step,source,actual,ids);
   if(technical.length) proof.technical=technical;
-  if(pageOnly(step,actual)) proof.interface='unknown';
+  if(pageOnly(step,actual)) {
+    proof.interface=actual.interface_result?.status??'unknown';
+    proof.acceptance=actual.write_result.acceptance;
+  }
   const required=[source,plan,actual,step].map(s=>s.evidence_required).filter(Boolean);
   if(required.includes('original-page')) {
     const hasPage=actual.images?.some(image=>image.full_page===true && image.path && !image.missing_reason);
-    proof.original_page=inspected.original_page?'verified':hasPage?'unverified':'missing';
+    proof.original_page=originalAtStep(inspected,context,plan,actual,object)?'verified':hasPage?'unverified':'missing';
   }
-  if(required.some(value=>value!=='original-page' || !inspected.original_page))
+  if(required.some(value=>value!=='original-page' || proof.original_page!=='verified'))
     return {...disabled('missing-required-visual-evidence'),proof};
   if (results.some(r=>r.status==='mismatch')) return {...disabled('observed-mismatch'),proof};
   if (missing.length) return {reason:'native-result-missing',proof,unavailable:request!=='read' ||

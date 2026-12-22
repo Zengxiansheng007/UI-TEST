@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-781 | safety-and-governance | fixed | 在所选套件预检 Chrome 评审提议 | applied |
 | 2026-12-21 | CR-20261221-736 | safety-and-governance | changed | 复核已由同页查回确认的删除结果 | applied |
 | 2026-12-15 | CR-20261215-532 | safety-and-governance | changed | P1 原目标只读补查与新增目标集中选择 | applied |
 
@@ -297,3 +298,13 @@ Record changes to safety-and-governance.
 - Impact: 已有交接的离线查回、新评审和 Chrome 提议防重提检查。未变更既有权限或历史原件。
 - Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
 - Detail record: [CR-20261223-776](../entries/2026/2026-12/CR-20261223-776-p1-source-review.md)
+
+### CR-20261223-781 - 在所选套件预检 Chrome 评审提议
+
+- Section changed: scripts/p1_review.cjs、references/p1-review.md
+- Before: 异地 Chrome 子包预检提议时可先加载另一套件的共享观察器。
+- After: 提议与后续计划预检一律显式传入本轮主包，沿用同一解释器。分开复核视觉依据、页面受理和接口归属。
+- Why: #163 要求核对原件适用性，不能用缺失的辅助证据否定独立事实。
+- Impact: P1 新提议的预检和既有交接查回。已有报告和写入许可不变。
+- Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
+- Detail record: [CR-20261223-781](../entries/2026/2026-12/CR-20261223-781-p1-original-review.md)

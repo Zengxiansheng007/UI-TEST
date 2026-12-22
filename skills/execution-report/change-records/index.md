@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-780 · 校验整页及补拍的现场复核依据](entries/2026/2026-12/CR-20261223-780-p1-original-review.md)
+
 - [CR-20261223-985 · 代表图与报告核对同一条补拍链](entries/2026/2026-12/CR-20261223-985-retake-proof.md)
 
 - [CR-20261221-734 · 便携导出保留辅助画面及其证明限制](entries/2026/2026-12/CR-20261221-734-portable-auxiliary.md)

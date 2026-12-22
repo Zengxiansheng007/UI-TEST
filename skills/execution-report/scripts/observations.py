@@ -26,7 +26,7 @@ def verify_capture(image, owner, output):
     expected = {**owner, "sha256": image["sha256"]}
     if image.get("full_page") or receipt.get("full_page"):
         # 新版回执已经保存了文档与状态身份。旧回执不补造缺失字段。
-        for key in ("document_time_origin", "state_ref"):
+        for key in ("document_time_origin", "state_ref", "document_extent", "document_extent_after"):
             if key in receipt and image.get(key) != receipt[key]:
                 raise ValueError("E_EXPLORATION_IMAGE_IDENTITY")
         for key in ("full_page", "point", "object_ref", "moment_ref", "captured_at", "completed_at", "capture_id",
