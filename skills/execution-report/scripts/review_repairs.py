@@ -5,18 +5,9 @@ from struct import unpack
 
 from ui_test_core.strict_json import load_strict_json
 from .image_viewer import read_bitmap
+from .page_proof import onsite_pair
 from .observations import projection_matches, verify_capture
 from .revisit_evidence import Revisit, project_revisits
-
-
-def onsite_pair(first, replacement):
-    event = first.get("onsite", {})
-    origin = first.get("document_time_origin")
-    return (first.get("point") in ("ordinary", "query", "final", "pre_submit")
-            and event.get("decision") == "retake" and event.get("repair")
-            and event.get("reason") == first.get("missing_reason") and event.get("repaired_at")
-            and origin and origin == replacement.get("document_time_origin") == replacement.get("original_origin")
-            and replacement.get("captured_at", "") >= event["repaired_at"])
 
 
 def bound_rows(source, batch, images):
@@ -83,7 +74,7 @@ def review_images(source, index):
         return images
     for refs in bound_rows(source, batch, images):
         for proof, row in refs.values():
-            if (not row["href"] or not proof.get("visual_review") or proof.get("missing_reason")
+            if (not row["href"] or row.get("support") == "context" or not proof.get("visual_review") or proof.get("missing_reason")
                     or not proof.get("capture_id") or proof.get("support") != "direct"):
                 continue
             revisit = isinstance(proof, Revisit)
@@ -96,7 +87,8 @@ def review_images(source, index):
                         or (has_file and not narrow_capture(first, gap))
                         or any(first.get(k) != proof.get(k) for k in ("point", "moment_ref", "object_ref"))):
                     break
-                if not revisit and not onsite_pair(first, proof):
+                if not revisit and (not onsite_pair(first, proof)
+                                    or first["onsite"].get("reason") != first["missing_reason"]):
                     break
                 gap["history"] = dict(repair_anchor=row["anchor"], request_id=prior, captured_at=row["captured_at"],
                                       scope=scope)

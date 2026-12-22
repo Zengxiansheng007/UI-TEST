@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-985 | safety-and-governance | fixed | 代表图与报告核对同一条补拍链 | applied |
 | 2026-12-23 | CR-20261223-965 | safety-and-governance | fixed | 核实关键图来源并隔离登录及恢复画面 | applied |
 | 2026-12-20 | CR-20261220-117 | safety-and-governance | fixed | 盲审和格式复核按稳定 ID 关联查回步骤 | applied |
 | 2026-12-19 | CR-20261219-802 | safety-and-governance | fixed | 两出口共用登录和恢复凭据标签过滤 | applied |
@@ -91,6 +92,16 @@ Record changes to safety-and-governance.
 | 2026-12-22 | CR-20261222-874 | safety-and-governance | changed | 按原稿判断唯一必验整页是否充分 | applied |
 
 ## Detailed Records
+
+### CR-20261223-985 - 代表图与报告核对同一条补拍链
+
+- Section changed: scripts/page_proof.py, stage_report.py, observations.py, review_repairs.py 及对应离线报告测试。
+- Before: 代表图只核补拍所处节点，原文档不一致的图也可能排在合格原图之前。
+- After: 先按步骤核对原请求、故障、状态、文档、复核及时点，再按首选标志挑图。保留原件与限制。
+- Why: 纠正 #165 规格复审第 6 项及复核重认错状态的同类问题。
+- Impact: 日常及打包报告、证据索引和盲评。未重新执行操作，未改写旧报告。
+- Validation: 150 项受控回归通过。见 checks/165/cd2cb69/regression.log。
+- Detail record: [CR-20261223-985](../entries/2026/2026-12/CR-20261223-985-retake-proof.md)
 
 ### CR-20261220-117 - 盲审和格式复核按稳定 ID 关联查回步骤
 

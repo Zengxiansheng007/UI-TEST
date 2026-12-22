@@ -29,6 +29,8 @@ def in_place(tmp_path, mode="valid"):
         second["repair_of"] = "another"
     elif mode == "other-document":
         second["document_time_origin"] = 8
+    elif mode == "changed-state":
+        first["state_ref"], second["state_ref"] = "v1", "v2"
     elif mode == "receipt":
         first["point"] = second["point"] = "receipt"
     elif mode == "no-repair":
@@ -95,7 +97,7 @@ def test_two_readers_keep_the_failure_and_require_an_explicit_repair_link(tmp_pa
     assert result["reviewed_repairs"] == [first["anchor"]]
 
 
-@pytest.mark.parametrize("mode", ["neighbor", "other-document", "receipt", "no-repair", "unsealed", "rejected", "original-time"])
+@pytest.mark.parametrize("mode", ["neighbor", "other-document", "changed-state", "receipt", "no-repair", "unsealed", "rejected", "original-time"])
 def test_unresolved_and_rejected_originals_are_not_reclassified(tmp_path, mode):
     engine, delivery, task, blind = in_place(tmp_path, mode)
     first = task["images"][0]
