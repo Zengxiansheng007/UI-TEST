@@ -57,6 +57,7 @@ Record changes to core-skill-md.
 
 
 - CR-20261207-102 · Midscene-led exploration
+| 2026-12-22 | CR-20261222-824 | core-skill-md | changed | 按原稿执行并保留同页原生观察与断言 | applied |
 
 ## Detailed Records
 
@@ -171,3 +172,13 @@ Record changes to core-skill-md.
 
 
 - [CR-20261207-102](../entries/2026/2026-12/CR-20261207-102-web-exploration.md) · Bind actions to the selected page, verify both visible fields and naturally observed business responses, preserve fresh failure scenes, and explore only evidenced P1 gaps and their arrival steps.
+
+### CR-20261222-824 - 按原稿执行并保留同页原生观察与断言
+
+- Section changed: SKILL.md, references/exploration-delivery.md, references/first-consent.md, scripts/native_results.cjs, page_actions.cjs, stage_monitor.cjs, interactive.cjs, model_destination.cjs, model_viewport.cjs, first_consent.cjs, attempt_binding.cjs, tests
+- Before: 12c9b5a + 1da3c13
+- After: 依据原稿逐项核对本次 SDK 观察、断言、操作凭据和同页身份。只读仍核实模型许可，原生证据与附加回读分开，未派发才允许获准的只读重定位。
+- Why: #159 同页原生核验也受模型权限约束
+- Impact: explore 的探索交接
+- Validation: node --test skills/explore/tests/native_results.test.cjs skills/explore/tests/stage_monitor.test.cjs 及受控 SDK 消息结构复核
+- Detail record: [CR-20261222-824](../entries/2026/2026-12/CR-20261222-824-integration.md)

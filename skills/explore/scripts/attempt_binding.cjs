@@ -432,6 +432,8 @@ function executionFact(attempt,step,row,index) {
       return returned || unknown.some(a=>a.evidence?.receipt?.ref && a.evidence.receipt.returned===true)
         ? 'dispatched' : 'unknown';
     }
+    if (attempt.intent[owner].original_case?.version==='1.3' &&
+        hasReadback(row.native_readback??{})) return 'observed';
     if (returned || row.checks.some(c=>c.actor==='playwright' && c.phase==='after' && step.checks.includes(c.id) &&
         Object.hasOwn(c,'actual'))) return 'observed';
     return;

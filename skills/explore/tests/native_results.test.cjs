@@ -55,3 +55,18 @@ test('a substitute cannot attest a native result',async t=>{
   const row=await nativeResults({...options,actor:'midscene-substitute'});
   assert.notEqual(row.results[0].status,'passed');
 });
+
+test('interactive native verification carries model scope on a read without a write',()=>{
+  const {requirements}=require('../scripts/first_consent.cjs');
+  const [r]=requirements([{steps:[{step_id:'A',operation:'read',native_verification:true,permission:{effect:'read'}}]}]);
+  assert.ok(r.materials.includes('model') && r.materials.includes('viewport'));
+  assert.equal(r.scope.effect,'read');
+  assert.equal(Object.hasOwn(r.scope,'count'),false);
+});
+test('do not copy a claimed object over a different observation',async t=>{
+  const {options,calls}=scenario(t);
+  options.spec.case_binding={object_id:'row-a'};
+  options.spec.object_id='row-b';
+  await assert.rejects(nativeResults(options),/IDENTITY/);
+  assert.deepEqual(calls,[]);
+});

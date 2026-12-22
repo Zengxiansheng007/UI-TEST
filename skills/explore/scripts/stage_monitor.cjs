@@ -19,11 +19,16 @@ function agentSource(Agent,root) {
   return 'midscene-substitute';
 }
 
-async function choose(scope,step,binding,frame,chooseTarget) {
+async function choose(scope,step,binding,frame,chooseTarget,allowMissing=false) {
   const {selector,role,name_prefix}=step.interactive;
   const area=scope.locator(selector);
   const fail=()=>{throw Error('ambiguous target');};
-  if (await area.count()!==1 || !await area.isVisible()) fail();
+  const count=await area.count();
+  if (count>1) fail();
+  if (!count || !await area.isVisible()) {
+    if (allowMissing) return null;
+    fail();
+  }
   const controls=area.and(scope.getByRole(role)).or(area.getByRole(role));
   const candidates=[];
   for (let i=0,n=await controls.count();i<n;i++) {
@@ -34,6 +39,7 @@ async function choose(scope,step,binding,frame,chooseTarget) {
     const name=match?.[2].replace(/\\(["\\])/g,'$1');
     if (match?.[1]===role && name.startsWith(name_prefix)) candidates.push({name,role,uid:randomUUID()});
   }
+  if (!candidates.length && allowMissing) return null;
   if (!candidates.length || typeof chooseTarget!=='function') fail();
   const result=await chooseTarget(structuredClone({step,binding,frame:frame??null,candidates}));
   const selected=candidates.find(item=>item.uid===result?.uid);
@@ -89,7 +95,15 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
           activeDocument && !equal(activeDocument,await identity())) throw Error('page changed');
     };
     if (s.interactive) {
-      step.choice=await choose(scope,s,binding,frame,chooseTarget);
+      // Only refresh candidate discovery. The callback and tool have not run yet.
+      const relocate=!!nativeRead && s.operation==='aiTap' && s.permission?.effect==='read' &&
+        s.permission.recovery==='relocate-once' && !verify.write && !s.confirmation && !linked;
+      step.choice=await choose(scope,s,binding,frame,chooseTarget,relocate);
+      if (!step.choice) {
+        step.relocation={reason:'no visible candidate',dispatched_before:false};
+        await check();
+        step.choice=await choose(scope,s,binding,frame,chooseTarget);
+      }
       step.decision_reason=step.choice.basis;
       await check();
     }
@@ -132,7 +146,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
             target,dispatch_outcome:'unconfirmed',started_at:new Date().toISOString()};
           step.subactions.push(event);
           try {
-            await act(target,scope);
+            await act(target,scope,check);
             event.dispatch_outcome='returned';
           } finally {
             event.actor=event.action_actor=step.action_actor;
@@ -155,7 +169,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
         step.dispatch_count=2;
         await action(s.confirmation.name);
       };
-      const work=activate?activate():linked && s.confirmation?invoke():act(step.action_target,scope);
+      const work=activate?activate():linked && s.confirmation?invoke():act(step.action_target,scope,check);
       const result=dialogs?await Promise.race([work,dialogs.interrupted.then(()=>{throw Error('native dialog');})]):await work;
       if (protectedNavigation) {
         // Only the winning, verified action may open the observer. A late

@@ -23,7 +23,8 @@ async function nativeResults({agent,spec,output,model,actor,check,poc,quiet=fn=>
     source_branch_id:case_binding?.branch_id,object_id,action_receipt_ref:spec.action_receipt_ref};
   const checks=spec.result_checks??[];
   const results=[],facts=[],native_trace=[];
-  if (![step_id,case_id,branch_id,attempt_id,run_id].every(text) || new Set(checks.map(c=>c.id)).size!==checks.length)
+  if (![step_id,case_id,branch_id,attempt_id,run_id].every(text) ||
+      spec.object_id!=null && object_id!==spec.object_id || new Set(checks.map(c=>c.id)).size!==checks.length)
     throw Error('E_MIDSCENE_CHECK_IDENTITY');
   async function inspect(tool,demand,id) {
     await check();

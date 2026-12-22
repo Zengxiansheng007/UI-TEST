@@ -86,12 +86,13 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
   }
   const observe=monitorCase(page,shared,linked,poc,decision?check:undefined,checkLanding);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
+  if (native && actor!=='midscene') throw Error('E_MIDSCENE_MODEL_AGENT');
   const restricted=decision?.model_calls!==undefined ||
     decision?.decisions.some(d=>d.allowed && d.scope.cost && !['zero','approved-unlimited'].includes(d.scope.cost));
   const model=modelService || actor==='midscene' || restricted
     ? require('./model_destination.cjs').connection({modelService,decision,outputRoot,page,midsceneRoot,actor,
         poc,validateModelPage:poc?()=>poc.inspect():undefined}) : null;
-  let agent,activeStep;
+  let agent,activeStep,activeGuard,hitChecked;
   for (const [index,s] of steps.entries()) {
     const source=native && original.steps.find(o=>o.step_id===s.step_id);
     const next = steps[index+1]?.step_id;
@@ -161,15 +162,19 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
       const checked=(native || poc) && model;
       const options={...agentOptions,...model?.options,screenshotShrinkFactor:1};
       if (checked) Object.assign(options,{generateReport:false,persistExecutionDump:false,autoPrintReportMsg:false});
+      if (native) Object.assign(options,{forceChromeSelectRendering:false,forceSameTabNavigation:false});
       if (checked || decision) options.beforeInvokeAction=async(name,param)=>{
+        if (native && (!activeGuard || hitChecked)) throw Error('E_MIDSCENE_MODEL_HIT');
         await agentOptions.beforeInvokeAction?.(name,param);
         if (checked) await model.verifyPoint(agent,name,param);
+        if (native) {await activeGuard();hitChecked=true;}
         check(activeStep);
       };
       agent=new PlaywrightAgent(page,options);
       model?.bind(agent);
       if (native && actor==='midscene' && (agent.interface?.underlyingPage!==page || agent.dryMode ||
           agent.frozenUIContext || agent.taskCache || agent.dump?.sdkVersion!=='1.17.7' ||
+          agent.opts?.customActions || agent.interface.onBeforeInvokeAction!==options.beforeInvokeAction ||
           agent.modelConfigManager?.getUploadTestServerUrl())) throw Error('E_MIDSCENE_MODEL_PAGE');
     }
     async function verifyNative(guard) {
@@ -177,9 +182,11 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
       ensureAgent();
       const checks=(s.result_checks??[]).map(c=>source.result_checks.find(r=>r.id===c.id));
       const spec={...identity,step_id:s.step_id,case_binding:s.case_binding,case_plan_sha256:s.case_plan_sha256,
+        object_id:s.object_id??identity.object_id,
         action_target:step.action_target,action_receipt_ref:step.action_receipt_ref,result_checks:checks};
       if (s.expect || s.observe) step.diagnostic={status:step.status,actual_result:step.actual_result,
         readback:step.readback,verification_actor:step.verification_actor};
+      delete step.readback;
       const proof=await require('./native_results.cjs').nativeResults({spec,output,agent,actor,poc,model,check:guard});
       Object.assign(step,proof);
       if(s.operation==='read') step.observation_actor=actor;
@@ -188,8 +195,10 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
       if (step.diagnostic) step.actual_result+=' · 辅助核验 '+step.diagnostic.actual_result;
       if (step.write_state==='write_outcome_unknown') step.status='unknown';
     }
-    async function act(target,scope) {
+    async function act(target,scope,guard) {
       activeStep=s;
+      activeGuard=guard;
+      hitChecked=false;
       check(s);
       if (poc) {
         await poc.clean(target);
@@ -223,6 +232,8 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
         } finally {
           const entry=require('./interactive.cjs').trace(agent.dump?.executions?.slice(index)??[],
             s.operation==='aiTap'?'Tap':'Input',start,Date.now());
+          activeGuard=undefined;
+          entry.verified=entry.verified && hitChecked;
           (step.native_actions??=[]).push({...entry,action_receipt_ref:step.action_receipt_ref,
             target,tool:s.operation,actor,input:s.value});
         }

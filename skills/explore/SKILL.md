@@ -45,7 +45,7 @@ When preparing observations for the caller, compare the existing visible observa
 
 - Prompt includes target, visible anchor, allowed operation, expected state, and forbidden actions.
 - Repeated failures preserve root cause and changed variable.
-- Exploration does not skip deterministic verification requirements.
+- For original_case version 1.3, use the selected Midscene agent to observe and assert each business result through [native checks](scripts/native_results.cjs). Keep the original order. Require model consent even for a read. Do not add queries, replace a missing assertion with a script or repeat an uncertain action. Keep optional Playwright diagnostics separate. Earlier plans retain their deterministic checks.
 
 Read [the Midscene prompt rules](references/midscene-prompt-rules.md) before preparing model-facing operations.
 

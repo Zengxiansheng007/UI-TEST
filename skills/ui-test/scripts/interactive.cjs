@@ -632,7 +632,9 @@ async function runInteractive(host) {
       }
       const actor=await actorFor(step);
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
-      active={...action,...((guarding(action) || claimed && !chrome) && {require_hit:true}),case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
+      const nativeHit=!chrome && !login && owner.original_case?.version==='1.3';
+      active={...action,...((nativeHit || guarding(action) || claimed && !chrome) && {require_hit:true}),
+        case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;
       if (poc && !login) await poc.clean(active);
       const record={...action,dispatched:false,disposition:'not-dispatched',evidence:null};

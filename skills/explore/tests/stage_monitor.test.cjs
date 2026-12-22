@@ -230,3 +230,28 @@ test('standalone Midscene delivers without the Chrome route installed',async t=>
     else process.env.UI_TEST_SUITE=prior;
   }
 });
+
+test('a read-only menu may relocate once before dispatch, never after changing page or dispatch',async t=>{
+  for(const fault of ['late','absent','changed','unapproved','unconfirmed']) {
+    const {page,step,calls,identity}=fixture(t);
+    let scans=0;
+    const target=page.locator();
+    target.ariaSnapshot=async()=>{
+      scans++;
+      if (fault==='changed') identity.timeOrigin++;
+      return scans===1 || fault==='absent'?'- button "closed"':'- button "Show details"';
+    };
+    const observe=require('../scripts/stage_monitor.cjs').monitorCase(page,path.resolve(__dirname,'../../ui-test/scripts/observer'));
+    const s={...step,observe:undefined,interactive:{selector:'#menu',role:'button',name_prefix:'Show'},
+      permission:{effect:'read',recovery:fault==='unapproved'?'stop':'relocate-once'}};
+    const row={};
+    const run=()=>observe(s,row,({candidates})=>({uid:candidates[0].uid,basis:'sole option'}),
+      async name=>{calls.push(name);if(fault==='unconfirmed')throw Error('timeout');},
+      undefined,undefined,undefined,undefined,async()=>{});
+    if (fault==='late') await run();
+    else await assert.rejects(run(),fault==='changed'?/page changed/:fault==='unconfirmed'?/timeout/:/target/);
+    assert.equal(scans,['changed','unapproved'].includes(fault)?1:2);
+    assert.deepEqual(calls,['late','unconfirmed'].includes(fault)?['Show details']:[]);
+    if (scans===2) assert.equal(row.relocation.dispatched_before,false);
+  }
+});
