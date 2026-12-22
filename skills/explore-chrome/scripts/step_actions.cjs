@@ -64,6 +64,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     throw Error('E_CHROME_LINK_ORDER');
   if (!current.linked_call) checkPlan(current.steps);
   const context = {
+    identity:{run_id:plan.run_id,case_id:current.case_id,branch_id:current.branch_id,attempt_id:current.attempt_ref},
     history:[],pendingWrites:new WeakMap(),
     async authorized() {
       try {

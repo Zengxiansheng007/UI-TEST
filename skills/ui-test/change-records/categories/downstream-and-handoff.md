@@ -243,7 +243,15 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-841 | downstream-and-handoff | changed | 独立核对每条反馈及其原稿要求 | applied |
+| 2026-12-22 | CR-20261222-832 | downstream-and-handoff | changed | 批次交接项目根并由主套件提供共享观察 | applied |
+
 | 2026-12-22 | CR-20261222-861 | downstream-and-handoff | changed | 两路原生结果按项核实身份与来源 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-825 | downstream-and-handoff | changed | 交互只读步骤按实际原生核验核对模型许可 | applied |
+| 2026-12-22 | CR-20261222-835 | downstream-and-handoff | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
 
 ## Detailed Records
 
@@ -919,6 +927,16 @@ The approved node and phase limit restricts protected writes before the click. S
 - Validation: node --test --test-concurrency=1 skills/ui-test/tests/feedback_outcomes.test.cjs 与 pytest skills/ui-test/tests/test_interactive_publish.py 的提示、拒绝和时段回归
 - Detail record: [CR-20261222-841](../entries/2026/2026-12/CR-20261222-841-integration.md)
 
+### CR-20261222-832 - 批次交接项目根并由主套件提供共享观察
+
+- Section changed: scripts/{chrome_window,chrome_batch}.cjs, scripts/ui_test_core/workflow.py, scripts/observer/{step_observation,continuation_window}.cjs, tests/chrome_batch.test.cjs
+- Before: 12c9b5a + efd51ed
+- After: Chrome 批次按本阶段授权执行，不加载另一条探索路线。原生观察以项目根保存逐项引用。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: node --test skills/ui-test/tests/chrome_batch.test.cjs, pytest skills/ui-test/tests/test_chrome_batch.py
+- Detail record: [CR-20261222-832](../entries/2026/2026-12/CR-20261222-832-integration.md)
+
 ### CR-20261222-861 - 两路原生结果按项核实身份与来源
 
 - Section changed: skills/ui-test/scripts/interactive_native.cjs, skills/ui-test/scripts/ui_test_core/interactive_native.py, skills/ui-test/scripts/ui_test_core/native_results.py, skills/ui-test/tests/native_interactive.test.cjs, skills/ui-test/tests/test_native_interactive.py, skills/ui-test/scripts/interactive.cjs, skills/ui-test/scripts/ui_test_core/case_results.py, skills/ui-test/scripts/ui_test_core/interactive_flow.py, skills/ui-test/scripts/ui_test_core/interactive_projection.py, skills/ui-test/scripts/ui_test_core/interactive_publish.py
@@ -928,3 +946,23 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
 - Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)
+
+### CR-20261222-825 - 交互只读步骤按实际原生核验核对模型许可
+
+- Section changed: scripts/ui_test_core/workflow.py, scripts/interactive.cjs, tests/test_attempt_binding.py, tests/interactive.test.cjs
+- Before: 12c9b5a + 1da3c13
+- After: 1.3 交互步骤在模型核验前声明模型用途，不增加只读步骤的业务动作。核实非登录交互的实际命中，保留无模型登录和旧版授权。观察器测试从所选主套件装入。
+- Why: #159 同页原生核验也受模型权限约束
+- Impact: ui-test 的探索交接
+- Validation: pytest skills/ui-test/tests/test_attempt_binding.py 及 node --test skills/ui-test/tests/interactive.test.cjs
+- Detail record: [CR-20261222-825](../entries/2026/2026-12/CR-20261222-825-integration.md)
+
+### CR-20261222-835 - 重发 Chrome 封存回执时补齐四项摘要
+
+- Section changed: tests/test_original_requirements.py
+- Before: a2c767a
+- After: 从既有受信观察和复核状态读取新版摘要，并和原报告、运行目录对照。旧版不推导新版通过，不重新派发。原件和报告字节不改变。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 同一候选 48 项封存兼容回归通过。对一份真实未派发和两份真实完成回执核对摘要及操作前后文件哈希。未调用额外网页动作。
+- Detail record: [CR-20261222-835](../entries/2026/2026-12/CR-20261222-835-integration.md)

@@ -264,6 +264,8 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
             dict(step_id=s["step_id"], action=s["intent"], permission=s.get("permission", {}),
                  operation="local" if s.get("credential_entry") else "aiAction"
                  if any(not a.get("focused") for a in s["actions"]) else "read",
+                 native_verification=((case.get("original_case") or {}).get("version") == "1.3"
+                                      and not s.get("credential_entry") and bool(s.get("result_checks"))),
                  observe={"write": next((targets.get(a["write"], {}).get("effect", a["write"])
                                          for a in s["actions"] if a.get("write")), None)})
             for s in case["steps"]]} for case in cases]
@@ -410,7 +412,6 @@ def workflow(suite, request_path, approved_sha256):
         result["deliveries"]["plan"] = str(trace / "packet.json")
         env = dict(os.environ, UI_TEST_SUITE=str(suite.root), UI_TEST_PROJECT=str(project),
                    UI_TEST_EXPLORATION_RUN_ID=run_id, UI_TEST_PYTHON=sys.executable,
-                   UI_TEST_EXPLORE_ENTRY=str(suite.skill_path("explore") / "scripts/exploration_stage.cjs"),
                    PYTHONPATH=os.pathsep.join([str(suite.root), str(suite.root/"scripts"), os.environ.get("PYTHONPATH", "")]))
         if new:
             publish(trace / "explore-authorization.json", {"request_sha256": fingerprint, "binding_sha256": binding})
@@ -424,11 +425,11 @@ def workflow(suite, request_path, approved_sha256):
                 handoff = chrome.prepare(suite, project, chrome_plan, chrome_sha, poc=poc)
                 if batch:
                     handoff.update(batch_entry=str(suite.root / "scripts/chrome_batch.cjs"),
-                                   observation_skill=str(suite.skill_path("explore")),
                                    packet_sha256=digest((trace / "packet.json").read_bytes()))
                 return dict(result, reason="E_WORKFLOW_CHROME_HANDOFF_REQUIRED",
                             exploration_handoff={**handoff, "child_skill": choice["skill"],
                                                  "packet": str(trace / "packet.json")})
+            env["UI_TEST_EXPLORE_ENTRY"] = str(suite.skill_path("explore") / "scripts/exploration_stage.cjs")
             env.pop("UI_TEST_CONSENT_FILE", None)
             env.pop("UI_TEST_EXPLORE_STEPS", None)
             if consent_data:

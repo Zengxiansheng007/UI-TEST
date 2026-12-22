@@ -142,7 +142,7 @@ test('a reservation is tied to the approved request, runner, suite and original 
     explore:{files,runner:'host.cjs',steps:'plan.json',mode:'interactive',run_id,executor:'chrome'}});
   const child_skill=path.resolve(suite,'..',stage);
   const handoff={request,stage,entry:join(suite,'scripts','interactive.cjs'),suite,child_skill,project,output,
-    observer:join(child_skill,'scripts'),run_id,files,plan,runner,scope,required_steps:{},
+    observer:join(suite,'scripts','observer'),run_id,files,plan,runner,scope,required_steps:{},
     request_sha256:hash(request),plan_sha256:hash(plan)};
   const trace=join(project,'临时','workflow');
   fs.mkdirSync(join(trace,run_id),{recursive:true});

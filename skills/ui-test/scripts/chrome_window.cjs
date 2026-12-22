@@ -5,8 +5,8 @@ const {join} = require('node:path');
 // Only MCP navigates; a page ordinal or URL alone never selects the blank page.
 async function openCase({browser,call,handoff},url,protectedScene,proof,rebind) {
   const {bindChromePage}=require(join(handoff.child_skill,'scripts/chrome_page.cjs'));
-  const {observeStep}=require(join(handoff.observation_skill,'scripts/step_observation.cjs'));
-  const {openContinuationWindow}=require(join(handoff.observation_skill,'scripts/continuation_window.cjs'));
+  const {observeStep}=require('./observer/step_observation.cjs');
+  const {openContinuationWindow}=require('./observer/continuation_window.cjs');
   const invoke=async(name,args)=>{
     const response=await call(name,args);
     if (!response?.ref || response.error) throw Error('E_CHROME_MCP_TARGET');

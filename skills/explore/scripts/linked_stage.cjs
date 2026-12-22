@@ -248,7 +248,8 @@ async function runPair({cases,plan,output,shared,page,PlaywrightAgent,rows,check
       const original=selected.steps.find(original=>original.step_id===s.step_id);
       const capture=caseCapture({...row,steps:record.steps},output,selected.maskSelectors,shared,{decision,reviewPage,repairPage,poc});
       await runPageSteps({modelService,decision,outputRoot,page,poc,PlaywrightAgent,steps:[original],agentOptions,chooseTarget,midsceneRoot,
-        shared,linked:context,stop:why=>{record.reason=why;},
+        shared,linked:context,output,original:selected.original_case,
+        identity:{run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_id:row.attempt_ref},stop:why=>{record.reason=why;},
         capture:(target,step,moment)=>capture(target,step,moment,step.native_dialog?'原生弹窗阻塞截图':
           selected.captureUnknown===false && moment.point==='unknown'?'未知现场不在取图范围':undefined),
         record:step=>{

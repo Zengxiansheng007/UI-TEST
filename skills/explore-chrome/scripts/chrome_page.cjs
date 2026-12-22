@@ -13,7 +13,7 @@ const {documentIdentity,childDocument}=require('../../ui-test/scripts/observer/c
 
 async function bindChromePage(browser, selected, observeStep) {
   if (!Number.isInteger(selected.pageId) || selected.pageId < 0 ||
-      !Number.isFinite(selected.timeOrigin) || typeof selected.url !== 'string' || typeof observeStep !== 'function')
+      !Number.isFinite(selected.timeOrigin) || typeof selected.url !== 'string' || observeStep!==undefined && typeof observeStep !== 'function')
     throw new Error('E_CHROME_PAGE_IDENTITY');
   const matches = [];
   for (const context of browser.contexts()) {
@@ -168,6 +168,7 @@ async function bindChromePage(browser, selected, observeStep) {
           scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scrollX,scrollY}));
       },
       async begin(spec,{allowNavigation=true}={}) {
+        if (!observeStep) throw Error('E_CHROME_SECONDARY_UNAVAILABLE');
         if (spec.frame && !frame) return (await forFrame(spec.frame)).begin(spec,{allowNavigation});
         if (frame && (!spec.frame || Object.keys(spec.frame).some(key => spec.frame[key] !== frame[key])))
           throw new Error('E_CHROME_FRAME_IDENTITY');

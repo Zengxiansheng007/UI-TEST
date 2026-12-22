@@ -55,6 +55,11 @@ Record changes to core-skill-md.
 
 - CR-20261209-089 · Offline P1 evidence comparison
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-831 | core-skill-md | changed | 按当前业务对象派发并以最新快照逐项判断 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-524 - 在原业务步骤内按当前页面和业务目标执行 Chrome 交互动作
@@ -236,3 +241,13 @@ Record changes to core-skill-md.
 - Impact: Chrome 探索及统一报告，保留封存原件。
 - Validation: T01 合成样本、首份报告、历史只读与定向回归。
 - Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)
+
+### CR-20261222-831 - 按当前业务对象派发并以最新快照逐项判断
+
+- Section changed: SKILL.md, references/p0-runtime.md, scripts/{semantic,chrome_page,chrome_step,interactive,step_actions}.cjs, scripts/publish.py, tests/{semantic,chrome_page}.test.cjs, tests/test_semantic.py
+- Before: 12c9b5a + efd51ed
+- After: 两种入口使用最新区域、行、弹框和菜单，保留派发和快照引用，未知派发停止，封存逐项观察。旧计划继续按原约定核验。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: node --test skills/explore-chrome/tests/semantic.test.cjs, pytest skills/explore-chrome/tests/test_semantic.py
+- Detail record: [CR-20261222-831](../entries/2026/2026-12/CR-20261222-831-integration.md)

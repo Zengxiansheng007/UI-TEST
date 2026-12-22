@@ -117,14 +117,16 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
     for (const [index,s] of steps.entries()) {
       if (item.original_case?.steps?.[index]?.evidence_required==='original-page') s.evidence_required='original-page';
     }
-    validateSteps(steps);
-    if (steps.some(s => s.operation.startsWith('ai')) && typeof PlaywrightAgent !== 'function')
+    validateSteps(steps,item.original_case);
+    if (item.original_case?.version==='1.3' && !decision) throw Error('E_MIDSCENE_CONSENT');
+    if ((item.original_case?.version==='1.3' || steps.some(s => s.operation.startsWith('ai'))) && typeof PlaywrightAgent !== 'function')
       throw Error('Supply the installed Midscene PlaywrightAgent constructor');
     if (agentOptions?.screenshotShrinkFactor !== undefined && agentOptions.screenshotShrinkFactor !== 1)
       throw Error('Scaled model screenshots are not supported');
     return {...item, steps, original_case:structuredClone(item.original_case), plannedSteps:steps.map(({step_id,action,expected_result,result_checks,case_binding,case_plan_sha256}) =>
       ({step_id,action,expected_result,result_checks,case_binding,case_plan_sha256})),
-      run:(record,stop,capture,page) => runPageSteps({modelService,decision,outputRoot,steps,record,stop,capture,page,poc:boundaryFor(page),PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
+      run:(record,stop,capture,page) => runPageSteps({modelService,decision,outputRoot,steps,
+        output,original:item.original_case,identity:{run_id:runId,case_id:item.id,branch_id:item.branch_id??item.id,attempt_id:item.attempt??'1'},record,stop,capture,page,poc:boundaryFor(page),PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
   });
   const ids = cases.map(item => JSON.stringify([item.id, item.branch_id ?? item.id, item.attempt ?? '1']));
   if (!cases.length || new Set(ids).size !== ids.length || cases.some(item =>
