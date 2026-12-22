@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .daily_images import DailyImages
-from .page_proof import classified_images, direct_picture, page_proof, onsite_history
+from .page_proof import classified_images, direct_picture, onsite_history, page_proof, picture_state
 from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
@@ -88,7 +88,7 @@ def case_pictures(stage, case, anchor, images):
             ref = f"{anchor}-step-{position}-image-{number}"
             caption = image.get("caption") or step.get("action") or step.get("step_id") or "截图"
             group = (image.get("object_ref"), image.get("point"), image.get("moment_ref", position),
-                     image.get("state_ref") or image.get("observation"))
+                     picture_state(image))
             if ("moment_ref" in image and not isinstance(group[2], str)
                     or not all(isinstance(field, str) and field.strip() for field in (group[0], group[1], group[3]))):
                 group = ref

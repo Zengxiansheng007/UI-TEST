@@ -36,6 +36,11 @@ def onsite_history(entries):
     return "".join('<p class="capture-history">' + escape(text) + '</p>' for text in records)
 
 
+def picture_state(image):
+    """选图和原地补拍使用同一状态依据，不用同一文档推断状态相同。"""
+    return image.get("state_ref") or image.get("observation")
+
+
 def onsite_pair(first, replacement):
     """要求原缺口、同一状态、原文档和修复后的新时点。旧版可无重复的故障说明。"""
     event = first.get("onsite", {})
@@ -44,6 +49,7 @@ def onsite_pair(first, replacement):
             and first.get("request_id") != replacement.get("request_id")
             and first.get("point") in ("ordinary", "query", "final", "pre_submit")
             and all(first.get(k) == replacement.get(k) for k in ("point", "moment_ref", "object_ref", "state_ref"))
+            and picture_state(first) == picture_state(replacement)
             and event.get("decision") == "retake" and event.get("repair")
             and event.get("reason", first["missing_reason"]) == first["missing_reason"] and event.get("repaired_at")
             and origin and origin == replacement.get("document_time_origin") == replacement.get("original_origin")
@@ -61,6 +67,9 @@ def inspect_pages(records):
             continue  # Separate optional locator pictures cannot satisfy or invalidate a page.
         point = image.get("point", "unknown")
         moment = (point, image.get("moment_ref"), image.get("object_ref"))
+        # 无请求号的历史图片也只能抵消同一状态的缺口，状态编号与观察文本不混用。
+        state = picture_state(image)
+        key = (moment, bool(image.get("state_ref")), state) if state is None or isinstance(state, str) else index
         if (not available or image.get("missing_reason")
                 or not image.get("captured_at")
                 or not image.get("capture_id") or not image.get("object_ref")
@@ -68,7 +77,7 @@ def inspect_pages(records):
             if image.get("request_id"):
                 faults[image["request_id"]] = (moment, image)
             else:
-                missing.add(moment)
+                missing.add(key)
             continue
         if image.get("revisit_of"):
             ref = image["revisit_of"]
@@ -86,10 +95,10 @@ def inspect_pages(records):
         if ref:
             _, original = faults.get(ref, (None, {}))
             if not image.get("visual_review") or not onsite_pair(original, image):
-                missing.add(moment)
+                missing.add(key)
                 continue
             del faults[ref]
-        originals.add(moment)
+        originals.add(key)
         accepted[index] = image
     missing.difference_update(originals)
     return accepted, bool(missing or faults)

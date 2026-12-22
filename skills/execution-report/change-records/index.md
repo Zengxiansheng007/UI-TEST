@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-986 · 补拍和选图核对同一状态依据](entries/2026/2026-12/CR-20261223-986-observed-state.md)
+
 - [CR-20261223-985 · 代表图与报告核对同一条补拍链](entries/2026/2026-12/CR-20261223-985-retake-proof.md)
 
 - [CR-20261221-734 · 便携导出保留辅助画面及其证明限制](entries/2026/2026-12/CR-20261221-734-portable-auxiliary.md)
@@ -99,9 +101,20 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-986 | index | fixed | 补拍和选图核对同一状态依据 | applied |
 | 2026-12-23 | CR-20261223-985 | index | fixed | 代表图与报告核对同一条补拍链 | applied |
 
 ## Detailed Records
+
+### CR-20261223-986 - 补拍和选图核对同一状态依据
+
+- Section changed: scripts/page_proof.py、stage_report.py、observations.py 及对应报告和复核回归。
+- Before: 缺少状态编号时，状态文字冲突的补拍仍可能被当作直接证据。
+- After: 沿用选图的状态依据，冲突保留原缺口及索引，复核不认定为已修复。
+- Why: #165 对应 b58740e 规格复审第 5 项。
+- Impact: 报告正文、索引、盲评与离线重建。未改原始证据。
+- Validation: 见 checks/165/b58740e/regression.log、scan.json。
+- Detail record: [CR-20261223-986](entries/2026/2026-12/CR-20261223-986-observed-state.md)
 
 ### CR-20261223-985 - 代表图与报告核对同一条补拍链
 
