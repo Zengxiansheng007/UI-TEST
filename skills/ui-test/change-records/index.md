@@ -349,3 +349,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261219-724 · 对账后完成从未派发的原动作](entries/2026/2026-12/CR-20261219-724-cancelled-action.md)
 
 - [CR-20261222-801 · 统一主入口与同版用例适配](entries/2026/2026-12/CR-20261222-801-integration.md)
+
+- [CR-20261222-816 · 用已批准原稿和逐项事实判断业务覆盖](entries/2026/2026-12/CR-20261222-816-integration.md)

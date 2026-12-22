@@ -26,6 +26,11 @@
 | 2026-12-13 | CR-20261213-416 | downstream-and-handoff | changed | 按归档对象核对原图 | applied |
 | 2026-12-12 | CR-20261212-102 | 混批步骤证据与缺口 | fixed | 核查已绑定的步骤材料，缺少核对证据时指出原件内的具体缺口。 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-819 | downstream-and-handoff | changed | 区分未启动原稿和动作记录 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -80,3 +85,13 @@
 - Impact: 仅隔离归档核验，沿用原判及操作授权。
 - Validation: 本机 T16 隔离归档恢复和离线回归，见详情。
 - Detail record: [CR-20261213-416](../entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
+### CR-20261222-819 - 区分未启动原稿和动作记录
+
+- Section changed: scripts/__init__.py
+- Before: b051af3
+- After: 允许未启动回执携带与计划一致的原稿，仍禁止加入浏览器绑定或伪造动作。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: evidence 的探索交接
+- Validation: pytest test_evidence_entry.py 及未启动对照
+- Detail record: [CR-20261222-819](../entries/2026/2026-12/CR-20261222-819-integration.md)

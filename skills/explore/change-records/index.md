@@ -129,3 +129,5 @@
 Legacy callbacks require explicit page and dependency bindings to continue after an unknown write.
 
 Archive recovery requires the saved observations and their referenced evidence.
+
+- [CR-20261222-818 · 绑定原始要求和宿主预检](entries/2026/2026-12/CR-20261222-818-integration.md)

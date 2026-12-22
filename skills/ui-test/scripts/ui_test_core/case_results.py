@@ -38,6 +38,45 @@ def validate_checks(plan):
     return checks
 
 
+def original_requirements(plan):
+    """Keep the approved source separate from the generated checks and the receipt."""
+    source = plan.get("original_case") or {}
+    if not isinstance(source, dict) or source.get("version") != "1.3":
+        return {}
+    _require(isinstance(source.get("source"), str) and source["source"].strip()
+             and source.get("case_id") == plan["case_id"]
+             and source.get("branch_id", plan.get("branch_id")) == plan.get("branch_id")
+             and isinstance(source.get("steps"), list) and len(source["steps"]) == len(plan["steps"]),
+             plan["case_id"], "source identity")
+    for original, generated in zip(source["steps"], plan["steps"], strict=True):
+        sid = generated["step_id"]
+        operation = generated.get("operation") or generated.get("action")
+        _require(isinstance(original, dict) and original.get("step_id") == sid and original.get("operation") == operation
+                 and isinstance(original.get("action"), str) and original["action"].strip()
+                 and isinstance(original.get("expected_result"), str) and original["expected_result"].strip(),
+                 sid, "source step")
+        checks = validate_checks(original)
+        if source.get("source_branch_id") and "case_binding" not in generated:
+            raise ValueError(f"E_CASE_RESULT: {sid} missing binding")
+        if "case_binding" in generated:
+            bound = validate_checks(generated)
+            _require(set(bound) == {k for k, c in checks.items() if c.get("kind", "business") == "business"},
+                     sid, "source binding differs")
+        _require(all(c.get("kind", "business") in ("business", "technical", "diagnostic")
+                     for c in checks.values()), sid, "check kind")
+        # A generated plan may omit a check. Never let it replace its original value or purpose.
+        if "result_checks" in generated:
+            for key, row in validate_checks(generated).items():
+                _require(key in checks, sid, "unknown result")
+                src = checks[key]
+                for field in ("expected", "source", "wait", "compare", "kind", "selector", "target", "area"):
+                    if field in row:
+                        default = {"compare":"equal", "kind":"business"}.get(field)
+                        value = src.get(field, default)
+                        _require(type(row[field]) is type(value) and row[field] == value, sid, "changed " + field)
+    return {"original_requirements": source}
+
+
 def _check_reference(row, project, step, identity):
     name, ref = row["result_id"], row["evidence"]
     _require(isinstance(ref, dict) and all(isinstance(ref.get(k), str) and ref[k].strip()
@@ -72,17 +111,26 @@ def _check_reference(row, project, step, identity):
     _require(type(value) is type(row["actual"]) and value == row["actual"], step, name + " value")
 
 
-def validate_results(plan, observation, project=None, case=None):
+def validate_results(plan, observation, project=None, case=None, *, versioned=False):
     if "result_checks" not in plan and "results" not in observation:
         return
     step = plan["step_id"]
     checks = validate_checks(plan) if "result_checks" in plan else None
     passed = observation.get("status") == "passed"
-    if not passed and "results" not in observation:
+    binding = plan.get("case_binding")
+    # The raw step status describes the operation. A versioned assessment owns
+    # business success. Retain absent observations as gaps, never add readings.
+    separate = versioned or bool(case and case.get("original_requirements"))
+    if binding and "object_id" in binding and observation.get("object_id") is not None:
+        _require(observation["object_id"] == binding["object_id"], step, "object mismatch")
+    if (not passed or separate) and "results" not in observation:
+        return
+    if separate and observation.get("results") == []:
         return
     rows = _index(observation.get("results"), "result_id", step)
     if checks is not None:
-        _require(rows.keys() == checks.keys(), step, "result set differs")
+        _require(rows.keys() <= checks.keys() if separate else rows.keys() == checks.keys(),
+                 step, "result set differs")
     for name, row in rows.items():
         # 旧格式回执只保留实际给出的逐项记录，不能据此补造计划或推断覆盖。
         check = checks[name] if checks is not None else row
@@ -93,8 +141,12 @@ def validate_results(plan, observation, project=None, case=None):
         _require(type(row["expected"]) is type(expected) and row["expected"] == expected, step, name)
         status = row.get("status")
         _require(status in ("passed", "mismatch", "not-ready", "not-run", "unreadable"), step, name)
-        _require(not passed or status == "passed", step, name)
+        _require(separate or not passed or status == "passed", step, name)
+        if status not in ("passed", "mismatch") and separate:
+            _require(row.get("actual") is None, step, name + " unverified actual")
         if status in ("passed", "mismatch"):
+            if binding and "object_id" in binding:
+                _require(observation.get("object_id") == binding["object_id"], step, "missing object")
             actual = row.get("actual")
             evidence = row.get("evidence")
             _require(actual is not None and (isinstance(evidence, str) and evidence.strip()
@@ -133,6 +185,7 @@ def validate_case_results(case, project=None):
             _require(step not in seen, step, "duplicate observation")
             validate_results(planned[step], observation, project, case)
             seen.add(step)
-    if case["status"] in ("passed", "observed", "complete") and not case.get("stopped_before"):
+    if (not case.get("original_requirements") and case["status"] in ("passed", "observed", "complete")
+            and not case.get("stopped_before")):
         for step in planned:
             _require(step in seen, step, "missing observation")

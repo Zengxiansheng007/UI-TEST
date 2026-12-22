@@ -102,8 +102,9 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
   if (runLinked && typeof authorize!=='function') throw Error('E_MIDSCENE_LINK_AUTHORITY');
   const bridge = path.join(__dirname, 'publish_observations.py');
   // Resolve the shared observers from the same suite as this stage.
-  const validated=spawnSync(python,['-X','utf8',bridge,'--prepare-monitor'],{
-    input:JSON.stringify(cases.map(({id,steps,original_case,expected_result})=>({case_id:id,steps,original_case,expected_result}))),
+  const validated=spawnSync(python,['-X','utf8',bridge,'--prepare-monitor',outputRoot,runId],{
+    input:JSON.stringify(cases.map(({id,branch_id,attempt,steps,original_case,expected_result})=>
+      ({case_id:id,branch_id:branch_id??id,attempt_ref:attempt??'1',steps,original_case,expected_result}))),
     encoding:'utf8',windowsHide:true});
   if (validated.status!==0) throw Error(validated.stderr || 'Monitoring configuration unavailable');
   const shared=JSON.parse(validated.stdout);
@@ -121,7 +122,8 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
       throw Error('Supply the installed Midscene PlaywrightAgent constructor');
     if (agentOptions?.screenshotShrinkFactor !== undefined && agentOptions.screenshotShrinkFactor !== 1)
       throw Error('Scaled model screenshots are not supported');
-    return {...item, steps, original_case:structuredClone(item.original_case), plannedSteps:steps.map(({step_id,action,expected_result}) => ({step_id,action,expected_result})),
+    return {...item, steps, original_case:structuredClone(item.original_case), plannedSteps:steps.map(({step_id,action,expected_result,result_checks,case_binding,case_plan_sha256}) =>
+      ({step_id,action,expected_result,result_checks,case_binding,case_plan_sha256})),
       run:(record,stop,capture,page) => runPageSteps({modelService,decision,outputRoot,steps,record,stop,capture,page,poc:boundaryFor(page),PlaywrightAgent,agentOptions,chooseTarget,midsceneRoot,shared})};
   });
   const ids = cases.map(item => JSON.stringify([item.id, item.branch_id ?? item.id, item.attempt ?? '1']));
@@ -421,8 +423,8 @@ async function runExplorationStage({ [reviewKey]:p1Review, poc, currentPoc, cred
   const batch = { stage: 'midscene', run_id: runId, started_at, ended_at: new Date().toISOString(), cases: rows };
   // Only the stage-owned step loop can produce a standard observation. A legacy
   // callback may record facts, but cannot supply its own monitoring verdict.
-  const plans=cases.map(({steps,id,original_case,expected_result})=>
-    steps?{steps,case_id:id,original_case,expected_result}:null);
+  const plans=cases.map(({steps,id,branch_id,original_case,expected_result})=>
+    steps?{steps,case_id:id,branch_id:branch_id??id,original_case,expected_result}:null);
   const payload=JSON.stringify({batch,plans,...(runLinked && {plan,trace})});
   fs.writeFileSync(path.join(output,'.midscene-observation.sha256'),
     require('node:crypto').createHash('sha256').update(payload).digest('hex'),{flag:'wx'});

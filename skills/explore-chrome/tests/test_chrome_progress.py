@@ -63,6 +63,7 @@ def test_report_counts_and_disposition(tmp_path, monkeypatch, scenario, complete
     if complete and not passed:
         assert "执行完整，存在失败" in html
         assert "本步视口原图未获授权" in html
+        assert "未提供同页整页采集能力" in html
     if scenario == "middle":
         assert "仅展示文字不符，同页对象 T-02 已复核" in html
         assert "Expected format" in html and "Actual #format" in html

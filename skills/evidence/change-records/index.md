@@ -31,3 +31,5 @@
 Live public-page acceptance is tracked by #73.
 
 - [CR-20261127-069 · Standalone exploration](entries/2026/2026-11/CR-20261127-069-standalone-exploration.md) — Exploration batch publication can index the observations preceding a stop, including a stage with unstarted or blocked empty attempts. Direct requests for missing step material retain the existing error.
+
+- [CR-20261222-819 · 区分未启动原稿和动作记录](entries/2026/2026-12/CR-20261222-819-integration.md)

@@ -165,6 +165,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-801 | references-and-assets | changed | 统一主入口与同版用例适配 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-816 | references-and-assets | changed | 用已批准原稿和逐项事实判断业务覆盖 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -759,3 +764,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: pytest test_packet_validator.py、test_linked_batch.py
 - Detail record: [CR-20261222-801](../entries/2026/2026-12/CR-20261222-801-integration.md)
+
+### CR-20261222-816 - 用已批准原稿和逐项事实判断业务覆盖
+
+- Section changed: case_results.py、case_delivery.py、workflow.py、test_original_requirements.py、case-result-delivery.md
+- Before: b051af3
+- After: 独立保存必要预期、技术检查和可选诊断，验证同版原始材料与分支。主入口按原运行号返回有效四项结论，保持未知写入保护。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: pytest test_original_requirements.py 与同版双路预检反例
+- Detail record: [CR-20261222-816](../entries/2026/2026-12/CR-20261222-816-integration.md)

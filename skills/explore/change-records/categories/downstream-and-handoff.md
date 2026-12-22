@@ -193,6 +193,11 @@ Track downstream-and-handoff decisions for exploration.
 
 - CR-20261127-075 · Case-scoped write pause.
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-818 | downstream-and-handoff | changed | 绑定原始要求和宿主预检 | applied |
+
 ## Detailed Records
 
 ### CR-20261220-140 - model-egress
@@ -725,3 +730,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: explore 只读原件，保持身份和逐项批准范围。
 - Validation: 双入口 P1 受控回归，T07 与 T11 隔离对照。
 - Detail record: [CR-20261213-414](../entries/2026/2026-12/CR-20261213-414-reviewed-facts.md)
+
+### CR-20261222-818 - 绑定原始要求和宿主预检
+
+- Section changed: exploration_stage.cjs、publish_observations.py、stage_monitor.py
+- Before: b051af3
+- After: 按阶段传递原稿、分支及逐项计划。运行前检查适配层，沿用标准投影与外部回执区分。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore 的探索交接
+- Validation: Node 运行阶段、页面操作与监测回归
+- Detail record: [CR-20261222-818](../entries/2026/2026-12/CR-20261222-818-integration.md)

@@ -21,6 +21,8 @@ def validation(suite, cases):
     root, (monitoring, feedback, _) = selected(suite)
     for plan in cases:
         if "steps" in plan:
+            from ui_test_core.case_results import original_requirements
+            original_requirements(plan)
             for step in required(plan, monitoring):
                 feedback["validate_spec"](step.get("feedback", {}))
     return root
@@ -60,6 +62,8 @@ def project(suite, output, raw):
         if not plan:
             external(case)
             continue
+        from ui_test_core.case_results import original_requirements
+        case.update(original_requirements(plan))
         planned = required(plan, monitoring)
         steps = case["steps"]
         if [s["step_id"] for s in steps] != [s["step_id"] for s in planned[:len(steps)]]:

@@ -418,6 +418,8 @@ def validate_plan(raw, approved_sha256, *, archived=False):
             paired.update((index, index+1))
         validate_case(case, archived=archived, linked_pair=index in paired)
         monitoring["required_steps"](case)
+        if "original_case" in case:
+            case_results_contract()["original_requirements"](case)
     linked["layout"](plan, cases, chain["validate"])
     if len({case_identity(case) for case in cases}) != len(cases):
         raise ValueError("E_CHROME_PLAN_CASES")
@@ -437,6 +439,8 @@ def prepare(suite, project, plan_path, approved_sha256, *, poc=None):
         if not confirmed_poc(poc, poc):
             raise ValueError("E_CHROME_POC_SCOPE")
         original["poc"] = poc
+    from ui_test_core.case_delivery import validate_case_sources
+    validate_case_sources(project, STAGE, plan["run_id"], case_plans(plan))
     output = ProjectLayout(project).reserve_run(STAGE, plan["run_id"], exclusive=True)
     source = output / "chrome-plan.json"
     source.write_bytes(raw)
@@ -785,7 +789,7 @@ def readback_checks(plan_step, row, binding, *, require_origin):
     return verification
 
 
-def recorded_step(plan_step, row, binding, output, case, *, require_origin):
+def recorded_step(plan_step, row, binding, output, case, *, require_origin, versioned=False):
     step_id, action = plan_step["step_id"], plan_step["action"]
     status = row["status"]
     locator, actor, readback = row.get("locator"), row.get("action_tool"), row.get("readback")
@@ -946,7 +950,7 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
             if readback.get("object_id") is not None:
                 verification["object_id"] = readback["object_id"]
     if "result_checks" in plan_step or "results" in verification:
-        case_results_contract()["validate_results"](plan_step, dict(verification, status=status))
+        case_results_contract()["validate_results"](plan_step, dict(verification, status=status), versioned=versioned)
     failure = status != "passed"
     point = "failure" if failure else "after"
     if not failure and linked_result(plan_step):
@@ -1071,7 +1075,9 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         rows = monitoring["reconcile"](output, *observation_key, plan["steps"], rows, binding)
     if "read_guard" in plan:
         validate_case(plan, linked_pair=preceding is not None)
-    recorded = [recorded_step(step, row, binding, output, identity, require_origin=require_origin)
+    source_fields = case_results_contract()["original_requirements"](plan) if "original_case" in plan else {}
+    recorded = [recorded_step(step, row, binding, output, identity, require_origin=require_origin,
+                              versioned=bool(source_fields))
                 for step, row in zip(planned, rows)]
     if recovery:
         navigation["reconcile"](planned, rows, recorded, binding)
@@ -1152,7 +1158,7 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
         raise ValueError("E_CHROME_STOP_REASON")
     # A verified prefix can pass its approved scope without authorizing downstream execution.
     status = "not_executed" if not rows else "observed" if passed and not before else "blocked"
-    return dict(**identity, **{key: plan[key] for key in ("start_module", "topic") if key in plan},
+    return dict(**identity, **source_fields, **{key: plan[key] for key in ("start_module", "topic") if key in plan},
                 status=status, **({"reason": reason} if reason else {}),
                 dispatch_count=sum(sum(child["dispatched"] for child in step["subactions"])
                                    if "subactions" in step else step.get("dispatch_count", int(
@@ -1304,12 +1310,24 @@ def seal(suite, project, receipt_path):
         check_observations = archived is None or archived.get("observation_version") == 1
         batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
                             historical=historical, check_observations=check_observations)
-        if archived is not None and batch != archived and any(
+        # A versioned viewport gap was introduced after the legacy stop shape.
+        if archived is not None and "capture_gap_version" not in archived and batch != archived and any(
                 case["attempt_progress"] == "complete" and (case["stopped_before"]
                     or case["steps"] and case["steps"][-1].get("write_result")) for case in batch["cases"]):
             # Compare the previous stop projection only for re-delivery of a sealed record.
             batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
                                 legacy_stop=True, historical=historical, check_observations=check_observations)
+        # The original viewport and the independent full-page capture may both
+        # be missing, for different reasons. Preserve older sealed shapes.
+        if archived is None or archived.get("capture_gap_version") == 1:
+            raw_cases = receipt["cases"] if "cases" in plan else [receipt]
+            for projected, raw_case in zip(batch["cases"], raw_cases, strict=True):
+                for observed, raw_step in zip(projected["steps"], raw_case["steps"], strict=True):
+                    gap = raw_step.get("image_missing_reason")
+                    if raw_step.get("pages") and not raw_step.get("image") and text(gap):
+                        if not any(item.get("missing_reason") == gap for item in observed["images"]):
+                            observed["viewport_gap"] = gap
+                            batch["capture_gap_version"] = 1
         if archived is not None and "summary" not in archived:
             # Older sealed originals did not store derived progress. Compare their exact original shape.
             batch.pop("summary")

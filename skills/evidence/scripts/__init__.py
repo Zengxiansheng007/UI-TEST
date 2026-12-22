@@ -274,6 +274,13 @@ def chrome_case_attempted(case, prefix):
     allowed = {"run_id", "case_id", "branch_id", "attempt_ref", "status", "reason", "stopped_before",
                "planned_steps", "browser_binding", "steps", "dispatch_count", "attempted",
                "attempt_progress", "progress", "final_passed", "start_module", "topic"}
+    # A frozen source describes requirements only. It never proves an attempt.
+    original = case.get("original_requirements")
+    if (unstarted and isinstance(original, dict) and original.get("version") == "1.3"
+            and original.get("case_id") == case["case_id"] and isinstance(original.get("steps"), list)
+            and [s.get("step_id") for s in original["steps"] if isinstance(s, dict)] ==
+                [s["step_id"] for s in case.get("planned_steps", [])]):
+        allowed.add("original_requirements")
     # A planned cross-case reference survives a stop before entering the other case.
     # It cannot provide an attempt, a browser binding or an action receipt.
     relation = case.get("linked_call")

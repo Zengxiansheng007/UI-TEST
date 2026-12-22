@@ -158,6 +158,11 @@ Track safety and governance changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-802 | safety-and-governance | changed | 合并关联计划与逐项回执校验 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-817 | safety-and-governance | changed | 执行前保留原稿要求，封存部分实值 | applied |
+
 ## Detailed Records
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
@@ -634,3 +639,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: pytest test_linked.py、test_delivery_origin.py
 - Detail record: [CR-20261222-802](../entries/2026/2026-12/CR-20261222-802-integration.md)
+
+### CR-20261222-817 - 执行前保留原稿要求，封存部分实值
+
+- Section changed: scripts/publish.py、tests/test_chrome_progress.py
+- Before: b051af3
+- After: 从已批准文件传递原要求，逐项验证已取得的证据。缺项不改写回执、不借用其他项实值，按实际采集范围说明缺图原因。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: pytest test_chrome_progress.py、test_original_requirements.py
+- Detail record: [CR-20261222-817](../entries/2026/2026-12/CR-20261222-817-integration.md)

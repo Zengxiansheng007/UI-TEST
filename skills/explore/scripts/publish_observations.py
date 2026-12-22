@@ -33,7 +33,12 @@ def deliver(batch, output, *, archived=False):
 if __name__ == "__main__":
     if sys.argv[1] == "--prepare-monitor":
         from stage_monitor import validation
-        print(json.dumps(str(validation(suite, json.load(sys.stdin)))))
+        from ui_test_core.case_delivery import validate_case_sources
+        plans = json.load(sys.stdin)
+        root = validation(suite, plans)
+        if any((p.get("original_case") or {}).get("version") == "1.3" for p in plans):
+            validate_case_sources(Path(sys.argv[2]), "midscene", sys.argv[3], plans)
+        print(json.dumps(str(root)))
     elif sys.argv[1] == "--bind-plans":
         from ui_test_core.execution_version import bind_exploration
         print(json.dumps([bind_exploration(sys.argv[2], plan) for plan in json.load(sys.stdin)]))

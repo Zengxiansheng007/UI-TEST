@@ -463,6 +463,14 @@ def workflow(suite, request_path, approved_sha256):
             if view["groups"]:
                 delivery["review_handoff"] = dict(skill="review", report=delivery["report"],
                                                   revision=view["revision"])
+        if any("original_requirements" in case for case in obs["cases"]):
+            reports = suite.load_package("execution-report")
+            rows = reports.assess_batch(obs, Path(delivery["observations"]).parent)
+            if view is not None:
+                reports.project_review(rows, view)
+            summary = owned(suite, "execution-report", "four_results").assessment_summary(rows)
+            if summary is not None:
+                delivery["assessment_summary"] = summary
         if not chrome_plan and json.loads((trace / "explore-exit.json").read_bytes())["exit"]:
             raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
         if any(step.get("write_state") in {"unknown", "write_unconfirmed", "write_unknown", "write_outcome_unknown"}
