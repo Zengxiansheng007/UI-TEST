@@ -45,6 +45,11 @@ CR-20261127-069 · Standalone exploration
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-919 | scripts-and-validation | changed | 区分计划快照调用与历史零计数 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-924 | scripts-and-validation | changed | 明确只读原件兼容性的注释 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -146,3 +151,13 @@ CR-20261127-069 · Standalone exploration
 - Impact: evidence 的探索交接
 - Validation: 取证入口 5 项通过，含旧版、新版和反例
 - Detail record: [CR-20261222-919](../entries/2026/2026-12/CR-20261222-919-integration.md)
+
+### CR-20261222-924 - 明确只读原件兼容性的注释
+
+- Section changed: scripts/__init__.py, tests/test_evidence_entry.py
+- Before: 76e7b7e
+- After: 按规范使用中文说明未返回、历史格式及业务结果的归属。校验逻辑未变。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: evidence 的探索交接
+- Validation: 证据入口跨版本正反例通过。
+- Detail record: [CR-20261222-924](../entries/2026/2026-12/CR-20261222-924-integration.md)

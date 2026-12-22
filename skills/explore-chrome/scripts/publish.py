@@ -375,7 +375,7 @@ def verify_native_effect(step, row, read, require):
               and check.get("area") == step["target"].get("area")
               and check.get("dialog") == step["target"].get("dialog")
               and check.get("target") == spec["write"].get("state_field", "State")
-              and check.get("compare", "equal") == "equal" and check["expected"] not in check["row"]
+              and check.get("compare", "equal") == "equal" and check["expected"] != identity
               and proof["role"] != "log" and "before" in proof and proof["before"] == check["expected"]):
             unchanged = "passed" if type(proof["before"]) is type(actual) and proof["before"] == actual else "failed"
     states = {outcome(item["actual"]) for item in notices}

@@ -9,7 +9,7 @@ from test_write_result import publisher
 
 
 def replay(tmp_path, mode):
-    # Each synthetic project owns its own effect reservations above the run.
+    # 为每个合成项目分别保留运行目录上一级的写入预留。
     tmp_path = tmp_path / "run"
     tmp_path.mkdir()
     script = Path(__file__).with_name("attribution.cjs")

@@ -53,7 +53,7 @@ runChromeCase({project:output,output,plan_sha256,bound,host:{source:'chrome-devt
 
 
 def exercise(tmp_path, message, level="accepted", *, monitor=True, reply=None, unchanged=False, final=None,
-             kind="business", changed=False, ambiguous=False, extra=None, late=None):
+             kind="business", changed=False, ambiguous=False, extra=None, late=None, state_cell=False):
     tmp_path = tmp_path / "project" / "run"
     tmp_path.mkdir(parents=True)
     checks = [dict(id="receipt", area="Filter", target="Receipt", expected=message, kind=kind)]
@@ -73,7 +73,13 @@ def exercise(tmp_path, message, level="accepted", *, monitor=True, reply=None, u
     if late:
         plan["steps"].append(dict(action="read", step_id="status", intent="Read", expected_result="draft",
                                   risk_level="r0-read-only", verify=dict(native=True), target=step["target"],
-                                  result_checks=[dict(id="state", area="Filter", target="State", expected="draft")]))
+                                  result_checks=[dict(id="state", area="Filter", target="State", row=["T2"], expected="draft")]))
+    runner = RUN
+    if state_cell:
+        prior = '    uid=1_3 cell "T2"'
+        runner = runner.replace(prior, prior + r'\n    uid=1_15 cell "draft"')
+        step["target"]["row"].append("draft")
+        checks[-1]["row"].append("draft")
     raw = json.dumps(plan).encode()
     digest = hashlib.sha256(raw).hexdigest()
     chrome["validate_plan"](raw, digest)
@@ -81,7 +87,7 @@ def exercise(tmp_path, message, level="accepted", *, monitor=True, reply=None, u
     (tmp_path / ".chrome-plan-approval.json").write_text(json.dumps(
         dict(run_id="save", approval_ref="local", plan_sha256=digest)))
     data = dict(message=message, reply=reply, monitor=monitor, final=final, changed=changed, ambiguous=ambiguous, late=late)
-    result = json.loads(subprocess.check_output(["node", "-e", RUN, str(tmp_path), digest, json.dumps(data)], cwd=DIR))
+    result = json.loads(subprocess.check_output(["node", "-e", runner, str(tmp_path), digest, json.dumps(data)], cwd=DIR))
     assert result["fired"] == 1, result['row']['steps'][0].get('reason')
     receipt = result["row"]
     receipt.update(run_id="save", plan_sha256=digest, started_at="2026-12-22T10:00:00Z", ended_at="2026-12-22T10:01:00Z")
@@ -231,3 +237,10 @@ def test_late_native_response_stays_with_the_original_window(tmp_path, mode):
             del observed["readback"][key]
         else:
             observed["readback"][key] = old
+
+
+def test_state_in_full_row_can_still_prove_the_refusal(tmp_path):
+    build, _, _ = exercise(tmp_path, "T2 已拒绝", "rejected", unchanged=True, state_cell=True)
+    observed = build()
+    assert observed["status"] == "passed"
+    assert observed["write_result"]["required"] == {"unchanged": "passed"}
