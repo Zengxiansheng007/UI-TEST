@@ -3,10 +3,18 @@ const nonempty = s => typeof s === 'string' && s.trim().length > 0;
 const actors = {read:'none', aiTap:'midscene', aiInput:'midscene', aiQuery:'midscene', click:'playwright', goto:'playwright'};
 const phases = new Set(['preparation','test','control']);
 
-function validateSteps(steps) {
+function validateSteps(steps, original) {
   if (!Array.isArray(steps) || !steps.length) throw Error('Missing page steps');
   const ids = new Set();
-  for (const s of steps) {
+  for (const [index,s] of steps.entries()) {
+    const native=original?.version==='1.3';
+    if (native) {
+      const source=original.steps?.[index];
+      if (!source || source.step_id!==s.step_id || source.operation!==s.operation ||
+          source.action!==s.action || source.target!==undefined && source.target!==s.target ||
+          source.value!==undefined && source.value!==s.value || s.takeover || s.operation==='click')
+        throw Error('E_MIDSCENE_ORIGINAL');
+    }
     if (!s || !nonempty(s.step_id) || ids.has(s.step_id) || !nonempty(s.action) ||
         !Object.hasOwn(actors,s.operation) || !nonempty(s.target) || !phases.has(s.phase) ||
         (s.phase === 'test' && actors[s.operation] === 'playwright') ||
@@ -15,7 +23,7 @@ function validateSteps(steps) {
     if (s.autosave && !s.write_guard) throw Error('E_MIDSCENE_AUTOSAVE_GUARD');
     if (s.operation==='read' && (s.observe?.response || s.observe?.write || s.takeover))
       throw Error('A pure read cannot dispatch a business action');
-    if (s.operation==='aiQuery' && s.phase==='test')
+    if (s.operation==='aiQuery' && (s.phase==='test' || native))
       throw Error('A model query cannot perform a tested action');
     if (s.interactive && (s.operation!=='aiTap' || s.takeover ||
         ![s.interactive.selector,s.interactive.role,s.interactive.name_prefix].every(nonempty)))
@@ -24,7 +32,7 @@ function validateSteps(steps) {
         s.capture_viewport!==undefined && typeof s.capture_viewport!=='boolean')
       throw Error('Invalid capture options');
     ids.add(s.step_id);
-    if (!s.expect && !s.observe?.visible && !s.observe?.response && !s.observe?.control) throw Error('Missing deterministic assertion');
+    if (!native && !s.expect && !s.observe?.visible && !s.observe?.response && !s.observe?.control) throw Error('Missing deterministic assertion');
     if (s.expect) {
       const e = s.expect;
       const checks = ['visible','text','value'].filter(k => Object.hasOwn(e,k));
@@ -49,9 +57,17 @@ async function readExpected(page, expected, authorize) {
   return {status: actual === expected[key] ? 'passed':'failed',actual,key};
 }
 
-async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture, stop, modelService, decision, outputRoot, agentOptions = {}, chooseTarget, midsceneRoot, linked,
+async function runPageSteps({page, poc, original, identity, output, PlaywrightAgent, steps, record, capture, stop, modelService, decision, outputRoot, agentOptions = {}, chooseTarget, midsceneRoot, linked,
     shared = require('node:path').resolve(__dirname,'../../ui-test/scripts/observer')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
+  const native=original?.version==='1.3';
+  if(native) {
+    if (!decision || !identity || !output || !modelService) throw Error('E_MIDSCENE_CONSENT');
+    if (steps.some(s=>!decision.decisions.some(d=>d.allowed && d.step_id===s.step_id) ||
+        s.permission?.effect!=='read' && !decision.attempt)) throw Error('E_MIDSCENE_CONSENT');
+    if (steps.some(s=>['aiTap','aiInput'].includes(s.operation)) && typeof modelService.verifyHit!=='function')
+      throw Error('E_MIDSCENE_HIT');
+  }
   let denied;
   const check=step=>{
     // An in-flight feedback wait and the foreground step can both observe
@@ -70,19 +86,21 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
   }
   const observe=monitorCase(page,shared,linked,poc,decision?check:undefined,checkLanding);
   const actor=agentSource(PlaywrightAgent,midsceneRoot);
+  if (native && actor!=='midscene') throw Error('E_MIDSCENE_MODEL_AGENT');
   const restricted=decision?.model_calls!==undefined ||
     decision?.decisions.some(d=>d.allowed && d.scope.cost && !['zero','approved-unlimited'].includes(d.scope.cost));
   const model=modelService || actor==='midscene' || restricted
     ? require('./model_destination.cjs').connection({modelService,decision,outputRoot,page,midsceneRoot,actor,
         poc,validateModelPage:poc?()=>poc.inspect():undefined}) : null;
-  let agent,activeStep;
+  let agent,activeStep,activeGuard,hitChecked;
   for (const [index,s] of steps.entries()) {
+    const source=native && original.steps.find(o=>o.step_id===s.step_id);
     const next = steps[index+1]?.step_id;
     const bootstrap = index===0 && s.operation==='goto' && poc?.beforeNavigation;
     const inspectSource = bootstrap || poc?.inspect;
     const protectedNavigation = s.operation==='goto' && !!(decision || poc);
     const step = {step_id:s.step_id,action:s.action,phase:s.phase, operation:s.operation, action_actor:'none',
-      verification_actor:'none', expected_result:s.expected_result || JSON.stringify(s.expect || s.observe),
+      verification_actor:'none', expected_result:source?.expected_result || s.expected_result || JSON.stringify(s.expect || s.observe),
       status:'blocked'};
     // A timeout, a dialog or revocation may leave a new, unapproved page
     // behind. Even failure evidence must wait for a verified landing.
@@ -139,26 +157,55 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         }
       }
     };
-    async function act(target,scope) {
+    function ensureAgent() {
+      if (agent) return;
+      const checked=(native || poc) && model;
+      const options={...agentOptions,...model?.options,screenshotShrinkFactor:1};
+      if (checked) Object.assign(options,{generateReport:false,persistExecutionDump:false,autoPrintReportMsg:false});
+      if (native) Object.assign(options,{forceChromeSelectRendering:false,forceSameTabNavigation:false});
+      if (checked || decision) options.beforeInvokeAction=async(name,param)=>{
+        if (native && (!activeGuard || hitChecked)) throw Error('E_MIDSCENE_MODEL_HIT');
+        await agentOptions.beforeInvokeAction?.(name,param);
+        if (checked) await model.verifyPoint(agent,name,param);
+        if (native) {await activeGuard();hitChecked=true;}
+        check(activeStep);
+      };
+      agent=new PlaywrightAgent(page,options);
+      model?.bind(agent);
+      if (native && actor==='midscene' && (agent.interface?.underlyingPage!==page || agent.dryMode ||
+          agent.frozenUIContext || agent.taskCache || agent.dump?.sdkVersion!=='1.17.7' ||
+          agent.opts?.customActions || agent.interface.onBeforeInvokeAction!==options.beforeInvokeAction ||
+          agent.modelConfigManager?.getUploadTestServerUrl())) throw Error('E_MIDSCENE_MODEL_PAGE');
+    }
+    async function verifyNative(guard) {
       activeStep=s;
+      ensureAgent();
+      const checks=(s.result_checks??[]).map(c=>source.result_checks.find(r=>r.id===c.id));
+      const spec={...identity,step_id:s.step_id,case_binding:s.case_binding,case_plan_sha256:s.case_plan_sha256,
+        object_id:s.object_id??identity.object_id,
+        action_target:step.action_target,action_receipt_ref:step.action_receipt_ref,result_checks:checks};
+      if (s.expect || s.observe) step.diagnostic={status:step.status,actual_result:step.actual_result,
+        readback:step.readback,verification_actor:step.verification_actor};
+      delete step.readback;
+      const proof=await require('./native_results.cjs').nativeResults({spec,output,agent,actor,poc,model,check:guard});
+      Object.assign(step,proof);
+      if(s.operation==='read') step.observation_actor=actor;
+      if (s.permission.effect!=='read' && proof.status!=='passed' &&
+          !['accepted','rejected'].includes(step.write_result?.acceptance)) step.write_state='write_outcome_unknown';
+      if (step.diagnostic) step.actual_result+=' · 辅助核验 '+step.diagnostic.actual_result;
+      if (step.write_state==='write_outcome_unknown') step.status='unknown';
+    }
+    async function act(target,scope,guard) {
+      activeStep=s;
+      activeGuard=guard;
+      hitChecked=false;
       check(s);
       if (poc) {
         await poc.clean(target);
         await inspectSource();
       }
       if (actors[s.operation] === 'midscene') {
-        if (!agent) {
-          const checked=poc && model;
-          const options={...agentOptions,...model?.options,screenshotShrinkFactor:1};
-          if (checked) Object.assign(options,{generateReport:false,persistExecutionDump:false,autoPrintReportMsg:false});
-          if (checked || decision) options.beforeInvokeAction=async(name,param)=>{
-            await agentOptions.beforeInvokeAction?.(name,param);
-            if (checked) await model.verifyPoint(agent,name,param);
-            check(activeStep);
-          };
-          agent=new PlaywrightAgent(page,options);
-          model?.bind(agent);
-        }
+        ensureAgent();
         if (typeof agent[s.operation] !== 'function') throw Error('SDK method unavailable');
       }
       if (s.operation==='goto' && typeof page.goto!=='function') throw Error('SDK method unavailable');
@@ -176,7 +223,22 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
       // actual tool is a dispatch, even if it subsequently throws.
       step.action_actor = actors[s.operation]==='midscene' ? actor : actors[s.operation];
       step.dispatched = true;
-      if (s.operation === 'aiTap') await agent.aiTap(target);
+      if (native && ['aiTap','aiInput'].includes(s.operation)) {
+        const index=agent.dump?.executions?.length;
+        const start=Date.now();
+        try {
+          if(s.operation==='aiTap') await agent.aiTap(target);
+          else await agent.aiInput(target,{value:s.value});
+        } finally {
+          const entry=require('./interactive.cjs').trace(agent.dump?.executions?.slice(index)??[],
+            s.operation==='aiTap'?'Tap':'Input',start,Date.now());
+          activeGuard=undefined;
+          entry.verified=entry.verified && hitChecked;
+          (step.native_actions??=[]).push({...entry,action_receipt_ref:step.action_receipt_ref,
+            target,tool:s.operation,actor,input:s.value});
+        }
+        if(!step.native_actions.at(-1).verified) throw Error('E_MIDSCENE_MODEL_TRACE');
+      } else if (s.operation === 'aiTap') await agent.aiTap(target);
       else if (s.operation === 'aiInput') await agent.aiInput(s.target,{value:s.value});
       else if (s.operation === 'aiQuery') {
         step.action_actor = 'none'; step.observation_actor = actor;
@@ -270,13 +332,21 @@ async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture,
         check(s);
         if (poc) await poc.inspect();
         step.verification_actor = 'playwright';
-        step.readback = await readExpected(scope,s.expect,()=>check(s));
+        try { step.readback = await readExpected(scope,s.expect,()=>check(s)); }
+        catch(error) {
+          if(!native) throw error;
+          check(s);
+          step.readback={status:'blocked',reason:'辅助回读不可用'};
+        }
         if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
         step.actual_result = [step.actual_result, JSON.stringify(step.readback)].filter(Boolean).join(' · ');
-      },baseline?recover:undefined,atAction,inspectSource);
+      },baseline?recover:undefined,atAction,inspectSource,native?verifyNative:undefined);
       if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
       point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {
+      if (error.nativeProof) Object.assign(step,error.nativeProof);
+      if (native && s.permission.effect!=='read' && step.dispatched && !step.write_state &&
+          !['accepted','rejected'].includes(step.write_result?.acceptance)) step.write_state='write_outcome_unknown';
       if (!step.dispatched && !step.subactions?.length) {
         // A monitor can be armed before the SDK constructor returns. This
         // is a stop before dispatch, not an unknown or completed write.

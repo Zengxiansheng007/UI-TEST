@@ -249,6 +249,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-825 | downstream-and-handoff | changed | 交互只读步骤按实际原生核验核对模型许可 | applied |
 | 2026-12-22 | CR-20261222-835 | downstream-and-handoff | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
 | 2026-12-22 | CR-20261222-851 | downstream-and-handoff | changed | 写入跨运行防重与同路线删除核验 | applied |
 
@@ -935,6 +936,16 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
 - Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)
+
+### CR-20261222-825 - 交互只读步骤按实际原生核验核对模型许可
+
+- Section changed: scripts/ui_test_core/workflow.py, scripts/interactive.cjs, tests/test_attempt_binding.py, tests/interactive.test.cjs
+- Before: 12c9b5a + 1da3c13
+- After: 1.3 交互步骤在模型核验前声明模型用途，不增加只读步骤的业务动作。核实非登录交互的实际命中，保留无模型登录和旧版授权。观察器测试从所选主套件装入。
+- Why: #159 同页原生核验也受模型权限约束
+- Impact: ui-test 的探索交接
+- Validation: pytest skills/ui-test/tests/test_attempt_binding.py 及 node --test skills/ui-test/tests/interactive.test.cjs
+- Detail record: [CR-20261222-825](../entries/2026/2026-12/CR-20261222-825-integration.md)
 
 ### CR-20261222-835 - 重发 Chrome 封存回执时补齐四项摘要
 

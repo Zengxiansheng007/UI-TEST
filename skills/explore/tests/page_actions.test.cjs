@@ -64,3 +64,13 @@ test('SDK failure categories preserve useful context without raw prompts or head
     assert.match(got.reason,new RegExp(expected));assert.match(got.reason,/aiTap/);assert.doesNotMatch(JSON.stringify(got),/SENSITIVE_NAME|DO_NOT_ECHO|fixture-secret|Authorization/);
   }
 });
+
+test('versioned original result checks do not need a selector or Playwright assertion',()=>{
+  const step={step_id:'list',action:'查看首行',phase:'test',target:'列表首行',operation:'read',
+    result_checks:[{id:'name',target:'标题',area:'列表首行',expected:'测试甲'}]};
+  const page=require('../scripts/page_actions.cjs');
+  assert.doesNotThrow(()=>page.validateSteps([step],{version:'1.3',steps:[step]}));
+  assert.throws(()=>page.validateSteps([step]),/Missing deterministic/);
+  assert.throws(()=>page.validateSteps([{...step,operation:'aiTap',action:'二次筛选'}],
+    {version:'1.3',steps:[step]}),/ORIGINAL/);
+});

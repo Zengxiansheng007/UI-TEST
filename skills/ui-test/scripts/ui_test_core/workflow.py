@@ -264,6 +264,8 @@ def initial_consent(suite, project, request, result, packets, cases, *, interact
             dict(step_id=s["step_id"], action=s["intent"], permission=s.get("permission", {}),
                  operation="local" if s.get("credential_entry") else "aiAction"
                  if any(not a.get("focused") for a in s["actions"]) else "read",
+                 native_verification=((case.get("original_case") or {}).get("version") == "1.3"
+                                      and not s.get("credential_entry") and bool(s.get("result_checks"))),
                  observe={"write": next((targets.get(a["write"], {}).get("effect", a["write"])
                                          for a in s["actions"] if a.get("write")), None)})
             for s in case["steps"]]} for case in cases]

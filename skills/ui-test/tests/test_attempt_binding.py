@@ -665,3 +665,20 @@ const cases="""),encoding="utf8")
         raw = (evidence_file(receipt["snapshot"]) / f"step-{i:02}.json").read_bytes()
         assert json.loads(raw)["readback"] is (i<=len(steps))
         assert b"sample control" not in raw and b"ready" not in raw
+
+def test_native_interactive_read_needs_model_grant_but_is_not_an_action(tmp_path, monkeypatch):
+    from ui_test_core import workflow as wf
+    req, plan, packets = interactive(tmp_path)
+    owner, step = next((case, step) for case in plan["cases"] for step in case["steps"]
+                       if not step["actions"] and not step.get("credential_entry"))
+    owner["original_case"] = {"version": "1.3"}
+    step["result_checks"] = [{"id": "test", "expected": "visible"}]
+    seen = {}
+    monkeypatch.setattr(wf, "evaluate_consent", lambda suite, project, data, result: seen.update(data))
+    wf.initial_consent(None, tmp_path, req, {"request_sha256": "demo"}, packets, plan["cases"], interactive=True)
+    item = next(c for c in seen["cases"] if c["id"] == owner["case_id"])
+    read = next(s for s in item["steps"] if s["step_id"] == step["step_id"])
+    assert read["operation"] == "read" and read["observe"]["write"] is None
+    assert read.get("native_verification") is True
+    assert all(not s.get("native_verification") for c in seen["cases"] for s in c["steps"]
+               if s["step_id"] != step["step_id"])

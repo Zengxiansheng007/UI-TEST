@@ -107,7 +107,7 @@ function intent(cases) {
   // Compare executable arguments, not just a caller-supplied scope. Leave
   // selectors used for independent reads and attempt labels out of identity.
   return cases.map(c=>({
-    id:c.id ?? c.case_id,branch_id:c.branch_id,target_url:c.target_url,dependsOn:c.dependsOn,
+    id:c.id ?? c.case_id,branch_id:c.branch_id,original_case:c.original_case?.version==="1.3"?c.original_case:undefined,target_url:c.target_url,dependsOn:c.dependsOn,
     linked_call:c.linked_call,session_guard:c.session_guard,
     steps:c.steps.map(s=>({
       step_id:s.step_id,action:s.action ?? s.intent,operation:s.operation,phase:s.phase,
@@ -366,6 +366,8 @@ function stepFile(root,attempt,index) {
 // Only retain a boolean. A selector, assertion verdict or timeout alone
 // cannot stand in for an independently read value. False and '' are values.
 function hasReadback(row) {
+  if (row.verification_actor==='midscene') return row.results?.some(r=>
+    ['passed','mismatch'].includes(r.status) && r.assertion?.execution_ref && r.evidence?.sha256)===true;
   if (row.verification_actor!=='playwright') return false;
   const {readback,page_result,control,control_result}=row;
   if (readback?.key==='visible' && typeof readback.actual==='boolean' ||
@@ -430,12 +432,14 @@ function executionFact(attempt,step,row,index) {
       return returned || unknown.some(a=>a.evidence?.receipt?.ref && a.evidence.receipt.returned===true)
         ? 'dispatched' : 'unknown';
     }
+    if (attempt.intent[owner].original_case?.version==='1.3' &&
+        hasReadback(row.native_readback??{})) return 'observed';
     if (returned || row.checks.some(c=>c.actor==='playwright' && c.phase==='after' && step.checks.includes(c.id) &&
         Object.hasOwn(c,'actual'))) return 'observed';
     return;
   }
   if (row.operation!==step.operation) throw Error('E_RECONCILE_STEP');
-  if (step.operation==='read') return row.verification_actor==='playwright' && row.readback===true ? 'observed' : undefined;
+  if (step.operation==='read') return ['midscene','playwright'].includes(row.verification_actor) && row.readback===true ? 'observed' : undefined;
   if (!row.action_receipt_ref || !(row.dispatch_count>0)) return;
   if (row.dispatch_outcome==='returned' && !['blocked','unknown'].includes(row.status)) return 'observed';
   if (row.dispatched || row.dispatch_outcome==='returned') return 'dispatched';

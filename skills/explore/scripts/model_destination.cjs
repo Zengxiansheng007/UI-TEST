@@ -213,14 +213,14 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       }
     }});
   }
-  async function run(step,fn,target=step.intent??step.target) {
+  async function run(step,fn,target=step.intent??step.target,insight) {
     stopped=undefined;
     const granted=decision?.decisions.find(d=>d.step_id===step.step_id && d.allowed);
     if (!granted || current || local) {
       stopped='SCOPE';
       stop(stopped);
     }
-    const owner=current={step,target,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
+    const owner=current={step,target,insight,scope:structuredClone(granted.scope),id:step.id||randomUUID(),attempts:0};
     emit(owner,'action',{model_calls:requestLimit});
     try {
       // Substitutes can only exercise the isolated loopback fixture under a
@@ -239,7 +239,14 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       if (owner.stopped) stop(owner.stopped);
     }
   }
+  async function insight(step,method,demand,fn) {
+    const proof={method};
+    const value=await run({step_id:step.step_id},fn,demand,proof);
+    if (!proof.request_id) stop('INSIGHT_RECEIPT');
+    return {value,request_id:proof.request_id};
+  }
   async function send(owner,role,primary,suffix,input,signal) {
+    if (owner.insight && (role!=='insight' || owner.received)) deny(owner,'INSIGHT_ROLE');
     const {scope}=owner;
     const recover=['retry','retry-and-switch','switch'].includes(scope.recovery);
     const choices=[primary];
@@ -318,6 +325,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
         if (!allowed) deny(owner,'PRIORITY_UNVERIFIED');
         if (response?.ok && reply) {
           owner.received=true;
+          if (owner.insight) owner.insight.request_id=request_id;
           return new Response(text,{status,headers:{'content-type':'application/json'}});
         }
         if (signal?.aborted) deny(owner,'ABORTED');
@@ -334,7 +342,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     } catch { /* Site exceptions may include business values. */ }
     deny(current,'HIT');
   }
-  return {run,localEnter,bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
+  return {run,insight,localEnter,bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
 }
 module.exports={connection};
 
