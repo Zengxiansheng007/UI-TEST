@@ -70,7 +70,13 @@ def project(suite, output, raw):
         if [s["step_id"] for s in steps] != [s["step_id"] for s in planned[:len(steps)]]:
             raise ValueError("E_MIDSCENE_STEP_ORDER")
         rows = [dict(step) for step in steps]
+        from ui_test_core.native_inputs import midscene_data
         for original, step, row in zip(planned, steps, rows):
+            if "native_actions" in row:
+                step.pop("business_data", None)
+                data = midscene_data(original, row)
+                if data is not None:
+                    step["business_data"] = data
             if step.get("subactions") is not None:
                 actions = step["subactions"]
                 confirm = original.get("confirmation")

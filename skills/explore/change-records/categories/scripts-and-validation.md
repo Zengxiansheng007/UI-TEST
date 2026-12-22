@@ -216,6 +216,11 @@ Track scripts-and-validation decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-872 | scripts-and-validation | changed | 按必验事实保护 Midscene 当前页面 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-877 | scripts-and-validation | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-141 - linked-recovery-window
@@ -810,3 +815,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: onsite_mid.test.cjs、linked_stage.test.cjs、test_standard_originals.py。仅离线合成回归，分组结果见本地 checks/165
 - Detail record: [CR-20261222-872](../entries/2026/2026-12/CR-20261222-872-integration.md)
+
+### CR-20261222-877 - 按本次原生操作展示实际输入与无输入状态
+
+- Section changed: scripts/stage_monitor.py
+- Before: be52b48
+- After: 逐项核准原生调用身份、工具、参数、回执和返回情况。缺调用证据时不以计划填充。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore 的探索交接
+- Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
+- Detail record: [CR-20261222-877](../entries/2026/2026-12/CR-20261222-877-integration.md)

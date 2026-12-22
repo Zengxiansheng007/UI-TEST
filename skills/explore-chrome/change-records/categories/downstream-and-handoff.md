@@ -198,6 +198,11 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-873 | downstream-and-handoff | changed | 按必验事实保护 Chrome 当前页面 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-876 | downstream-and-handoff | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -775,3 +780,13 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: onsite.test.cjs、scrollbar_capture.test.cjs、test_linked.py、test_original_page.py。仅离线合成回归，分组结果见本地 checks/165
 - Detail record: [CR-20261222-873](../entries/2026/2026-12/CR-20261222-873-integration.md)
+
+### CR-20261222-876 - 按本次原生操作展示实际输入与无输入状态
+
+- Section changed: scripts/semantic.cjs, scripts/publish.py, tests/test_semantic.py, tests/semantic.test.cjs
+- Before: be52b48
+- After: 对实际发送给官方工具的值、控件和回执共同取摘要，核对后供现有报告使用。新断言失败不篡改输入记录。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
+- Detail record: [CR-20261222-876](../entries/2026/2026-12/CR-20261222-876-integration.md)

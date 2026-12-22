@@ -50,6 +50,7 @@ def test_reserved_receipt_contains_fresh_snapshot_and_no_secondary_verifier(tmp_
     assert step["action_actor"] == "chrome-devtools-mcp"
     assert step["verification_actor"] == "codex"
     assert step["results"][0]["actual"] == "B"
+    assert step["business_data"] == {}
     assert step["interface_result"]["status"] == "unknown"
     receipt["steps"][0]["readback"]["results"][0]["actual"] = "forged"
     with pytest.raises(ValueError):

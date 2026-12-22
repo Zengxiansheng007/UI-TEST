@@ -262,4 +262,9 @@ test('verbose LabelText and MenuListPopup distinguish each label from its actual
   const {steps}=await f.run();
   assert.deepEqual(steps.map(s=>s.status),['passed','passed']);
   assert.deepEqual(f.actions.map(([name,args])=>args.uid),['1_6','1_10']);
+  for (const [i,row] of steps.entries()) {
+    const args=f.actions[i][1];
+    assert.equal(row.input_fingerprint,require('node:crypto').createHash('sha256')
+      .update(JSON.stringify([row.action_receipt_ref,args.uid,args.value])).digest('hex'));
+  }
 });

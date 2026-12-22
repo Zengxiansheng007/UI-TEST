@@ -139,3 +139,5 @@ Archive recovery requires the saved observations and their referenced evidence.
 - [CR-20261222-833 · 沿用原观察和续窗入口](entries/2026/2026-12/CR-20261222-833-integration.md)
 
 - [CR-20261222-872 · 按必验事实保护 Midscene 当前页面](entries/2026/2026-12/CR-20261222-872-integration.md)
+
+- [CR-20261222-877 · 按本次原生操作展示实际输入与无输入状态](entries/2026/2026-12/CR-20261222-877-integration.md)

@@ -222,6 +222,7 @@ async function performNative(opts,context,row) {
     if (action==='fill') args.value=step.value;
     row.action_tool=action;
     row.dispatch_count=read?0:1;
+    const input=action==='fill' ? args.value : undefined;
     const answer=await dispatch(bound,action,args);
     if (answer?.ref) row.action_receipt_ref=answer.ref;
     if (answer?.actor && answer.actor!=='chrome-devtools-mcp' ||
@@ -238,6 +239,8 @@ async function performNative(opts,context,row) {
     requireState(!answer?.error && named(answer?.ref) && (!answer.outcome || answer.outcome==='dispatched') &&
       !opts.state.stopped,'派发结果未核实，停止后续操作');
     await bound.assertCurrent();
+    if (typeof input==='string' && input===args.value && args.uid===row.locator.uid)
+      row.input_fingerprint=hash(JSON.stringify([answer.ref,args.uid,input]));
     const after=read?answer:await snap();
     requireState(after?.ref!==row.selection_ref,'读取到初次选择的旧快照，未能核实当前状态');
     const result=await assertions({step,before:read?null:before,after,binding,identity:context.identity,

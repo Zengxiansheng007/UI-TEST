@@ -361,6 +361,10 @@ def semantic_proof(step, row, binding):
         proof = item.get("assertion",{})
         require(all(proof.get(k)==v for k,v in trace.items()) and proof.get("passed") is (item["status"]=="passed")
                 and proof.get("excerpt"))
+    from ui_test_core.native_inputs import chrome_data
+    data = chrome_data(step, row)
+    if data is not None:
+        result["business_data"] = data
     result.update({key:read[key] for key in ("verification_actor","actual_result","interface_result","native_trace",
                    "object_id","auxiliary","write_result") if key in read})
     return result
