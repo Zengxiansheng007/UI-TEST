@@ -243,6 +243,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-911 | scripts-and-validation | changed | 按原请求保留原生写入的迟到响应和观察归属 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-923 | scripts-and-validation | changed | 核对同一条记录中的合法状态值和迟到响应 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -926,3 +931,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: node --test --test-concurrency=1 与 pytest 离线定向回归，分别 33 项、34 项通过（checks/late/node.log 和 isolated.log）
 - Detail record: [CR-20261222-911](../entries/2026/2026-12/CR-20261222-911-integration.md)
+
+### CR-20261222-923 - 核对同一条记录中的合法状态值和迟到响应
+
+- Section changed: references/p0-runtime.md, scripts/publish.py, scripts/semantic.cjs, tests/test_attribution.py, tests/test_native_effects.py
+- Before: 76e7b7e
+- After: 只排除以对象编号代替受控状态的证据。状态字段本身也出现在完整行时保留其基线。双行样本的迟到响应绑定到原记录。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: 原拒绝反例可复现，修复后状态值正反、迟到响应、错请求、错对象与证据入口共 34 项回归。
+- Detail record: [CR-20261222-923](../entries/2026/2026-12/CR-20261222-923-integration.md)

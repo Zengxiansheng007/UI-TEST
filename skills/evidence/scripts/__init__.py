@@ -251,8 +251,7 @@ def chrome_case_attempted(case, prefix):
             if (not isinstance(locator, dict) or locator.get("strategy") != "semantic"
                     or not isinstance(binding, dict) or locator.get("pageId") != binding.get("pageId")):
                 raise gap
-            # A stopped read can lack a reply. A completed observation must
-            # refer to this snapshot. The result assessor owns business success.
+            # 已停止的读取可能没有回复。已完成的观察须引用本次快照，业务结果由判定器核对。
             if step.get("status") == "passed" or "native_trace" in step:
                 trace = step.get("native_trace")
                 ref = step.get("action_receipt_ref")

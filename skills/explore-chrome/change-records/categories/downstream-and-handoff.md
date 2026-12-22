@@ -228,6 +228,11 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-920 | downstream-and-handoff | changed | 核准拒绝状态字段与新反馈，区分只读快照和业务写入 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-923 | downstream-and-handoff | changed | 核对同一条记录中的合法状态值和迟到响应 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -865,3 +870,13 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: 5 个新反例先复现。46 项 Node 与 24 项 Python 及旧格式定向核验通过，辅助项的两条跨包测试依赖共同验证。
 - Detail record: [CR-20261222-920](../entries/2026/2026-12/CR-20261222-920-integration.md)
+
+### CR-20261222-923 - 核对同一条记录中的合法状态值和迟到响应
+
+- Section changed: references/p0-runtime.md, scripts/publish.py, scripts/semantic.cjs, tests/test_attribution.py, tests/test_native_effects.py
+- Before: 76e7b7e
+- After: 只排除以对象编号代替受控状态的证据。状态字段本身也出现在完整行时保留其基线。双行样本的迟到响应绑定到原记录。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: 原拒绝反例可复现，修复后状态值正反、迟到响应、错请求、错对象与证据入口共 34 项回归。
+- Detail record: [CR-20261222-923](../entries/2026/2026-12/CR-20261222-923-integration.md)

@@ -37,3 +37,5 @@ Live public-page acceptance is tracked by #73.
 - [CR-20261222-906 · 核对 Chrome 原生只读快照的零派发计数](entries/2026/2026-12/CR-20261222-906-integration.md)
 
 - [CR-20261222-919 · 区分计划快照调用与历史零计数](entries/2026/2026-12/CR-20261222-919-integration.md)
+
+- [CR-20261222-924 · 明确只读原件兼容性的注释](entries/2026/2026-12/CR-20261222-924-integration.md)

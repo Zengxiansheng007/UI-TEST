@@ -223,7 +223,7 @@ async function assessNativeWrite(step,result,observeResponse,snap,authorized) {
     const stateField=step.verify.write.state_field??'State';
     const index=step.result_checks.findIndex(c=>business(c) && c.id==='unchanged' && equal(c.row,step.target.row) &&
       c.area===step.target.area && c.dialog===step.target.dialog && c.target===stateField &&
-      (c.compare??'equal')==='equal' && !step.target.row.includes(c.expected));
+      (c.compare??'equal')==='equal' && c.expected!==id);
     const state=result.results[index];
     const local=state?.assertion && !['status','alert','log'].includes(state.assertion.role) &&
       state.assertion.before!==undefined && state.assertion.before===step.result_checks[index].expected;

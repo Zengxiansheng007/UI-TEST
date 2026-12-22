@@ -146,11 +146,11 @@ def test_chrome_native_read_is_attempted_without_dispatch(monkeypatch):
         with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
             attempted(dict(single, steps=[bad]), prefix)
 
-    # A lost response retains the stopped attempt, without inventing a result.
+    # 保留响应丢失时的停止记录，不推断业务成功。
     stopped = dict(step_id="before", operation="read", action_tool="take_snapshot",
                    dispatch_count=0, status="blocked", locator=first["locator"])
     assert attempted(dict(single, steps=[stopped]), prefix)
 
-    # Legacy observations did not distinguish snapshot calls from dispatches.
+    # 旧记录没有分别统计只读快照和动作派发。
     legacy = dict(step_id="before", operation="read", action_tool="take_snapshot", actual_result="Ready")
     assert attempted(dict(single, steps=[legacy], dispatch_count=1), prefix)
