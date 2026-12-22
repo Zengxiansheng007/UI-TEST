@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-962 | scripts-and-validation | fixed | 写入响应正文未结束时按时收尾 | applied |
 | 2026-12-23 | CR-20261223-163 | scripts-and-validation | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | scripts-and-validation | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | scripts-and-validation | fixed | 区分负向操作缺证与页面回读通过 | applied |
@@ -1382,3 +1383,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Detail record: [CR-20261223-163](../entries/2026/2026-12/CR-20261223-163-integration.md)
 
 - [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。
+
+### CR-20261223-962 - 写入响应正文未结束时按时收尾
+
+- Section changed: scripts/interactive_monitor.cjs 及交互窗口、发布回归
+- Before: 抵达响应头后正文读取可一直悬挂，写入无法保存停点。
+- After: 从响应事件起限时 3 秒读取正文。超时保留已知流量与监测缺口，忽略迟到正文。
+- Why: #162 断线时仍需按原页证据收尾。
+- Impact: 两路交互式探索共用的被动监测，未改变动作授权。
+- Validation: 纯内存反例和离线主入口合成样本，详见记录。
+- Detail record: [CR-20261223-962](../entries/2026/2026-12/CR-20261223-962-body-timeout.md)
