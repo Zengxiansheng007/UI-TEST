@@ -255,6 +255,11 @@ See the linked change records.
 
 | 2026-12-22 | CR-20261222-861 | scripts-and-validation | changed | 两路原生结果按项核实身份与来源 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-835 | scripts-and-validation | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1141,3 +1146,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
 - Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)
+
+### CR-20261222-835 - 重发 Chrome 封存回执时补齐四项摘要
+
+- Section changed: tests/test_original_requirements.py
+- Before: a2c767a
+- After: 从既有受信观察和复核状态读取新版摘要，并和原报告、运行目录对照。旧版不推导新版通过，不重新派发。原件和报告字节不改变。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 同一候选 48 项封存兼容回归通过。对一份真实未派发和两份真实完成回执核对摘要及操作前后文件哈希。未调用额外网页动作。
+- Detail record: [CR-20261222-835](../entries/2026/2026-12/CR-20261222-835-integration.md)

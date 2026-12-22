@@ -1493,11 +1493,18 @@ def seal(suite, project, receipt_path):
         if archived is not None:
             existing = existing_delivery(output)
             if existing is not None:
+                view = None
                 if (output / "anomaly-decisions.json").exists() or "anomaly_review" in json.loads(
                         (output / "stage.json").read_bytes()):
                     view = suite.load_package("review").review_anomalies(original)
                     if view.get("sync_required"):
                         raise ValueError("E_REVIEW_SYNC_REQUIRED")
+                if any((case.get("original_requirements") or {}).get("version") == "1.3"
+                       for case in batch["cases"]):
+                    cases = reporter.assess_batch(batch, output)
+                    if view is not None:
+                        reporter.project_review(cases, view)
+                    existing["assessment_summary"] = reporter.assessment_summary(cases)
                 from ui_test_core.case_delivery import finish_case_delivery
                 return finish_case_delivery(batch, output, existing)
             if approved is None or relocated:
