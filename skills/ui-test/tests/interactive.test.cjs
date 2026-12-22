@@ -142,7 +142,7 @@ test('a reservation is tied to the approved request, runner, suite and original 
     explore:{files,runner:'host.cjs',steps:'plan.json',mode:'interactive',run_id,executor:'chrome'}});
   const child_skill=path.resolve(suite,'..',stage);
   const handoff={request,stage,entry:join(suite,'scripts','interactive.cjs'),suite,child_skill,project,output,
-    observer:join(child_skill,'scripts'),run_id,files,plan,runner,scope,required_steps:{},
+    observer:join(suite,'scripts','observer'),run_id,files,plan,runner,scope,required_steps:{},
     request_sha256:hash(request),plan_sha256:hash(plan)};
   const trace=join(project,'临时','workflow');
   fs.mkdirSync(join(trace,run_id),{recursive:true});
@@ -683,4 +683,26 @@ test('an overlapping unattributed mutation vetoes an otherwise clear response in
     assert.equal(rows[0].receipt_state,'ambiguous');
     assert.notEqual(rows[0].accepted,true);
   }
+});
+
+for (const outcome of ['disconnected','accepted','unknown']) test('spent effect survives new run, account and action names: '+outcome,()=>{
+  const project=mkdtempSync(join(tmpdir(),'project-'));
+  const handoff=(run,account,write,stage)=>{
+    const output=join(project,'运行',run);
+    require('node:fs').mkdirSync(output,{recursive:true});
+    return {project,output,run_id:run,stage,scope:{environment:'test',account,writes:[write],
+      write_targets:{[write]:{object:'temp.'+run,effect:'create'}}}};
+  };
+  const first=handoff('r1','Alice','insert-a','explore-chrome');
+  const action={id:'commit',write:'insert-a'};
+  const before=a=>({verified:true,phase:'before',action:a.id,write:a.write,remaining:[a.write]});
+  claimWrite(first,action,'Case A',before(action));
+  if(outcome!=='disconnected')finishWrite(first,action,'Case A',outcome);
+  for(const stage of ['midscene','explore-chrome']){
+    const next=handoff('r2-'+stage,'Bob','create-b',stage);
+    const alias={id:'redo',write:'create-b'};
+    assert.throws(()=>claimWrite(next,alias,'Case A',before(alias)),/E_INTERACTIVE_EFFECT_SPENT/);
+    assert.equal(require('node:fs').readdirSync(next.output).length,0);
+  }
+  claimWrite(handoff('fresh','Bob','insert-a','explore-chrome'),action,'Case B',before(action));
 });

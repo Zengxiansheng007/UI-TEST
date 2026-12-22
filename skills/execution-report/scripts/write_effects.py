@@ -1,0 +1,40 @@
+"""Separate action, receipt and business layers. Never infer delivery from transport."""
+
+
+def write_effect(step, requirement, checks, dispatched):
+    result = step.get("write_result") or {}
+    state = step.get("write_state")
+    if not (result or state):
+        return None, None
+    subject = step.get("object_ref") or step.get("object_id")
+    receipt = result.get("acceptance", "unknown")
+    if subject and result.get("object_id") and subject != result["object_id"]:
+        receipt = "unknown"
+    levels = dict(dispatched="verified" if dispatched else "unknown", acceptance=receipt,
+                  effective="unknown", sent=result.get("sent", "unknown"), delivered=result.get("delivered", "unknown"))
+    for level in ("effective", "sent", "delivered"):
+        rows = [row["status"] for spec, row in zip(requirement.get("result_checks", []), checks, strict=True)
+                if spec.get("write_level") == level and row["kind"] == "business"]
+        if rows:
+            levels[level] = ("mismatch" if "mismatch" in rows else "passed" if all(v == "passed" for v in rows)
+                             else "unknown")
+    if state == "deleted" and step.get("reconciliation"):
+        levels["effective"] = "verified"
+    if state == "unknown" or state == "not-dispatched":
+        return levels, "写入结果未知，禁止重提" if state == "unknown" else "写入未派发"
+    if receipt == "conflict":
+        return levels, "写入结果冲突"
+    if receipt == "rejected" and not (result.get("level") == "rejected" or result.get("expected_rejection") is True):
+        return levels, "拒绝与预期不一致，需只读核实"
+    return levels, None
+
+
+def effect_details(step):
+    levels = step.get("write_effect")
+    if not levels:
+        return ""
+    labels = dict(dispatched="派发", acceptance="受理", effective="生效断言", sent="发送", delivered="送达")
+    states = dict(verified="已核实", unknown="未知", passed="符合", mismatch="不符", accepted="已受理",
+                  rejected="拒绝", conflict="冲突")
+    fields = [label + " " + states.get(levels[key], "未知") for key, label in labels.items()]
+    return "<dt>写入核实</dt><dd>" + " · ".join(fields) + "</dd>"

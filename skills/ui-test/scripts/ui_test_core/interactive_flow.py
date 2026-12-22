@@ -219,6 +219,8 @@ def authorized(plan, packets, scope, executor, run):
                 require(allowed(step, scope), "ORDER_SCOPE")
             if serial:
                 serial_target(scope, step, original["action"], seen)
+                if (case.get("original_case") or {}).get("version") == "1.3" and original["action"] == "delete":
+                    require("readonly_steps" in step, "READBACK")
             steps[key] = case, step
             if "autosave" in step:
                 require(executor == "midscene" and step["autosave"] is True

@@ -240,6 +240,11 @@
 | 2026-12-22 | CR-20261222-861 | downstream-and-handoff | changed | 两路原生结果按项核实身份与来源 | applied |
 | 2026-12-22 | CR-20261222-821 | downstream-and-handoff | changed | 独立探索共用套件内的观察器 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-851 | downstream-and-handoff | changed | 写入跨运行防重与同路线删除核验 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -912,3 +917,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
 - Detail record: [CR-20261222-821](../entries/2026/2026-12/CR-20261222-821-integration.md)
+
+### CR-20261222-851 - 写入跨运行防重与同路线删除核验
+
+- Section changed: references/interactive-exploration.md, scripts/durable_readback.cjs, scripts/interactive.cjs, scripts/observer/linked_recovery.cjs, scripts/ui_test_core/interactive_flow.py, scripts/ui_test_core/interactive_projection.py, tests/interactive.test.cjs, tests/interactive_resume.test.cjs, tests/readback_guard.test.cjs, tests/test_readback_replay.py, tests/write_reconciliation.test.cjs
+- Before: 1712ed1
+- After: 保留原有自动保存、身份与批准核对。增加交互与关联派发的跨运行防重。删除独立核实明确新提示、原对象、同路线回执、查询完成、筛选、逐页标识及同名对照。回读缺证时拒绝补判。
+- Why: #162 需要区分写入效果、冲突与未知
+- Impact: ui-test 的探索交接
+- Validation: node --test tests/interactive.test.cjs tests/readback_guard.test.cjs tests/write_reconciliation.test.cjs 和 pytest tests/test_readback_replay.py tests/test_interactive.py
+- Detail record: [CR-20261222-851](../entries/2026/2026-12/CR-20261222-851-integration.md)

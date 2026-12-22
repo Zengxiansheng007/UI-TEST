@@ -147,6 +147,11 @@ The selected report owner reads recorded observations or V5 sessions independent
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-862 | scripts-and-validation | changed | 逐项采信本次原生断言并核对封存件 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-852 | scripts-and-validation | changed | 区分派发、受理、生效、发送与送达 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-734 - 便携导出保留辅助画面及其证明限制
@@ -644,3 +649,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: execution-report 的探索交接
 - Validation: test_native_receipts.py、test_four_results.py 和 test_case_result_seal.py
 - Detail record: [CR-20261222-862](../entries/2026/2026-12/CR-20261222-862-integration.md)
+
+### CR-20261222-852 - 区分派发、受理、生效、发送与送达
+
+- Section changed: scripts/four_results.py, scripts/write_effects.py, tests/test_native_receipts.py
+- Before: 1712ed1
+- After: 按原稿中的结果层级和已核实断言展示写入效果。未知、同对象拒绝冲突保留缺口，预期拒绝且禁止效果未发生时可通过，已证实不符保留失败。
+- Why: #162 需要区分写入效果、冲突与未知
+- Impact: execution-report 的探索交接
+- Validation: pytest tests/test_native_receipts.py tests/test_four_results.py
+- Detail record: [CR-20261222-852](../entries/2026/2026-12/CR-20261222-852-integration.md)

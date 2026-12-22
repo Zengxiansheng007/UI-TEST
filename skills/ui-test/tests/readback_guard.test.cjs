@@ -150,3 +150,57 @@ for (const variant of ['accepted','unattributed','none','stale','no-notice','dup
     }
   });
 }
+
+
+for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']]){
+  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice']){
+    test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
+      const start=Date.parse('2026-01-01T00:00:00Z');
+      const when=ms=>new Date(start+ms).toISOString();
+      const action={id:'confirm',write:'remove',disposition:'dispatched',dispatched:true,
+        evidence:{started_at:when(0),ended_at:when(200),receipt:{ref:'click'}}};
+      const peers=[{title:'New',ids:[],rows:[]}];
+      const deletion={operation_ref:'click',object_id:'4',title:'New',peers,
+        submit_ms:start,notice_ms:start+90,network:'unattributed',message:'删除成功'};
+      const expected={source:'Local',type:'Post',published:'10',query_steps:['verify'],deletion};
+      const source={stage,run_id:'r',sequence:1,step_id:'commit',object_ref:'New',binding:{pageId:3},
+        actions:[action],checks:[{passed:true,phase:'after',actor,at:when(210),
+          actual:fault==='no-page-notice'?'Closed':'删除成功'}],native_readback:{verification_actor:actor,
+            action_receipt_ref:fault==='wrong-owner'?'other':'click'},
+        effect_checks:[{verified:true,phase:'before',action:'confirm',fields:{object:{actual:'New'},identity:{actual:'4'}}}],
+        write:{id:'remove',traffic:[]},signals:{ended_at:when(300),traffic:[]}};
+      const query={...peers[0],step_id:'verify',complete:true,lookup:{actor,operation_ref:'search',
+        completed_at:when(410),result:'success',filters:{title:'New',published:['',''],source:'',effective:['','']},
+        total:0,page_size:10,pages:[{number:1,ids:[]}]}};
+      if(fault==='stale-notice')source.checks.push({phase:'before',actual:'删除成功'});
+      const lookup=query.lookup;
+      if(fault==='filter')lookup.filters.source='Other';
+      if(fault==='failed')lookup.result='failed';
+      if(fault==='count')lookup.total=1;
+      if(fault==='pages')lookup.pages[0].number=2;
+      if(fault==='old')lookup.operation_ref='click';
+      if(fault==='query-id')lookup.operation_ref='other';
+      if(fault==='route')lookup.actor='playwright';
+      if(fault==='time')lookup.completed_at=when(20);
+      if(fault==='missing')delete query.lookup;
+      if(fault==='id')source.effect_checks[0].fields.identity.actual='6';
+      let saved;
+      const gate=durableReadback({serial_batch:true,order:['commit','verify']},{write_targets:{remove:{effect:'delete',object:'obj'}}},
+        {subject:()=> 'New',readbackProof:()=>({outcome:'accepted',basis:'durable_readback',actual:'absent',object_id:'4',
+          evidence:{run_id:'r',id:'remove',operation_ref:'click',object_id:'4',readonly_steps:['verify'],queries:[query]}})},
+        d=>{saved=d;return {file:'proof'};});
+      const attempt=async()=>{
+        gate.begin(source,{actions:[action],readonly_steps:['verify']},{actual:'submitted',expected,object_id:'4',
+          readonly_steps:['verify']},action,source.write.traffic);
+        gate.anchor(source);
+        gate.seal(source,{file:'raw'});
+        await gate.observe({stage,step_id:'verify',started_at:when(320),native_readback:{verification_actor:actor,action_receipt_ref:'search'},
+          checks:[{phase:'after',passed:true,actor,actual:'New',expected:'New',at:when(440)}],
+          object_ref:'New',binding:source.binding,actions:[{disposition:'dispatched',dispatched:true,
+            evidence:{receipt:{ref:'search'},started_at:when(330),ended_at:when(400)}}]});
+      };
+      if(fault==='ok'){await attempt();assert.deepEqual(saved.queries,[query]);}
+      else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
+    });
+  }
+}

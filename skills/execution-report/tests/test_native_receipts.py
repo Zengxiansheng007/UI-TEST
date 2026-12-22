@@ -82,3 +82,54 @@ def test_native_ignores_page_status_and_requires_original_actor(assess, tmp_path
     step["action_actor"] = "midscene" if stage == "midscene" else "chrome-devtools-mcp"
     step.pop("results")
     assert outcome(assess,path,batch)["business"] == "undetermined"
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_unknown_dispatch_cannot_be_promoted_by_successful_display(assess, tmp_path, stage):
+    path, batch = sample(tmp_path, stage)
+    step = batch["cases"][0]["steps"][0]
+    step.update(write_state="unknown", write_result=dict(object_id="row-a", acceptance="unknown"))
+    result = outcome(assess, path, batch)
+    assert result["business"] == "undetermined"
+    assert result["steps"][0]["checks"][0]["status"] == "passed"
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("change,expected", [
+    ("rejected", "undetermined"), ("rollback", "failed"), ("other-object", "passed"),
+    ("late", "passed"), ("expected-rejection", "passed"), ("conflict", "undetermined"),
+    ("unattributed", "passed"), ("disconnected", "undetermined"),
+])
+def test_business_result_uses_same_write_layer(assess, tmp_path, stage, change, expected):
+    path, batch = sample(tmp_path, stage)
+    case = batch["cases"][0]
+    step = case["steps"][0]
+    case["original_requirements"]["steps"][0]["result_checks"][0]["write_level"] = "effective"
+    step.update(write_state="accepted", write_result=dict(object_id="row-a", acceptance="accepted"))
+    if change == "rejected":
+        step.update(write_state="rejected", write_result=dict(object_id="row-a", acceptance="rejected"))
+    elif change == "disconnected":
+        step.update(write_state="unknown")
+    elif change == "rollback":
+        # The approved after-action observation itself demonstrates the failed effect.
+        path0 = tmp_path / "raw.json"
+        facts = json.loads(path0.read_text("utf8"))
+        facts[0].update(value=1, assertion=dict(facts[0]["assertion"], passed=False))
+        path0.write_text(json.dumps(facts), "utf8")
+        step["results"][0].update(actual=1, status="mismatch", assertion=facts[0]["assertion"])
+        step["results"][0]["evidence"]["sha256"] = sha256(path0.read_bytes()).hexdigest()
+    elif change == "other-object":
+        step["write_result"].update(object_id="row-b", acceptance="rejected")
+    elif change == "late":
+        step["signals"] = dict(late_responses=[dict(accepted=False, source_step_id="s")])
+    elif change == "expected-rejection":
+        step.update(write_state="rejected", write_result=dict(object_id="row-a", acceptance="rejected",
+                                                               expected_rejection=True))
+    else:
+        step["write_result"].update(acceptance="unknown" if change == "unattributed" else "conflict")
+    result = outcome(assess, path, batch)
+    assert result["business"] == expected
+    levels = result["steps"][0]["write_effect"]
+    assert levels["dispatched"] == "verified"
+    assert levels["effective"] == ("mismatch" if change=="rollback" else "passed")
+    assert levels["delivered"] == "unknown"
