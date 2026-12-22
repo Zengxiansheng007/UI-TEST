@@ -408,6 +408,12 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
       scene=await snapshot(point,step.actual_result,{moment_ref:'after-scroll',reveal:s.reveal});
     if (baseline) await baseline.dispose().catch(()=>{});
 
+    // A missing auxiliary image alone is harmless. A closed page also
+    // invalidates every dependent action on this page, even after a pass.
+    if (!denied && scene?.missing_reason && page.isClosed?.()) {
+      scene.onsite={...scene.onsite,decision:'pause'};
+      step.capture_pause='原业务页关闭，保留已取得的读值并停止本页后续操作';
+    }
     if (caseStop && !denied && !step.navigation_unverified && scene?.onsite?.decision==='pause') step.capture_pause ||= '整页待补，保留本例唯一现场';
     if (decision?.attempt) require('./attempt_binding.cjs').recordStep(decision.attempt,step);
     record(step);

@@ -881,3 +881,5 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 只改测试样本。
 - Validation: 两项通过，见 checks/late/visible-fix/focused.log。
 - Detail record: [CR-20261222-925](../entries/2026/2026-12/CR-20261222-925-integration.md)
+
+- [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md) · Midscene 按完整初稿引用两路原件，只补可恢复读值。基线 fc43456，离线原件与受控回归见详单。

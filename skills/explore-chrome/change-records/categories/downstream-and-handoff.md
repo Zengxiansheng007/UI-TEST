@@ -880,3 +880,5 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: 原拒绝反例可复现，修复后状态值正反、迟到响应、错请求、错对象与证据入口共 34 项回归。
 - Detail record: [CR-20261222-923](../entries/2026/2026-12/CR-20261222-923-integration.md)
+
+- [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md) · Chrome 按本轮逐项选择生成原生缺项计划。基线 fc43456，离线原件与受控回归见详单。

@@ -53,18 +53,23 @@ function checkReference(h,step,entry,source,producer,context){
   const steps=chrome?member.steps:plan.page_steps;
   const selected=steps && steps.filter(x=>x.step_id===ref.step_id);
   const prior=h.p0.steps?.find(s=>s.step_id===ref.step_id);
-  const {controlFact,evidenceScope,verifiedResult,objectMatches}=require(path.resolve(producer,'scripts/p1_facts.cjs'));
+  const {nativeFact,controlFact,evidenceScope,verifiedResult,objectMatches}=require(path.resolve(producer,'scripts/p1_facts.cjs'));
   if(!prior || selected?.length!==1 || entry.classification!=='reference') fail('Evidence fact mismatch');
   if(ref.scope){
     Object.assign(context,{row,observations:ref.observations,observations_sha256:ref.observations_sha256,route:ref.stage});
-    if(!objectMatches(step,prior,selected[0],actual) ||
-        !equal(ref.scope,evidenceScope(selected[0],actual,context,step))) fail('Evidence scope or review history changed');
+    const scope=evidenceScope(selected[0],actual,context,step);
+    if(step.result_checks){
+      const fact=nativeFact(step,prior,selected[0],actual,context);
+      if(fact.reason || !fact.proof || step.evidence_required) fail('Native P1 evidence changed');
+      scope.native=fact.proof;
+    }
+    if(!objectMatches(step,prior,selected[0],actual) || !equal(ref.scope,scope)) fail('Evidence scope or review history changed');
   }
   if(ref.fact){
     if(!equal(ref.fact,controlFact(step,prior,selected[0],actual,row,chrome))) fail('Evidence fact mismatch');
     return true;
   }
-  return actual.status==='failed' && verifiedResult(step,actual);
+  return !!ref.scope?.native || actual.status==='failed' && verifiedResult(step,actual);
 }
 // Business success is independent of the verdict for newly observed anomalies.
 // Rebuild this list from the original on re-entry, including older journals.

@@ -1,5 +1,5 @@
 /** Compare a complete Chrome P1 draft with one selected P0 attempt offline. */
-const {classify,sameIntent,overlaps,writeAction,priorP1Write} = require('./p1_facts.cjs');
+const {sourceCase,gapStep,classify,sameIntent,overlaps,writeAction,priorP1Write} = require('./p1_facts.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
@@ -94,6 +94,7 @@ function checkedAttempt(p0, approvedUrl) {
         || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin) || !text(binding.targetId)
         || businessUrl(binding.url) !== approvedUrl
         || businessUrl(selected.target_url ?? plan.target_url) !== approvedUrl) return context;
+    if(row.original_requirements?.version==='1.3' && !equal(selected.original_case,row.original_requirements)) return context;
     return {...context, case_version:selected.case_version, plan: selected.steps, plan_sha256: archive.plan_sha256,
       approval_ref:plan.approval_ref,caseIndex:(plan.cases ?? [plan]).indexOf(selected)};
   }
@@ -104,8 +105,11 @@ function checkedAttempt(p0, approvedUrl) {
   }
   const project = path.resolve(path.dirname(observations), '..', '..');
   const scope = unique(binding.dependencies, item => item?.source === 'confirmed-scope.json');
-  if (businessUrl(archivedJson(project, scope)?.url) !== approvedUrl) return context;
+  if (businessUrl(archivedJson(project, scope)?.url) !== approvedUrl &&
+      !(row.original_requirements?.version==='1.3' && !binding.dependencies?.some(d=>d.source==='confirmed-scope.json')
+        && businessUrl(row.browser_binding?.url)===approvedUrl)) return context;
   const selected=archivedJson(project,binding);
+  if (row.original_requirements?.version==='1.3' && !equal(selected?.original_case,row.original_requirements)) return context;
   const page_steps = selected?.page_steps;
   return Array.isArray(page_steps) ? {...context, case_version:selected.case_version, plan: page_steps, plan_sha256: binding.sha256} : context;
 }
@@ -234,6 +238,9 @@ function evidenceRef(observations, row, step_id, observations_sha256) {
 
 function pureRead(action) {
   if (action?.action!=='read') return false;
+  if (action.verify?.native===true && equal(action.verify,{native:true}) && action.target?.strategy==='semantic' &&
+      ['r0-read-only','r1-read-only-authenticated'].includes(action.risk_level) &&
+      Object.keys(action).every(k=>['action','target','verify','risk_level'].includes(k))) return true;
   const fields=['action','risk_level','verify','target','feedback','capture_viewport','display_only','presentation'];
   if (Object.keys(action).some(k=>!fields.includes(k)) ||
       !['r0-read-only','r1-read-only-authenticated',undefined].includes(action.risk_level) ||
@@ -250,13 +257,21 @@ function validateDraft(draft) {
   const prior = new Set();
   for (const step of draft.steps) {
     const {chrome, business_object: scope} = step;
-    pureRead(chrome);
+    const semantic=step.result_checks!==undefined;
+    if(!semantic) pureRead(chrome);
     const {control, visible} = chrome?.verify ?? {};
     const controlKeys = control && ['label', 'value'].filter(key => Object.hasOwn(control, key));
     const native = chrome?.action === 'select';
     const compound = chrome?.target?.strategy === 'query' || chrome?.from_step !== undefined ||
       chrome?.verify?.dialog !== undefined || chrome?.allowed_actions !== undefined;
-    if (compound) {
+    if (semantic) {
+      if (!text(scope) || !['read','click','fill','select'].includes(chrome?.action) ||
+          chrome.target?.strategy!=='semantic' || !text(chrome.target.name) || !text(chrome.target.role) ||
+          !equal(chrome.verify,{native:true}) || Object.keys(chrome).some(k=>!['target','verify','risk_level','action','value'].includes(k)) ||
+          !['r0-read-only','r1-read-only-authenticated'].includes(chrome.risk_level) ||
+          (['fill','select'].includes(chrome.action) ? typeof chrome.value!=='string' : chrome.value!==undefined))
+        throw Error('Invalid native Chrome P1 step');
+    } else if (compound) {
       const query = chrome.target?.strategy === 'query';
       const sequence = query ? ['fill','check','click','wait'] : ['click','inspect'];
       const key = query ? 'query' : 'dialog';
@@ -399,8 +414,14 @@ function selectApproved(steps, entries, ids, approvalRef) {
   if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
       ids.some(id => !steps.some(s => s.step_id === id)) || (ids.length && !text(approvalRef)))
     throw Error('Expected distinct approved P1 steps and an approval reference');
-  const approved = new Set(ids);
-  const selected = new Set(entries.filter(e => e.classification !== 'reference' &&
+  // Approval cannot recover an expired state or permit a known failure to be replayed.
+  const unavailable=new Set(entries.filter(e=>e.unavailable).map(e=>e.step_id));
+  for (const step of steps) if(step.requires?.some(id=>unavailable.has(id))) {
+    unavailable.add(step.step_id);
+    Object.assign(entries.find(e=>e.step_id===step.step_id),{unavailable:true,selection:'unsafe-arrival'});
+  }
+  const approved = new Set(ids.filter(id=>!unavailable.has(id)));
+  const selected = new Set(entries.filter(e => !e.unavailable && e.classification !== 'reference' &&
     approved.has(e.step_id)).map(e => e.step_id));
   for (const step of [...steps].reverse()) {
     if (!selected.has(step.step_id)) continue;
@@ -428,10 +449,52 @@ function deliver(directory, selection, originals = {}) {
   return {...originals, next_action: 'review', p1_handoff: target, execution_method: CHROME};
 }
 
+// Present one business selection for a new Chrome round. An existing
+// per-item approval remains valid through the original approved_step_ids path.
+function collectSelection(reviews,input,entries) {
+  const {p1_answer:answer,run_id,draft}=input;
+  const needed=new Set(entries.filter(e=>!e.unavailable && e.classification!=='reference').map(e=>e.step_id));
+  for(const step of [...draft.steps].reverse()) if(needed.has(step.step_id))
+    for(const id of step.requires??[]) needed.add(id);
+  const items=entries.flatMap((entry,i)=>{
+    if(entry.unavailable || !needed.has(entry.step_id)) return [];
+    const {step_id,action,condition,expected_result,requires,business_object}=draft.steps[i];
+    return [{step_id,action,condition,expected_result,requires,business_object,
+      missing:entry.prior_ref?.scope?.native?.missing}];
+  });
+  if(!items.length) return {ids:[]};
+  const ref=hash(JSON.stringify({...input,p1_answer:undefined,entries}));
+  const question=JSON.parse(JSON.stringify({kind:'business',ref,items}));
+  const file=path.join(reviews,run_id+'.question.json');
+  const first=!fs.existsSync(file);
+  if(first){
+    if(answer) throw Error('Present the P1 question before answering');
+    write(file,question);
+  } else if(fs.realpathSync(file)!==file || !equal(read(file),question)) throw Error('P1 question changed');
+  if(!answer) return {pending:{entries,next_action:'ask-user',question:first?question:null,question_file:file}};
+  const {decisions}=answer;
+  if(answer.source!=='user' || !text(answer.ref) || !text(answer.text) || answer.question_ref!==ref ||
+      !decisions || typeof decisions!=='object' || Array.isArray(decisions) ||
+      Object.entries(decisions).some(([key,value])=>!items.some(i=>i.step_id===key) ||
+        !['approve','deny','defer'].includes(value))) throw Error('Invalid P1 decision');
+  const answers=Object.fromEntries(items.map(({step_id:id})=>[id,decisions[id]??'unanswered']));
+  const selected=new Set();
+  for(const [i,step] of draft.steps.entries()){
+    if(entries[i].classification==='reference' || answers[step.step_id]!=='approve') continue;
+    const group=new Set([step.step_id]);
+    for(const s of [...draft.steps].reverse()) if(group.has(s.step_id))
+      for(const id of s.requires??[]) group.add(id);
+    if([...group].every(id=>answers[id]==='approve')) for(const id of group) selected.add(id);
+  }
+  return {ids:[...selected],approval:{selection_ref:ref,question_count:1,question_file:file,answer_ref:answer.ref,answers}};
+}
+
+
 function prepare(project, request, approvedSha256) {
   const bytes = fs.readFileSync(request);
   if (hash(bytes) !== approvedSha256) throw new Error('P1 input differs from the reviewed request');
-  const {draft, p0, compare_only, review_only, approved_step_ids, run_id, branch_id, attempt_ref, target_url, approval_ref} = JSON.parse(bytes);
+  const input=JSON.parse(bytes);
+  const {draft, p0, compare_only, review_only, approved_step_ids, run_id, branch_id, attempt_ref, target_url, approval_ref}=input;
   if (draft?.status !== 'complete' || !safeId(draft.id) || !text(draft.version) || !safeId(p0?.id) ||
       ![run_id, branch_id, attempt_ref].every(safeId) || !text(approval_ref)) {
     throw new Error('Supply the completed, versioned P1 draft, written P0 and approved round identity');
@@ -442,20 +505,25 @@ function prepare(project, request, approvedSha256) {
   const approvedUrl = businessUrl(target_url);
   if (!approvedUrl) throw new Error('Invalid P1 target URL');
   validateDraft(draft);
+  sourceCase(draft,draft.steps);
   businessSteps(p0.steps);
   const context = {...checkedAttempt(p0, approvedUrl), observations_sha256:p0.observations_sha256};
+  if(draft.target_url && businessUrl(draft.target_url)!==approvedUrl) throw Error('P1 target URL mismatch');
   const {row, observations, route} = context;
   const entries = draft.steps.map(step => classify(step,p0,context,(selected,observed) =>
     route === CHROME ? provenChrome(step,selected,observed,row,observations) : proven(step,selected,observed)));
   if (compare_only === true) return {entries,next_action:'compare'};
-  const selected = selectApproved(draft.steps, entries, review_only ? [] : approved_step_ids, approval_ref);
-
-  const approval = {approval_ref, step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
+  if (input.p1_answer && !input.collect_selection || input.collect_selection && approved_step_ids!==undefined)
+    throw Error('Use one P1 approval path');
 
   const root = fs.realpathSync(project);
   const reviews = path.join(root, 'P1评审');
   fs.mkdirSync(reviews, {recursive: true});
   if (fs.realpathSync(reviews) !== reviews) throw new Error('P1 review must stay in the project');
+  const choice=!review_only && input.collect_selection===true && collectSelection(reviews,input,entries);
+  if (choice?.pending) return choice.pending;
+  const selected = selectApproved(draft.steps, entries, review_only ? [] : choice?.ids??approved_step_ids, approval_ref);
+  const approval = {approval_ref, ...choice?.approval, step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
   const directory = path.join(reviews, run_id);
   if (fs.existsSync(directory)) {
     const target = handoffPath(directory);
@@ -476,8 +544,11 @@ function prepare(project, request, approvedSha256) {
   const selection = {draft, p0: source, entries, approval, stop, request_sha256:approvedSha256};
   if (stop || review_only || !selected.size) return deliver(directory, selection);
 
-  const steps = draft.steps.filter(step => selected.has(step.step_id)).map(step =>
-    ({...step.chrome, step_id: step.step_id, condition: step.condition, business_object: step.business_object,
+  const subset=draft.steps.filter(step=>selected.has(step.step_id)).map(s=>
+    gapStep(s,entries.find(e=>e.step_id===s.step_id)));
+  const original_case=sourceCase(draft,subset);
+  const steps = subset.map(step =>
+    ({...step.chrome, ...(step.result_checks && {result_checks:step.result_checks}), step_id: step.step_id, condition: step.condition, business_object: step.business_object,
       intent: step.action, expected_result: step.expected_result, ...(step.data !== undefined && {data: step.data})}));
   const planPath = path.join(directory, 'chrome-plan.json');
   const actions = steps.map(({step_id}) =>
@@ -485,7 +556,7 @@ function prepare(project, request, approvedSha256) {
   const p1 = {actions, handoff:path.relative(root,handoffPath(directory)).split(path.sep).join('/'),
     source:{case_id:p0.id,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
       observations_sha256:p0.observations_sha256}};
-  write(planPath, {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps, p1});
+  write(planPath, {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps, p1,...(original_case && {original_case})});
   const planDigest = hash(fs.readFileSync(planPath));
   write(path.join(directory, 'p1-selection.json'), {...selection, plan_sha256: planDigest});
   return {next_action: 'explore', execution_method: CHROME, review_id: run_id, chrome_plan: planPath,

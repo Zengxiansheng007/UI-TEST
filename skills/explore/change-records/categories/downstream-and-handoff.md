@@ -841,3 +841,5 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
 - Detail record: [CR-20261222-916](../entries/2026/2026-12/CR-20261222-916-integration.md)
+
+- [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md) · Midscene 按完整初稿引用两路原件，只补可恢复读值。基线 fc43456，离线原件与受控回归见详单。

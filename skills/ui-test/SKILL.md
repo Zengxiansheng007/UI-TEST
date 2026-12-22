@@ -242,3 +242,7 @@ For a standalone project inventory, retention preview, approved archival, releas
 ### 批末复核交接
 
 Midscene 与 Chrome 批末先交还本批统计。仅有待审组时，按 review_handoff 的报告与版本交给 $review。仍须保留原停点和写入未知限制。无待审组时不发起复核。 交付中断时仅核对本批原件后重发，禁止重新派发。
+
+### 完整 P1 初稿的本轮选路
+
+写稿前仍由用例侧按整个 probe_plan 取得本批补查许可，回流复核后等待手动启动。完成初稿后，使用 [runP1Round](scripts/p1_round.cjs) 传 outputRoot、request 文件、approvedSha256 和本轮 executor（省略为 midscene，显式 chrome）。请求带 draft、p0、run_id、target_url，Chrome 还需 branch_id、attempt_ref 和 approval_ref。先离线核对原件，再按所选子入口的 P1 说明执行，按实际交接决定是否进入评审。仅查历史用 review_only，离线分类用 compare_only。Midscene 的页面、项目许可及新增目标答复走宿主 runtime。Chrome 需要用户选择时带 collect_selection，收到本轮逐项答复后才准备对应计划。任何路线都不从先前探查、编写、异常裁决或历史答复获取本轮权限。核对原生证据时两个子入口共用[只读校验器](scripts/p1_native.py)，按原执行者和单项原件读取已封存事实。

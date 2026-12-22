@@ -1134,3 +1134,5 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的两路探索证据
 - Validation: 两路线过早查询均复现，重查 Node 和 Python 回归通过。串行自动保存计划、身份和余量回归见 green-auto、short-path 与 green-auto-identity。
 - Detail record: [CR-20261223-163](../entries/2026/2026-12/CR-20261223-163-integration.md)
+
+- [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。

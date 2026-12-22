@@ -10,6 +10,7 @@ const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('h
 const text=s=>typeof s==='string' && !!s.trim();
 
 function original(step,entry,context) {
+  if (step.result_checks) return entry.prior_ref?.scope?.native && !entry.unavailable ? entry.prior_ref.step_id : undefined;
   if (entry.p0_step_ids.length!==1) return;
   const [id]=entry.p0_step_ids;
   const matches=context.plan.filter(s=>s.step_id===id);
@@ -73,7 +74,7 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
   const authorized=userTurn(instruction) && text(task_id) && [undefined,'explore'].includes(instruction.mode);
   const project=authorized && instruction.mode==='explore' ? require('./project_consent.cjs').projectConsent(outputRoot,task_id) : null;
   const requested=Object.create(null);
-  const scope=authorized?requirements([{steps}]):[];
+  const scope=authorized?requirements([{steps,original_case:require('./p1_facts.cjs').sourceCase(draft,steps)}]):[];
   const recorded=authorized?recordedAnswer(consent,outputRoot,runId):[];
   const fieldSources=Object.create(null),temporary=Object.create(null);
   const predecessors=new Set(steps.flatMap(s=>s.requires??[]));
@@ -89,7 +90,7 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     group.add(id);
     plans.set(id,{step,entry,group,missing,required:scope[i],durable,inTask});
     if (entry.classification==='reference') continue;
-    if (!authorized || scope[i].materials.length || step.evidence_required==='error-free-process' ||
+    if (entry.unavailable || !authorized || scope[i].materials.length || step.evidence_required==='error-free-process' ||
         ['case-version-mismatch','review-history-conflict','review-history-unverified','process-monitoring-gap','process-not-proven'].includes(entry.reason)){
       entry.selection='unavailable';
       entry.missing=scope[i]?.materials??['user_instruction'];

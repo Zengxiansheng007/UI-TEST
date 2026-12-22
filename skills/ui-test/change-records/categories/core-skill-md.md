@@ -296,3 +296,5 @@ Track normative routing, workflow, validation and escalation changes in `SKILL.m
 - Impact: ui-test 的探索交接
 - Validation: pytest test_packet_validator.py、test_linked_batch.py
 - Detail record: [CR-20261222-801](../entries/2026/2026-12/CR-20261222-801-integration.md)
+
+- [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。

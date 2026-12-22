@@ -280,11 +280,114 @@ function priorP1Write(root,steps,selected,url,includeChrome) {
   }
 }
 
+// Compare a native assertion at its recorded business instant. The snapshot,
+// original plan and per-result receipt are independent checks.
+function qualified(context) {
+  if (!context.qualified) {
+    const path=require('node:path'), {row}=context;
+    const reader=path.join(__dirname,'../../ui-test/scripts/p1_native.py');
+    const run=require('node:child_process').spawnSync('python',['-B','-X','utf8',reader,
+      context.observations,context.observations_sha256,row.run_id,row.case_id,row.branch_id,row.attempt_ref],
+      {encoding:'utf8',windowsHide:true,timeout:60000});
+    context.qualified=new Map(run.status===0 ? Object.entries(JSON.parse(run.stdout)) : []);
+  }
+  return context.qualified;
+}
+
+function checksOf(step) {
+  const checks=step.result_checks;
+  if(!Array.isArray(checks) || !checks.length || checks.some(c=>!text(c?.id) || !Object.hasOwn(c,'expected')) ||
+      new Set(checks.map(c=>c.id)).size!==checks.length ||
+      !checks.some(c=>(c.kind??'business')==='business')) throw Error('Invalid native P1 result checks');
+  return checks.filter(c=>(c.kind??'business')==='business');
+}
+
+function sourceCase(draft,steps) {
+  if (!steps.some(s=>s.result_checks)) return;
+  return {version:'1.3',case_id:draft.id,source:draft.source??draft.id,steps:steps.map(step=>{
+    checksOf(step);
+    const {step_id,action,expected_result,result_checks,evidence_required}=step;
+    return {step_id,action,expected_result,result_checks,operation:step.chrome?.action??step.operation,
+      ...(evidence_required && {evidence_required}),...(!step.chrome && {target:step.target}),
+      ...(!step.chrome && step.value!==undefined && {value:step.value})};
+  })};
+}
+
+function nativeFact(step,prior,plan,actual,context) {
+  const {row,route}=context, chrome=route==='explore-chrome';
+  const source=unique(row.original_requirements?.steps,prior.step_id);
+  const intent=chrome ? plan.intent : plan.action;
+  const op=chrome ? plan.action : plan.operation;
+  const target=chrome ? plan.target?.name : plan.target;
+  const object=plan.business_object??target;
+  const condition=plan.condition??row.browser_binding?.url;
+  const action=step.chrome??step;
+  const operation=x=>({aiInput:'fill',aiTap:'click'})[x]??x;
+  const request=step.chrome ? action.action : step.operation;
+  const wanted=checksOf(step);
+  const disabled=reason=>({reason,unavailable:true});
+  if (!source || !text(object) ||
+      (plan.value!==undefined && !equal(actual.business_data,{[target]:plan.value})) ||
+      (prior.operation!==undefined && prior.operation!==op) ||
+      (source.value!==undefined && source.value!==plan.value) ||
+      (step.value!==undefined && step.value!==plan.value) ||
+      (actual.object_id!==undefined && actual.object_id!==step.object_id) ||
+      ['unknown','outcome-unknown'].includes(actual.status) ||
+      ['unknown','outcome-unknown'].includes(actual.write_state) || step.business_object!==object || prior.business_object!==object ||
+      step.condition!==condition || (step.source_step_id??step.step_id)!==prior.step_id ||
+      source.action!==prior.action || source.operation!==op || source.expected_result!==prior.expected_result ||
+      !equal(source.result_checks,prior.result_checks) || !equal(prior.data,plan.data) ||
+      prior.value!==plan.value || (action.value??step.value)!==plan.value ||
+      [source,prior].some(s=>s.target!==undefined && !equal(s.target,plan.target)) ||
+      operation(request)!==operation(op) || (step.chrome ? action.target.name : step.target)!==target ||
+      (chrome && step.chrome && !equal(action.target,plan.target)) ||
+      (step.timepoint??null)!==(plan.timepoint??null) || (prior.timepoint??null)!==(plan.timepoint??null) ||
+      step.observe || step.expect || step.chrome && !equal(step.chrome.verify,{native:true}) ||
+      actual.action!==intent || actual.operation!==op || actual.expected_result!==plan.expected_result ||
+      !sameIntent(step,{condition,action:intent,expected_result:plan.expected_result}))
+    return disabled('native-scope-mismatch');
+  if (chrome ? actual.action_actor!=='chrome-devtools-mcp' || !text(actual.action_receipt_ref) ||
+       actual.dispatch_count!==1 || actual.native_trace?.pageId!==row.browser_binding.pageId ||
+       actual.native_trace?.action_receipt_ref!==actual.action_receipt_ref ||
+       (op==='read'?actual.action_tool!=='take_snapshot':actual.action_tool!==op) :
+       actual.action_target!==target || actual.action_tool!==op ||
+       (op==='read'?actual.action_actor!=='none':actual.action_actor!=='midscene' ||
+        actual.dispatch_count!==1 || actual.dispatch_outcome!=='returned' || !text(actual.action_receipt_ref) ||
+        !actual.native_actions?.some(a=>a.verified && a.action_receipt_ref===actual.action_receipt_ref &&
+          a.actor==='midscene' && a.tool===op && a.target===target)))
+    return disabled('native-action-unverified');
+  const ids=qualified(context).get(prior.step_id);
+  if(!ids) return disabled('native-original-unverified');
+  const results=[],missing=[];
+  for(const check of wanted) {
+    const criterion=source.result_checks.filter(c=>c.id===check.id);
+    if(criterion.length!==1 || !equal(criterion[0],check)) return disabled('native-criterion-mismatch');
+    const observed=(actual.results??[]).filter(r=>r.result_id===check.id);
+    if(observed.length===1 && ids.includes(check.id)) results.push(observed[0]);
+    else missing.push(check.id);
+  }
+  const proof={results,missing,action_actor:actual.action_actor,verification_actor:actual.verification_actor,
+    action_receipt_ref:actual.action_receipt_ref??null,condition,business_object:object,source_step_id:prior.step_id};
+  if (results.some(r=>r.status==='mismatch')) return {...disabled('observed-mismatch'),proof};
+  if (missing.length) return {reason:'native-result-missing',proof,unavailable:request!=='read' ||
+    step.recoverable!==true || step.transient===true || source.transient===true || plan.transient===true};
+  return {proof};
+}
+
+function gapStep(step,entry) {
+  const missing=entry.prior_ref?.scope?.native?.missing;
+  return missing?.length ? {...step,result_checks:step.result_checks.filter(c=>missing.includes(c.id))} : step;
+}
+
+
 function classify(step, p0, context, verifyOther) {
   const {row,plan,route,observations,observations_sha256,plan_sha256} = context;
-  const written = p0.steps.filter(prior => sameIntent(prior,step));
+  const written = p0.steps.filter(prior => sameIntent(prior,step) &&
+    (!step.source_step_id || prior.step_id===step.source_step_id));
   const base = {step_id:step.step_id,p0_step_ids:written.map(s=>s.step_id),execution:'not-executed',
     current_ref:null,status:'not-executed'};
+  if (step.source_step_id && !written.length)
+    return {...base,classification:'insufficient-evidence',reason:'source-step-mismatch',unavailable:true,p0_ref:null};
   let reason = 'missing-or-mismatched-evidence';
   const chrome = route === 'explore-chrome';
   for (const prior of written) {
@@ -295,6 +398,10 @@ function classify(step, p0, context, verifyOther) {
       continue;
     }
     const selected = chrome ? originalStep(original,actual,row) : original;
+    if (step.result_checks && !base.prior_ref)
+      base.prior_ref={observations,observations_sha256,stage:route,plan_sha256,run_id:row.run_id,
+        case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,step_id:prior.step_id,
+        scope:evidenceScope(original,actual,context,step)};
     if (actual.first_attempt || actual.takeover || actual.write_state === 'write_outcome_unknown' ||
         ['unknown','conflict'].includes(actual.write_result?.acceptance)) {
       reason = 'ambiguous-or-unconfirmed-outcome';
@@ -332,6 +439,21 @@ function classify(step, p0, context, verifyOther) {
       reason = scope.monitoring_gap ? 'process-monitoring-gap' : 'process-not-proven';
       continue;
     }
+    if (step.result_checks) {
+      const ref={observations,observations_sha256,stage:route,case_version:version,plan_sha256,
+        run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
+        step_id:prior.step_id,scope};
+      const fact=nativeFact(step,prior,original,actual,context);
+      if(fact.proof) scope.native=fact.proof;
+      const required=step.evidence_required??unique(row.original_requirements?.steps,prior.step_id)?.evidence_required;
+      if(required || step.transient && fact.reason)
+        return {...base,classification:'insufficient-evidence',p0_ref:null,prior_ref:ref,
+          reason:required?'missing-required-visual-evidence':'instant-expired',unavailable:true};
+      if(fact.reason) return {...base,classification:'insufficient-evidence',p0_ref:null,prior_ref:ref,
+        reason:fact.reason,unavailable:fact.unavailable};
+      delete base.prior_ref;
+      return {...base,classification:'reference',p0_ref:ref};
+    }
     const viewport = selected.target?.strategy === 'viewport';
     if (step.evidence_required === 'color') {
       reason = 'color-requires-verified-original-image';
@@ -365,7 +487,8 @@ function classify(step, p0, context, verifyOther) {
     return {...base,classification:'reference',p0_ref};
   }
   return {...base,classification:written.length?'insufficient-evidence':'new-branch',p0_ref:null,
-    ...(written.length && {reason})};
+    ...(written.length && {reason}),
+    ...(step.result_checks && written.length && {unavailable:true})};
 }
 
-module.exports = {priorP1Write,overlaps,writeAction,classify,controlFact,sameIntent,verifiedResult,evidenceScope,objectMatches};
+module.exports = {sourceCase,nativeFact,gapStep,priorP1Write,overlaps,writeAction,classify,controlFact,sameIntent,verifiedResult,evidenceScope,objectMatches};

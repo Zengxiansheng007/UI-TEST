@@ -1,5 +1,5 @@
 /** Compare the completed draft with one selected P0 attempt before opening a page. */
-const {classify,verifiedResult,sameIntent,overlaps,writeAction,priorP1Write} = require('./p1_facts.cjs');
+const {sourceCase,gapStep,classify,verifiedResult,sameIntent,overlaps,writeAction,priorP1Write} = require('./p1_facts.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
@@ -35,13 +35,16 @@ function archivedAttempt(p0,url) {
   const context = {observations, observations_sha256, route:archive.stage, row};
   if (archive.stage==='explore-chrome') {
     const member=readChromeCase(observations,archive,row);
+    if(row.original_requirements?.version==='1.3' && !isDeepStrictEqual(member?.original_case,row.original_requirements))
+      return {...context,plan:[]};
     return {...context,plan_sha256:archive.plan_sha256,plan:member?.steps ?? [],case_version:member?.case_version};
   }
   const b = row.binding;
   if (!b || b.node_id!==row.node_id || b.source!=='selected-plan.json' || !/^[a-f0-9]{64}$/.test(b.sha256) ||
       b.entry!=='版本/'+b.sha256.slice(0,32)+'.json') return {...context,plan:[]};
   const root = path.resolve(path.dirname(p0.observations),'../..');
-  if (url) {
+  if (url && !(row.original_requirements?.version==='1.3' &&
+      row.browser_binding?.url===url && !b.dependencies?.some(d=>d.source==='confirmed-scope.json'))) {
     const scopes = b.dependencies?.filter(d=>d.source==='confirmed-scope.json');
     if (scopes?.length!==1) return {...context,plan:[]};
     const [scope] = scopes;
@@ -58,6 +61,8 @@ function archivedAttempt(p0,url) {
   const bytes=fs.readFileSync(source);
   if (createHash('sha256').update(bytes).digest('hex') !== b.sha256) return {...context,plan:[]};
   const selected=JSON.parse(bytes);
+  if (row.original_requirements?.version==='1.3' && !isDeepStrictEqual(selected.original_case,row.original_requirements))
+    return {...context,plan:[]};
   return {...context,case_version:selected.case_version,plan_sha256:b.sha256,plan:selected.page_steps || []};
 }
 function proven(p1,selected,observed) {
@@ -110,8 +115,14 @@ function selectApproved(steps, entries, ids, approvalRef) {
   if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
       ids.some(id => !steps.some(s => s.step_id === id)) || (ids.length && !text(approvalRef)))
     throw Error('Expected distinct approved P1 steps and an approval reference');
-  const approved = new Set(ids);
-  const selected = new Set(entries.filter(e => e.classification !== 'reference' &&
+  // Approval cannot recover an expired state or permit a known failure to be replayed.
+  const unavailable=new Set(entries.filter(e=>e.unavailable).map(e=>e.step_id));
+  for (const step of steps) if(step.requires?.some(id=>unavailable.has(id))) {
+    unavailable.add(step.step_id);
+    Object.assign(entries.find(e=>e.step_id===step.step_id),{unavailable:true,selection:'unsafe-arrival'});
+  }
+  const approved = new Set(ids.filter(id=>!unavailable.has(id)));
+  const selected = new Set(entries.filter(e => !e.unavailable && e.classification !== 'reference' &&
     approved.has(e.step_id)).map(e => e.step_id));
   for (const step of [...steps].reverse()) {
     if (!selected.has(step.step_id)) continue;
@@ -140,7 +151,7 @@ function reserveWrites(directory,run_id,target_url,items,review=false) {
 function compareDraft(p0,draft) {
   if (!draft || draft.status!=='complete' || !text(draft.id) || !text(draft.version) || !text(p0?.id))
     throw Error('Supply the completed, versioned P1 draft and written P0 case');
-  businessSteps(draft.steps); validateSteps(draft.steps); businessSteps(p0.steps);
+  businessSteps(draft.steps); validateSteps(draft.steps,sourceCase(draft,draft.steps)); businessSteps(p0.steps);
   const context=archivedAttempt(p0,draft.target_url);
   if (draft.target_url && context.plan.length && context.route==='explore-chrome' &&
       new URL(draft.target_url).href!==new URL(context.row.browser_binding.url).href) context.plan=[];
@@ -170,7 +181,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
   const directory=path.resolve(outputRoot,'P1评审',runId);
   fs.mkdirSync(path.dirname(directory),{recursive:true});
   if (path.dirname(fs.realpathSync(path.dirname(directory)))!==fs.realpathSync(outputRoot)) throw Error('P1 handoff must stay in the project');
-  const scoped=!stage.review_only && (stage.consent!==undefined || stage.p1_answer!==undefined ||
+  const scoped=!stage.review_only && (draft.steps.some(s=>s.result_checks) || stage.consent!==undefined || stage.p1_answer!==undefined ||
     draft.steps.some(step=>step.permission!==undefined));
   const plan=scoped && require('./p1_selection.cjs').planSelection({
     stage,draft,entries,context,unsafeStep,outputRoot,runId,directory,p0
@@ -198,7 +209,9 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
 
   let delivery={},interrupted;
   if (!stop && !stage.review_only && selected.size) {
-    const selectedSteps=draft.steps.filter(s=>selected.has(s.step_id));
+    const selectedSteps=draft.steps.filter(s=>selected.has(s.step_id)).map(s=>
+      gapStep(s,entries.find(e=>e.step_id===s.step_id)));
+    const original_case=sourceCase(draft,selectedSteps);
     reserveWrites(directory,runId,draft.target_url,selectedSteps);
     const {page,python,PlaywrightAgent,agentOptions,nativeReplay,maskSelectors,captureUnknown}=stage;
     try {
@@ -208,7 +221,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
         [require('./p1_selection.cjs').reviewKey]:plan?.reviewKey,
         PlaywrightAgent,agentOptions,nativeReplay,chooseTarget:stage.chooseTarget,reviewPage:stage.reviewPage,repairPage:stage.repairPage,midsceneRoot:stage.midsceneRoot,cases:[{id:draft.id,usesStagePage:true,
           ...(maskSelectors!==undefined && {maskSelectors}),...(captureUnknown!==undefined && {captureUnknown}),
-          steps:selectedSteps}]});
+          ...(original_case && {original_case}),steps:selectedSteps}]});
     } catch (error) {
       if (!error.delivery) throw error; // No finalized normal archive can support a current evidence link.
       delivery=error.delivery;
@@ -223,7 +236,7 @@ async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
       for (const entry of entries) {
         const actual=current.steps.find(s=>s.step_id===entry.step_id);
         if (!actual) continue; // Preserve genuinely unexecuted dependencies after a stop.
-        if (actual.operation==='read' && actual.verification_actor==='playwright' ||
+        if (actual.operation==='read' && ['playwright','midscene'].includes(actual.verification_actor) ||
             actual.action_actor && actual.action_actor!=='none' || ['midscene','midscene-substitute'].includes(actual.observation_actor))
           entry.execution=entry.required_by || entry.classification==='reference'?'arrival':'gap';
         entry.current_ref={...evidenceRef(delivery.observations,current,entry.step_id),

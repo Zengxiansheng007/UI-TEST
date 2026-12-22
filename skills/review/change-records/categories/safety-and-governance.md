@@ -275,3 +275,5 @@ Record changes to safety-and-governance.
 - Impact: review 保留原尝试和正式阶段权限边界。
 - Validation: T15 定向受控回归，双入口隔离核对。
 - Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)
+
+- [CR-20261223-966](../entries/2026/2026-12/CR-20261223-966-native-p1.md) · 重开 P1 引用逐项复核原生读值和原件。基线 fc43456，离线原件与受控回归见详单。

@@ -149,3 +149,5 @@ Archive recovery requires the saved observations and their referenced evidence.
 - [CR-20261222-916 · 原稿要求字段变化时采集同一对象操作前后原生读值](entries/2026/2026-12/CR-20261222-916-integration.md)
 
 - [CR-20261222-925 · 区分浏览器首次定位延迟和超时后的读值](entries/2026/2026-12/CR-20261222-925-integration.md)
+
+- [CR-20261223-964 · Midscene 按完整初稿引用两路原件，只补可恢复读值](entries/2026/2026-12/CR-20261223-964-native-p1.md)
