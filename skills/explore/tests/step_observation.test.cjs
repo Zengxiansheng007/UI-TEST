@@ -78,8 +78,20 @@ test('normal stage sees only the action response for this page and object', asyn
 test('unique visible mismatch preserves literal text while absence and ambiguity reveal no other text',async t=>{
   const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
   const page=await browser.newPage();await page.setContent('<form><output id="receipt">B</output></form><form><output>PRIVATE</output></form>');
+  // 这里验证实值与归属，预留浏览器首次定位耗时。超时单独核验。
   for(const [selector,actual,cause] of [['#receipt','B','mismatch'],['output',undefined,'ambiguous'],['#none',undefined,'absent']]){
-    const r=await observeStep(page,{visible:{selector,text:'A',timeoutMs:60}},async()=>{});
+    const r=await observeStep(page,{visible:{selector,text:'A',timeoutMs:1500}},async()=>{});
     assert.equal(r.page_result.expected,'A');assert.equal(r.page_result.actual,actual);assert.equal(r.page_result.cause,cause);assert.doesNotMatch(JSON.stringify(r),/PRIVATE/);
   }
+});
+
+test('an observation arriving after its deadline cannot supply a business value',async()=>{
+  const scope={locator:()=>({
+    count:async()=>1,isVisible:async()=>true,
+    innerText:async()=>{await new Promise(done=>setTimeout(done,90));return 'A';}
+  })};
+  const r=await observeStep(scope,{visible:{selector:'#receipt',text:'A',timeoutMs:60}},async()=>{});
+  assert.equal(r.page_result.cause,'timeout');
+  assert.equal(r.page_result.actual,undefined);
+  assert.notEqual(r.status,'passed');
 });

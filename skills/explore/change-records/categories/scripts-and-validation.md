@@ -235,6 +235,7 @@ Track scripts-and-validation decisions for exploration.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-916 | scripts-and-validation | changed | 原稿要求字段变化时采集同一对象操作前后原生读值 | applied |
+| 2026-12-22 | CR-20261222-925 | scripts-and-validation | changed | 区分浏览器首次定位延迟和超时后的读值 | applied |
 
 ## Detailed Records
 
@@ -870,3 +871,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
 - Detail record: [CR-20261222-916](../entries/2026/2026-12/CR-20261222-916-integration.md)
+
+### CR-20261222-925 - 区分浏览器首次定位延迟和超时后的读值
+
+- Section changed: tests/step_observation.test.cjs
+- Before: d886c9b
+- After: 实值核验与原有 60 毫秒截止反例分开。
+- Why: #161 冷启动不能代表错误归属。
+- Impact: 只改测试样本。
+- Validation: 两项通过，见 checks/late/visible-fix/focused.log。
+- Detail record: [CR-20261222-925](../entries/2026/2026-12/CR-20261222-925-integration.md)
