@@ -23,7 +23,7 @@ const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>fault=
 runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,page,
   validatePage:()=>{if (!invalid) return true; invalid=false;return false;},guard:()=>true,read:()=>{read++;return [{id:'seen',kind:'text',label:'审核人',
     locator,expected:name,private:true}];},
-  reviewPage:({image})=>{reviewed++;return {...image,readable:true,context:'Synthetic'};},
+  reviewPage:fault==='unreviewed'?undefined:({image})=>{reviewed++;return {...image,readable:true,context:'Synthetic'};},
   prepareStep:()=>{
     prepared++;
     if (fault==='during-prepare') withdraw();

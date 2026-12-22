@@ -24,6 +24,7 @@ async function sample(mode='valid',reserved,exercise){
   try {
     if (!reserved) await fs.mkdir(output);
     const steps=names.map(step);
+    if(mode==='link-visual') steps[0].evidence_required='original-page';
     if(mode.startsWith('single-')){
       steps.length=1;
       delete steps[0].write_guard;

@@ -95,3 +95,22 @@ def page_proof(step, entries, *, gaps=None):
     if gaps is not None:
         gaps.append(step.get("step_id"))
     return f'<p class="evidence-limit" data-page-proof="missing">整页待补 · {reason} · 报告质量未通过</p>'
+
+
+def required_original(step):
+    """A contextual viewport, later revisit or mismatched repair is not the original fact."""
+    pages = [p for p in step.get("images", []) if p.get("full_page") is True]
+    if not pages:
+        return False
+    for page in pages:
+        if page.get("step_id") != step["step_id"] or page.get("revisit_of") or page.get("support") == "context":
+            return False
+        if page.get("missing_reason"):
+            if not page.get("request_id") or not any(p.get("repair_of") == page["request_id"] for p in pages):
+                return False
+        elif not (page.get("path") and page.get("capture_id") and page.get("visual_review")):
+            return False
+    gaps = []
+    entries = [(None, None, p, None, None, bool(p.get("path"))) for p in pages]
+    page_proof(step, entries, gaps=gaps)
+    return not gaps

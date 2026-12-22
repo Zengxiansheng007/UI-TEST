@@ -63,7 +63,7 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
       if (expected.url!==current.url || expected.timeOrigin!==current.timeOrigin) throw Error('page changed');
     };
     const {collect}=require(path.join(shared,'onsite.cjs'));
-    const protect=moment.protect===true || point==='pre_submit';
+    const protect=moment.originalOnly===true && (moment.protect===true || point==='pre_submit');
     const readFields=async fields=>{
       await check();
       const values={};
@@ -91,7 +91,7 @@ function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirnam
       rule:step.status==='passed' && !moment.originalOnly && !step.readback?.frame ? moment.revisit:undefined,readFields,
       url:expected?.url,masks,reveal:moment.reveal,
       take:(entry,review)=>savePage(page,output,entry,{authorize,check,missingReason,reveal:moment.reveal,
-        originalBusiness:!!poc,review,requireReview:!!poc || moment.originalOnly || protect || !!entry.repair_of,
+        originalBusiness:!!poc,review,requireReview:moment.originalOnly || !!entry.repair_of,
         masks})});
   };
 }

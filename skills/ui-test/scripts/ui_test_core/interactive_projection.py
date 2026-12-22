@@ -961,7 +961,7 @@ def final_gutter_gap(row, action, receipt_end):
                     and f["occurrence_id"] == last["request_id"] for f in row["findings"]), "FINAL_IMAGE")
 
 
-def pages(folder, row, state, write_start):
+def pages(folder, row, state, write_start, visual=False):
     require(isinstance(row["images"], list) and row["images"], "CAPTURE")
     points = {}
     for image in row["images"]:
@@ -969,6 +969,21 @@ def pages(folder, row, state, write_start):
                 and text(image["point"]) and image["full_page"] is (image["point"] != "locator")
                 and not image.get("data_uri") and text(image["object_ref"]), "IMAGE")
         within(row["started_at"], image["requested_at"], row["ended_at"])
+        onsite = image.get("onsite") or {}
+        if onsite.get("auxiliary"):
+            require(onsite["auxiliary"] is True and text(image["request_id"]) and text(image.get("moment_ref"))
+                    and (image["point"] != "receipt" or row["write"] and
+                         image["moment_ref"] == f'receipt:{row["step_id"]}:{row["write"]["action_id"]}'), "IMAGE_GAP")
+            require(not visual and image["full_page"] and image["point"] not in points
+                    and not image.get("visual_review") and not image.get("repair_of")
+                    and onsite["decision"] == "missing" and text(image["missing_reason"])
+                    and onsite["reason"] == image["missing_reason"] and tick(image["document_time_origin"])
+                    and same(onsite["checked_origin"], image["document_time_origin"]), "IMAGE_GAP")
+            within(image["requested_at"], image["captured_at"], onsite["at"])
+            within(image["captured_at"], image.get("completed_at", image["captured_at"]), onsite["at"])
+            within(image["captured_at"], onsite["at"], row["ended_at"])
+            # An attempt satisfies timing only. It cannot serve as a visual proof.
+            points[image["point"]] = dict(image, completed_at=onsite["at"])
         if not image.get("path"):
             require(text(image["missing_reason"]), "MISSING_IMAGE")
             continue
@@ -981,7 +996,7 @@ def pages(folder, row, state, write_start):
                 and Path(image["path"]) == file and digest(file.read_bytes()) == image["sha256"], "IMAGE_BYTES")
         raw = receipt.read_bytes()
         state["files"]["images/" + receipt.name] = digest(raw)
-        if image["point"] == "final" and image.get("missing_reason") and not row["stop"]:
+        if onsite.get("auxiliary") or (image["point"] == "final" and image.get("missing_reason") and not row["stop"]):
             require(same(json.loads(raw), {k: v for k, v in image.items() if k != "onsite"}), "FINAL_IMAGE")
         if image["point"] in ("receipt", "notice"):
             recorded = json.loads(raw)
@@ -997,7 +1012,11 @@ def pages(folder, row, state, write_start):
         within(image["requested_at"], image["captured_at"], row["ended_at"])
         within(image["captured_at"], image["completed_at"], row["ended_at"])
         if image["full_page"] and not image.get("missing_reason"):
-            require(image["onsite"]["decision"] == "verified" and text(image["visual_review"]["context"]), "IMAGE_REVIEW")
+            if not visual and onsite.get("decision") == "pending":
+                require(not image.get("visual_review") and not image.get("repair_of")
+                        and same(json.loads(raw), {k: v for k, v in image.items() if k != "onsite"}), "IMAGE_REVIEW")
+            else:
+                require(onsite["decision"] == "verified" and text(image["visual_review"]["context"]), "IMAGE_REVIEW")
             points[image["point"]] = image
     if not row["stop"] and not row["write"]:
         require(set(points) & {"ordinary", "query", "final", "failure"}, "FINAL_IMAGE")
@@ -1021,7 +1040,7 @@ def pages(folder, row, state, write_start):
                     require(final["captured_at"] >= end, "FINAL_IMAGE")
                 else:
                     final_gutter_gap(row, action, end)
-            if not receipt:
+            if not receipt or receipt.get("missing_reason"):
                 return "gap"
         if action["dispatched"]:
             receipt = points.get("receipt")
@@ -1114,7 +1133,10 @@ def project(folder, row, spec, step, scope, basis, state, read):
                                          and recorded_success(row, fi, ei, write_start))
     if row["write"] and row["write"].get("pending_readback") and "first_return_ms" in row:
         state["first_return"] = first_return(row, write_start)
-    receipt = pages(folder, row, state, write_start)
+    original = next((s for s in (spec.get("original_case") or {}).get("steps", [])
+                     if s["step_id"] == step["step_id"]), {})
+    visual = any(s.get("evidence_required") == "original-page" for s in (step, original))
+    receipt = pages(folder, row, state, write_start, visual)
     write = row["write"]
     unknown = any(a["disposition"] == "unknown" for a in row["actions"]) or write and write["outcome"] == "unknown"
     page_failed = failed
@@ -1124,6 +1146,8 @@ def project(folder, row, spec, step, scope, basis, state, read):
     status = "unknown" if unknown else "failed" if failed else "blocked" if row["stop"] else "passed"
     result = {key: row[key] for key in ("step_id", "sequence", "started_at", "ended_at", "actual_result",
                                          "object_ref", "stop", "checks", "images", "monitoring", "signals", "findings", "write")}
+    if visual:
+        result["evidence_required"] = "original-page"
     data = business_data(row, step, scope)
     if data is not None:
         result["business_data"] = data

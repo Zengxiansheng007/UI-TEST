@@ -216,3 +216,13 @@ def test_versioned_business_checks_are_next_to_their_own_inputs_and_pictures(tmp
             assert f"measure-{i}" not in grid and f"measure-{i}" in details
         else:
             assert "缺口" in grid
+
+
+def test_visual_obligation_needs_its_own_original_even_if_text_passes(tmp_path):
+    folder, batch, case = fixture(tmp_path)
+    case["original_requirements"]["steps"][0]["evidence_required"] = "original-page"
+    summary, html = deliver(folder, batch)
+    assessment = summary["cases"][0]["assessment"]
+    assert assessment["steps"][0]["checks"][0]["status"] == "passed"
+    assert assessment["business"] == "undetermined"
+    assert "缺少唯一必验整页" in html

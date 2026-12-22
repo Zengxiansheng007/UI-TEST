@@ -48,7 +48,7 @@ await runInteractive({...selectedHost,handoff,approvedSha256,runner:__filename})
 
 The host binds one live Playwright Page. Chrome uses its matching numeric pageId, official MCP tools and call receipts, and a Codex choice from the latest snapshot. Persist sanitized references for each selected snapshot and actual tool call, including run, page, tool, outcome and start/end timestamps. Midscene uses the actual selected SDK in an isolated process with a verified `midsceneRoot`, approved model scope and `verifyHit` before writing. The two children own all business actions.
 
-The project adapter supplies `validatePage`, `guard`, `read` (same-page Playwright locators with labels, expected values and private flags), `reviewPage` for direct visual inspection, approved masks and local `resolveInput`. Provide the verified `subject`, passive `matchTraffic` and `writeProof` for writes. The proof must cite the observed outcome. Do not infer success from the tool, a list refresh or a status code. Preparation and verification callbacks must never submit or replay an action. Check the original again immediately before any write. The journal reserves each intent once. An ambiguous effect stops the dependent steps.
+The project adapter supplies `validatePage`, `guard`, `read` (same-page Playwright locators with labels, expected values and private flags), `reviewPage` when direct visual inspection is requested or required, approved masks and local `resolveInput`. Provide the verified `subject`, passive `matchTraffic` and `writeProof` for writes. The proof must cite the observed outcome. Do not infer success from the tool, a list refresh or a status code. Preparation and verification callbacks must never submit or replay an action. Check the original again immediately before any write. The journal reserves each intent once. An ambiguous effect stops the dependent steps.
 
 Invoke the same approved workflow after the runner returns. It rechecks the journal, observations, pictures, actor evidence and linked order before the shared publisher registers one report. Reopening checks the same evidence. A reservation without a confirmed terminal receipt has no replay allowance. Preserve that stop and its evidence. A pending anomaly may leave the business path fully executed while still requiring review. Use the delivered link for the [two independent checks](selected-workflow.md) and preserve the distinction between investigated issues, coverage gaps and unexecuted steps.
 
@@ -218,7 +218,7 @@ scope.resume_cancelled 只引用前次 run_id、dispatch_ref、step_id、write�
 
 - 已确认 POC 的业务页检查只读。适配器应将正文读取超时以固定的 `TimeoutError` 类型交回，屏蔽异常原文。仅同一页和同一组框架、许可仍有效时重读一次。再次超时记录 `E_INTERACTIVE_POC_TIMEOUT`，不调用模型、不重放操作。登录、页面或项目变化、凭据、授权失败均不能借此恢复。原件记录 `surface_retries`。
 - 已派发的写入是本步最后一个动作时，若即时截图因页面尺寸变化未覆盖文档，或截图调用超时，先复核许可、绑定和同一文档。保留原图或缺图原因、采集时刻和取证缺口，继续独立回读、结算和最终整页核查。报告标记回执缺口及质量未通过，不追认已消失的反馈。
-- 仍需核实写入效果、对象与下一步依赖。串行对象按原计划核对自然回执和适用的同页查回。提交前未获核验、现场核查拒绝、换页、唯一现场将丢失或未满足预定查回条件时保留停点。禁止为取图、补回执或恢复重复提交。
+- 仍需核实写入效果、对象与下一步依赖。串行对象按原计划核对自然回执和适用的同页查回。写前条件未获核验、换页无法确认、唯一必验现场将丢失或未满足预定查回条件时保留停点。辅助整页采集失败时保留原错误与时间，复核当前许可、文档与对象，在原业务条件满足后继续。无人工核图时原图标为待核，原稿明确要求 original-page 时缺少已核原图不能判通过。禁止为取图、补回执或恢复重复提交。
 
 ### 最终取图时滚动条消失
 

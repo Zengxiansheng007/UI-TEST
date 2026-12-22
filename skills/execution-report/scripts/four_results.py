@@ -74,6 +74,10 @@ def _attempt(case, stage, trusted, index, project=None):
             native = qualified_ids(stage, case, step, req, project)
         checks = [_check(spec, step, qualified or spec["id"] in native, pointer)
                   for spec in req.get("result_checks", [])]
+        if step and any(s.get("evidence_required") == "original-page" for s in (req, step)):
+            from .page_proof import required_original
+            if not source_ok or not required_original(step):
+                gaps.append(sid + " · 缺少唯一必验整页")
         if source_ok and step.get("write_result") and step["write_result"].get("acceptance") == "conflict":
             gaps.append(sid + " · 写入结果冲突")
         if not step or not same or not source_ok or (not read and not action):
@@ -219,6 +223,9 @@ def assessment_html(row, *, include_steps=True):
              f'<p>异常与人工复核 · 原始发现 {len(row["review"]["findings"])} 次 · 证据质量 · '
              f'业务缺口 {len(evidence["gaps"])} 项 · 指定技术检查未满足 {len(evidence["technical"])} 项'
              f' · 缺图步骤 {len(evidence["missing_images"])} · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>']
+    for gap in evidence["gaps"]:
+        if gap.endswith(" · 缺少唯一必验整页"):
+            parts.append(f'<p>{_label(gap)}</p>')
     if include_steps:
         for step in row["steps"]:
             parts.append(f'<b>{_label(step["step_id"])} · {_label(step["action"])}</b>'

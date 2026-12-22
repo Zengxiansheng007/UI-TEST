@@ -293,6 +293,7 @@ async function execute(t,variant,existing){
       ...input,decision,runner,actor:'midscene-substitute'});
     assert.equal(decision.counts.business,0);
   }
+  if (variant==='capture') cases[1].steps[0].evidence_required='original-page';
   const plan=linkedPlan(cases,runId,shared);
   const rows=cases.map(c=>({case_id:c.id,branch_id:c.id,attempt_ref:c.attempt??'1',run_id:runId,steps:[],planned_steps:c.steps}));
   const values={'#signed':'owner','#id':id,'#body':'Hello','#who':'team','#state':'draft',

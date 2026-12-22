@@ -6,7 +6,7 @@ const {runChromeCase}=require('../scripts/chrome_step.cjs');
 const {savePage}=require('../scripts/page_evidence.cjs');
 
 test('a failed pre-submit original pauses only this attempt before reservation or click',async()=>{
-  await sample('link',null,async({options,clicks})=>{
+  await sample('link-visual',null,async({options,clicks})=>{
     const page={frames:()=>[],screenshot:async()=>Buffer.alloc(0)};
     options.bound.capturePage=(root,image,config)=>savePage(page,root,image,config);
     const result=await runChromeCase(options);
@@ -24,8 +24,23 @@ test('a failed pre-submit original pauses only this attempt before reservation o
 
 const {synthetic}=require('./page_sample.cjs');
 
-test('same-page repair checks the visual target and never replays the action or the receipt',async()=>{
+test('auxiliary failures do not consume another write or stop a verified chain',async()=>{
   await sample('link',null,async({options,clicks})=>{
+    const page={frames:()=>[],evaluate:async()=>({width:640,height:900,origin:100}),
+      screenshot:async()=>synthetic(2,39)};
+    options.bound.capturePage=(root,image,config)=>savePage(page,root,image,config);
+    const result=await runChromeCase(options);
+    assert.deepEqual(clicks,['送审','审核','发送']);
+    const [step]=result.steps;
+    assert.equal(step.status,'passed');
+    assert.equal(step.dispatch_count,1);
+    assert.deepEqual(step.pages.map(i=>i.point),['pre_submit','receipt','final']);
+    assert.ok(step.pages.every(i=>i.onsite.decision==='missing' && /过窄/.test(i.missing_reason)));
+  });
+});
+
+test('same-page repair checks the visual target and never replays the action or the receipt',async()=>{
+  await sample('link-visual',null,async({options,clicks})=>{
     const bytes=synthetic(640,900);
     const page={frames:()=>[],evaluate:async()=>({width:640,height:900,origin:100}),screenshot:async()=>bytes};
     options.bound.capturePage=(root,image,config)=>savePage(page,root,image,config);
@@ -61,7 +76,7 @@ test('same-page repair checks the visual target and never replays the action or 
 
 for (const mode of ['no-review','bare-vote','wrong-step','changed-document','disk-failure']) {
   test('a replacement must prove the original context: '+mode,async()=>{
-    await sample('link',null,async({options,clicks})=>{
+    await sample('link-visual',null,async({options,clicks})=>{
       let origin=100;
       const page={frames:()=>[],evaluate:async()=>({width:640,height:900,origin}),
         screenshot:async()=>{if (mode==='disk-failure') throw Object.assign(Error('synthetic'),{code:'ENOSPC'});
@@ -85,7 +100,7 @@ for (const mode of ['no-review','bare-vote','wrong-step','changed-document','dis
 }
 
 test('an unavailable capture adapter cannot spend the first write',async()=>{
-  await sample('link',null,async({options,clicks})=>{
+  await sample('link-visual',null,async({options,clicks})=>{
     delete options.bound.capturePage;
     const result=await runChromeCase(options);
     assert.match(result.steps[0].pages[0].missing_reason,/未提供/);

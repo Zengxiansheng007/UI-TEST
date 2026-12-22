@@ -87,7 +87,7 @@ def test_invalid_policy_stops_before_any_reservation(tmp_path, change):
     assert not list(tmp_path.glob("运行/*"))
 
 
-@pytest.mark.parametrize("fault", ["ok", "production", "other", "unknown", "non-poc", "recovery", "read-secret", "transient",
+@pytest.mark.parametrize("fault", ["ok", "unreviewed", "production", "other", "unknown", "non-poc", "recovery", "read-secret", "transient",
                                   "withdrawn", "during-prepare"])
 def test_runtime_checks_live_identity_and_isolation_before_capturing(tmp_path, fault):
     import json
@@ -106,8 +106,8 @@ def test_runtime_checks_live_identity_and_isolation_before_capturing(tmp_path, f
     stats = json.loads(subprocess.check_output(["node", str(Path(__file__).with_name("poc_sample.cjs")),
                                                 row["output"], fault]))
     assert not stats["unsafe"]
-    if fault == "ok":
-        assert stats["original"] and stats["captures"] == stats["reviewed"] == 1
+    if fault in ("ok", "unreviewed"):
+        assert stats["original"] and stats["captures"] == 1 and stats["reviewed"] == int(fault == "ok")
     else:
         assert stats["stop"] and stats["captures"] == stats["reviewed"] == stats["actions"] == 0
         assert stats["missing"] and stats["read"] == int(fault == "read-secret")
@@ -118,7 +118,7 @@ def test_runtime_checks_live_identity_and_isolation_before_capturing(tmp_path, f
     finished = approved(tmp_path, request)
     assert "report" in finished["deliveries"]["explore"], finished
     html = Path(finished["deliveries"]["explore"]["report"]).read_text(encoding="utf8")
-    if fault == "ok":
+    if fault in ("ok", "unreviewed"):
         assert "林沐 · 试验任务 007 · 张**" in html and "受控值一致" not in html
     else:
         assert finished["status"] == "stopped" and "未能" in html

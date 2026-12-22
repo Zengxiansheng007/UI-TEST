@@ -303,7 +303,7 @@ async function runInteractive(host) {
   const chrome=stage==='explore-chrome';
   const needsRead=plan.cases.some(c=>c.steps.some(s=>c.original_case?.version!=='1.3' ||
     s.credential_entry || !s.result_checks || s.actions.some(a=>a.write)));
-  requireFact([host.validatePage,host.reviewPage,host.guard].every(f=>typeof f==='function') &&
+  requireFact([host.validatePage,host.guard].every(f=>typeof f==='function') &&
     (!needsRead || typeof host.read==='function') &&
     (!h.scope.writes.length || [host.subject,host.matchTraffic,host.writeProof].every(f=>typeof f==='function')) &&
     (!chrome && !h.scope.credential_entry || Number.isSafeInteger(pageId)),'HOST');
@@ -426,6 +426,8 @@ async function runInteractive(host) {
     const row={...ids,plan_sha256,request_sha256,sequence:index+1,started_at:now(),binding,
       actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
     const login=!!step.credential_entry;
+    const source=owner.original_case?.steps?.find(s=>s.step_id===key);
+    const visual=[step,source].some(s=>s?.evidence_required==='original-page');
     let denied;
     try { checkPermission(); } catch (error) { denied=error; }
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
@@ -503,7 +505,7 @@ async function runInteractive(host) {
           return host.repairPage(input);
         }:host.repairPage,
         readback:row.checks,protect:true,masks,take:(item,review)=>savePage(page,output,item,{
-          masks,check:async()=>{await validate();checkRead();},originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:item.full_page,missingReason:missing})});
+          masks,check:async()=>{await validate();checkRead();},originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:visual || !!item.repair_of,missingReason:missing})});
       if (!missing) await window.mark('image_received');
       if (poc?.stopped()) throw Error(poc.stopped());
       if (point==='receipt' && result.missing_reason && !result.visual_review &&
@@ -533,6 +535,21 @@ async function runInteractive(host) {
         checkPermission();
         result.onsite={...result.onsite,decision:'missing',checked_origin:current.origin};
         return;
+      }
+      // A failed local image is not permission to change documents, bypass a
+      // write guard, or retry an action. Keep the exact fault for the report.
+      if (!visual && !missing && point!=='notice' && result.full_page && !ended && !window.blocked()) {
+        if (result.onsite?.decision==='pending') return;
+        if (result.missing_reason && !result.repair_of && !result.onsite?.repair_error &&
+            Number.isFinite(result.document_time_origin) && result.captured_at) {
+          checkPermission();
+          await validate();
+          const current=await page.mainFrame().evaluate(()=>({origin:performance.timeOrigin}));
+          requireFact(current.origin===result.document_time_origin && !ended && !window.blocked(),'IMAGE_UNVERIFIED');
+          checkPermission();
+          result.onsite={...result.onsite,decision:'missing',auxiliary:true,checked_origin:current.origin};
+          return;
+        }
       }
       if (point!=='notice')
         requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
@@ -810,6 +827,7 @@ async function runInteractive(host) {
       finishWrite(h,claimed,row.object_ref,write.outcome);
     }
     for (const image of row.images) {
+      if (image.onsite?.auxiliary) continue;
       if (image.point==='final' && image.onsite?.decision==='missing')
         row.findings.push({source:'最终取证',status:'insufficient',occurrence_id:image.request_id,
           observed_step_id:key,impact:'最终整页图未覆盖滚动条变化后的文档，保留取证缺口',

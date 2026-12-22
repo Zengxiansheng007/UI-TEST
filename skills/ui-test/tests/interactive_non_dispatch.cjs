@@ -49,6 +49,7 @@ if (damage) {
       changed=captures===2 || captures===3 && finalMode==='twice';
       return png;
     }
+    if (fault==='capture-disk' && clicks===1) throw Object.assign(Error('disk'),{code:'ENOSPC'});
     if (fault==='capture-before' && clicks===1) throw Error('pre-submit');
     if (clicks===2 && !receiptTaken) {
       receiptTaken=true;

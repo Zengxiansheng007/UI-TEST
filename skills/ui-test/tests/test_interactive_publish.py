@@ -1434,6 +1434,8 @@ def test_display_gap_receipt_must_match_declared_dependencies(tmp_path, executor
 @pytest.mark.parametrize("mode", ["resize", "timeout", "unknown", "before", "refusal", "document"])
 def test_receipt_capture_and_business_readback_are_independent(tmp_path, mode):
     items = example(tmp_path)
+    if mode in ("before", "refusal"):
+        items[0]["cases"][0]["steps"][1]["evidence_required"] = "original-page"
     folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
     host = Path(__file__).with_name("interactive_non_dispatch.cjs")
     stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "capture-" + mode], timeout=30))
@@ -1924,3 +1926,25 @@ def test_negative_probe_rejects_invalid_declarations(fault):
         step["negative_probe"] = True
     with pytest.raises(ValueError, match="NEGATIVE_PROBE"):
         operations(step, dict(action="click", risk_level="r2-ui-write-test"), {}, False)
+
+
+def test_auxiliary_disk_failure_preserves_preconditions_and_independent_writes(tmp_path):
+    items = example(tmp_path)
+    folder = Path(execute(tmp_path, items)["exploration_handoff"]["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    stats = json.loads(subprocess.check_output(["node", str(host), str(folder), "capture-disk"], timeout=30))
+    assert stats["stop"] is None and stats["clicks"] == 4
+    row = load(folder / "interactive-02.json")
+    before, = [pic for pic in row["images"] if pic["point"] == "pre_submit"]
+    assert "ENOSPC" in before["missing_reason"] and before["onsite"]["decision"] == "missing"
+    assert row["write"]["outcome"] == "accepted"
+    before["onsite"]["checked_origin"] += 1
+    replace_row(folder, 2, row)
+    assert "explore" not in execute(tmp_path, items)["deliveries"]
+    before["onsite"]["checked_origin"] -= 1
+    replace_row(folder, 2, row)
+    result = execute(tmp_path, items)
+    assert "explore" in result["deliveries"], result.get("reason")
+    html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
+    assert "ENOSPC" in html and 'data-page-proof="missing"' in html
+    assert "截图待补 1 例" in html and "报告质量未通过" in html

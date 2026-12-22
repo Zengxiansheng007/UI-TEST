@@ -58,6 +58,7 @@ async function sample(output,mode) {
     attempt_ref:'one',steps:negative?[approve]:[approve,read,send]};
   const linked=mode==='linked'||mode==='linked-no-capture';
   if(linked){
+    if(mode==='linked-no-capture') approve.evidence_required='original-page';
     // Same observer and original live request. The stale success field remains
     // visible while the other case observes the late rejection.
     const field=(selector,text)=>({selector,text});
