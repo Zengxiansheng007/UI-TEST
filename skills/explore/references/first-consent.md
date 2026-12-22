@@ -94,6 +94,8 @@ result.service_tier_type 记录字段是否缺失（missing）、显式为空（
 
 ## POC 模型视口和目标行
 
+原稿 1.3 的标准步骤、带 native_verification 的交互步骤以及原生 aiQuery、aiAssert 均需要已绑定当前页的 POC 边界。仅有旧版摘要许可或同项目授权记录不足以证明当前画面来源。出现 E_MIDSCENE_MODEL_VIEW_SCOPE 时先查当前页、来源核实和许可范围。已有许可覆盖时只修复绑定，范围新增时合并问清差异。不得借换运行号或切入口重做未知写入。核实模型调用时用 request_id 关联 attempt 与 result，发出前被拦的回调单列为停点。
+
 确认测试项目的首次决定须明确登录后完整业务视口、同屏相邻测试行和人员显示名。对应 permission.viewport 为 poc-business-viewport+adjacent-rows+display-names，data 明列必要的本步指令和输入范围。按原用例核实 target、intent、value 和 object。若许可只覆盖摘要、不能看邻行或来源不明，停止相关业务操作和传输，不自行改图或扩大同意。同一已准范围内换序无需追加业务许可，操作前仍要重新定位。
 
 主交互使用已绑定的 POC。独立交互给 createInteractiveAgent 传同页 pocBoundary(host,page,poc) 的结果作为 poc，标准入口给 runExplorationStage 传 poc、currentPoc 和 credentialFree。站点适配器须判明测试项目与业务画面，覆盖登录、恢复、非文本区域和凭据。不能确定时拒绝。标准入口的 modelService.verifyHit(step,{x,y}) 和交互宿主的 verifyHit(action,point) 应直接在原页读取当前对象标识、身份和控件，确认唯一可操作且实际命中。焦点按键须独立核对焦点。只在核实后返回 true，歧义或错行不得试点。1.3 按原稿用同页原生读值与断言判定，额外 Playwright 回读仅作辅助。只读步骤的模型调用同样逐项授权，无业务写入不代表可以传图。

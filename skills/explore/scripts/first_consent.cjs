@@ -154,6 +154,11 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   if (project && ![undefined,'task','project'].includes(instruction.duration)) throw Error('E_CONSENT_DURATION');
   const items = requirements(cases);
   if (!items.length) throw Error('E_CONSENT_PLAN');
+  // Carry the requirement into the selected SDK connection. A reusable
+  // legacy grant alone says nothing about the provenance of a native image.
+  const nativeSteps=new Set(cases.flatMap(item=>item.steps
+    .filter(step=>item.original_case?.version==='1.3' || step.native_verification===true)
+    .map(step=>step.step_id)));
   const log = audit(outputRoot,task_id,runId);
   // Reject malformed limits before recording a durable project grant.
   const {model_calls}=requestBudget(log.history,requestLimit,instruction.model_calls);
@@ -191,6 +196,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
         ...(prior && {base_ref:prior.id}),duration:project && [undefined,'project'].includes(instruction.duration) ? 'project' : task_id});
     }
     decisions.push({step_id,scope,sources,missing,absent,project_ref:project?.find(scope)?.id,
+      ...(nativeSteps.has(step_id) && {native_verification:true}),
       ...(business_object && {business_object})});
   }
   // Bind the response to the full plan even when only the differences
