@@ -185,10 +185,19 @@ def check_timing(row, step=None):
 
 def checks(row, step):
     check_timing(row, step)
+    if "native_readback" in row:
+        from .interactive_native import native_items
+        native_items(row, step)
     actual, before, after = [], [], []
     failed = False
     for item in row["checks"]:
         phase, kind = item["phase"], item["kind"]
+        if "native_readback" in row and phase == "after":
+            after.append(item["id"])
+            raw = item["actual"]
+            failed |= raw is not None and not item["passed"]
+            actual.append(item["label"] + " = " + ("未取得" if raw is None else str(raw)))
+            continue
         require(item["actor"] == "playwright" and phase in ("before", "after") and text(item["label"])
                 and kind in ("text", "value", "contains", "visible", "editable", "checked", "enabled", "selected")
                 and type(item["private"]) is bool and text(item["id"]), "CHECK")
@@ -1158,7 +1167,15 @@ def project(folder, row, spec, step, scope, basis, state, read):
         if "uid" in proof:
             result["locator"] = dict(uid=proof["uid"], pageId=proof["pageId"], basis=proof["basis"],
                                      snapshot_receipt_ref=proof["snapshot_ref"])
-    if values:
+    if "native_readback" in row:
+        from .interactive_native import native_case
+        require(native_case(spec) and not step.get("credential_entry"), "NATIVE_SOURCE")
+        native = row["native_readback"]
+        result.update({k: native[k] for k in ("verification_actor", "results", "object_id", "native_trace") if k in native})
+        if not step["actions"]:
+            result["observation_actor"] = "midscene" if row["stage"] == "midscene" else "chrome-devtools-mcp"
+    elif values:
+        require(not (spec.get("original_case") and step.get("result_checks")) or row["stop"], "NATIVE_READ")
         result.update(verification_actor="playwright", page_result=dict(status="failed" if page_failed else "passed", actual=values))
     result.update(phase="preparation" if step.get("credential_entry") else "test", action=step["intent"],
                   operation=last.get("tool", "action" if step["actions"] else "read"),

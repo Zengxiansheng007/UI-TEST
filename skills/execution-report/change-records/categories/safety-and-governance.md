@@ -79,6 +79,11 @@ Record changes to safety-and-governance.
 
 - CR-20261207-101 · Exploration evidence
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-862 | safety-and-governance | changed | 逐项采信本次原生断言并核对封存件 | applied |
+
 ## Detailed Records
 
 ### CR-20261220-117 - 盲审和格式复核按稳定 ID 关联查回步骤
@@ -344,3 +349,13 @@ Record changes to safety-and-governance.
 - Impact: 不变更采集、原件、V5 和业务执行。
 - Validation: 六组图像反例及对照，扩展回归 97 项。
 - Detail record: [记录](../entries/2026/2026-12/CR-20261221-731-pre-submit-evidence.md)
+
+### CR-20261222-862 - 逐项采信本次原生断言并核对封存件
+
+- Section changed: skills/execution-report/tests/test_native_receipts.py, skills/execution-report/scripts/four_results.py, skills/execution-report/scripts/revisit_evidence.py
+- Before: 12c9b5a
+- After: 只有匹配本次计划、执行者、受信投影及逐项原件的读值才进入四项结果。缺项不得退回工具成功。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: execution-report 的探索交接
+- Validation: test_native_receipts.py、test_four_results.py 和 test_case_result_seal.py
+- Detail record: [CR-20261222-862](../entries/2026/2026-12/CR-20261222-862-integration.md)

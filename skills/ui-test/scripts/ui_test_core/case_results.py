@@ -92,7 +92,12 @@ def _check_reference(row, project, step, identity):
     raw = source.read_bytes()
     _require(hashlib.sha256(raw).hexdigest() == ref["sha256"], step, name + " digest")
     try:
-        value = json.loads(raw)
+        if identity.get("verification_actor"):
+            from ui_test_core.strict_json import loads_strict
+            value = loads_strict(raw.decode("utf8"))
+        else:
+            value = json.loads(raw)
+        fact = None
         parts = ref["pointer"][1:].split("/")
         if identity or isinstance(value, list) and parts[-1] == "value":
             _require(len(parts) == 2 and parts[0].isascii() and parts[0].isdecimal()
@@ -109,6 +114,7 @@ def _check_reference(row, project, step, identity):
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"E_CASE_RESULT: {step} {name} pointer") from exc
     _require(type(value) is type(row["actual"]) and value == row["actual"], step, name + " value")
+    return fact
 
 
 def validate_results(plan, observation, project=None, case=None, *, versioned=False):
@@ -153,7 +159,11 @@ def validate_results(plan, observation, project=None, case=None, *, versioned=Fa
                      or isinstance(evidence, dict) and evidence), step, name)
             if checks is None:
                 continue
-            if "case_plan_sha256" in plan:
+            if separate and case and project and observation.get("verification_actor") in {"codex", "midscene"}:
+                from ui_test_core.native_results import verify_native
+                stage = "midscene" if observation["verification_actor"] == "midscene" else "explore-chrome"
+                verify_native(stage, case, observation, plan, check, row, project)
+            elif "case_plan_sha256" in plan:
                 identity = {}
                 if case and "case_binding" in plan:
                     identity = dict(case_id=case["case_id"], step_id=step, run_id=case["run_id"],
