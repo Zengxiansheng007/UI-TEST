@@ -125,3 +125,5 @@
 - [CR-20261212-201 · Preserve parent steps and approval](entries/2026/2026-12/CR-20261212-201-parent-actions.md)
 
 - [CR-20261222-802 · 合并关联计划与逐项回执校验](entries/2026/2026-12/CR-20261222-802-integration.md)
+
+- [CR-20261222-804 · 核对异地副本的截图归属后重发封存报告](entries/2026/2026-12/CR-20261222-804-integration.md)

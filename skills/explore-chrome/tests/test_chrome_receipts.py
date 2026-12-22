@@ -55,6 +55,79 @@ def test_rejecting_a_second_receipt_does_not_mutate_the_sealed_image(tmp_path, m
     assert (output / "observations.json").read_bytes() == sealed_evidence
 
 
+def test_republish_copied_stage_preserves_seal_without_original_drive(tmp_path, monkeypatch):
+    import shutil
+
+    root = tmp_path / "source"
+    root.mkdir()
+    suite, output, _, receipt = publication(root, monkeypatch)
+    receipt_path = root / "receipt.json"
+    receipt_path.write_text(json.dumps(receipt), encoding="utf8")
+    original = publisher["seal"](suite, root, receipt_path)
+    copy = tmp_path / "copy"
+    shutil.copytree(root, copy)
+    root.rename(tmp_path / "unavailable")
+    stage = copy / output.relative_to(root)
+    files = [stage / "observations.json", stage / "step-evidence.json", stage / "failed.png",
+             *stage.glob("images/*.json"), stage / publisher["APPROVAL"], stage / "stage.json"]
+    before = [file.read_bytes() for file in files]
+    published = publisher["seal"](suite, copy, copy / "receipt.json")
+    assert Path(published["report_html"]) == copy / Path(original["report_html"]).relative_to(root)
+    assert Path(published["observations"]) == stage / "observations.json"
+    assert before == [file.read_bytes() for file in files]
+
+
+def test_relocated_stage_rejects_changed_evidence_and_receipt(tmp_path, monkeypatch):
+    import shutil
+
+    root = tmp_path / "source"
+    root.mkdir()
+    suite, output, _, receipt = publication(root, monkeypatch)
+    receipt_path = root / "receipt.json"
+    receipt_path.write_text(json.dumps(receipt), encoding="utf8")
+    publisher["seal"](suite, root, receipt_path)
+    copy = tmp_path / "copy"
+    shutil.copytree(root, copy)
+    stage = copy / output.relative_to(root)
+    proof = next((stage / "images").glob("*.json"))
+    index = stage / "step-evidence.json"
+    original = stage / "observations.json"
+
+    def reject(changes, code="E_CHROME_RECEIPT_ALREADY_SEALED"):
+        before = {file: file.read_bytes() for file in changes}
+        for file, data in changes.items():
+            file.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+        with pytest.raises(ValueError, match=code):
+            publisher["seal"](suite, copy, copy / "receipt.json")
+        for file, data in before.items():
+            file.write_bytes(data)
+
+    reject({stage / "failed.png": PNG + b"changed"})
+    reject({copy / "receipt.json": dict(receipt, ended_at="2026-12-09T10:00:02+00:00")})
+    reject({index: dict(json.loads(index.read_bytes()), source_sha256="0" * 64)})
+    altered = json.loads(index.read_bytes())
+    altered["steps"][0]["branch_id"] = "other"
+    reject({index: altered})
+    altered = json.loads(index.read_bytes())
+    altered["steps"][0]["screenshots"][0]["path"] = "elsewhere/failed.png"
+    reject({index: altered})
+    picture = json.loads(proof.read_bytes())
+    reject({proof: dict(picture, step_id="another")}, "E_CHROME_IMAGE_RECEIPT_CONFLICT")
+    forged = json.loads(original.read_bytes())
+    path = str(tmp_path / "elsewhere" / output.relative_to(root) / "failed.png")
+    forged["cases"][0]["steps"][0]["images"][0]["path"] = path
+    reject({original: forged, proof: dict(picture, path=path)})
+    # Even a replacement index cannot turn a different relative image into the sealed capture.
+    path = str(output / "another" / "failed.png")
+    forged["cases"][0]["steps"][0]["images"][0]["path"] = path
+    digest = hashlib.sha256(json.dumps(forged).encode()).hexdigest()
+    reject({original: forged, proof: dict(picture, path=path),
+            index: dict(json.loads(index.read_bytes()), source_sha256=digest)})
+    (stage / publisher["APPROVAL"]).rename(stage / "unrelated.json")
+    with pytest.raises(ValueError, match="E_CHROME_RECEIPT_ALREADY_SEALED"):
+        publisher["seal"](suite, copy, copy / "receipt.json")
+
+
 def test_receipt_cannot_authorize_replacing_the_prepared_plan(tmp_path, monkeypatch):
     suite, output, plan, receipt = publication(tmp_path, monkeypatch)
     plan["steps"][0]["intent"] = "Unapproved intent"
