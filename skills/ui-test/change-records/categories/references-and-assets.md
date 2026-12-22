@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-462 | references-and-assets | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
 | 2026-12-23 | CR-20261223-362 | references-and-assets | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-163 | references-and-assets | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | references-and-assets | changed | 独立判定业务删除与接口受理 | applied |
@@ -833,3 +834,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两路交互原生删除与串行自动保存。冲突时保留未知，禁止重删或越权触发。
 - Validation: 离线 Python 143 项与 Node 120 项通过，C162A 复算一致，受控旧提示副本保留未知写入。
 - Detail record: [CR-20261223-362](../entries/2026/2026-12/CR-20261223-362-notice-entry.md)
+
+### CR-20261223-462 - 按主文档核实删除提示并支持普通状态消息
+
+- Section changed: references/interactive-exploration.md 的串行删除核验
+- Before: 跨框架同文可能被当作本次新消息，普通状态提示会被成功样式条件拦截。
+- After: 由原生读值与本次文档核对提示归属和时点，兼容普通状态组件，保留未能归属的冲突。
+- Why: #162 复审第 1、3 项要求排除旧提示及异框架干扰，并按动作和目标判断实际业务结果。
+- Impact: 两路交互删除均使用原生读取前后稳定的主文档，历史原件另核对文档时点。
+- Validation: 293 项离线回归与 3 项独立验证通过。变更行敏感信息扫描无匹配，见 checks/162/review-b58/scan.log。
+- Detail record: [CR-20261223-462](../entries/2026/2026-12/CR-20261223-462-notice-document.md)

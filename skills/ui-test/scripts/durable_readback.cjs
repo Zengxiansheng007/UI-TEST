@@ -25,11 +25,25 @@ const fields=['source','type','published'];
 const deleteRefusal=/删除.{0,12}(?:失败|拒绝|回滚|撤销|[未不]成功|无权|未授权)|(?:拒绝|无法|未能|不允许|无权限?|没有权限|未授权|撤销|回滚)(?:本次|此次|该|执行|进行)?删除/u;
 // A site-specific notice is a separate observation. Never infer it from
 // transport, and never interpret an unclaimed response as acceptance.
-function currentDeletionNotice(frames,d) {
+function deletionDocument(row,index,frame) {
+  const origin=frame.document?.timeOrigin;
+  if (frame.frame!==null || !equal(frame.binding,row.binding) || frame.step_id!==row.step_id ||
+      !Number.isFinite(origin) || origin<0) return false;
+  if (Object.hasOwn(row.native_readback,'feedback_document'))
+    return equal(row.native_readback.feedback_document,{frame_index:index,timeOrigin:origin});
+  // Legacy records can independently identify the main document before
+  // submission and after the native read. A missing current link cannot.
+  const images=(row.images??[]).filter(i=>['pre_submit','final'].includes(i.point));
+  return row.signals.feedback.filter(view=>view.frame===null).length===1 &&
+    new Set(images.map(i=>i.point)).size===2 && images.every(i=>i.document_time_origin===origin);
+}
+
+function currentDeletionNotice(row,d) {
   // Without matching telemetry the native assertion stands on its own.
   // An observed conflict needs a distinct current event, never a repeated old node.
   let observed=false, matches=0;
-  for (const frame of frames) {
+  for (const [index,frame] of (row.signals.feedback??[]).entries()) {
+    const bound=deletionDocument(row,index,frame);
     const old=new Set();
     for (const item of frame.baseline??[]) {
       if (item.visible && item.text===d.message) old.add(item.node);
@@ -41,7 +55,7 @@ function currentDeletionNotice(frames,d) {
       observed=true;
       if (Number.isFinite(event.at_ms) && event.at_ms<=action) old.add(event.node);
       if (Number.isSafeInteger(event.node) && !old.has(event.node) &&
-          frame.channels[event.channel].kind==='success' &&
+          bound && ['success','notification','toast','message'].includes(frame.channels[event.channel].kind) &&
           ['action','unbound'].includes(event.receipt_origin) && event.in_dialog===false &&
           event.wall_ms===d.notice_ms && Number.isFinite(action) &&
           Number.isFinite(event.at_ms) && event.at_ms>action) matches++;
@@ -198,7 +212,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
       if (row.native_readback) {
         const native=row.native_readback;
         check((!Object.hasOwn(native,'object_id') || native.object_id===row.object_ref) &&
-          currentDeletionNotice(row.signals.feedback??[],d));
+          currentDeletionNotice(row,d));
       }
       for (const frame of row.signals.feedback??[]) {
         for (const event of frame.events) {

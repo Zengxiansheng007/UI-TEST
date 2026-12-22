@@ -465,9 +465,14 @@ async function runInteractive(host) {
       checkRead();
       if (phase==='after' && !login && owner.original_case?.version==='1.3' && step.result_checks) {
         const actor=await actorFor(step);
+        const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
+        const document=deletion && window.mainDocument();
         const results=await require('./interactive_native.cjs').readNative({
           actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline
         });
+        if (deletion) {
+          row.native_readback.feedback_document=equal(document,window.mainDocument())?document:null;
+        }
         if (poc) await poc.clean(results);
         requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
         await validate();

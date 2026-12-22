@@ -237,7 +237,7 @@ def test_native_lookup_rechecks_query_and_actor(actor, fault):
         replay(pending, row, facts)
 
 
-def native_deletion(actor, network):
+def native_deletion(actor, network, *, document=True):
     from ui_test_core.interactive_projection import reconcile_readback
 
     pending, row, facts = sample("delete")
@@ -254,7 +254,10 @@ def native_deletion(actor, network):
     source["write"].update(outcome="unknown", traffic=[])
     signal = dict(node=1, visible=True, receipt_origin="unbound", in_dialog=False, channel=0, text="删除成功",
                   wall_ms=deletion["notice_ms"], at_ms=350)
-    source["signals"]["feedback"] = [dict(channels=[dict(kind="success")], actions=[dict(at_ms=40)],
+    if document:
+        pending["feedback_document"] = dict(frame_index=0, timeOrigin=123)
+    source["signals"]["feedback"] = [dict(frame=None, document=dict(timeOrigin=123), binding=row["binding"],
+                                         step_id=source["step_id"], channels=[dict(kind="success")], actions=[dict(at_ms=40)],
                                          events=[signal])]
     if network != "no-request":
         event = dict(write="action" if network != "unattributed" else None, receipt_state=network,
@@ -372,3 +375,47 @@ def test_only_the_new_notice_proves_deletion(actor):
     apply()
     assert source["write_state"] == "deleted"
     assert [item["status"] for item in source["findings"]] == ["pending", "note"]
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("case", ["notification", "toast", "message", "unbound", "no-monitor", "legacy",
+                                  "old-cross-frame", "wrong-page", "other-document", "old-no-document",
+                                  "legacy-child", "legacy-unproven", "wrong-step", "error", "dialog", "old-status"])
+def test_delete_notice_needs_ownership_not_component_style(actor, case):
+    source, row, apply = native_deletion(actor, "missing", document=not case.startswith("legacy"))
+    frames = source["signals"]["feedback"]
+    main = frames[0]
+    event = main["events"][0]
+    if case in ("notification", "toast", "message", "error", "dialog", "old-status", "unbound"):
+        main["channels"][0]["kind"] = "notification" if case in ("dialog", "old-status", "unbound") else case
+        event.update(receipt_origin="unbound" if case == "unbound" else "action", in_dialog=case == "dialog")
+    if case == "no-monitor":
+        frames.clear()
+        source["findings"].clear()
+        source["monitoring"]["feedback"].update(status="missing", events=None)
+    if case == "old-cross-frame":
+        frames.append(dict(main, frame=dict(title="frame", timeOrigin=124), document=dict(timeOrigin=124)))
+        main.update(baseline=[dict(event)], events=[])
+        source["findings"][0]["frame_index"] = 1
+    if case == "old-status":
+        main["baseline"] = [dict(event)]
+    if case == "wrong-page":
+        main["binding"] = dict(pageId=9)
+    if case == "wrong-step":
+        main["step_id"] = "other"
+    if case == "other-document":
+        main["document"]["timeOrigin"] += 5
+    if case == "old-no-document":
+        del main["document"]
+    if case in ("legacy", "legacy-child"):
+        source["images"] = [dict(point=p, document_time_origin=123) for p in ("pre_submit", "final")]
+    if case == "legacy-child":
+        main["frame"] = dict(title="frame", timeOrigin=123)
+    apply()
+    proven = case in ("notification", "toast", "message", "unbound", "no-monitor", "legacy")
+    assert source["write_state"] == ("deleted" if proven else "unknown")
+    assert source["write_result"]["acceptance"] == "unknown"
+    if case != "no-monitor":
+        assert source["findings"][0]["status"] == ("note" if proven else "pending")
+    if not proven:
+        assert source["status"] == "unknown" and "reconciliation" not in source

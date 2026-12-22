@@ -804,8 +804,26 @@ def verify_readback_original(pending, row, closure, read, hashes):
     return queries
 
 
-def current_deletion_notice(source, deletion):
+def deletion_document(pending, binding, index, frame):
+    """An action mark is shared by every frame. Only a bound main document qualifies."""
+    source = pending["source"]
+    origin = (frame.get("document") or {}).get("timeOrigin")
+    if (frame.get("frame", False) is not None or not tick(origin) or not same(frame.get("binding"), binding)
+            or frame.get("step_id") != source["step_id"]):
+        return False
+    if "feedback_document" in pending:
+        return same(pending["feedback_document"], dict(frame_index=index, timeOrigin=origin))
+    # Legacy observations lack a direct link. Only use an independently
+    # corroborated main document spanning the write and the native read.
+    images = [item for item in source.get("images", []) if item["point"] in ("pre_submit", "final")]
+    return (sum(view.get("frame", False) is None for view in source["signals"]["feedback"]) == 1
+            and {item["point"] for item in images} == {"pre_submit", "final"}
+            and all(item.get("document_time_origin") == origin for item in images))
+
+
+def current_deletion_notice(pending, deletion, binding):
     """Recheck original signals, including baseline-only nodes absent from findings."""
+    source = pending["source"]
     if source.get("object_id", source["object_ref"]) != source["object_ref"]:
         return False, None
     observed = False
@@ -823,7 +841,8 @@ def current_deletion_notice(source, deletion):
                     and event["at_ms"] <= actions[-1]["at_ms"]):
                 old.add(event.get("node"))
             if (type(event.get("node")) is int and event["node"] not in old
-                    and frame["channels"][event["channel"]]["kind"] == "success"
+                    and deletion_document(pending, binding, fi, frame)
+                    and frame["channels"][event["channel"]]["kind"] in ("success", "notification", "toast", "message")
                     and event.get("receipt_origin") in ("action", "unbound") and event.get("in_dialog") is False
                     and event.get("wall_ms") == deletion["notice_ms"]
                     and actions and tick(event.get("at_ms")) and tick(actions[-1].get("at_ms"))
@@ -907,6 +926,9 @@ def reconcile_readback(row, step, item, scope, state, read):
         state["readback"] = dict(source=item, target=target, refs=[item["source_record"]], matched=False,
                                  clock=state.pop("first_return", None),
                                  operation_ref=entry["evidence"]["receipt"]["ref"])
+        native = row.get("native_readback", {})
+        if "feedback_document" in native:
+            state["readback"]["feedback_document"] = native["feedback_document"]
         return
     source, target, refs = pending["source"], pending["target"], pending["refs"]
     original = source["write"]
@@ -941,7 +963,7 @@ def reconcile_readback(row, step, item, scope, state, read):
     deletion = target["effect"] == "delete"
     position = None
     if deletion and source.get("verification_actor") in ("codex", "midscene"):
-        proven, position = current_deletion_notice(source, request["expected"]["deletion"])
+        proven, position = current_deletion_notice(pending, request["expected"]["deletion"], row["binding"])
         if not proven:
             # Older executors could seal a complete lookup despite a stale notice.
             # Preserve the raw ledger and queries without crediting a confirmation.
