@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-262 · 独立查回后只将本次删除成功提示记为附注](entries/2026/2026-12/CR-20261223-262-deletion-notice.md)
+
 - [CR-20261221-735 · 独立判定业务删除与接口受理](entries/2026/2026-12/CR-20261221-735-deletion-proof.md)
 
 - [CR-20261221-733 · 区分负向操作缺证与页面回读通过](entries/2026/2026-12/CR-20261221-733-negative-probe.md)
@@ -190,6 +192,7 @@ Trace all behavior, contract, validation, security and downstream changes in the
 
 | Date | Change ID | Summary | Status |
 |---|---|---|---|
+| 2026-12-23 | CR-20261223-262 | 独立查回后只将本次删除成功提示记为附注 | applied |
 | 2026-09-04 | CR-20260904-002 | Add 2.2/V3/AttemptV2/RunResultV5 transactional finalization, SessionResult and external PyCharm acceptance | validated |
 | 2026-09-04 | CR-20260904-001 | Add v2.1 project config, ExecutionContextV2, AttemptV1, ApprovalV2, RunResultV4 schemas and deprecate v2.0/v1/v3 | applied |
 | 2026-09-03 | CR-20260903-001 | Restore per-module postconditions, recursive product aggregate and qualification-gated activation | validated |

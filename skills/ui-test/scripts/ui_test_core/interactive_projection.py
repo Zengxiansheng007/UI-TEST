@@ -804,6 +804,35 @@ def verify_readback_original(pending, row, closure, read, hashes):
     return queries
 
 
+def confirm_deletion_notice(source, deletion):
+    """仅在原生断言与全量重查均已核准后，按本次提示的时点和原文核对单条反馈。"""
+    matches = []
+    for finding in source["findings"]:
+        if finding["source"] != "网页提示" or finding["status"] != "pending":
+            continue
+        frame = source["signals"]["feedback"][finding["frame_index"]]
+        event = frame["events"][finding["frame_event_index"]]
+        actions = frame.get("actions")
+        # 同节点在操作前已经可见的同文提示不能作为本次新反馈。
+        if any(old.get("visible") and old.get("node") == event.get("node")
+               and old.get("text") == deletion["message"] for old in frame.get("baseline", [])):
+            continue
+        if (frame["channels"][event["channel"]]["kind"] == "success"
+                and event.get("receipt_origin") in ("action", "unbound")
+                and event.get("in_dialog") is False and event.get("visible")
+                and event.get("wall_ms") == deletion["notice_ms"] and event.get("text") == deletion["message"]
+                and actions and tick(event.get("at_ms")) and tick(actions[-1].get("at_ms"))
+                and event["at_ms"] > actions[-1]["at_ms"]):
+            matches.append(finding)
+    if len(matches) != 1:
+        return
+    matches[0].update(status="note", recommendation="本次删除成功提示与同一对象的独立查回一致")
+    feedback = source["monitoring"]["feedback"]
+    if feedback["status"] == "detected" and all(
+            item["status"] == "note" for item in source["findings"] if item["source"] in ("网页提示", "原生弹框")):
+        source["monitoring"] = dict(source["monitoring"], feedback=dict(feedback, status="clear"))
+
+
 def reconcile_readback(row, step, item, scope, state, read):
     """Replay the append-only suffix without rewriting any dispatch or natural receipt."""
     pending = state.get("readback")
@@ -907,7 +936,9 @@ def reconcile_readback(row, step, item, scope, state, read):
     source["write_state"] = "deleted" if deletion else "accepted"
     if not no_receipt:
         source["write_result"]["acceptance"] = "accepted"
-    if state.pop("readback_success", False) and not no_receipt:
+    if deletion and source.get("verification_actor") in ("codex", "midscene"):
+        confirm_deletion_notice(source, request["expected"]["deletion"])
+    elif state.pop("readback_success", False) and not no_receipt:
         # The source observation was pending at capture time. Classify only
         # the projected notice after the same object is durably confirmed.
         source["findings"][0].update(status="note", recommendation="原图中的成功提示、受理回执和独立查回一致")
@@ -1177,8 +1208,10 @@ def project(folder, row, spec, step, scope, basis, state, read):
         require(all(c["private"] is False for c in row["checks"]), "POC_ORIGINAL")
     failed, values = checks(row, step)
     verify_write(row, step, state, scope, read, write_start)
-    if (row["write"] and row["write"].get("pending_readback") and row["write"]["traffic"]
-            and not row["stop"] and not row["monitoring"].get("verdict") and len(row["findings"]) == 1):
+    pending = (row["write"] or {}).get("pending_readback")
+    # 原生删除留待同路线查回后核实，截图和接口均不替代页面事实。
+    if (pending and not ("native_readback" in row and "deletion" in pending.get("expected", {}))
+            and row["write"]["traffic"] and not row["stop"] and not row["monitoring"].get("verdict") and len(row["findings"]) == 1):
         notice = row["findings"][0]
         if notice["source"] == "网页提示" and notice["status"] == "pending":
             fi, ei = notice["frame_index"], notice["event_index"]

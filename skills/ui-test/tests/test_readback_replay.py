@@ -235,3 +235,113 @@ def test_native_lookup_rechecks_query_and_actor(actor, fault):
         lookup["pages"][0]["ids"] = ["42"]
     with pytest.raises(ValueError, match="READBACK"):
         replay(pending, row, facts)
+
+
+def native_deletion(actor, network):
+    from ui_test_core.interactive_projection import reconcile_readback
+
+    pending, row, facts = sample("delete")
+    pending.update(matched=False)
+    pending["target"]["object"] = "obj"
+    source = pending["source"]
+    deletion = source["write"]["pending_readback"]["expected"]["deletion"]
+    source.update(object_ref="Original", write_state="unknown", write_result={"acceptance": "unknown"},
+                  verification_actor=actor, action_receipt_ref="tool.json", decision_reason="initial",
+                  checks=[dict(phase="after", actor=actor, kind="native", actual="删除成功", passed=True,
+                               at="2026-12-20T09:59:59.400Z")],
+                  findings=[dict(source="网页提示", frame_index=0, frame_event_index=0, status="pending")],
+                  monitoring=dict(feedback=dict(status="detected", events=1)))
+    source["write"].update(outcome="unknown", traffic=[])
+    signal = dict(node=1, visible=True, receipt_origin="unbound", in_dialog=False, channel=0, text="删除成功",
+                  wall_ms=deletion["notice_ms"], at_ms=350)
+    source["signals"]["feedback"] = [dict(channels=[dict(kind="success")], actions=[dict(at_ms=40)],
+                                         events=[signal])]
+    if network != "no-request":
+        event = dict(write="action" if network != "unattributed" else None, receipt_state=network,
+                     transport="finished", http_status=200, started_at="2026-12-20T09:59:59.030Z")
+        if network == "accepted":
+            deletion["network"] = "accepted"
+            event["accepted"] = True
+        source["signals"]["traffic"].append(event)
+        if event["write"]:
+            source["write"]["traffic"].append(event)
+
+    row.update(write=None, step_id="old", object_ref="Original", stop=None, actions=[],
+               native_readback=dict(verification_actor=actor),
+               checks=[dict(phase="after", actor=actor, passed=True, at=row["ended_at"],
+                            expected="Revised", actual="Revised")])
+    for index, query in enumerate(facts["queries"]):
+        ref = f"lookup-{index}"
+        row["actions"].append(dict(disposition="dispatched", dispatched=True,
+                                   evidence=dict(receipt=dict(ref=ref), started_at=row["started_at"])))
+        query["lookup"] = dict(actor=actor, result="success", completed_at=facts["observed_at"], operation_ref=ref,
+                               filters=dict(title=query["title"], published=["", ""], source="", effective=["", ""]),
+                               total=0, page_size=10, pages=[dict(number=1, ids=[])])
+    name = "interactive-readback-02.json"
+    stamp = hashlib.sha256(json.dumps(facts).encode()).hexdigest()
+    row["reconciliation"] = dict(steps=["old"], basis="durable_readback", id="action", actual="gone",
+                                 prior_records=pending["refs"], subject="Original", object_id="42",
+                                 evidence_ref=dict(file=name, sha256=stamp))
+    state = dict(readback=pending, files={name: stamp}, subjects={"obj": "Original"})
+
+    def apply():
+        reconcile_readback(row, {"actions": []}, {"source_record": {"file": "last"}}, {}, state, lambda _: facts)
+
+    return source, row, apply
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("network", ["no-request", "missing", "accepted", "unattributed"])
+def test_deletion_notice_is_classified_only_after_verified_queries(actor, network):
+    source, _, apply = native_deletion(actor, network)
+    apply()
+    assert source["write_state"] == "deleted" and source["write"]["outcome"] == "unknown"
+    assert source["write_result"]["acceptance"] == ("accepted" if network == "accepted" else "unknown")
+    assert source["findings"][0]["status"] == "note"
+    assert source["monitoring"]["feedback"] == dict(status="clear", events=1)
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("fault", ["old", "wrong-time", "other", "duplicate", "incomplete", "wrong-id", "partial",
+                                   "pending", "failed"])
+def test_deletion_preserves_unrelated_or_unverified_findings(actor, fault):
+    source, row, apply = native_deletion(actor, "missing")
+    frame = source["signals"]["feedback"][0]
+    event = frame["events"][0]
+    finding = source["findings"][0]
+    feedback = source["monitoring"]["feedback"]
+    if fault == "old":
+        frame["baseline"] = [dict(event)]
+    if fault == "wrong-time":
+        event["wall_ms"] -= 500
+    if fault == "other":
+        event["receipt_origin"] = "other"
+    if fault == "partial":
+        feedback["status"] = "partial"
+    if fault in ("duplicate", "pending", "failed"):
+        red = fault != "duplicate"
+        frame["channels"].append(dict(kind="error"))
+        frame["events"].append(dict(event, node=2, channel=int(red), text="同步异常" if red else "删除成功"))
+        source["findings"].append(dict(finding, frame_event_index=1, status=fault if red else "pending"))
+        feedback["events"] = 2
+    if fault in ("incomplete", "wrong-id"):
+        if fault == "incomplete":
+            row.update(stop="E_INTERACTIVE_STOP", reconciliation=None)
+            apply()
+        else:
+            row["reconciliation"]["object_id"] = "43"
+            with pytest.raises(ValueError, match="READBACK"):
+                apply()
+        assert source["write_state"] == "unknown"
+        assert finding["status"] == "pending"
+        return
+    apply()
+    assert source["write_state"] == "deleted"
+    if fault in ("pending", "failed"):
+        assert [item["status"] for item in source["findings"]] == ["note", fault]
+        assert source["status"] == ("failed" if fault == "failed" else "passed")
+    elif fault == "partial":
+        assert finding["status"] == "note"
+    else:
+        assert all(item["status"] == "pending" for item in source["findings"])
+    assert source["monitoring"]["feedback"]["status"] == ("partial" if fault == "partial" else "detected")

@@ -1382,3 +1382,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Detail record: [CR-20261223-163](../entries/2026/2026-12/CR-20261223-163-integration.md)
 
 - [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。
+
+### CR-20261223-262 - 独立查回后只将本次删除成功提示记为附注
+
+- Section changed: scripts/ui_test_core/interactive_projection.py, tests/test_readback_replay.py
+- Before: 独立查回确认业务删除后，无可归属接口回执的成功提示仍被送审。
+- After: 查回完整后只调整唯一匹配的网页事件，保持接口受理未知、其他错误和采集缺口。
+- Why: #161 与 #162 要求区分正常页面反馈、业务删除事实及接口受理。
+- Impact: 两路交互式删除复算和下游待审统计。原始信号、写入保护与旧登记均不改变。
+- Validation: C162A 原件只读复算，待审由一条变为零条，94 项离线回归通过。
+- Detail record: [CR-20261223-262](../entries/2026/2026-12/CR-20261223-262-deletion-notice.md)
