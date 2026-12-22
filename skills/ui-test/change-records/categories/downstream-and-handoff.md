@@ -258,6 +258,7 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-871 | downstream-and-handoff | changed | 交互取图保留可核实的辅助故障 | applied |
+| 2026-12-22 | CR-20261222-840 | downstream-and-handoff | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
 
@@ -992,3 +993,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: node --test tests/interactive.test.cjs tests/readback_guard.test.cjs tests/write_reconciliation.test.cjs 和 pytest tests/test_readback_replay.py tests/test_interactive.py
 - Detail record: [CR-20261222-851](../entries/2026/2026-12/CR-20261222-851-integration.md)
+
+### CR-20261222-840 - 同版用例默认使用两路原生绑定
+
+- Section changed: references/case-result-delivery.md
+- Before: 220e7a6, coedx-home d5bbecd
+- After: 明确同版原生模式由适配层绑定元数据，宿主持有执行和阶段交付。旧字段回读按需使用，使用者和原稿要求的技术检查仍执行。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 适配层 7 项含旧版读值，新接口对实际两项预期逐项生成相同绑定。
+- Detail record: [CR-20261222-840](../entries/2026/2026-12/CR-20261222-840-integration.md)
