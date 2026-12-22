@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-362 | references-and-assets | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-163 | references-and-assets | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | references-and-assets | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | references-and-assets | fixed | 区分负向操作缺证与页面回读通过 | applied |
@@ -822,3 +823,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的两路探索证据
 - Validation: 两路线过早查询均复现，重查 Node 和 Python 回归通过。串行自动保存计划、身份和余量回归见 green-auto、short-path 与 green-auto-identity。
 - Detail record: [CR-20261223-163](../entries/2026/2026-12/CR-20261223-163-integration.md)
+
+### CR-20261223-362 - 排除旧删除提示并核实串行自动保存原入口
+
+- Section changed: references/interactive-exploration.md 的串行自动保存及删除核验约束
+- Before: 旧提示只影响附注，仍可能确认删除。自动保存允许与创建许可同源但路径不同的入口。
+- After: 观察窗口与复算分别检查本次新提示。计划与动作前分别核对同一对象的创建入口，接续使用已核准的目标。
+- Why: #162，旧提示不得证明当次删除，串行编辑不得改变原入口。
+- Impact: 两路交互原生删除与串行自动保存。冲突时保留未知，禁止重删或越权触发。
+- Validation: 离线 Python 143 项与 Node 120 项通过，C162A 复算一致，受控旧提示副本保留未知写入。
+- Detail record: [CR-20261223-362](../entries/2026/2026-12/CR-20261223-362-notice-entry.md)

@@ -25,6 +25,31 @@ const fields=['source','type','published'];
 const deleteRefusal=/删除.{0,12}(?:失败|拒绝|回滚|撤销|[未不]成功|无权|未授权)|(?:拒绝|无法|未能|不允许|无权限?|没有权限|未授权|撤销|回滚)(?:本次|此次|该|执行|进行)?删除/u;
 // A site-specific notice is a separate observation. Never infer it from
 // transport, and never interpret an unclaimed response as acceptance.
+function currentDeletionNotice(frames,d) {
+  // Without matching telemetry the native assertion stands on its own.
+  // An observed conflict needs a distinct current event, never a repeated old node.
+  let observed=false, matches=0;
+  for (const frame of frames) {
+    const old=new Set();
+    for (const item of frame.baseline??[]) {
+      if (item.visible && item.text===d.message) old.add(item.node);
+    }
+    if (old.size) observed=true;
+    const action=frame.actions?.at(-1)?.at_ms;
+    for (const event of frame.events) {
+      if (event.text!==d.message || !event.visible) continue;
+      observed=true;
+      if (Number.isFinite(event.at_ms) && event.at_ms<=action) old.add(event.node);
+      if (Number.isSafeInteger(event.node) && !old.has(event.node) &&
+          frame.channels[event.channel].kind==='success' &&
+          ['action','unbound'].includes(event.receipt_origin) && event.in_dialog===false &&
+          event.wall_ms===d.notice_ms && Number.isFinite(action) &&
+          Number.isFinite(event.at_ms) && event.at_ms>action) matches++;
+    }
+  }
+  return !observed || matches===1;
+}
+
 function deleteProof(proof,row,action,title,traffic) {
   const d=proof.expected.deletion;
   const start=Date.parse(action.evidence.started_at);
@@ -170,6 +195,11 @@ function durableReadback(plan,scope,host,saveEvidence) {
     check(trafficPermits(events,row.write.id,active.target.effect));
     if (active.target.effect==='delete') {
       const d=active.request.expected.deletion;
+      if (row.native_readback) {
+        const native=row.native_readback;
+        check((!Object.hasOwn(native,'object_id') || native.object_id===row.object_ref) &&
+          currentDeletionNotice(row.signals.feedback??[],d));
+      }
       for (const frame of row.signals.feedback??[]) {
         for (const event of frame.events) {
           if (event.receipt_origin!=='action') continue;

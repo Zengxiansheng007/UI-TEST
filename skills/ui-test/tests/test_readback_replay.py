@@ -302,7 +302,8 @@ def test_deletion_notice_is_classified_only_after_verified_queries(actor, networ
 
 
 @pytest.mark.parametrize("actor", ["codex", "midscene"])
-@pytest.mark.parametrize("fault", ["old", "wrong-time", "other", "duplicate", "incomplete", "wrong-id", "partial",
+@pytest.mark.parametrize("fault", ["old", "old-only", "wrong-time", "early", "other", "duplicate",
+                                   "wrong-subject", "preexisting", "incomplete", "wrong-id", "partial",
                                    "pending", "failed"])
 def test_deletion_preserves_unrelated_or_unverified_findings(actor, fault):
     source, row, apply = native_deletion(actor, "missing")
@@ -310,8 +311,18 @@ def test_deletion_preserves_unrelated_or_unverified_findings(actor, fault):
     event = frame["events"][0]
     finding = source["findings"][0]
     feedback = source["monitoring"]["feedback"]
-    if fault == "old":
+    if fault in ("old", "old-only"):
         frame["baseline"] = [dict(event)]
+        if fault == "old-only":
+            frame["events"].clear()
+            source["findings"].clear()
+    if fault == "wrong-subject":
+        source["object_id"] = "Other subject"
+    if fault == "preexisting":
+        frame["events"].insert(0, dict(event, at_ms=10, wall_ms=event["wall_ms"]-340))
+        finding["frame_event_index"] = 1
+    if fault == "early":
+        event["at_ms"] = frame["actions"][0]["at_ms"]
     if fault == "wrong-time":
         event["wall_ms"] -= 500
     if fault == "other":
@@ -336,12 +347,28 @@ def test_deletion_preserves_unrelated_or_unverified_findings(actor, fault):
         assert finding["status"] == "pending"
         return
     apply()
+    if fault in ("old", "old-only", "wrong-time", "early", "other", "duplicate", "wrong-subject", "preexisting"):
+        assert source["write_state"] == source["status"] == source["write_result"]["acceptance"] == "unknown"
+        assert "reconciliation" not in source
+        assert all(item["status"] == "pending" for item in source["findings"])
+        return
     assert source["write_state"] == "deleted"
     if fault in ("pending", "failed"):
         assert [item["status"] for item in source["findings"]] == ["note", fault]
         assert source["status"] == ("failed" if fault == "failed" else "passed")
     elif fault == "partial":
         assert finding["status"] == "note"
-    else:
-        assert all(item["status"] == "pending" for item in source["findings"])
     assert source["monitoring"]["feedback"]["status"] == ("partial" if fault == "partial" else "detected")
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+def test_only_the_new_notice_proves_deletion(actor):
+    source, _, apply = native_deletion(actor, "missing")
+    frame = source["signals"]["feedback"][0]
+    event = frame["events"][0]
+    frame["baseline"] = [dict(event)]
+    frame["events"].append(dict(event, node=2))
+    source["findings"].append(dict(source["findings"][0], frame_event_index=1))
+    apply()
+    assert source["write_state"] == "deleted"
+    assert [item["status"] for item in source["findings"]] == ["pending", "note"]

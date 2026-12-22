@@ -387,7 +387,13 @@ def test_serial_autosave_binds_the_only_trigger_to_the_approved_edit(executor, k
     trigger = dict(step["actions"][-1], kind=kind)
     trigger.update({"value_ref": "draft"} if kind == "fill" else {"key": "Tab"})
     step.update(actions=[trigger], autosave=True, effect_guard={"state": "Draft"})
-    step["permission"]["entry"] = "https://example.invalid/"
+    step["permission"]["entry"] = "https://example.invalid/start"
+    original = plan["cases"][0]["steps"][0]["permission"]
+    for entry in (None, "https://example.invalid/other"):
+        original["entry"] = entry
+        with pytest.raises(ValueError, match="WRITE"):
+            authorized(plan, packets, scope, executor, plan["run_id"])
+    original["entry"] = step["permission"]["entry"]
     assert authorized(plan, packets, scope, executor, plan["run_id"])
     for bad in (dict(trigger, optional=True), dict(trigger, write="edit-B"),
                 dict(trigger, kind="press_key", key="Enter"), dict(trigger, write=None)):
@@ -447,3 +453,17 @@ def test_resume_second_excludes_both_spent_creations(tmp_path, fault):
         return
     with pytest.raises(ValueError, match="E_INTERACTIVE_(RESUME|WRITE)"):
         authorized(plan, packets, scope, "midscene", plan["run_id"])
+
+
+def test_resumed_autosave_uses_the_ledger_bound_target():
+    from ui_test_core.interactive_flow import authorized
+
+    plan, packets, scope = resume_items(None)
+    step = plan["cases"][1]["steps"][0]
+    step.update(actions=[dict(step["actions"][-1], kind="fill", value_ref="draft")], autosave=True)
+    scope["target_ref"] = "https://example.invalid/original"
+    step["permission"]["entry"] = "https://example.invalid/other"
+    with pytest.raises(ValueError, match="WRITE"):
+        authorized(plan, packets, scope, "midscene", plan["run_id"])
+    step["permission"]["entry"] = scope["target_ref"]
+    assert authorized(plan, packets, scope, "midscene", plan["run_id"])

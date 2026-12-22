@@ -174,11 +174,13 @@ def authorized(plan, packets, scope, executor, run):
             and isinstance(cases, list) and isinstance(packets, list) and len(cases) == len(packets)
             and (bool(cases) if serial else len(cases) in (1, 2)))
     seen = set()
+    creation_entries = {}
     require("resume_cancelled" not in scope or "resume_create" in scope, "RESUME_CANCELLED")
     if "resume_create" in scope:
         ref = resume_source(scope, run, executor, serial)
         require(ref["step_id"] not in plan["order"], "RESUME")
         seen.add((ref["object"], "create"))
+        creation_entries[ref["object"]] = scope["target_ref"]
     if "resume_second" in scope:
         require("resume_create" in scope and "resume_cancelled" not in scope, "RESUME_SECOND")
         second = resume_source(scope, run, executor, serial, "resume_second")
@@ -186,6 +188,7 @@ def authorized(plan, packets, scope, executor, run):
                 and all(second[k] != ref[k] for k in ("object", "subject", "step_id", "write", "dispatch_ref", "run_id")),
                 "RESUME_SECOND")
         seen.add((second["object"], "create"))
+        creation_entries[second["object"]] = scope["target_ref"]
     if serial:
         require("linked_call" not in plan and isinstance(scope["write_targets"], dict)
                 and set(scope["write_targets"]) == set(scope["writes"]), "WRITE_TARGET")
@@ -221,6 +224,9 @@ def authorized(plan, packets, scope, executor, run):
                 require(allowed(step, scope), "ORDER_SCOPE")
             if serial:
                 serial_target(scope, step, original["action"], seen)
+                if original["action"] == "submit" and step.get("permission", {}).get("effect") == "create":
+                    permission = step["permission"]
+                    creation_entries[permission["object"]] = permission.get("entry")
                 if (case.get("original_case") or {}).get("version") == "1.3" and original["action"] == "delete":
                     require("readonly_steps" in step, "READBACK")
             steps[key] = case, step
@@ -232,7 +238,9 @@ def authorized(plan, packets, scope, executor, run):
                 trigger = step["actions"][0].get("write")
                 if serial:
                     require(original["action"] == "update" and trigger in scope["write_targets"]
-                            and present(permission.get("entry")) and step.get("effect_guard", {}).get("state")
+                            and present(permission.get("entry"))
+                            and permission["entry"] == creation_entries.get(permission["object"])
+                            and step.get("effect_guard", {}).get("state")
                             and "rename" not in scope["write_targets"][trigger], "WRITE")
                 else:
                     require(executor == "midscene" and trigger == "edit", "WRITE")

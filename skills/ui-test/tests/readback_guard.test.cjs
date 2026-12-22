@@ -153,7 +153,7 @@ for (const variant of ['accepted','unattributed','none','stale','no-notice','dup
 
 
 for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']]){
-  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query']){
+  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query','stale-node','baseline-only','early','other','wrong-time','duplicate','new-node','wrong-subject','preexisting']){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
       const start=Date.parse('2026-01-01T00:00:00Z');
       const when=ms=>new Date(start+ms).toISOString();
@@ -173,6 +173,18 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
         completed_at:when(410),result:'success',filters:{title:'New',published:['',''],source:'',effective:['','']},
         total:0,page_size:10,pages:[{number:1,ids:[]}]}};
       if(fault==='stale-notice')source.checks.push({phase:'before',actual:'删除成功'});
+      const notice={node:1,channel:0,text:'删除成功',visible:true,receipt_origin:'unbound',
+        at_ms:90,wall_ms:start+90,in_dialog:false};
+      const frame={actions:[{at_ms:10}],channels:[{kind:'success'}],baseline:[],events:[notice]};
+      source.signals.feedback=[frame];
+      source.native_readback.object_id=fault==='wrong-subject'?'Other':'New';
+      if(fault==='preexisting')frame.events.unshift({...notice,at_ms:2,wall_ms:start-8});
+      if(['stale-node','baseline-only','new-node'].includes(fault))frame.baseline.push({...notice});
+      if(fault==='baseline-only')frame.events=[];
+      if(fault==='wrong-time')notice.wall_ms--;
+      if(fault==='early')notice.at_ms=5;
+      if(fault==='other')notice.receipt_origin='other';
+      if(['duplicate','new-node'].includes(fault))frame.events.push({...notice,node:2});
       const lookup=query.lookup;
       if(fault==='filter')lookup.filters.source='Other';
       if(fault==='failed')lookup.result='failed';
@@ -199,7 +211,7 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
           object_ref:'New',binding:source.binding,actions:[{disposition:'dispatched',dispatched:true,
             evidence:{receipt:{ref:'search'},started_at:when(fault==='pre-delete-query'?10:330),ended_at:when(400)}}]});
       };
-      if(fault==='ok'){await attempt();assert.deepEqual(saved.queries,[query]);}
+      if(['ok','new-node'].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
       else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
     });
   }
