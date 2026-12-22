@@ -3,8 +3,8 @@
 // actions or writable execution attempt are created by this entry.
 const fs = require('node:fs');
 const {isDeepStrictEqual:equal} = require('node:util');
-const {documentIdentity} = require('../../explore-chrome/scripts/chrome_page.cjs');
-const {inspectFields} = require('../../explore-chrome/scripts/write_chain.cjs');
+const {documentIdentity} = require('../../ui-test/scripts/observer/chrome_page.cjs');
+const {inspectFields} = require('../../ui-test/scripts/observer/write_chain.cjs');
 const {originalEffects} = require('./attempt_binding.cjs');
 const text = value => typeof value==='string' && !!value.trim();
 

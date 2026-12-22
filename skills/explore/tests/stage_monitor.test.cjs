@@ -194,3 +194,39 @@ test('fatal host interruption cannot authorize a later independent case',async t
   });
   assert.deepEqual(calls,[]);
 });
+
+test('standalone Midscene delivers without the Chrome route installed',async t=>{
+  const {page,step}=fixture(t);
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'only-m-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const skills=path.resolve(__dirname,'../..');
+  for (const name of ['ui-test','explore','execution-report','evidence','run-catalog','checkpoint-schema','checkpoint-runtime','playwright-run','artifact-governance','review','assets','plan','verify','script-build']) {
+    const source=path.join(skills,name), dest=path.join(root,name);
+    fs.mkdirSync(dest);
+    fs.copyFileSync(path.join(source,'SKILL.md'),path.join(dest,'SKILL.md'));
+    for (const folder of ['scripts','references','assets']) {
+      const prefix=path.join(source,folder);
+      if (!fs.existsSync(prefix)) continue;
+      for (const item of fs.readdirSync(prefix,{recursive:true})) {
+        const to=path.join(dest,folder,item);
+        const from=path.join(prefix,item);
+        if (fs.statSync(from).isDirectory()) continue;
+        fs.mkdirSync(path.dirname(to),{recursive:true});
+        fs.copyFileSync(from,to);
+      }
+    }
+  }
+  const stage=require(path.join(root,'explore/scripts/exploration_stage.cjs'));
+  const {reviewPage}=require('../../explore-chrome/tests/page_sample.cjs');
+  const prior=process.env.UI_TEST_SUITE;
+  process.env.UI_TEST_SUITE=path.join(root,'ui-test');
+  try {
+    const result=await stage.runExplorationStage({outputRoot:path.join(root,'project'),runId:'solo',page,reviewPage,
+      cases:[{id:'solo',usesStagePage:true,steps:[{...step,operation:'read'}]}]});
+    assert.equal(fs.existsSync(result.report_html),true);
+    assert.equal(JSON.parse(fs.readFileSync(result.observations)).cases[0].steps[0].status,'passed');
+  } finally {
+    if(prior===undefined) delete process.env.UI_TEST_SUITE;
+    else process.env.UI_TEST_SUITE=prior;
+  }
+});

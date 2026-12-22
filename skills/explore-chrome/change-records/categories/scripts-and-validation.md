@@ -183,6 +183,11 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-22 | CR-20261222-804 | scripts-and-validation | changed | 核对异地副本的截图归属后重发封存报告 | applied |
 | 2026-12-22 | CR-20261222-817 | scripts-and-validation | changed | 执行前保留原稿要求，封存部分实值 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-822 | scripts-and-validation | changed | 独立探索共用套件内的观察器 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -746,3 +751,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: pytest test_chrome_progress.py、test_original_requirements.py
 - Detail record: [CR-20261222-817](../entries/2026/2026-12/CR-20261222-817-integration.md)
+
+### CR-20261222-822 - 独立探索共用套件内的观察器
+
+- Section changed: scripts/feedback.*, technical.*, monitoring.py, chrome_page.cjs, row_target.cjs, linked_*, write_*, native_dialog.cjs, onsite.cjs, page_evidence.cjs, revisit*
+- Before: 12c9b5a
+- After: #159 将同页、反馈、技术、取证与关联保护统一归属主套件。独立 Midscene 不再加载另一条路线，Chrome 原导入路径保持可用。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
+- Detail record: [CR-20261222-822](../entries/2026/2026-12/CR-20261222-822-integration.md)
