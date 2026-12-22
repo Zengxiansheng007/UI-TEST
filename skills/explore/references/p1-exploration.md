@@ -35,6 +35,8 @@ P0 运行应在页面步骤中写明 condition 和 expected_result。对照时�
 
 全覆盖、仅查历史、只剩无法复查的过程或没有可执行项时直接交还原引用和未决缺口。缺失独立读值、原读值失败或待消歧时，在原目标和有效许可内自动选择该步及其 `requires`。只读抵达需有独立许可，点击或导航必须明确为 preparation 和 r0-read-only 或 r1-read-only-authenticated。抵达可能重提成功或未知写入时查看 `stop`，不重新提交。原失败、提示监测缺口及待审历史见 `prior_ref.scope`，只用于追溯。实际执行结果另见 current_ref，不能覆盖原结论。
 
+同一项目中只从一条当前有效的许可比对差异。`question.items[].permissions` 分别列出需要补齐的步骤、变化字段与值、用途和期限。如有 `base_ref`，按该编号查回原许可，不把其他组合中的字段拼入。向用户说明 `duration` 为 project 时默认长期生效，为任务号时仅限该任务。示例中只换账号时只列新账号、用途和期限。明确选择本步并同意该账号后，答复的 permissions 只填写新账号，其他字段由执行阶段重新核对。拒绝或未答的项仍阻断相关步骤，已同意的独立变化按各自期限保留。
+
 收到 `next_action: 'ask-user'` 时，向用户一次展示 question.items 的全部新目标、条件、操作、预期、所需抵达及缺少的授权字段。重开待答请求时 question 为 null，沿用 question_file，不重复问。沿用完整初稿、原件、runId 与许可，将用户实际答复放入顶层，例如
 
 ```js

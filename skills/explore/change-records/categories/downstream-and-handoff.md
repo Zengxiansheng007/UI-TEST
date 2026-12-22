@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-672 | downstream-and-handoff | fixed | Midscene P1 仅询问单一有效许可之外的变化 | validated |
 | 2026-12-23 | CR-20261223-778 | downstream-and-handoff | fixed | Midscene 分开引用页面事实、接口和原图 | applied |
 | 2026-12-20 | CR-20261220-140 | downstream-and-handoff | changed | 按原请求号只读关联获准图文、路由和回执，缺失保持待核 | applied |
 | 2026-12-19 | CR-20261219-007 | downstream-and-handoff | fixed | 保留首个受理引用并提供第二个对象的已核验来源 | applied |
@@ -874,3 +875,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: Midscene 初稿比对和离线评审。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-778](../entries/2026/2026-12/CR-20261223-778-p1-original-review.md)
+
+### CR-20261223-672 - Midscene P1 仅询问单一有效许可之外的变化
+
+- Section changed: scripts/p1_selection.cjs、references/p1-exploration.md、tests/p1_consistency.test.cjs
+- Before: 仅换账号仍要求重新批准所有字段。
+- After: 问题绑定一条有效组合，显示变化、用途和期限。新答复与原许可来源分开复核。
+- Why: #169 AC1、AC2 与 #163 AC3、AC4 要求按授权范围补查，拒绝不派发，重开不重复。
+- Impact: 主入口和独立 Midscene P1。Chrome 及正式执行不继承。
+- Validation: 失败复现、同项目和隔离对照、重开及原生入口核对见 checks/169/p1-delta/索引.md。
+- Detail record: [CR-20261223-672](../entries/2026/2026-12/CR-20261223-672-p1-delta.md)
