@@ -27,19 +27,35 @@ function tree(snapshot,frame) {
     nodes.push(n);
     stack.push(n);
   }
-  if (!frame) return nodes.filter(n=>!n.parents.some(p=>p.role==='Iframe'));
+  // Scope descendant values as well as actionable controls to one document.
+  const within=owner=>{
+    const visible=nodes.filter(n=>n.role!=='Iframe' && n.parents.findLast(p=>p.role==='Iframe')===owner);
+    const allowed=new Set(visible);
+    for (const n of visible) {
+      n.children=n.children.filter(child=>allowed.has(child));
+      if (owner) n.parents=n.parents.slice(n.parents.indexOf(owner)+1);
+    }
+    return visible;
+  };
+  if (!frame) return within(undefined);
   const owners=nodes.filter(n=>n.role==='Iframe' && n.name===frame.title);
   const roots=nodes.filter(n=>n.role==='RootWebArea' && n.parents.at(-1)?.role==='Iframe' &&
     n.line.includes(' url='+JSON.stringify(frame.url)));
   requireState(owners.length===1 && roots.length===1 && roots[0].parents.at(-1)===owners[0],
     '框架身份或当前文档不唯一');
-  return roots[0].children;
+  requireState(!disabled(owners[0]),'指定框架不可用');
+  const root=roots[0];
+  return within(owners[0]).filter(n=>n===root || n.parents.includes(root));
 
 }
 const regions=new Set(['region','form','group','main','table','list','dialog','alertdialog','navigation','search','grid','tabpanel','complementary','RootWebArea']);
 const disabled=n=>[n,...n.parents].some(p=>p.flags.some(f=>['disabled','hidden','inert','obscured'].includes(f)));
 function cells(row) {
-  return row.children.filter(n=>['cell','gridcell','rowheader'].includes(n.role)).map(n=>n.name??'');
+  return rowCells(row).map(n=>n.name??'');
+}
+function rowCells(row) {
+  return row.children.filter(n=>['cell','gridcell','rowheader'].includes(n.role) &&
+    n.parents.findLast(p=>p.role==='row')===row);
 }
 function belongs(n,target) {
   const path=[...n.parents,n];
@@ -98,8 +114,12 @@ function observe(nodes,rule) {
   if (rule.attribute==='checked' && ['checkbox','radio','switch'].includes(n.role)) value=n.flags.includes('checked');
   if (rule.attribute==='text' && ['text','StaticText'].includes(n.role)) value=n.name;
   if (value===undefined) return;
+  const row=n.parents.findLast(p=>p.role==='row');
+  const dialog=n.parents.findLast(p=>['dialog','alertdialog'].includes(p.role));
   return {value,label:n.name,area:rule.area,controls:1,role:n.role,
-    excerpt:[...n.parents,n,...selected,...values].map(p=>p.line)};
+    ...(rule.row && row && {row:cells(row)}),...(rule.dialog && dialog && {dialog:dialog.name}),
+    ...(rule.attribute && {attribute:rule.attribute}),
+    excerpt:[...new Set([...n.parents,...(rule.row && row?rowCells(row):[]),n,...selected,...values])].map(p=>p.line)};
 }
 function compare(rule,actual) {
   const expected=rule.expected;
@@ -125,7 +145,7 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
     results.push(result);
     const actual=observe(nodes,check);
     const old=before && observe(tree(before,step.verify?.frame),check);
-    if (!actual || (old && (check.require_change || ['status','alert','log'].includes(actual.role)) &&
+    if (!actual || (check.require_change && !old) || (old && (check.require_change || ['status','alert','log'].includes(actual.role)) &&
           equal(actual.value,old.value))) {
       Object.assign(result,{status:'unreadable',reason:actual?'旧反馈未变化':'区域或实际值不唯一'});
       continue;

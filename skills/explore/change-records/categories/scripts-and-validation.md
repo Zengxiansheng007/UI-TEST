@@ -221,6 +221,11 @@ Track scripts-and-validation decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-877 | scripts-and-validation | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-903 | scripts-and-validation | changed | 未观察到指定行时不借用别行数据 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-141 - linked-recovery-window
@@ -825,3 +830,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-877](../entries/2026/2026-12/CR-20261222-877-integration.md)
+
+### CR-20261222-903 - 未观察到指定行时不借用别行数据
+
+- Section changed: scripts/native_results.cjs, tests/native_results.test.cjs
+- Before: 70f84da
+- After: 读取原生断言的业务上下文。缺少必要归属或变更前状态时不补判。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore 的探索交接
+- Validation: 错行及嵌套框架反例先失败，修复后 34 项 Node 和 89 项 Python 检查通过
+- Detail record: [CR-20261222-903](../entries/2026/2026-12/CR-20261222-903-integration.md)

@@ -9,6 +9,13 @@ def _owns(fact, spec, ownership):
     if (fact.get("ready") is not True or type(fact.get("controls")) is not int or fact["controls"] != 1
             or not fact.get("area") or spec.get("area") and spec["area"] != fact.get("area")):
         return False
+    for field in ("row", "dialog", "role", "attribute"):
+        if field in spec and (field not in fact or spec[field] != fact[field]):
+            return False
+    if spec.get("require_change"):
+        proof = fact.get("assertion") or {}
+        if "before" not in proof or proof["before"] == fact.get("value"):
+            return False
     target = spec.get("target") or spec.get("label") or spec.get("selector")
     if ownership == "label":
         return bool(fact.get("label")) and (not target or fact["label"] == target)

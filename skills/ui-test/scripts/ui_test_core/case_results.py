@@ -69,11 +69,12 @@ def original_requirements(plan):
             for key, row in validate_checks(generated).items():
                 _require(key in checks, sid, "unknown result")
                 src = checks[key]
-                for field in ("expected", "source", "wait", "compare", "kind", "selector", "target", "area"):
-                    if field in row:
-                        default = {"compare":"equal", "kind":"business"}.get(field)
-                        value = src.get(field, default)
-                        _require(type(row[field]) is type(value) and row[field] == value, sid, "changed " + field)
+                defaults = {"compare": "equal", "kind": "business", "require_change": False}
+                for field in ("expected", "source", "wait", "compare", "kind", "selector", "target", "area",
+                              "label", "row", "dialog", "role", "attribute", "require_change", "write_level"):
+                    default = defaults.get(field)
+                    required, supplied = src.get(field, default), row.get(field, default)
+                    _require(type(supplied) is type(required) and supplied == required, sid, "changed " + field)
     return {"original_requirements": source}
 
 

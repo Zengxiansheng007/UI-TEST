@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {nativeResults}=require('../scripts/native_results.cjs');
 
 // Recorded SDK shapes at the local decision seam. No browser, model or trusted stage.
-function scenario(t,{pass=true,value='记录甲',controls=1,skip,stale}={}) {
+function scenario(t,{pass=true,value='记录甲',controls=1,skip,stale,context}={}) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'mid-native-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const output=path.join(root,'m','one');
@@ -17,7 +17,7 @@ function scenario(t,{pass=true,value='记录甲',controls=1,skip,stale}={}) {
     if(!stale)agent.dump.executions.push({id,tasks:[task]});
   };
   agent.aiQuery=async demand=>{
-    const data={area:'首行',label:'标题',ready:true,controls,value};
+    const data={area:'首行',label:'标题',ready:true,controls,value,...context};
     sdk('Query',demand,data);
     return data;
   };
@@ -69,4 +69,20 @@ test('do not copy a claimed object over a different observation',async t=>{
   options.spec.object_id='row-b';
   await assert.rejects(nativeResults(options),/IDENTITY/);
   assert.deepEqual(calls,[]);
+});
+
+test('Midscene compares observed row and dialog, never copying requested ownership',async t=>{
+  for (const row of [['T1'],undefined,['T2']]) {
+    const {options,calls}=scenario(t,{context:{row,dialog:'Details'}});
+    Object.assign(options.spec.result_checks[0],{row:['T2'],dialog:'Details'});
+    const proof=await nativeResults(options);
+    const good=row?.[0]==='T2';
+    assert.equal(proof.results[0].status,good?'passed':'unreadable');
+    assert.deepEqual(calls,good?['Query','Assert']:['Query']);
+    if (good) {
+      const file=path.join(options.output,fs.readdirSync(options.output).find(n=>n.endsWith('.json')));
+      const [fact]=JSON.parse(fs.readFileSync(file));
+      assert.deepEqual(fact.row,row);assert.equal(fact.dialog,'Details');
+    }
+  }
 });
