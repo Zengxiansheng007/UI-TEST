@@ -11,7 +11,7 @@ const refused = {id:'T-02',accepted:false};
 
 // Exercise reply semantics even when local reservation and image I/O are slow.
 // Short deadline behavior is covered separately in observation_deadline.test.cjs.
-async function submit({responseTimeout=1500, body=accepted, feedback, before='', ready=true, calls=1,
+async function submit({identity,responseTimeout=1500, body=accepted, feedback, before='', ready=true, calls=1,
                        level='accepted', allow=true, tool, http=200, repeats=1, expected, later, prior=false, signal, checks, transport, duplicate, delay}={}) {
   const page = new EventEmitter();
   const context = {pages:()=>[page],newCDPSession:async()=>({
@@ -81,7 +81,8 @@ async function submit({responseTimeout=1500, body=accepted, feedback, before='',
   const fs=require('node:fs/promises'),path=require('node:path');
   const root=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'write-'));
   const output=path.join(root,'run');
-  const plan={run_id:'write-check',case_id:'case',branch_id:'main',attempt_ref:'1',
+  const plan={run_id:identity?.run_id??'write-check',case_id:identity?.case_id??'case',
+    branch_id:identity?.branch_id??'main',attempt_ref:'1',
     approval_ref:'controlled',target_url:bound.binding.url,steps:[step]};
   const raw=JSON.stringify(plan);
   const plan_sha256=require('node:crypto').createHash('sha256').update(raw).digest('hex');

@@ -192,7 +192,8 @@ async function execute(options,context) {
         reason:'提交前整页待补，保留本例原现场，未派发',image_missing_reason:'保留提交前采集故障，未派发'};
       return row;
     }
-    row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check},context);
+    row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check,
+      observeResponse:()=>endSignals?.nativeResponse?.()},context);
     if (dialogs?.record) row.native_dialog=dialogs.record;
     if (stopped) {
       const event=dialogs?.record;

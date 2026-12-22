@@ -320,9 +320,88 @@ def semantic_plan(step):
     return (step["action"] == "click" and target["role"] == "button" and step.get("risk_level") == "r2-ui-write-test"
             and isinstance(response,dict) and valid_response(response) and text(response["object"]["value"])
             and response["object"]["value"] in target.get("row", []) and isinstance(write,dict)
+            and all(owner.get("object_id", response["object"]["value"]) == response["object"]["value"]
+                    for owner in (step, step.get("case_binding") or {}))
             and set(write) == {"level","allow_receipt_only"} and write["level"] in ("accepted","rejected")
             and write["allow_receipt_only"] is False and response["business"]["key"] == "accepted"
             and response["business"]["value"] is (write["level"] == "accepted"))
+
+
+def verify_native_effect(step, row, read, require):
+    """Reconcile the effect from the observed values. A plan level is only an expectation."""
+    spec = step["verify"]
+    level = spec["write"]["level"]
+    response = spec["response"]
+    identity = response["object"]["value"]
+    require(row.get("dispatch_count") == 1 and row.get("action_tool") == "click"
+            and row["locator"]["identity"]["row"] == step["target"]["row"]
+            and read.get("object_id") == identity)
+    phrases = json.loads(Path(__file__).with_name("native_effects.json").read_text("utf8"))
+
+    def outcome(value):
+        return next((state for state, templates in phrases.items()
+                     if any(value == phrase.replace("{id}", identity) for phrase in templates)), None)
+
+    receipt = read["interface_result"]
+    natural = None
+    if "events" in receipt:
+        require(all(receipt.get(key) == response[key] for key in ("origin", "method", "pathname", "object")))
+        technical["validate_events"](spec, receipt, read["timing"])
+        if receipt["status"] in ("passed", "failed"):
+            actual = receipt.get("actual")
+            require(type(actual) is bool and receipt.get("response_object") == identity
+                    and receipt.get("field") == "accepted" and receipt.get("expected") is response["business"]["value"]
+                    and (receipt["status"] == "passed") == (actual is response["business"]["value"]))
+            natural = "accepted" if actual else "rejected"
+        else:
+            require(receipt["status"] == "insufficient"
+                    and (receipt["matches"] != 1 or "accepted" not in receipt["events"][0]))
+    else:
+        require(receipt.get("status") == "unknown" and set(receipt) == {"status", "reason"})
+    expected = dict(object_id=identity, level=level, sent="unknown", delivered="unknown")
+    notices = []
+    unchanged = "unknown"
+    for check, item in zip(step["result_checks"], read["results"], strict=True):
+        if check.get("kind", "business") != "business" or item["status"] not in ("passed", "mismatch"):
+            continue
+        proof, actual = item["assertion"], item["actual"]
+        if proof["role"] in ("status", "alert"):
+            require(proof.get("before") != actual)
+            if outcome(actual):
+                notices.append(item)
+        elif (check["id"] == "unchanged" and isinstance(check.get("row"), list) and identity in check["row"]
+              and proof["role"] != "log" and "before" in proof):
+            unchanged = "passed" if type(proof["before"]) is type(actual) and proof["before"] == actual else "failed"
+    states = {outcome(item["actual"]) for item in notices}
+    acceptance = next(iter(states)) if len(states) == 1 else "conflict" if states else "unknown"
+    if natural and states and (len(states) > 1 or natural != acceptance):
+        acceptance = "conflict"
+        check = read.get("write_result", {}).get("recheck")
+        require(isinstance(check, dict))
+        expected["recheck"] = check
+        if "reason" in check:
+            require(set(check) == {"reason"} and text(check["reason"]))
+        else:
+            trace = read["native_trace"]
+            require(check.get("result_id") == notices[0]["result_id"] and text(check.get("execution_ref"))
+                    and check["execution_ref"] not in (trace["before_ref"], trace["execution_ref"],
+                                                       trace["action_receipt_ref"], row.get("selection_ref"))
+                    and re.fullmatch("[0-9a-f]{64}", check.get("snapshot_sha256", ""))
+                    and check.get("excerpt") and "actual" in check)
+            if len(states) == 1 and outcome(check["actual"]) == natural:
+                acceptance = natural
+    expected["acceptance"] = acceptance
+    if level == "rejected":
+        expected["required"] = {"unchanged": unchanged}
+    statuses = {r["status"] for r in read["results"]}
+    if ("mismatch" in statuses or level == "rejected" and unchanged == "failed"
+            or acceptance in ("accepted", "rejected") and level != acceptance):
+        verdict = "failed"
+    elif statuses == {"passed"} and acceptance == level and (level != "rejected" or unchanged == "passed"):
+        verdict = "passed"
+    else:
+        verdict = "unknown"
+    require(read.get("write_result") == expected and row.get("status") == verdict)
 
 
 def semantic_proof(step, row, binding):
@@ -341,6 +420,7 @@ def semantic_proof(step, row, binding):
         require(re.fullmatch("[0-9a-f]{64}",row.get("claim","")) and
                 step["verify"]["response"]["object"]["value"] in locator["identity"]["row"])
     if read is None:
+        require(row.get("status") != "passed")
         return result
     trace = read.get("native_trace",{})
     require(row.get("action_receipt_ref") and read.get("binding") == binding and
@@ -361,6 +441,10 @@ def semantic_proof(step, row, binding):
         proof = item.get("assertion",{})
         require(all(proof.get(k)==v for k,v in trace.items()) and proof.get("passed") is (item["status"]=="passed")
                 and proof.get("excerpt"))
+    if "write" in step["verify"]:
+        verify_native_effect(step, row, read, require)
+    else:
+        require("write_result" not in read)
     from ui_test_core.native_inputs import chrome_data
     data = chrome_data(step, row)
     if data is not None:

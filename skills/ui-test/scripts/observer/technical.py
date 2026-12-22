@@ -145,10 +145,14 @@ def collect_technical(planned, rows, recorded, binding, identity, finding, *, li
         for capability, state in coverage.items():
             if state == "unavailable":
                 add("insufficient" if strict else "note", capability, "辅助监测不可用", "保留覆盖缺口")
-        if "write_result" in step:
+        native = approved["verify"].get("native") is True and step.get("verification_actor") == "codex"
+        if "write_result" in step and not native:
             require("events" in receipt)
         if coverage["network"] != "unavailable":
-            require((coverage["network"] == "object") == ("response" in approved["verify"]))
+            if native:
+                require((coverage["network"] == "object") == ("events" in receipt))
+            else:
+                require((coverage["network"] == "object") == ("response" in approved["verify"]))
         for index, event in enumerate(receipt.get("events", [])):
             transport = event["transport"]
             if transport in ("failed", "cancelled") or (event.get("http_status") or 0) >= 400:
@@ -164,8 +168,8 @@ def collect_technical(planned, rows, recorded, binding, identity, finding, *, li
             if step.get("write_state") == "write_outcome_unknown":
                 add("insufficient", "写入结果", "受理证据冲突" if write["acceptance"] == "conflict" else "结果未知",
                     "仅只读对账，禁止重提")
-            page = step["page_result"]
-            if page["status"] == "failed" and page.get("cause") == "mismatch":
+            page = {} if native else step["page_result"]
+            if page.get("status") == "failed" and page.get("cause") == "mismatch":
                 add("failed", "页面回读", "页面结果与预期不符", "核对本步页面展示")
             for key, result in write.get("required", {}).items():
                 if result != "passed":

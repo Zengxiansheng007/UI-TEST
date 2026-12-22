@@ -65,13 +65,26 @@ function beginSignals(page,scope,spec,pendingWrites,document) {
   };
   const error=exception=>add('pageerror',String(exception.message??''));
   const listeners={console:log,pageerror:error};
-  if (!spec.response) Object.assign(listeners,{request,response,requestfailed:transport});
+  let native;
+  if (spec.native && spec.response && spec.write) {
+    // Native execution does not arm the legacy Playwright page assertion.
+    // Reuse only its scoped passive request window with this dispatch boundary.
+    try {
+      const timing={};
+      const watch=require('./step_observation.cjs').watchResponse(page,spec.response,current,timing,
+        ()=>performance.now()-started,spec.write);
+      watch.markDispatched();
+      native={watch,timing};
+    } catch {coverage.network='status-only';}
+  }
+  if (coverage.network==='status-only') Object.assign(listeners,{request,response,requestfailed:transport});
   if (pendingWrites) {
     const own=listeners.response;
     listeners.response=res=>{own?.(res);void previousResponse(res);};
   }
   const stop=()=>{
     closed=true;
+    native?.watch.close();
     for (const [type,handler] of Object.entries(listeners)) page.off?.(type,handler);
     return {signals,coverage,...(late.length && {late_responses:late}),elapsed_ms:performance.now()-started};
   };
@@ -81,8 +94,13 @@ function beginSignals(page,scope,spec,pendingWrites,document) {
   } catch {
     stop();
     coverage.script='unavailable';
-    if (!spec.response) coverage.network='unavailable';
+    if (!spec.response || spec.native) coverage.network='unavailable';
   }
+  if (native) stop.nativeResponse=async()=>{
+    const {origin,method,pathname,object}=spec.response;
+    const receipt=await native.watch.finish();
+    return {timing:native.timing,interface_result:{...receipt,origin,method,pathname,object}};
+  };
   return stop;
 }
 

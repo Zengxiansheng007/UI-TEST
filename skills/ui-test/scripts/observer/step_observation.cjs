@@ -307,4 +307,4 @@ async function observeStep(page, spec, action, {scope=page,onArmed,onPending,aut
       timing,page_result,interface_result,status,actual_result,verification_actor:'playwright'};
   } finally { watch?.close(); }
 }
-module.exports = {observeStep};
+module.exports = {observeStep,watchResponse};

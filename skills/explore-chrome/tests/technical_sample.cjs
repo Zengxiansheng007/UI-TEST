@@ -11,4 +11,5 @@ const cases={
 };
 // Attribution samples include the durable local reservation before dispatch.
 // Dedicated timing fixtures keep their original window.
-submit({...cases[process.argv[2]],responseTimeout:1500}).then(sample=>console.log(JSON.stringify(sample)));
+submit({...cases[process.argv[2]],identity:{run_id:'technical',case_id:'SAVE',branch_id:'primary'},
+  responseTimeout:1500}).then(sample=>console.log(JSON.stringify(sample)));
