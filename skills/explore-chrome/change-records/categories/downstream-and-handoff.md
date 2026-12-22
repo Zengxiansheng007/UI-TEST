@@ -203,6 +203,11 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-876 | downstream-and-handoff | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-885 | downstream-and-handoff | changed | 核验原生前例观察与结果原件 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -790,3 +795,13 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-876](../entries/2026/2026-12/CR-20261222-876-integration.md)
+
+### CR-20261222-885 - 核验原生前例观察与结果原件
+
+- Section changed: scripts/chrome_step.cjs, scripts/step_actions.cjs
+- Before: 70f84da
+- After: 两入口沿用独占观察摘要，原生前例另核当次计划、页面、动作与新观察、逐项比较、原件及其所属对象。保留原 Playwright 交接与写入守卫。
+- Why: #160 原生断言通过后，#162 依赖项仍被阻止且回执缺失
+- Impact: explore-chrome 的探索交接
+- Validation: node --test --test-concurrency=1 运行 chrome_batch、semantic、step_actions、write_chain 四套测试以及 pytest 运行 test_chrome_batch.py、test_write_chain.py
+- Detail record: [CR-20261222-885](../entries/2026/2026-12/CR-20261222-885-integration.md)

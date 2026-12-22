@@ -174,6 +174,11 @@ Track safety and governance changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-873 | safety-and-governance | changed | 按必验事实保护 Chrome 当前页面 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-885 | safety-and-governance | changed | 核验原生前例观察与结果原件 | applied |
+
 ## Detailed Records
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
@@ -690,3 +695,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: onsite.test.cjs、scrollbar_capture.test.cjs、test_linked.py、test_original_page.py。仅离线合成回归，分组结果见本地 checks/165
 - Detail record: [CR-20261222-873](../entries/2026/2026-12/CR-20261222-873-integration.md)
+
+### CR-20261222-885 - 核验原生前例观察与结果原件
+
+- Section changed: scripts/chrome_step.cjs, scripts/step_actions.cjs
+- Before: 70f84da
+- After: 两入口沿用独占观察摘要，原生前例另核当次计划、页面、动作与新观察、逐项比较、原件及其所属对象。保留原 Playwright 交接与写入守卫。
+- Why: #160 原生断言通过后，#162 依赖项仍被阻止且回执缺失
+- Impact: explore-chrome 的探索交接
+- Validation: node --test --test-concurrency=1 运行 chrome_batch、semantic、step_actions、write_chain 四套测试以及 pytest 运行 test_chrome_batch.py、test_write_chain.py
+- Detail record: [CR-20261222-885](../entries/2026/2026-12/CR-20261222-885-integration.md)

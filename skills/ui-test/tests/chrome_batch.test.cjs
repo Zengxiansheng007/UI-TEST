@@ -140,3 +140,98 @@ test('resume never starts a fresh plan or creates a new window as a substitute',
   await assert.rejects(runChromeBatch({handoff,resume:true,call:async tool=>calls.push(tool)}),/E_CHROME_RESUME/);
   assert.deepEqual(calls,[]);
 });
+
+// Run the actual case executor and file handoff against two controlled MCP pages.
+async function nativeBatch(t,{read=false,tamper}={}) {
+  const handoff=await fixture(), {output}=handoff;
+  t.after(()=>require('node:fs/promises').rm(output,{recursive:true,force:true}));
+  const plan=JSON.parse(await readFile(join(output,'chrome-plan.json')));
+  plan.cases.length=2;
+  for (const [i,item] of plan.cases.entries()) {
+    const action=!i && read?'read':'click';
+    item.steps=[{step_id:'s'+i,action,intent:'Check site',expected_result:'Site B',object_id:'T-2',
+      risk_level:'r0-read-only',verify:{native:true},
+      target:{strategy:'semantic',area:'Filter',role:'button',name:'Search'},
+      result_checks:[{id:'site',area:'Filter',target:'Site',expected:'B'}]}];
+  }
+  handoff.plan_sha256=sha(JSON.stringify(plan));
+  await writeFile(join(output,'chrome-plan.json'),JSON.stringify(plan));
+  await writeFile(join(output,'.chrome-plan-approval.json'),JSON.stringify(handoff));
+  const pages=[],clicks=[],url=plan.cases[0].target_url;
+  const context={pages:()=>pages,newCDPSession:async p=>({detach:async()=>{},
+    send:async()=>({targetInfo:{targetId:p.targetId,type:'page',url}})})};
+  const browser={contexts:()=>[context],newBrowserCDPSession:async()=>({
+    detach:async()=>{},send:async()=>({windowId:8})})};
+  let refId=0;
+  const call=async(name,args)=>{
+    const ref='m'+(++refId);
+    if(name==='new_page'){
+      const id=pages.length+1;
+      if(id===2 && tamper) await tamper(output);
+      pages.push({targetId:'tab'+id,url:()=>url,context:()=>context,isClosed:()=>false,
+        evaluate:async()=>({url,timeOrigin:id}),
+        locator:()=>({count:async()=>1,isVisible:async()=>true,innerText:async()=>'test'})});
+    }
+    if(name==='evaluate_script') return {ref,text:JSON.stringify({url,timeOrigin:args.pageId,clear:true})};
+    if(name==='take_snapshot'){
+      const value=clicks.includes(args.pageId)||read?'B':'A';
+      return {ref,text:'uid=1_0 region "Filter"\n  uid=1_1 button "Search"\n  uid=1_2 textbox "Site" value="'+value+'"'};
+    }
+    if(name==='click') clicks.push(args.pageId);
+    return {ref,text:pages.length+': '+url+' [selected]'};
+  };
+  const options={handoff,project:output,browser,call,tools:['click','take_snapshot','evaluate_script'],
+    host:{source:'chrome-devtools-mcp',version:'controlled'}};
+  return {options,clicks};
+}
+
+test('a fresh native post-action assertion releases the next case without Playwright readback',async t=>{
+  const {options,clicks}=await nativeBatch(t);
+  const receipt=await runChromeBatch(options);
+  assert.deepEqual(receipt.cases.map(c=>c.steps[0]?.status),['passed','passed'],JSON.stringify(receipt.cases));
+  assert.deepEqual(clicks,[1,2]);
+});
+
+test('a native read uses its post-selection snapshot as the observation',async t=>{
+  const {options,clicks}=await nativeBatch(t,{read:true});
+  const receipt=await runChromeBatch(options);
+  assert.deepEqual(receipt.cases.map(c=>c.steps[0]?.status),['passed','passed']);
+  assert.deepEqual(clicks,[2]);
+});
+
+for (const scenario of ['missing observation','changed original','stale snapshot','other object','wrong page',
+  'other attempt','no fact','forged actor','unknown']) {
+  test('invalid native handoff still delivers a blocked case without retry: '+scenario,async t=>{
+    const {options,clicks}=await nativeBatch(t,{tamper:async output=>{
+      const file=join(output,'transfer-1.json');
+      const transfer=JSON.parse(await readFile(file));
+      const row=transfer.result.steps[0], read=row.readback;
+      const seal=join(output,'.chrome-observation-1-s0.sha256');
+      if(scenario==='missing observation') return require('node:fs/promises').unlink(seal);
+      if(scenario==='changed original') return writeFile(join(output,read.results[0].evidence.file),'[]');
+      if(scenario==='stale snapshot') read.native_trace.execution_ref=row.selection_ref;
+      if(scenario==='other object') read.object_id='T-3';
+      if(scenario==='wrong page') read.binding.pageId=2;
+      if(scenario==='other attempt') transfer.proof.attempt_ref='again';
+      if(scenario==='no fact') read.results=[];
+      if(scenario==='forged actor') read.verification_actor='playwright';
+      if(scenario==='unknown') row.status='unknown';
+      await writeFile(file,JSON.stringify(transfer));
+    }});
+    const receipt=await runChromeBatch(options);
+    assert.deepEqual(clicks,[1]);
+    assert.match(receipt.cases[1].reason,/依赖/);
+    assert.deepEqual(receipt.cases[1].steps,[]);
+    const load=async name=>JSON.parse(await readFile(join(options.handoff.output,name)));
+    const retained=await load('chrome-receipt.json');
+    assert.deepEqual(await load('transfer-2.json'),{result:retained.cases[1],proof:retained.transfers[1]});
+    assert.equal(retained.transfers[1].actions_started_at,undefined);
+    // With no active parent digest, the independent entry still has to
+    // authenticate its predecessor against the executor's original files.
+    const {runChromeCase}=require('../../explore-chrome/scripts/chrome_step.cjs');
+    const direct={...options,...options.handoff,caseIndex:2,bound:{binding:retained.transfers[1].current}};
+    await assert.rejects(runChromeCase(direct),/E_CHROME_CASE_DEPENDENCY/);
+    await assert.rejects(runChromeBatch(options),{code:'EEXIST'});
+    assert.deepEqual(clicks,[1]);
+  });
+}

@@ -265,6 +265,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-875 | downstream-and-handoff | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-886 | downstream-and-handoff | changed | 核对逐例交接并封存未派发的依赖阻塞 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1018,3 +1023,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-875](../entries/2026/2026-12/CR-20261222-875-integration.md)
+
+### CR-20261222-886 - 核对逐例交接并封存未派发的依赖阻塞
+
+- Section changed: scripts/chrome_batch.cjs, tests/chrome_batch.test.cjs
+- Before: 70f84da
+- After: 按批保存逐例交接摘要，在明确尚未派发的前置拒绝时交付未执行项与批次回执。不把中断恢复或已派发异常伪装成未执行。
+- Why: #160 原生断言通过后，#162 依赖项仍被阻止且回执缺失
+- Impact: ui-test 的探索交接
+- Validation: node --test --test-concurrency=1 运行 chrome_batch、semantic、step_actions、write_chain 四套测试以及 pytest 运行 test_chrome_batch.py、test_write_chain.py
+- Detail record: [CR-20261222-886](../entries/2026/2026-12/CR-20261222-886-integration.md)
