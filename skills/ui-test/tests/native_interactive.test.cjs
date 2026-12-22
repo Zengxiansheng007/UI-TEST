@@ -26,3 +26,33 @@ for(const chrome of [true,false]) {
     assert.equal(row.native_readback.results.length,1);
   });
 }
+
+test('only the first actual Midscene action collects a change baseline',async()=>{
+  const {startNative}=require('../scripts/interactive_native.cjs');
+  const calls=[],baselineHandle={};
+  const actor={async baseline(spec){
+    assert.equal(spec.action_receipt_ref,null);
+    assert.equal(spec.object_id,'row-2');
+    calls.push('before');
+    return baselineHandle;
+  },async verify(spec,before){
+    assert.equal(before,baselineHandle);
+    assert.equal(spec.object_id,'row-2');
+    assert.equal(spec.action_receipt_ref,'receipt');
+    calls.push('after');
+    return {verification_actor:'midscene',results:[{result_id:'qty',expected:2,actual:2,status:'passed'}]};
+  }};
+  const input={actor,step:{intent:'Increase',operation:'aiTap',checks:['qty'],
+      result_checks:[{id:'qty',expected:2,area:'cart',target:'count'}]},
+    row:{step_id:'q',case_id:'c',branch_id:'main',actions:[{dispatched:false,disposition:'skipped'}]},
+    attempt_ref:'1',subject:()=>'row-2',checkPermission:()=>true,chrome:false};
+  assert.equal(await startNative(input),undefined);
+  input.step.result_checks[0].require_change=true;
+  assert.equal(await startNative({...input,chrome:true}),undefined);
+  await assert.rejects(startNative({...input,checkPermission:()=>{throw Error('revoked');}}),/revoked/);
+  const baseline=await startNative(input);
+  input.row.actions.push({dispatched:true,evidence:{receipt:{ref:'receipt'}}});
+  assert.equal(await startNative(input),undefined);
+  await readNative({...input,baseline});
+  assert.deepEqual(calls,['before','after']);
+});

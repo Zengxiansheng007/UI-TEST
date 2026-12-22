@@ -449,7 +449,7 @@ async function runInteractive(host) {
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
-    let active=null,claimed=null,armed=false,ended=false;
+    let active=null,claimed=null,armed=false,ended=false,nativeBaseline;
     function subject() {
       const object=host.subject?.();
       return text(object)?object:null;
@@ -466,7 +466,7 @@ async function runInteractive(host) {
       if (phase==='after' && !login && owner.original_case?.version==='1.3' && step.result_checks) {
         const actor=await actorFor(step);
         const results=await require('./interactive_native.cjs').readNative({
-          actor,row,step,attempt_ref,subject,chrome,checkPermission
+          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline
         });
         if (poc) await poc.clean(results);
         requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
@@ -666,6 +666,9 @@ async function runInteractive(host) {
       const actor=await actorFor(step);
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
       const nativeHit=!chrome && !login && owner.original_case?.version==='1.3';
+      if (nativeHit && !nativeBaseline) nativeBaseline=await require('./interactive_native.cjs').startNative({
+        actor,row,step,attempt_ref,subject,chrome,checkPermission
+      });
       active={...action,...((nativeHit || guarding(action) || claimed && !chrome) && {require_hit:true}),
         case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;

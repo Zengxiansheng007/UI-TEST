@@ -170,6 +170,7 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
     if (state.attempted.has(action_id)) reject('DUPLICATE');
     if (value_ref!==undefined && typeof resolveInput!=='function') reject('INPUT');
     state.previous=undefined;
+    state.lastAction=undefined;
     state.busy=true;
     try {
       let upload;
@@ -255,6 +256,8 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       try {fs.writeFileSync(join(output,ref),bytes,{flag:'wx',flush:true});} catch {reject('TRACE');}
       const receipt={...summary,ref,sha256:digest(bytes)};
       if (!returned || !evidence.verified) throw Object.assign(Error('E_MIDSCENE_UNCONFIRMED'),{receipt});
+      state.lastAction={verified:true,actor:'midscene',case_id,step_id,execution_ref:receipt.execution_ref,
+        action_receipt_ref:receipt.ref};
       if ((kind==='fill' && !action.write) || focused) {
         state.previous={...structuredClone(receipt),kind:focused?'enter':'fill'};
       }
@@ -264,7 +267,7 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
         started_at:summary.started_at,ended_at:summary.ended_at};
     } finally { state.busy=false; }
   }
-  async function verify(input) {
+  async function observe(input,preparing,baseline) {
     ready();
     if (state.busy || !state.model.active || typeof beforeVerify!=='function') reject('AUTHORITY');
     const spec=structuredClone({...input,run_id:runId});
@@ -277,8 +280,12 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
         ready();
       };
       await check();
-      return await require('./native_results.cjs').nativeResults({agent,spec,output,actor:'midscene',
-        model:state.model,quiet:state.quiet,poc:state.poc,check});
+      const {nativeBefore,nativeResults}=require('./native_results.cjs');
+      const options={agent,spec,output,actor:'midscene',model:state.model,quiet:state.quiet,poc:state.poc,check};
+      if (preparing) return await nativeBefore(options);
+      const last=state.lastAction;
+      const action=last?.case_id===spec.case_id && last?.step_id===spec.step_id ? last : undefined;
+      return await nativeResults({...options,baseline,action});
     } finally { state.busy=false; }
   }
   async function close() {
@@ -288,7 +295,8 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
     state.closed=true;
     try {await state.quiet(()=>agent.destroy());} catch {reject('CLOSE');}
   }
-  return {executor:'midscene',ready,act,verify,close};
+  return {executor:'midscene',ready,act,close,baseline:input=>observe(input,true),
+    verify:(input,baseline)=>observe(input,false,baseline)};
 }
 
 module.exports={createInteractiveAgent,createInteractiveActor};

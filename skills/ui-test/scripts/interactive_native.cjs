@@ -3,17 +3,35 @@
 const {isDeepStrictEqual:equal}=require('node:util');
 const requireProof=ok=>{ if (!ok) throw Error('E_INTERACTIVE_NATIVE'); };
 
-async function readNative({actor,step,row,attempt_ref,subject,chrome,checkPermission}) {
+function nativeSpec({step,row,attempt_ref,subject,chrome}) {
   const last=row.actions.filter(a=>a.dispatched).at(-1);
   const action_receipt_ref=last?.evidence?.receipt?.ref??null;
   requireProof(!last || action_receipt_ref);
-  const expected=chrome?'codex':'midscene';
-  const spec=structuredClone({step_id:row.step_id,case_id:row.case_id,branch_id:row.branch_id,
+  return structuredClone({step_id:row.step_id,case_id:row.case_id,branch_id:row.branch_id,
     attempt_id:attempt_ref,case_plan_sha256:step.case_plan_sha256,case_binding:step.case_binding,
     operation:step.operation,result_checks:step.result_checks,action_receipt_ref,
+    ...(!chrome && {change_target:step.intent}),
     action_target:last?.evidence?.basis??step.intent,object_id:subject()??step.object_id??step.case_binding?.object_id});
+}
+
+// Only the first non-skipped Midscene action may start a change observation.
+async function startNative(input) {
+  const {step,actor,row,chrome,checkPermission}=input;
+  if (chrome || row.actions.some(a=>a.dispatched) ||
+      !step.result_checks?.some(c=>(c.kind??'business')==='business' && c.require_change===true)) return;
   checkPermission();
-  const observation=await actor.verify(spec);
+  const baseline=await actor.baseline(nativeSpec(input));
+  requireProof(baseline);
+  return baseline;
+}
+
+async function readNative(input) {
+  const {actor,step,row,chrome,checkPermission,baseline}=input;
+  const spec=nativeSpec(input);
+  const {action_receipt_ref}=spec;
+  const expected=chrome?'codex':'midscene';
+  checkPermission();
+  const observation=await actor.verify(spec,baseline);
   const at=new Date().toISOString();
   requireProof(observation?.verification_actor===expected && Array.isArray(observation.results));
   const readings=new Map(observation.results.map(r=>[r.result_id,r]));
@@ -29,4 +47,4 @@ async function readNative({actor,step,row,attempt_ref,subject,chrome,checkPermis
   return checks;
 }
 
-module.exports={readNative};
+module.exports={readNative,startNative};
