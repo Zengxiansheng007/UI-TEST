@@ -134,7 +134,7 @@ function trace(added,operation,start,end,source) {
   return {execution_ref:safeRef(entry?.id),locate,execution,verified};
 }
 
-function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit}) {
+function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit,beforeVerify}) {
   const state=sessions.get(agent);
   function ready() {
     const opts=agent?.opts;
@@ -264,6 +264,23 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
         started_at:summary.started_at,ended_at:summary.ended_at};
     } finally { state.busy=false; }
   }
+  async function verify(input) {
+    ready();
+    if (state.busy || !state.model.active || typeof beforeVerify!=='function') reject('AUTHORITY');
+    const spec=structuredClone({...input,run_id:runId});
+    state.busy=true;
+    try {
+      const check=async()=>{
+        ready();
+        state.checkPermission(spec.step_id);
+        if(await beforeVerify(structuredClone(spec))!==true) reject('AUTHORITY');
+        ready();
+      };
+      await check();
+      return await require('./native_results.cjs').nativeResults({agent,spec,output,actor:'midscene',
+        model:state.model,quiet:state.quiet,poc:state.poc,check});
+    } finally { state.busy=false; }
+  }
   async function close() {
     if (!state) reject('ACTOR');
     if (state.busy) reject('BUSY');
@@ -271,7 +288,9 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
     state.closed=true;
     try {await state.quiet(()=>agent.destroy());} catch {reject('CLOSE');}
   }
-  return {executor:'midscene',ready,act,close};
+  return {executor:'midscene',ready,act,verify,close};
 }
 
 module.exports={createInteractiveAgent,createInteractiveActor};
+// Internal: share the SDK task verifier, not the mutable agent session.
+Object.defineProperty(module.exports,'trace',{value:trace});

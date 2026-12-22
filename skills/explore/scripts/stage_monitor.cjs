@@ -54,7 +54,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
   const {watchDialogs}=require(join(shared,'native_dialog.cjs'));
   const pendingWrites=linked?.pendingWrites??new Map();
   let binding=linked?.binding,prior,revoked;
-  return async function observe(s,step,chooseTarget,act,read,recover,atAction,inspectSource=poc?.inspect) {
+  return async function observe(s,step,chooseTarget,act,read,recover,atAction,inspectSource=poc?.inspect,nativeRead) {
     const verify=s.observe??{};
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
         target:{role:s.interactive?.role??'button',strategy:'snapshot'}}))) throw Error('Invalid write plan');
@@ -76,6 +76,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
       return documentIdentity(page);
     }
     const document=page.evaluate?await identity():null;
+    if (nativeRead && !document) throw Error('page changed');
     if (prior && !equal(document,prior)) throw Error('page changed');
     if (document && (!Number.isFinite(document.timeOrigin) || typeof document.url!=='string')) throw Error('page changed');
     if (document) binding??={...document,page_ref:randomUUID()};
@@ -202,6 +203,12 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
         }
       }
       if (s.operation!=='goto') await check();
+      if (nativeRead) {
+        if (s.operation==='goto') activeDocument=await identity();
+        await check();
+        await nativeRead(check);
+        await check();
+      }
       prior=document?await identity():null;
       const timedOut=['visible','control'].some(key=>{
         const r=step[key==='visible'?'page_result':'control_result'];
@@ -245,7 +252,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
           try { after=await identity(); } catch { /* unavailable or no longer permitted */ }
         }
         step.readback={...step.readback,binding,document:{before:document,after},...(frame&&{frame}),
-          ...(step.verification_actor==='playwright' && {verification_actor:'playwright',status:step.status})};
+          ...(['playwright','midscene'].includes(step.verification_actor) && {verification_actor:step.verification_actor,status:step.status})};
         if (step.first_attempt) {
           Object.assign(step.first_attempt.readback,{binding,document:{before:document}});
         }
