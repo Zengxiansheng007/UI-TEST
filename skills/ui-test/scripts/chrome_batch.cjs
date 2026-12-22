@@ -75,7 +75,7 @@ async function runChromeBatch(options) {
   const resume=options.resume===true ? await recoverBatch(handoff,plan) : null;
   if (!resume) await writeFile(join(output,'.batch-start.json'),JSON.stringify({run_id,plan_sha256}),{flag:'wx'});
   const receipt={run_id,plan_sha256,started_at:resume?.batchOrigin.started_at??now(),official_guides,cases:[],transfers:[]};
-  const complete=new Set(), expired=new Set(), protectedScenes=[];
+  const complete=new Set(), expired=new Set(), protectedScenes=[], transferDigests=[];
   // A called Packet occupies its original manifest slot exactly once. Its
   // attempt belongs inside the caller's interval, never in a second window.
   let called;
@@ -85,6 +85,7 @@ async function runChromeBatch(options) {
       if (proof.packet_id!==item.packet_id || result.reason || !proof.login_retained ||
           result.steps.length!==item.steps.length || result.steps.some(s=>s.status!=='passed'))
         throw Error('E_CHROME_RESUME_PREFIX');
+      transferDigests[index]=sha(JSON.stringify({proof,result}));
       receipt.cases.push(result);
       receipt.transfers.push(proof);
       complete.add(item.packet_id);
@@ -175,9 +176,17 @@ async function runChromeBatch(options) {
       proof.actions_started_at??=now();
       const batchOrigin={proof:structuredClone(proof),started_at:receipt.started_at,packet_sha256:handoff.packet_sha256};
       seal=false;
-      const row=await runChromeCase({project:options.project??handoff.project,plan:current,batchOrigin,resume:recovering,signal:options.signal,bound:scene.bound,call:checkedCall,tools,
+      const row=await runChromeCase({project:options.project??handoff.project,plan:current,batchOrigin,transferDigests,resume:recovering,signal:options.signal,bound:scene.bound,call:checkedCall,tools,
         currentPoc:options.currentPoc,credentialFree:options.credentialFree,
         output,plan_sha256,caseIndex:index+1,reviewPage:options.reviewPage,repairPage:options.repairPage,chooseTarget:options.chooseTarget,host:options.host,locateViewport:options.locateViewport});
+      // Only an explicit pre-dispatch refusal can seal an unstarted case.
+      // An interrupted or uncertain operation must retain its original journal.
+      if (row.dependency_blocked) {
+        delete proof.actions_started_at;
+        result.reason='未执行，依赖交接原件或断言无法核实';
+        seal=true;
+        continue;
+      }
       if (row.paused) return {run_id,plan_sha256,paused:true,packet_id,attempt_ref,
         timeline:row.linked.trace.timeline};
       seal=true;
@@ -203,7 +212,11 @@ async function runChromeBatch(options) {
         s.bound.binding.targetId===proof.original.targetId));
     } finally {
       proof.ended_at??=now();
-      if (seal) await writeFile(join(output,'transfer-'+(index+1)+'.json'),JSON.stringify({proof,result}),{flag:'wx'});
+      if (seal) {
+        const data=JSON.stringify({proof,result});
+        await writeFile(join(output,'transfer-'+(index+1)+'.json'),data,{flag:'wx'});
+        transferDigests[index]=sha(data);
+      }
     }
   }
   receipt.ended_at=now();

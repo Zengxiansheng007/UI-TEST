@@ -283,6 +283,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-893 | scripts-and-validation | changed | 统一两路原生比较及回执复核 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-886 | scripts-and-validation | changed | 核对逐例交接并封存未派发的依赖阻塞 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1249,3 +1254,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: node --test 两包原生检查 32 项、pytest 比较及回执回归 93 项通过，受控输入 2704 组对照无 JS 与主仓 Python 差异
 - Detail record: [CR-20261222-893](../entries/2026/2026-12/CR-20261222-893-integration.md)
+
+### CR-20261222-886 - 核对逐例交接并封存未派发的依赖阻塞
+
+- Section changed: scripts/chrome_batch.cjs, tests/chrome_batch.test.cjs
+- Before: 70f84da
+- After: 按批保存逐例交接摘要，在明确尚未派发的前置拒绝时交付未执行项与批次回执。不把中断恢复或已派发异常伪装成未执行。
+- Why: #160 原生断言通过后，#162 依赖项仍被阻止且回执缺失
+- Impact: ui-test 的探索交接
+- Validation: node --test --test-concurrency=1 运行 chrome_batch、semantic、step_actions、write_chain 四套测试以及 pytest 运行 test_chrome_batch.py、test_write_chain.py
+- Detail record: [CR-20261222-886](../entries/2026/2026-12/CR-20261222-886-integration.md)

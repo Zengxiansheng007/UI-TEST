@@ -9,27 +9,10 @@ const {writeFile} = require('node:fs/promises');
 const {createHash} = require('node:crypto');
 
 // Keep a separate, exclusive record before returning control to the caller.
-// Canonical JSON with typed binary64 numbers avoids rounding and key-order
-// differences across JS/Python. Never duplicate screenshot or page content.
-function canonical(value) {
-  if (typeof value==='number') {
-    const bytes=Buffer.alloc(8);
-    bytes.writeDoubleBE(value || 0);
-    return ['number',bytes.toString('hex')];
-  }
-  if (Array.isArray(value)) return ['array',value.map(canonical)];
-  if (value && typeof value==='object')
-    return ['object',Object.keys(value).sort().map(k=>[k,canonical(value[k])])];
-  return value;
-}
-
 async function keepObservation({output,caseIndex,plan_sha256,bound,step},row) {
   if (!output || !plan_sha256 || !row) return;
   const name='.chrome-observation-'+(caseIndex??0)+'-'+step.step_id+'.sha256';
-  // Guarded reads and recovery append their own checks after the executor returns.
-  const {guard_before,guard_after,...observed}=row;
-  const data=JSON.parse(JSON.stringify([plan_sha256,step,bound.binding,observed]));
-  const digest=createHash('sha256').update(JSON.stringify(canonical(data))).digest('hex');
+  const digest=observationDigest(plan_sha256,step,bound.binding,row);
   try { await writeFile(resolve(output,name),digest,{flag:'wx'}); }
   catch { row.evidence_source='external'; }
 }
@@ -111,7 +94,7 @@ async function chooseCurrent({step,bound,call,chooseTarget,row}) {
   return {...hits[0],basis:choice.basis,actor:'codex',snapshot_receipt_ref:snapshot.ref};
 }
 
-const {runReserved,isCompound,runActions} = require('./step_actions.cjs');
+const {runReserved,observationDigest,isCompound,runActions} = require('./step_actions.cjs');
 
 async function runChromeCase(options) {
   if (options.plan?.read_guard && !options.output && !options.plan.steps?.some(s=>s.verify?.write))

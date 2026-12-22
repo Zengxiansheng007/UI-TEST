@@ -218,6 +218,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-891 | scripts-and-validation | changed | 遇到不可比值保留其他检查及其原件指针 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-885 | scripts-and-validation | changed | 核验原生前例观察与结果原件 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -851,3 +856,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: node --test 两包原生检查 32 项、pytest 比较及回执回归 93 项通过，受控输入 2704 组对照无 JS 与主仓 Python 差异
 - Detail record: [CR-20261222-891](../entries/2026/2026-12/CR-20261222-891-integration.md)
+
+### CR-20261222-885 - 核验原生前例观察与结果原件
+
+- Section changed: scripts/chrome_step.cjs, scripts/step_actions.cjs
+- Before: 70f84da
+- After: 两入口沿用独占观察摘要，原生前例另核当次计划、页面、动作与新观察、逐项比较、原件及其所属对象。保留原 Playwright 交接与写入守卫。
+- Why: #160 原生断言通过后，#162 依赖项仍被阻止且回执缺失
+- Impact: explore-chrome 的探索交接
+- Validation: node --test --test-concurrency=1 运行 chrome_batch、semantic、step_actions、write_chain 四套测试以及 pytest 运行 test_chrome_batch.py、test_write_chain.py
+- Detail record: [CR-20261222-885](../entries/2026/2026-12/CR-20261222-885-integration.md)
