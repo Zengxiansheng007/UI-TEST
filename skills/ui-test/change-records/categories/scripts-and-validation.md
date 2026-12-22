@@ -293,6 +293,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-882 | scripts-and-validation | changed | 原生写入被动监听与辅助缺口交付 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-921 | scripts-and-validation | changed | 核对原生只读计划调用数与辅助缺项后的批次接续 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1279,3 +1284,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
 - Detail record: [CR-20261222-882](../entries/2026/2026-12/CR-20261222-882-integration.md)
+
+### CR-20261222-921 - 核对原生只读计划调用数与辅助缺项后的批次接续
+
+- Section changed: tests/chrome_batch.test.cjs
+- Before: f032041
+- After: 按当前实际观察核对只读快照的调用计数。批次不因可选诊断缺失丢失已验证前置。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 46 项原生交接及快照回归通过。
+- Detail record: [CR-20261222-921](../entries/2026/2026-12/CR-20261222-921-integration.md)

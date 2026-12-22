@@ -38,3 +38,11 @@ test('the observation preserves actual row cells, dialog, and role',async t=>{
   assert.ok(fact.excerpt.some(l=>l.includes('cell "T2"')));
   assert.equal((await read(t,html,{row:['T1']})).proof.status,'blocked');
 });
+
+test('identity comes from the approved response only if no explicit identity was provided',()=>{
+  const {nativeObject}=require('../scripts/semantic.cjs');
+  const step={verify:{response:{object:{value:'T2'}}}};
+  assert.equal(nativeObject(step),'T2');
+  assert.equal(nativeObject({...step,object_id:'T1'}),'T1');
+  assert.equal(nativeObject({...step,case_binding:{object_id:'T3'}}),'T3');
+});

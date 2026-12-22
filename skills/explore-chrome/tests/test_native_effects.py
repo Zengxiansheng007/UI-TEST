@@ -14,7 +14,7 @@ RUN = r"""
 const {runChromeCase}=require('./chrome_step.cjs');
 const {beginSignals}=require('./technical.cjs');
 const [output,plan_sha256,input]=process.argv.slice(1);
-const {message,reply,monitor,final,changed}=JSON.parse(input);
+const {message,reply,monitor,final,changed,ambiguous}=JSON.parse(input);
 const binding={pageId:9,targetId:'page',url:'http://127.0.0.1:8989/',timeOrigin:110};
 const page=new (require('node:events').EventEmitter)();
 page.mainFrame=()=>page;
@@ -38,17 +38,21 @@ runChromeCase({project:output,output,plan_sha256,bound,host:{source:'chrome-devt
       }
       return {ref};
     }
+    if (!fired && ambiguous) return {ref,text:line+'  uid=1_6 status "Receipt" value="'+message+'"\n  uid=1_8 status "Receipt" value="ready"'};
     const text=fired?(++after===1?message:final??message):'ready';
-    return {ref,text:(changed && fired?line.replace('draft','published'):line)+'  uid=1_6 status "Receipt" value="'+text+'"'};
+    const other='    uid=1_10 textbox "Identifier" value="T2"\n  uid=1_11 row "Other"\n    uid=1_12 cell "T3"\n    uid=1_13 cell "T2"\n    uid=1_14 textbox "State" value="draft"\n';
+    return {ref,text:(changed && fired?line.replace('draft','published'):line)+other+'  uid=1_6 status "Receipt" value="'+text+'"'};
   }}).then(row=>console.log(JSON.stringify({row,fired,after})));
 """
 
 
 def exercise(tmp_path, message, level="accepted", *, monitor=True, reply=None, unchanged=False, final=None,
-             kind="business", changed=False):
+             kind="business", changed=False, ambiguous=False, extra=None):
     tmp_path = tmp_path / "project" / "run"
     tmp_path.mkdir(parents=True)
     checks = [dict(id="receipt", area="Filter", target="Receipt", expected=message, kind=kind)]
+    if extra:
+        checks.append(extra)
     if unchanged:
         checks.append(dict(id="unchanged", area="Filter", target="State", row=["T2"], expected="draft"))
     verify = dict(native=True, write=dict(level=level, allow_receipt_only=False),
@@ -66,13 +70,15 @@ def exercise(tmp_path, message, level="accepted", *, monitor=True, reply=None, u
     (tmp_path / "chrome-plan.json").write_bytes(raw)
     (tmp_path / ".chrome-plan-approval.json").write_text(json.dumps(
         dict(run_id="save", approval_ref="local", plan_sha256=digest)))
-    data = dict(message=message, reply=reply, monitor=monitor, final=final, changed=changed)
+    data = dict(message=message, reply=reply, monitor=monitor, final=final, changed=changed, ambiguous=ambiguous)
     result = json.loads(subprocess.check_output(["node", "-e", RUN, str(tmp_path), digest, json.dumps(data)], cwd=DIR))
     assert result["fired"] == 1, result['row']['steps'][0].get('reason')
     receipt = result["row"]
     receipt.update(run_id="save", plan_sha256=digest, started_at="2026-12-22T10:00:00Z", ended_at="2026-12-22T10:01:00Z")
     def build():
         return chrome["build_batch"](tmp_path, plan, digest, receipt, check_observations=True)["cases"][0]["steps"][0]
+    build.plan = step
+    build.binding = receipt["binding"]
     return build, receipt["steps"][0], result["after"]
 
 
@@ -140,3 +146,40 @@ def test_negative_case_cannot_ignore_a_changed_business_field(tmp_path):
     step = build()
     assert step["status"] == "failed"
     assert step["write_result"]["required"]["unchanged"] == "failed"
+
+@pytest.mark.parametrize("target,row,expected", [
+    ("Identifier", ["T2"], "T2"), ("State", ["T3", "T2"], "draft")
+])
+def test_other_state_cannot_prove_no_effect(tmp_path, target, row, expected):
+    other = dict(id="unchanged", area="Filter", target=target, row=row, expected=expected)
+    build, _, _ = exercise(tmp_path, "T2 已拒绝", "rejected", changed=True, extra=other)
+    assert build()["status"] == "unknown"
+
+
+def test_old_receipt_left_when_its_sibling_disappears(tmp_path):
+    build, _, _ = exercise(tmp_path, "T2 已受理", ambiguous=True)
+    assert build()["status"] == "unknown"
+
+
+@pytest.mark.parametrize("kind", ["technical", "diagnostic"])
+def test_missing_auxiliary_does_not_undo_a_known_receipt(tmp_path, kind):
+    extra = dict(id="optional", kind=kind, area="Filter", target="Not present", expected="none")
+    build, _, _ = exercise(tmp_path, "T2 已受理", extra=extra)
+    result = build()
+    assert result["status"] == "passed"
+    assert result["results"][1]["status"] == "unreadable"
+
+def test_old_native_receipt_only_reopens_under_existing_seal(tmp_path):
+    build, row, _ = exercise(tmp_path, "T2 已受理")
+    read = row["readback"]
+    read.pop("object_id")
+    check = chrome["semantic_proof"]
+    with pytest.raises(ValueError, match="E_CHROME_NATIVE"):
+        check(build.plan, row, build.binding, sealed_native=True)
+    read["native_trace"].pop("native_version")
+    with pytest.raises(ValueError, match="E_CHROME_NATIVE"):
+        check(build.plan, row, build.binding)
+    assert check(build.plan, row, build.binding, sealed_native=True)["write_result"]["object_id"] == "T2"
+    read["write_result"]["object_id"] = "other"
+    with pytest.raises(ValueError, match="E_CHROME_NATIVE"):
+        check(build.plan, row, build.binding, sealed_native=True)

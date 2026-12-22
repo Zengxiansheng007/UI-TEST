@@ -142,7 +142,7 @@ test('resume never starts a fresh plan or creates a new window as a substitute',
 });
 
 // Run the actual case executor and file handoff against two controlled MCP pages.
-async function nativeBatch(t,{read=false,tamper}={}) {
+async function nativeBatch(t,{read=false,tamper,diagnostic=false}={}) {
   const handoff=await fixture(), {output}=handoff;
   t.after(()=>require('node:fs/promises').rm(output,{recursive:true,force:true}));
   const plan=JSON.parse(await readFile(join(output,'chrome-plan.json')));
@@ -153,6 +153,8 @@ async function nativeBatch(t,{read=false,tamper}={}) {
       risk_level:'r0-read-only',verify:{native:true},
       target:{strategy:'semantic',area:'Filter',role:'button',name:'Search'},
       result_checks:[{id:'site',area:'Filter',target:'Site',expected:'B'}]}];
+    if (diagnostic && !i) item.steps[0].result_checks.unshift(
+      {id:'note',kind:'diagnostic',area:'Filter',target:'Absent',expected:'optional'});
   }
   handoff.plan_sha256=sha(JSON.stringify(plan));
   await writeFile(join(output,'chrome-plan.json'),JSON.stringify(plan));
@@ -196,7 +198,16 @@ test('a native read uses its post-selection snapshot as the observation',async t
   const {options,clicks}=await nativeBatch(t,{read:true});
   const receipt=await runChromeBatch(options);
   assert.deepEqual(receipt.cases.map(c=>c.steps[0]?.status),['passed','passed']);
+  assert.equal(receipt.cases[0].steps[0].dispatch_count,1);
   assert.deepEqual(clicks,[2]);
+});
+
+test('missing diagnostic does not erase the bound native predecessor',async t=>{
+  const {options,clicks}=await nativeBatch(t,{diagnostic:true});
+  const receipt=await runChromeBatch(options);
+  assert.deepEqual(receipt.cases.map(c=>c.steps[0]?.status),['passed','passed']);
+  assert.deepEqual(clicks,[1,2]);
+  assert.equal(receipt.cases[0].steps[0].readback.results[0].status,'unreadable');
 });
 
 for (const scenario of ['missing observation','changed original','stale snapshot','other object','wrong page',
