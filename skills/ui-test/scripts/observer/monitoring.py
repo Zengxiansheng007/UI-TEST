@@ -38,7 +38,7 @@ def reconcile(output, digest, index, steps, rows, binding):
 
 
 
-NO_ERROR = re.compile(r"(?:无|不得|不应|不能|禁止|没有|不可|不允许|不)(?:出现|发生|有)?(?:任何|其他|额外)?(?:报错|错误|异常|错)|no[ -]errors?\b", re.I)
+NO_ERROR = re.compile(r"(?:无|不得|不应|不能|禁止|禁|没有|不可|不允许|不)(?:出现|发生|有)?(?:任何|其他|额外)?(?:报错|错误|异常|错)|no[ -]errors?\b", re.I)
 GLOBAL = re.compile(r"全程|全过程|整个(?:流程|过程)|throughout", re.I)
 
 
@@ -55,17 +55,25 @@ def required_steps(plan):
                 or [s.get("step_id") for s in original["steps"]] != [s["step_id"] for s in steps]):
             raise ValueError("E_CHROME_ORIGINAL_CASE")
     originals = original.get("steps", steps)
-    shared = [text for text in (original.get("expected_result"), plan.get("expected_result"))
-              if isinstance(text, str) and NO_ERROR.search(text)]
-    for step in [*originals, *steps]:
+    versioned = original.get("version") == "1.3"
+    scopes = [original] if versioned else [original, plan]
+    shared = [s["expected_result"] for s in scopes
+              if isinstance(s.get("expected_result"), str) and NO_ERROR.search(s["expected_result"])]
+    for step in (originals if versioned else [*originals, *steps]):
         text = step["expected_result"]
         if GLOBAL.search(text) and NO_ERROR.search(text):
             shared.append(text)
     result = []
     for step, origin in zip(steps, originals, strict=True):
-        local = [t for t in (origin["expected_result"], step["expected_result"]) if NO_ERROR.search(t)]
-        requirement = next(iter(shared or local), None)
+        texts = [origin["expected_result"]]
+        if not versioned:
+            texts.append(step["expected_result"])
+        requirement = next(iter(shared or [t for t in texts if NO_ERROR.search(t)]), None)
         feedback = step.get("feedback", {})
+        if versioned and not requirement and feedback.get("expectation") == "no-error":
+            # A stricter generated plan can observe more but cannot change the original verdict.
+            step = {**step, "feedback": {**feedback, "expectation": "observe"}}
+            feedback = step["feedback"]
         if requirement or feedback.get("expectation") == "no-error":
             step = {**step, "feedback": {**feedback, "expectation": "no-error"},
                     "no_error_basis": requirement or "feedback.expectation = no-error"}
@@ -123,6 +131,8 @@ def channel(step, name, source):
     if name == "feedback":
         available = coverage["started_ms"] is not None
         gaps = [coverage.get("gap"), *coverage.get("limits", [])]
+        if available and coverage.get("ended_ms") == coverage["started_ms"]:
+            gaps.append("观察时段长度为零")
         if coverage["termination"] != "complete":
             gaps.append("观察提前结束 " + coverage["termination"])
         events = sum(e["visible"] and bool(e["text"]) for e in data["events"])
@@ -130,6 +140,8 @@ def channel(step, name, source):
     else:
         gaps = [key + " 不可用" for key, value in coverage.items() if value == "unavailable"]
         available = coverage["script"] == "page" or coverage["network"] in ("status-only", "object")
+        if available and data.get("elapsed_ms") == 0:
+            gaps.append("观察时段长度为零")
         signals = data["signals"]
         bad_requests = [e for e in (step.get("interface_result") or {}).get("events", [])
                         if e["transport"] in ("failed", "cancelled") or (e.get("http_status") or 0) >= 400]

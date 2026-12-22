@@ -1099,7 +1099,7 @@ def test_success_component_needs_independent_same_object_effect(tmp_path, fault)
     items, folder = complete(tmp_path, "chrome")
     row = load(folder / "interactive-02.json")
     flash(row, kind="message" if fault == "message" else "success", status="note")
-    if not fault:
+    if not fault or fault == "conflicting":
         row["monitoring"]["feedback"]["status"] = "clear"
     frame = row["signals"]["feedback"][0]
     frame["channels"][0]["selector"] = ".next-message-success,.el-message--success,.ant-message-success"
@@ -1116,11 +1116,16 @@ def test_success_component_needs_independent_same_object_effect(tmp_path, fault)
                                     impact="signal", recommendation="Check"))
     replace_row(folder, 2, row)
     result = execute(tmp_path, items)
-    if fault:
+    if fault and fault != "conflicting":
         assert result["reason"] == "E_INTERACTIVE_FEEDBACK", result
     else:
-        assert result["status"] == "completed", result
+        if fault == "conflicting":
+            assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW"
+        else:
+            assert result["status"] == "completed", result
         item = load(folder / "observations.json")["cases"][0]["steps"][1]
+        if fault == "conflicting":
+            assert item["findings"][1]["status"] == "pending"
         assert item["findings"][0]["status"] == "note"
         assert item["monitoring"]["feedback"] == dict(status="clear", events=2, reason="")
         html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
@@ -1924,3 +1929,34 @@ def test_negative_probe_rejects_invalid_declarations(fault):
         step["negative_probe"] = True
     with pytest.raises(ValueError, match="NEGATIVE_PROBE"):
         operations(step, dict(action="click", risk_level="r2-ui-write-test"), {}, False)
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("strict", [False, True])
+def test_mixed_messages_visible_after_safe_final_step(tmp_path, executor, strict):
+    items, folder = complete(tmp_path, executor)
+    row = load(folder / "interactive-02.json")
+    flash(row, kind="success", status="note")
+    frame = row["signals"]["feedback"][0]
+    frame["channels"][0]["selector"] = ".next-message-success,.el-message--success,.ant-message-success"
+    frame["channels"].append(dict(kind="error", severity="error"))
+    frame["events"][0].update(text="Successful", at_ms=520)
+    frame["events"][1].update(at_ms=529)
+    frame["events"].extend([
+        dict(channel=1, visible=True, text="Additional error", node=3, at_ms=540, change="added"),
+        dict(channel=1, visible=False, text="", node=3, at_ms=840, change="removed")])
+    row["monitoring"]["feedback"].update(events=4)
+    row["findings"].append(dict(row["findings"][0], occurrence_id="error", event_index=2,
+                                status="failed" if strict else "pending"))
+    replace_row(folder, 2, row)
+    result = execute(tmp_path, items)
+    if strict:  # A receipt cannot invent a prohibition omitted by the approved case.
+        assert result["reason"] == "E_INTERACTIVE_FEEDBACK"
+        return
+    assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    observed = load(folder / "observations.json")
+    assert observed["timeline"][-1]["step_id"] == items[0]["order"][-1]
+    assert [f["status"] for f in observed["cases"][0]["steps"][1]["findings"]] == ["note", "pending"]
+    html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
+    assert "Successful" in html and "Additional error" in html and "540 ms" in html and "840 ms" in html
+    assert "网页观察时段" in html and "技术观察时段" in html

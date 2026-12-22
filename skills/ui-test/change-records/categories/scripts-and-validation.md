@@ -248,6 +248,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-821 | scripts-and-validation | changed | 独立探索共用套件内的观察器 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-841 | scripts-and-validation | changed | 独立核对每条反馈及其原稿要求 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1114,3 +1119,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
 - Detail record: [CR-20261222-821](../entries/2026/2026-12/CR-20261222-821-integration.md)
+
+### CR-20261222-841 - 独立核对每条反馈及其原稿要求
+
+- Section changed: scripts/observer/feedback.py、monitoring.py、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_projection.py 与 tests
+- Before: 12c9b5a + efd51ed
+- After: 原稿 v1.3 决定禁错。计划与交互路径分别核对当前动作、对象、提示时序和本次断言，成功提示与额外错误、技术信号分别保留。未核实的拒绝和未确定的提示保留待查。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: node --test --test-concurrency=1 skills/ui-test/tests/feedback_outcomes.test.cjs 与 pytest skills/ui-test/tests/test_interactive_publish.py 的提示、拒绝和时段回归
+- Detail record: [CR-20261222-841](../entries/2026/2026-12/CR-20261222-841-integration.md)

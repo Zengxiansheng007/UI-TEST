@@ -62,6 +62,8 @@ def coverage_facts(step):
                                  for f in attributed]
                     events += " · 迟到响应记录在 " + "、".join(positions)
         yield label, " · ".join(filter(None, (STATES[item["status"]], events, item["reason"])))
+    if data["source"] == "standard":
+        yield from observation_windows(step, data)
     if data.get("verdict"):
         yield "覆盖判定", "必验证据不足" if data["verdict"] == "insufficient" else "辅助观察受限，保留附注"
 
@@ -95,3 +97,32 @@ def coverage_overview(cases):
             + "".join(f"<p>{row}</p>" for row in rows)
             + (f'<h3>监测覆盖缺口 · {len(links)} 步</h3><ul>{"".join(links)}</ul>' if links else "")
             + "</section>")
+
+
+def observation_windows(step, data):
+    """Document-local clocks remain separate from the host signal offsets."""
+    signals = step.get("signals") or {}
+    for index, frame in enumerate(signals.get("feedback", []), 1):
+        span = frame["coverage"]
+        start, end = span.get("started_ms"), span.get("ended_ms")
+        origin = (frame.get("document") or {}).get("timeOrigin", "未记录")
+        finish = "中断" if end is None else f"{end} ms"
+        window = "未观察" if start is None else f"{start} ms 至 {finish}"
+        yield "网页观察时段", f"框架 {index} · 文档 {origin} · {window}"
+        for event in frame.get("baseline", []) + frame["events"]:
+            stamp = f'{event["at_ms"]} ms' if "at_ms" in event else "动作前"
+            kind = frame["channels"][event["channel"]]["kind"]
+            value = event.get("text", "") if event["visible"] else "已消失"
+            yield f'框架 {index} · {kind} · 节点 {event["node"]}', f'{stamp} · {value}'
+    tech = signals.get("technical") or step.get("technical")
+    if tech and data["technical"]["status"] != "missing":
+        elapsed = tech.get("elapsed_ms")
+        if elapsed is not None:
+            yield "技术观察时段", f'监听起点 0 至 {elapsed:.1f} ms · 各信号按相对时间记录'
+        if signals and not step.get("technical"):
+            for signal in tech["signals"]:
+                yield "技术信号", " · ".join(f"{key} {offset} ms" for key, offset in
+                                             zip(signal["channels"], signal["offsets_ms"]))
+    if signals.get("native"):
+        dialog = signals["native"]
+        yield "原生弹框", f'{dialog["type"]} · {dialog["at"]}'

@@ -142,6 +142,11 @@ The selected report owner reads recorded observations or V5 sessions independent
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-811 | scripts-and-validation | changed | 探索报告按原稿与读值给出四项结论 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-842 | scripts-and-validation | changed | 将必验时段纳入业务判定并展示交互提示 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-734 - 便携导出保留辅助画面及其证明限制
@@ -629,3 +634,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Detail record: [CR-20261222-811](../entries/2026/2026-12/CR-20261222-811-integration.md)
 
 - Q5 复核补充 · 正文按步骤就近展示原稿业务项与观察，技术依据折叠，分别保留视口和整页图片缺口。
+
+### CR-20261222-842 - 将必验时段纳入业务判定并展示交互提示
+
+- Section changed: scripts/four_results.py、process_check.py、coverage_view.py、tests/test_monitoring_outcomes.py
+- Before: 12c9b5a + efd51ed
+- After: 按同版原稿逐步核对禁错条件。保留已观察到的失败，再列缺口。辅助异常只进入复核。按框架展示网页提示、变化、消失和技术信号各自时段，引用和未执行不计新观察。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: execution-report 的探索交接
+- Validation: python -m pytest -q skills/execution-report/tests/test_monitoring_outcomes.py 和 test_four_results.py 以及交互首发 HTML 回归
+- Detail record: [CR-20261222-842](../entries/2026/2026-12/CR-20261222-842-integration.md)
