@@ -230,6 +230,9 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       const local=owner.scope.destination?.startsWith('http://127.0.0.1:');
       if (!service || (actor==='midscene-substitute' && capped && !local))
         deny(owner,'RETRIES_UNVERIFIED',{choices:['stop','use-visible-transport','request-new-decision']});
+      // Native observations always carry a screenshot. Never route them
+      // through the legacy path that accepts an unbound text-only scope.
+      if ((insight || granted.native_verification) && !poc) deny(owner,'VIEW_SCOPE');
       await view.inspect(owner);
       currentGrant(owner,'action');
       return await fn();

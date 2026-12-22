@@ -205,6 +205,11 @@ Track safety-and-governance decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-916 | safety-and-governance | changed | 原稿要求字段变化时采集同一对象操作前后原生读值 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-169 | safety-and-governance | security | 原生读值与断言复核当前业务视口 | applied |
+
 ## Detailed Records
 
 ### CR-20261220-140 - model-egress
@@ -761,3 +766,13 @@ Track safety-and-governance decisions for exploration.
 - Detail record: [CR-20261222-916](../entries/2026/2026-12/CR-20261222-916-integration.md)
 
 - [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md) · Midscene 按完整初稿引用两路原件，只补可恢复读值。基线 fc43456，离线原件与受控回归见详单。
+
+### CR-20261223-169 - 原生读值与断言复核当前业务视口
+
+- Section changed: scripts/first_consent.cjs, scripts/model_destination.cjs, references/first-consent.md, tests/native_consent.test.cjs
+- Before: 56ba693
+- After: 标准 1.3 步骤、标记原生核验的交互步骤及所有原生读值和断言必须有当前页的 POC 边界。缺失时在 SDK 回调前停止，保留许可和请求日志。
+- Why: #169 核实原生模型传输前的业务画面授权。
+- Impact: 主入口与独立入口的原生探索。
+- Validation: node --test skills/explore/tests/native_consent.test.cjs。离线接收端、代理和许可验证见工单 #169 的 checks/169/continue。
+- Detail record: [CR-20261223-169](../entries/2026/2026-12/CR-20261223-169-native-consent.md)
