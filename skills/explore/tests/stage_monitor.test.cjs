@@ -255,3 +255,58 @@ test('a read-only menu may relocate once before dispatch, never after changing p
     if (scans===2) assert.equal(row.relocation.dispatched_before,false);
   }
 });
+
+// Exercise the dispatch ordering with local SDK-shaped records only.
+test('required baseline runs before one planned action and no ambiguous baseline arms it',async t=>{
+  const {runPageSteps}=require('../scripts/page_actions.cjs');
+  t.mock.method(require('../scripts/stage_monitor.cjs'),'agentSource',()=> 'midscene');
+  t.mock.method(require('../scripts/first_consent.cjs'),'assertCurrent',()=>({}));
+  t.mock.method(require('../scripts/model_destination.cjs'),'connection',()=>({
+    bind(){},verifyPoint(){},run:(_,fn)=>fn(),
+    insight:async(s,m,demand,fn)=>({value:await fn(),request_id:require('node:crypto').randomUUID()})
+  }));
+  for (const controls of [2,1]) {
+    const {page,calls,step}=fixture(t);
+    const output=fs.mkdtempSync(path.join(os.tmpdir(),'native-before-'));
+    t.after(()=>fs.rmSync(output,{recursive:true,force:true}));
+    class OfflineAgent {
+      constructor(page,options) {
+        this.interface={underlyingPage:page,onBeforeInvokeAction:options.beforeInvokeAction};
+        this.dump={sdkVersion:'1.17.7',executions:[]};
+      }
+      insight(subType,dataDemand,output){
+        const id=String(calls.push(subType));
+        const task={taskId:'t'+id,type:'Insight',subType,status:'finished',param:{dataDemand},output};
+        this.dump.executions.push({id,tasks:[task]});
+      }
+      async aiQuery(demand){
+        const value=calls.includes('Tap')?'new':'old';
+        const data={controls,area:'Panel',label:'Name',ready:true,value};
+        this.insight('Query',demand,data);
+        return data;
+      }
+      async aiTap(){
+        await this.interface.onBeforeInvokeAction('Tap',{});
+        const time=Date.now();
+        calls.push('Tap');
+        this.dump.executions.push({id:'tap',tasks:[
+          {type:'Planning',subType:'Locate',status:'finished',taskId:'loc',
+           timing:{callAiStart:time,callAiEnd:time}},
+          {type:'Action Space',subType:'Tap',status:'finished',taskId:'act',
+           timing:{callActionStart:time,callActionEnd:time}}]});
+      }
+      async aiAssert(demand){this.insight('Assert',demand,true);return {pass:true};}
+    }
+    const item={...step,observe:undefined,permission:{effect:'read'},result_checks:[
+      {id:'name',area:'Panel',target:'Name',expected:'new',require_change:true}]};
+    const rows=[];
+    await runPageSteps({page,output,PlaywrightAgent:OfflineAgent,
+      identity:{run_id:'r',case_id:'c',branch_id:'main',attempt_id:'1'},steps:[item],
+      original:{version:'1.3',steps:[item]},decision:{decisions:[{step_id:item.step_id,allowed:true,scope:{}}]},
+      modelService:{verifyHit(){}},capture:async()=>{},stop(){},record:r=>rows.push(r)});
+    assert.equal(rows.length,1);
+    assert.deepEqual(calls,controls===1?['Query','Tap','Query','Assert']:['Query']);
+    assert.equal(rows[0].status,controls===1?'passed':'blocked',rows[0].reason);
+    assert.equal(rows[0].dispatch_count,controls===1?1:undefined);
+  }
+});

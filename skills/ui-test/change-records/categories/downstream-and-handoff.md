@@ -290,6 +290,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-921 | downstream-and-handoff | changed | 核对原生只读计划调用数与辅助缺项后的批次接续 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-917 | downstream-and-handoff | changed | 在首次实际交互动作前传递本步原稿的变化要求 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1093,3 +1098,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: 46 项原生交接及快照回归通过。
 - Detail record: [CR-20261222-921](../entries/2026/2026-12/CR-20261222-921-integration.md)
+
+### CR-20261222-917 - 在首次实际交互动作前传递本步原稿的变化要求
+
+- Section changed: scripts/interactive.cjs, scripts/interactive_native.cjs, tests/native_interactive.test.cjs
+- Before: 4801a6826255e4750042cc9d7203d7036e4413ca
+- After: 仅 Midscene 原稿业务项明确要求变化时，首个未跳过的动作前通过现有许可和页面校验绑定基线，随同一步的最终核验消费一次。普通读值、凭据入口及 Chrome 不引入新模型调用。
+- Why: #159 缺少操作前基线导致原稿变化项始终无法核实
+- Impact: ui-test 的探索交接
+- Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
+- Detail record: [CR-20261222-917](../entries/2026/2026-12/CR-20261222-917-integration.md)

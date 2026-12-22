@@ -110,3 +110,114 @@ test('native results must agree with typed comparisons before publishing a fact'
     assert.equal(!!row.evidence,status!=='unreadable');
   }
 });
+
+function change(t,{before='记录乙',old={},...options}={}) {
+  const sample=scenario(t,options), {agent,spec}=sample.options;
+  spec.object_id='task-2';
+  Object.assign(spec.result_checks[0],{require_change:true,row:['2']});
+  const query=agent.aiQuery;
+  agent.aiQuery=async demand=>{
+    const data=await query(demand);
+    data.row=['2'];
+    if(sample.calls.length===1) Object.assign(data,{value:before},old);
+    return data;
+  };
+  const dispatch=()=>{
+    sample.calls.push('Tap');
+    spec.action_receipt_ref='receipt';
+    agent.dump.executions.push({id:'tap',tasks:[{type:'Action Space',status:'finished'}]});
+    return {verified:true,actor:'midscene',action_receipt_ref:'receipt',
+      execution_ref:require('node:crypto').createHash('sha256').update('tap').digest('hex')};
+  };
+  return {...sample,dispatch};
+}
+
+test('a native change needs a fresh observation on each side of one verified action',async t=>{
+  const {options,calls,root,dispatch}=change(t);
+  const baseline=await require('../scripts/native_results.cjs').nativeBefore(options);
+  const action=dispatch();
+  const proof=await nativeResults({...options,baseline,action});
+  assert.equal(proof.status,'passed');
+  assert.deepEqual(calls,['Query','Tap','Query','Assert']);
+  const [row]=proof.results;
+  const [fact]=JSON.parse(fs.readFileSync(path.join(root,row.evidence.file)));
+  assert.equal(fact.assertion.before,'记录乙');
+  assert.equal(fact.value,'记录甲');
+  assert.deepEqual(fact.assertion,row.assertion);
+  assert.equal(fact.before.query.request_id,'test-1');
+  assert.equal(fact.query.request_id,'test-3');
+  assert.equal(fact.assertion.request_id,'test-4');
+  assert.equal(fact.action_receipt_ref,'receipt');
+  assert.deepEqual(fact.before.row,['2']);
+  assert.equal(fact.before.area,fact.area);
+  assert.equal(fact.before.label,fact.label);
+  assert.deepEqual(proof.native_trace.map(e=>e.tool),['aiQuery','aiQuery','aiAssert']);
+  assert.equal((await nativeResults({...options,baseline,action})).status,'blocked');
+  assert.equal(calls.length,4);
+});
+
+test('no baselines for ordinary or diagnostic observations, no unauthorized calls',async t=>{
+  const {nativeBefore}=require('../scripts/native_results.cjs');
+  const {options,calls}=scenario(t);
+  options.spec.result_checks.push({id:'aux',kind:'diagnostic',require_change:true});
+  assert.equal(await nativeBefore(options),undefined);
+  assert.deepEqual(calls,[]);
+  assert.equal((await nativeResults(options)).status,'passed');
+  assert.deepEqual(calls,['Query','Assert']);
+  const denied=change(t);
+  await assert.rejects(nativeBefore({...denied.options,check:async()=>false}),/CONSENT/);
+  assert.deepEqual(denied.calls,[]);
+  assert.equal((await nativeResults(denied.options)).status,'blocked');
+  assert.deepEqual(denied.calls,[]);
+});
+
+test('a missing, ambiguous or unrelated old value cannot arm a change check',async t=>{
+  const {nativeBefore}=require('../scripts/native_results.cjs');
+  for (const old of [{row:['1']},{controls:2},{ready:false},{value:null},{area:'第二行'},{label:'标签'},{object_id:'other'}]) {
+    const {options,calls}=change(t,{old});
+    await assert.rejects(nativeBefore(options),/BASELINE/);
+    assert.deepEqual(calls,['Query']);
+  }
+});
+
+test('do not pair different attempts, objects, fields or unconfirmed actions',async t=>{
+  const {nativeBefore}=require('../scripts/native_results.cjs');
+  for (const alter of [
+    s=>s.attempt_id='2',s=>s.object_id='other',s=>s.result_checks[0].area='other',
+    (_,a)=>a.verified=false,(_,a)=>a.execution_ref='unrelated',(_,a)=>a.action_receipt_ref='stale'
+  ]) {
+    const {options,calls,dispatch}=change(t);
+    const baseline=await nativeBefore(options);
+    const action=dispatch();
+    alter(options.spec,action);
+    const proof=await nativeResults({...options,action,baseline});
+    assert.equal(proof.status,'blocked');
+    assert.deepEqual(calls,['Query','Tap']);
+  }
+});
+
+test('old feedback, competing controls and incomplete assertions stay unverified',async t=>{
+  const {nativeBefore}=require('../scripts/native_results.cjs');
+  for (const [fault,status] of [[{before:'记录甲'},'unreadable'],[{skip:true},'not-run'],
+      [{controls:2,old:{controls:1}},'unreadable'],
+      [{pass:false},'unreadable'],[{pass:false,value:'记录丙'},'mismatch']]) {
+    const {options,calls,dispatch}=change(t,fault);
+    const baseline=await nativeBefore(options);
+    const [result]=(await nativeResults({...options,action:dispatch(),baseline})).results;
+    assert.equal(result.status,status);
+    assert.equal(calls.filter(c=>c==='Tap').length,1);
+    if (fault.before) assert.deepEqual(calls,['Query','Tap','Query']);
+    if (status==='mismatch') assert.equal(result.assertion.before,'记录乙');
+    else assert.equal(result.evidence,undefined);
+  }
+});
+
+test('a hashed execution without a completed SDK action cannot attest a change',async t=>{
+  const {options,calls,dispatch}=change(t);
+  const baseline=await require('../scripts/native_results.cjs').nativeBefore(options);
+  const action=dispatch();
+  options.agent.dump.executions.at(-1).tasks[0].status='failed';
+  const proof=await nativeResults({...options,baseline,action});
+  assert.equal(proof.status,'blocked');
+  assert.deepEqual(calls,['Query','Tap']);
+});

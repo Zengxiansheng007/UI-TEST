@@ -231,6 +231,11 @@ Track scripts-and-validation decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-892 | scripts-and-validation | changed | 原生断言按同一类型和列表判据复核 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-916 | scripts-and-validation | changed | 原稿要求字段变化时采集同一对象操作前后原生读值 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-141 - linked-recovery-window
@@ -855,3 +860,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: node --test 两包原生检查 32 项、pytest 比较及回执回归 93 项通过，受控输入 2704 组对照无 JS 与主仓 Python 差异
 - Detail record: [CR-20261222-892](../entries/2026/2026-12/CR-20261222-892-integration.md)
+
+### CR-20261222-916 - 原稿要求字段变化时采集同一对象操作前后原生读值
+
+- Section changed: scripts/native_results.cjs, scripts/page_actions.cjs, scripts/stage_monitor.cjs, scripts/interactive.cjs, references/exploration-delivery.md, tests/native_results.test.cjs, tests/stage_monitor.test.cjs
+- Before: 4801a6826255e4750042cc9d7203d7036e4413ca
+- After: 仅原稿指定变化的业务字段使用同一授权和 SDK 读取一次基线，再对本次已完成的原生动作、结果读值和断言进行核对。保留前后查询依据及 assertion.before。无基线、旧值、歧义和跨尝试均不能证明变化。
+- Why: #159 缺少操作前基线导致原稿变化项始终无法核实
+- Impact: explore 的探索交接
+- Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
+- Detail record: [CR-20261222-916](../entries/2026/2026-12/CR-20261222-916-integration.md)

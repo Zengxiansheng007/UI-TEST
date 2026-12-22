@@ -177,17 +177,28 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
           agent.opts?.customActions || agent.interface.onBeforeInvokeAction!==options.beforeInvokeAction ||
           agent.modelConfigManager?.getUploadTestServerUrl())) throw Error('E_MIDSCENE_MODEL_PAGE');
     }
+    let nativeBaseline;
+    function nativeSpec() {
+      const checks=(s.result_checks??[]).map(c=>source.result_checks.find(r=>r.id===c.id));
+      return {...identity,step_id:s.step_id,case_binding:s.case_binding,case_plan_sha256:s.case_plan_sha256,
+        object_id:s.object_id??identity.object_id,
+        action_target:step.action_target,action_receipt_ref:step.action_receipt_ref,result_checks:checks};
+    }
+    async function beforeNative(guard) {
+      activeStep=s;
+      ensureAgent();
+      nativeBaseline=await require('./native_results.cjs').nativeBefore({
+        spec:nativeSpec(),agent,actor,poc,model,check:guard});
+    }
     async function verifyNative(guard) {
       activeStep=s;
       ensureAgent();
-      const checks=(s.result_checks??[]).map(c=>source.result_checks.find(r=>r.id===c.id));
-      const spec={...identity,step_id:s.step_id,case_binding:s.case_binding,case_plan_sha256:s.case_plan_sha256,
-        object_id:s.object_id??identity.object_id,
-        action_target:step.action_target,action_receipt_ref:step.action_receipt_ref,result_checks:checks};
+      const spec=nativeSpec();
       if (s.expect || s.observe) step.diagnostic={status:step.status,actual_result:step.actual_result,
         readback:step.readback,verification_actor:step.verification_actor};
       delete step.readback;
-      const proof=await require('./native_results.cjs').nativeResults({spec,output,agent,actor,poc,model,check:guard});
+      const proof=await require('./native_results.cjs').nativeResults({spec,output,agent,actor,poc,model,
+        check:guard,baseline:nativeBaseline,action:step.native_actions?.at(-1)});
       Object.assign(step,proof);
       if(s.operation==='read') step.observation_actor=actor;
       if (s.permission.effect!=='read' && proof.status!=='passed' &&
@@ -328,6 +339,8 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
       check(s);
       if (poc) await inspectSource();
       baseline = await probe(page,s);
+      const needsBefore=native && ['aiTap','aiInput'].includes(s.operation) &&
+        nativeSpec().result_checks.some(c=>(c.kind??'business')==='business' && c.require_change===true);
       await observe(s,step,chooseTarget,act,async scope=>{
         check(s);
         if (poc) await poc.inspect();
@@ -340,7 +353,8 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
         }
         if (step.readback.status !== 'passed' && step.status!=='unknown') step.status = 'failed';
         step.actual_result = [step.actual_result, JSON.stringify(step.readback)].filter(Boolean).join(' · ');
-      },baseline?recover:undefined,atAction,inspectSource,native?verifyNative:undefined);
+      },baseline?recover:undefined,atAction,inspectSource,native?verifyNative:undefined,
+        needsBefore?beforeNative:undefined);
       if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
       point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {

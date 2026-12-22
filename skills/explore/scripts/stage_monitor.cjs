@@ -60,7 +60,7 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
   const {watchDialogs}=require(join(shared,'native_dialog.cjs'));
   const pendingWrites=linked?.pendingWrites??new Map();
   let binding=linked?.binding,prior,revoked;
-  return async function observe(s,step,chooseTarget,act,read,recover,atAction,inspectSource=poc?.inspect,nativeRead) {
+  return async function observe(s,step,chooseTarget,act,read,recover,atAction,inspectSource=poc?.inspect,nativeRead,beforeNative) {
     const verify=s.observe??{};
     if (verify.write && (s.operation!=='aiTap' || !validWrite({action:'click',verify,
         target:{role:s.interactive?.role??'button',strategy:'snapshot'}}))) throw Error('Invalid write plan');
@@ -186,6 +186,11 @@ function monitorCase(page,shared,linked,poc,checkCurrent,checkLanding) {
       return result;
     }
     try {
+      // Resolve mandatory old values before arming a write or any confirmation subaction.
+      if (beforeNative) {
+        await beforeNative(check);
+        await check();
+      }
       if (verify.write && !s.confirmation || s.capture_viewport===true) {
         await atAction?.('before',document);
         await check();
