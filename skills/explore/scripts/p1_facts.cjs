@@ -121,6 +121,15 @@ function originalStep(selected,actual,row) {
   return {...selected,condition:row.browser_binding.url,business_object:target.selector};
 }
 
+// The host, never a draft or an imported observation, selects the reader.
+function runtime(context) {
+  const path=require('node:path');
+  const main=context.suite || process.env.UI_TEST_SUITE || path.resolve(__dirname,'../../ui-test');
+  if(!path.isAbsolute(main) || main.includes(path.delimiter)) throw Error('Expected one selected UI-Test suite');
+  return {main,python:context.python || process.env.UI_TEST_PYTHON || 'python',
+    env:{...process.env,UI_TEST_SUITE:main,PYTHONPATH:path.join(main,'scripts')}};
+}
+
 // Use the selected suite's read-only T11 reader to replay reply scope, corrections,
 // original digest and registered prefix. Cache for one comparison, never across reviews.
 function readHistory(context) {
@@ -131,12 +140,13 @@ function readHistory(context) {
   try {
     if (!fs.existsSync(journal) && (!fs.existsSync(stage) ||
         fs.realpathSync(stage)===stage && !JSON.parse(fs.readFileSync(stage)).anomaly_review)) return {};
-    const main=path.resolve(__dirname,'../../ui-test');
-    const reader=path.resolve(__dirname,'../../review/scripts/inspect_steps.py');
-    const result=require('node:child_process').spawnSync('python',
+    const {main,python,env}=runtime(context);
+    const layout=JSON.parse(fs.readFileSync(path.join(main,'references/suite-layout.json')));
+    const reader=path.resolve(main,layout.review??'../review','scripts/inspect_steps.py');
+    const result=require('node:child_process').spawnSync(python,
       ['-B',reader,'--anomalies',context.observations],{windowsHide:true,encoding:'utf8',
         timeout:60000,maxBuffer:16*1024*1024,
-        env:{...process.env,PYTHONPATH:path.join(main,'scripts'),UI_TEST_SUITE:process.env.UI_TEST_SUITE || main}});
+        env});
     if (result.status!==0) return {gap:result.stderr?.includes('E_REVIEW_JOURNAL_CONFLICT')
       ? 'review-history-conflict' : 'review-history-unverified'};
     const view=JSON.parse(result.stdout);
@@ -167,6 +177,22 @@ function monitored(step, selected, actual, row) {
     0<=start && start<=at && at<end;
 }
 
+// An unknown transport receipt is not a contradiction. A write still needs
+// independent proof of the effect before even a page-only reference is eligible.
+function pageOnly(step,actual) {
+  const response=actual.interface_result;
+  return !!step.result_checks && actual.write_result?.acceptance==='unknown' &&
+    !['failed','mismatch','conflict','rejected'].includes(response?.status) &&
+    !step.observe && !step.expect && (!step.chrome || equal(step.chrome.verify,{native:true}));
+}
+
+function unsafeOutcome(step,actual) {
+  return actual.first_attempt || actual.takeover ||
+    ['write_outcome_unknown','unknown','outcome-unknown','not-dispatched'].includes(actual.write_state) ||
+    ['conflict','rejected'].includes(actual.write_result?.acceptance) ||
+    (actual.write_result?.acceptance==='unknown' && !pageOnly(step,actual));
+}
+
 // For a historical write the button and URL do not identify the business record.
 // Bind both the request and the independently observed result to the same ID.
 function objectMatches(step, prior, plan, actual) {
@@ -177,6 +203,12 @@ function objectMatches(step, prior, plan, actual) {
       (step.object_id!==undefined && step.object_id!==id)) return false;
   if (!plan.write_guard && !verify?.write) return !request?.write;
   const result=actual.interface_result;
+  if(pageOnly(step,actual)) {
+    const ids=[actual.object_id,actual.write_result.object_id,result?.object?.value,result?.response_object,
+      verify?.response?.object?.value].filter(v=>v!=null);
+    return text(id) && step.object_id===id && (actual.object_id===id || actual.write_result.object_id===id) &&
+      ids.every(v=>v===id) && (!step.chrome?.write_guard || equal(step.chrome.write_guard,plan.write_guard));
+  }
   return text(id) && step.object_id===id && actual.write_result?.object_id===id &&
     actual.write_result.acceptance==='accepted' && result?.status==='passed' &&
     result.matches===1 && result.object?.value===id && result.response_object===id &&
@@ -285,10 +317,11 @@ function priorP1Write(root,steps,selected,url,includeChrome) {
 function qualified(context) {
   if (!context.qualified) {
     const path=require('node:path'), {row}=context;
-    const reader=path.join(__dirname,'../../ui-test/scripts/p1_native.py');
-    const run=require('node:child_process').spawnSync('python',['-B','-X','utf8',reader,
+    const {main,python,env}=runtime(context);
+    const reader=path.join(main,'scripts/p1_native.py');
+    const run=require('node:child_process').spawnSync(python,['-B','-X','utf8',reader,
       context.observations,context.observations_sha256,row.run_id,row.case_id,row.branch_id,row.attempt_ref],
-      {encoding:'utf8',windowsHide:true,timeout:60000});
+      {env,encoding:'utf8',windowsHide:true,timeout:60000});
     context.qualified=new Map(run.status===0 ? Object.entries(JSON.parse(run.stdout)) : []);
   }
   return context.qualified;
@@ -313,6 +346,18 @@ function sourceCase(draft,steps) {
   })};
 }
 
+function technicalChecks(step,source,actual,ids) {
+  return step.result_checks.filter(c=>c.kind==='technical').map(check=>{
+    const rows=(actual.results??[]).filter(r=>r.result_id===check.id);
+    const original=source.result_checks.filter(c=>c.id===check.id);
+    if(original.length!==1 || !equal(original[0],check))
+      return {id:check.id,status:'unreadable',reason:'technical-criterion-mismatch'};
+    if(rows.length!==1 || !ids.includes(check.id))
+      return {id:check.id,status:'unreadable',reason:'technical-original-unverified'};
+    return {id:check.id,status:rows[0].status,evidence:rows[0].evidence};
+  });
+}
+
 function nativeFact(step,prior,plan,actual,context) {
   const {row,route}=context, chrome=route==='explore-chrome';
   const source=unique(row.original_requirements?.steps,prior.step_id);
@@ -326,7 +371,9 @@ function nativeFact(step,prior,plan,actual,context) {
   const request=step.chrome ? action.action : step.operation;
   const wanted=checksOf(step);
   const disabled=reason=>({reason,unavailable:true});
-  if (!source || !text(object) ||
+  if (unsafeOutcome(step,actual)) return disabled('ambiguous-or-unconfirmed-outcome');
+  if (!source || !text(object) || !sameIntent(step,prior) ||
+      !equal(step.data,plan.data) || (source.data!==undefined && !equal(source.data,plan.data)) ||
       (plan.value!==undefined && !equal(actual.business_data,{[target]:plan.value})) ||
       (prior.operation!==undefined && prior.operation!==op) ||
       (source.value!==undefined && source.value!==plan.value) ||
@@ -356,8 +403,13 @@ function nativeFact(step,prior,plan,actual,context) {
         !actual.native_actions?.some(a=>a.verified && a.action_receipt_ref===actual.action_receipt_ref &&
           a.actor==='midscene' && a.tool===op && a.target===target)))
     return disabled('native-action-unverified');
-  const ids=qualified(context).get(prior.step_id);
-  if(!ids) return disabled('native-original-unverified');
+  const inspected=qualified(context).get(prior.step_id);
+  if(!inspected) return disabled('native-original-unverified');
+  const {ids,effective}=inspected;
+  if(pageOnly(step,actual) && (effective==='mismatch' ||
+      (writeAction(plan) || actual.write_state || op!=='read') &&
+      actual.write_state!=='write_succeeded_verified' && !['verified','passed'].includes(effective)))
+    return disabled('ambiguous-or-unconfirmed-outcome');
   const results=[],missing=[];
   for(const check of wanted) {
     const criterion=source.result_checks.filter(c=>c.id===check.id);
@@ -368,6 +420,16 @@ function nativeFact(step,prior,plan,actual,context) {
   }
   const proof={results,missing,action_actor:actual.action_actor,verification_actor:actual.verification_actor,
     action_receipt_ref:actual.action_receipt_ref??null,condition,business_object:object,source_step_id:prior.step_id};
+  const technical=technicalChecks(step,source,actual,ids);
+  if(technical.length) proof.technical=technical;
+  if(pageOnly(step,actual)) proof.interface='unknown';
+  const required=[source,plan,actual,step].map(s=>s.evidence_required).filter(Boolean);
+  if(required.includes('original-page')) {
+    const hasPage=actual.images?.some(image=>image.full_page===true && image.path && !image.missing_reason);
+    proof.original_page=inspected.original_page?'verified':hasPage?'unverified':'missing';
+  }
+  if(required.some(value=>value!=='original-page' || !inspected.original_page))
+    return {...disabled('missing-required-visual-evidence'),proof};
   if (results.some(r=>r.status==='mismatch')) return {...disabled('observed-mismatch'),proof};
   if (missing.length) return {reason:'native-result-missing',proof,unavailable:request!=='read' ||
     step.recoverable!==true || step.transient===true || source.transient===true || plan.transient===true};
@@ -398,12 +460,13 @@ function classify(step, p0, context, verifyOther) {
       continue;
     }
     const selected = chrome ? originalStep(original,actual,row) : original;
-    if (step.result_checks && !base.prior_ref)
-      base.prior_ref={observations,observations_sha256,stage:route,plan_sha256,run_id:row.run_id,
-        case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,step_id:prior.step_id,
-        scope:evidenceScope(original,actual,context,step)};
-    if (actual.first_attempt || actual.takeover || actual.write_state === 'write_outcome_unknown' ||
-        ['unknown','conflict'].includes(actual.write_result?.acceptance)) {
+    const ref={observations,observations_sha256,stage:route,plan_sha256,run_id:row.run_id,
+      case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,step_id:prior.step_id};
+    if (step.result_checks) {
+      ref.scope=evidenceScope(original,actual,context,step);
+      base.prior_ref??=ref;
+    }
+    if (unsafeOutcome(step,actual)) {
       reason = 'ambiguous-or-unconfirmed-outcome';
       continue;
     }
@@ -427,7 +490,8 @@ function classify(step, p0, context, verifyOther) {
       reason = 'case-version-mismatch';
       continue;
     }
-    const scope = evidenceScope(original,actual,context,step);
+    ref.case_version=version;
+    const scope = ref.scope ??= evidenceScope(original,actual,context,step);
     if (scope.review_gap) {
       reason = scope.review_gap;
       continue;
@@ -440,15 +504,11 @@ function classify(step, p0, context, verifyOther) {
       continue;
     }
     if (step.result_checks) {
-      const ref={observations,observations_sha256,stage:route,case_version:version,plan_sha256,
-        run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
-        step_id:prior.step_id,scope};
       const fact=nativeFact(step,prior,original,actual,context);
       if(fact.proof) scope.native=fact.proof;
-      const required=step.evidence_required??unique(row.original_requirements?.steps,prior.step_id)?.evidence_required;
-      if(required || step.transient && fact.reason)
+      if(step.transient && fact.reason)
         return {...base,classification:'insufficient-evidence',p0_ref:null,prior_ref:ref,
-          reason:required?'missing-required-visual-evidence':'instant-expired',unavailable:true};
+          reason:'instant-expired',unavailable:true};
       if(fact.reason) return {...base,classification:'insufficient-evidence',p0_ref:null,prior_ref:ref,
         reason:fact.reason,unavailable:fact.unavailable};
       delete base.prior_ref;
@@ -481,10 +541,8 @@ function classify(step, p0, context, verifyOther) {
         reason = 'missing-or-ambiguous-step-scope';
       continue;
     }
-    const p0_ref = {observations,observations_sha256,stage:route,case_version:version,plan_sha256,
-      run_id:row.run_id,case_id:row.case_id,branch_id:row.branch_id,attempt_ref:row.attempt_ref,
-      step_id:prior.step_id,scope,...(fact && {fact})};
-    return {...base,classification:'reference',p0_ref};
+    if(fact) ref.fact=fact;
+    return {...base,classification:'reference',p0_ref:ref};
   }
   return {...base,classification:written.length?'insufficient-evidence':'new-branch',p0_ref:null,
     ...(written.length && {reason}),

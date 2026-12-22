@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-774 | 证据范围和交接 | fixed | 在 Midscene 逐项核对可复用的页面事实 | applied |
 | 2026-12-20 | CR-20261220-140 | downstream-and-handoff | changed | 按原请求号只读关联获准图文、路由和回执，缺失保持待核 | applied |
 | 2026-12-19 | CR-20261219-007 | downstream-and-handoff | fixed | 保留首个受理引用并提供第二个对象的已核验来源 | applied |
 | 2026-12-19 | CR-20261219-006 | downstream-and-handoff | fixed | 串联最初创建、取消批次和本次完整接续计划 | applied |
@@ -843,3 +844,13 @@ Track downstream-and-handoff decisions for exploration.
 - Detail record: [CR-20261222-916](../entries/2026/2026-12/CR-20261222-916-integration.md)
 
 - [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md) · Midscene 按完整初稿引用两路原件，只补可恢复读值。基线 fc43456，离线原件与受控回归见详单。
+
+### CR-20261223-774 - 在 Midscene 逐项核对可复用的页面事实
+
+- Section changed: 证据范围和交接。scripts/p1_exploration.cjs、scripts/p1_facts.cjs、references/p1-exploration.md
+- Before: 接口未知或标有必验图片时一律否定页面读值，初稿中的指定技术项未随交接保留。
+- After: 使用本轮套件读取原报告事实，复核初稿输入、时点与对象。分列整页原件、接口受理和指定技术检查，保留不可核实原因。
+- Why: #163 只沿用可归属到同一目标、同一输入和时点的事实，保留缺项并避免重提。
+- Impact: Midscene 初稿比对、证据引用与补查范围。未变更既有权限或历史原件。
+- Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
+- Detail record: [CR-20261223-774](../entries/2026/2026-12/CR-20261223-774-p1-source-review.md)

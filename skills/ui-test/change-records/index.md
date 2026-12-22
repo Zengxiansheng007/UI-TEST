@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-773 · 在所选主包按原报告核验 P1 事实](entries/2026/2026-12/CR-20261223-773-p1-source-review.md)
+
 - [CR-20261223-262 · 独立查回后只将本次删除成功提示记为附注](entries/2026/2026-12/CR-20261223-262-deletion-notice.md)
 
 - [CR-20261221-735 · 独立判定业务删除与接口受理](entries/2026/2026-12/CR-20261221-735-deletion-proof.md)

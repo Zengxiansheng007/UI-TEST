@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-773 | 证据范围和交接 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 | 2026-12-23 | CR-20261223-163 | downstream-and-handoff | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | downstream-and-handoff | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | downstream-and-handoff | fixed | 区分负向操作缺证与页面回读通过 | applied |
@@ -1146,3 +1147,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两路交互式删除复算和下游待审统计。原始信号、写入保护与旧登记均不改变。
 - Validation: C162A 原件只读复算，待审由一条变为零条，94 项离线回归通过。
 - Detail record: [CR-20261223-262](../entries/2026/2026-12/CR-20261223-262-deletion-notice.md)
+
+### CR-20261223-773 - 在所选主包按原报告核验 P1 事实
+
+- Section changed: 证据范围和交接。SKILL.md、scripts/p1_round.cjs、scripts/p1_native.py
+- Before: 原先按相邻路径查读取器，逐项原件合格时未核观察来源。历史查看被指向新建交接。
+- After: 向子入口传递主包绝对目录和 Python。使用所选报告包重算来源、断言和写入层级，复核整页原图及回执。历史查看只打开原交接。
+- Why: #163 只沿用可归属到同一目标、同一输入和时点的事实，保留缺项并避免重提。
+- Impact: 主入口、异地子包、两路观察原件和历史查回。未变更既有权限或历史原件。
+- Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
+- Detail record: [CR-20261223-773](../entries/2026/2026-12/CR-20261223-773-p1-source-review.md)

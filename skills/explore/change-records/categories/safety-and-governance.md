@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-774 | 套件归属、写入边界和真实性 | fixed | 在 Midscene 逐项核对可复用的页面事实 | applied |
 | 2026-12-20 | CR-20261220-140 | safety-and-governance | changed | 在原授权和计次边界内核对认证隔离，不记录原始报文或认证头 | applied |
 | 2026-12-19 | CR-20261219-007 | safety-and-governance | fixed | 保留两项原始占用及唯一履行凭证，拒绝再次创建 | applied |
 | 2026-12-19 | CR-20261219-006 | safety-and-governance | fixed | 保留原名额和未知历史，仅一次排他履行 | applied |
@@ -776,3 +777,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: 主入口与独立入口的原生探索。
 - Validation: node --test skills/explore/tests/native_consent.test.cjs。离线接收端、代理和许可验证见工单 #169 的 checks/169/continue。
 - Detail record: [CR-20261223-169](../entries/2026/2026-12/CR-20261223-169-native-consent.md)
+
+### CR-20261223-774 - 在 Midscene 逐项核对可复用的页面事实
+
+- Section changed: 套件归属、写入边界和真实性。scripts/p1_exploration.cjs、scripts/p1_facts.cjs、references/p1-exploration.md
+- Before: 接口未知或标有必验图片时一律否定页面读值，初稿中的指定技术项未随交接保留。
+- After: 使用本轮套件读取原报告事实，复核初稿输入、时点与对象。分列整页原件、接口受理和指定技术检查，保留不可核实原因。
+- Why: #163 只沿用可归属到同一目标、同一输入和时点的事实，保留缺项并避免重提。
+- Impact: Midscene 初稿比对、证据引用与补查范围。未变更既有权限或历史原件。
+- Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
+- Detail record: [CR-20261223-774](../entries/2026/2026-12/CR-20261223-774-p1-source-review.md)

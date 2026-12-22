@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-773 | 读取器与离线反例 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 | 2026-12-23 | CR-20261223-962 | scripts-and-validation | fixed | 写入响应正文未结束时按时收尾 | applied |
 | 2026-12-23 | CR-20261223-163 | scripts-and-validation | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | scripts-and-validation | changed | 独立判定业务删除与接口受理 | applied |
@@ -1403,3 +1404,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 两路交互式探索共用的被动监测，未改变动作授权。
 - Validation: 纯内存反例和离线主入口合成样本，详见记录。
 - Detail record: [CR-20261223-962](../entries/2026/2026-12/CR-20261223-962-body-timeout.md)
+
+### CR-20261223-773 - 在所选主包按原报告核验 P1 事实
+
+- Section changed: 读取器与离线反例。SKILL.md、scripts/p1_round.cjs、scripts/p1_native.py
+- Before: 原先按相邻路径查读取器，逐项原件合格时未核观察来源。历史查看被指向新建交接。
+- After: 向子入口传递主包绝对目录和 Python。使用所选报告包重算来源、断言和写入层级，复核整页原图及回执。历史查看只打开原交接。
+- Why: #163 只沿用可归属到同一目标、同一输入和时点的事实，保留缺项并避免重提。
+- Impact: 主入口、异地子包、两路观察原件和历史查回。未变更既有权限或历史原件。
+- Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
+- Detail record: [CR-20261223-773](../entries/2026/2026-12/CR-20261223-773-p1-source-review.md)

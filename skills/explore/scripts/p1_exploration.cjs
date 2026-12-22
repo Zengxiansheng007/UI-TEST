@@ -148,11 +148,11 @@ function reserveWrites(directory,run_id,target_url,items,review=false) {
   fs.writeFileSync(path.join(directory,name),JSON.stringify({run_id,target_url,steps}),{flag:'wx'});
 }
 
-function compareDraft(p0,draft) {
+function compareDraft(p0,draft,{suite,python}={}) {
   if (!draft || draft.status!=='complete' || !text(draft.id) || !text(draft.version) || !text(p0?.id))
     throw Error('Supply the completed, versioned P1 draft and written P0 case');
   businessSteps(draft.steps); validateSteps(draft.steps,sourceCase(draft,draft.steps)); businessSteps(p0.steps);
-  const context=archivedAttempt(p0,draft.target_url);
+  const context={...archivedAttempt(p0,draft.target_url),suite,python};
   if (draft.target_url && context.plan.length && context.route==='explore-chrome' &&
       new URL(draft.target_url).href!==new URL(context.row.browser_binding.url).href) context.plan=[];
   const entries=draft.steps.map(s=>classify(s,p0,context,(selected,observed)=>
@@ -168,7 +168,7 @@ function classifyP1(p0,draft) {
 async function runP1Exploration({outputRoot,runId,p0,draft,...stage}) {
   draft=structuredClone(draft);
   if (typeof runId!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(runId)) throw Error('Invalid P1 review ID');
-  const {entries,context}=compareDraft(p0,draft);
+  const {entries,context}=compareDraft(p0,draft,stage);
   const prior=new Set();
   for (const step of draft.steps) {
     if (step.requires!==undefined && (!Array.isArray(step.requires) || step.requires.some(id=>!prior.has(id))))

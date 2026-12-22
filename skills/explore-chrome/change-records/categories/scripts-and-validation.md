@@ -8,6 +8,7 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-775 | 读取器与离线反例 | fixed | 在 Chrome 按所选套件复核页面与技术证据 | applied |
 | 2026-12-19 | CR-20261219-902 | scripts-and-validation | fixed | 取图前后按两轴核实整页覆盖 | applied |
 | 2026-12-19 | CR-20261219-901 | scripts-and-validation | fixed | 取图时出现纵向滚动条的整页校验 | applied |
 | 2026-12-15 | CR-20261215-717 | scripts-and-validation | changed | 收证前复查当步许可并保留撤销停点 | applied |
@@ -954,3 +955,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Detail record: [CR-20261222-926](../entries/2026/2026-12/CR-20261222-926-integration.md)
 
 - [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md) · Chrome 按本轮逐项选择生成原生缺项计划。基线 fc43456，离线原件与受控回归见详单。
+
+### CR-20261223-775 - 在 Chrome 按所选套件复核页面与技术证据
+
+- Section changed: 读取器与离线反例。scripts/p1_exploration.cjs、scripts/p1_facts.cjs、references/p1-runtime.md
+- Before: 子包搬迁可能选错读取器。已证整页及独立页面事实被遗漏，指定技术缺项未交付。
+- After: 使用主包传入的套件与 Python 复核原件及写入预留。区分独立页面断言、整页原件、接口未知和指定技术核验。
+- Why: #163 只沿用可归属到同一目标、同一输入和时点的事实，保留缺项并避免重提。
+- Impact: Chrome 计划准备、原件引用与防重提检查。未变更既有权限或历史原件。
+- Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
+- Detail record: [CR-20261223-775](../entries/2026/2026-12/CR-20261223-775-p1-source-review.md)

@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-776 · 首次评审和重开均复核原生输入及原件](entries/2026/2026-12/CR-20261223-776-p1-source-review.md)
+
 - [CR-20261221-736 · 复核已由同页查回确认的删除结果](entries/2026/2026-12/CR-20261221-736-deletion-proof.md)
 
 - [CR-20261215-532 · P1 原目标只读补查与新增目标集中选择](entries/2026/2026-12/CR-20261215-532-web-consistency.md)
