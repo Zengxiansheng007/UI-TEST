@@ -119,7 +119,7 @@ def test_business_result_uses_same_write_layer(assess, tmp_path, stage, change, 
         step["results"][0].update(actual=1, status="mismatch", assertion=facts[0]["assertion"])
         step["results"][0]["evidence"]["sha256"] = sha256(path0.read_bytes()).hexdigest()
     elif change == "other-object":
-        step["write_result"].update(object_id="row-b", acceptance="rejected")
+        step["write_result"].update(object_id="row-b", acceptance="rejected", sent="verified", delivered="verified")
     elif change == "late":
         step["signals"] = dict(late_responses=[dict(accepted=False, source_step_id="s")])
     elif change == "expected-rejection":
@@ -132,4 +132,5 @@ def test_business_result_uses_same_write_layer(assess, tmp_path, stage, change, 
     levels = result["steps"][0]["write_effect"]
     assert levels["dispatched"] == "verified"
     assert levels["effective"] == ("mismatch" if change=="rollback" else "passed")
+    assert levels["sent"] == "unknown"
     assert levels["delivered"] == "unknown"

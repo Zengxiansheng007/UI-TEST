@@ -73,7 +73,9 @@ function verifyLookup(query,row,source,action) {
   const receipt=row?.actions.find(a=>a.dispatched && a.evidence?.receipt?.ref===info?.operation_ref);
   check(info && native?.verification_actor===actor && info.actor===actor &&
     row.stage===source.stage && text(info.operation_ref) && info.operation_ref!==action.evidence.receipt.ref &&
-    receipt && Date.parse(receipt.evidence.started_at)>=Date.parse(row.started_at) &&
+    // 本次删除观察窗结束后才可发起独立重查，不能复用先前的空列表。
+    receipt && Date.parse(receipt.evidence.started_at)>=Date.parse(source.signals.ended_at) &&
+    Date.parse(receipt.evidence.started_at)>=Date.parse(row.started_at) &&
     Date.parse(info.completed_at)>=Date.parse(receipt.evidence.started_at) &&
     row.checks.some(c=>c.phase==='after' && Date.parse(c.at)>=Date.parse(info.completed_at)) &&
     info.result==='success' && equal(info.filters,{title:query.title,published:['',''],source:'',effective:['','']}) &&

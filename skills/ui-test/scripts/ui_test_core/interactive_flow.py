@@ -40,6 +40,8 @@ def operations(step, original, scope, first):
                    "submit": {"click"}, "publish": {"click"}, "approve": {"click"}}
         if "write_targets" in scope:
             allowed.update(update={"click"}, delete={"click"})
+            if step.get("autosave") is True:
+                allowed["update"].update({"fill", "press_key"})
         require(kind in allowed and any(i["kind"] in allowed[kind] for i in items)
                 and original["risk_level"] != "r0-read-only", "OPERATION")
         if kind in {"submit", "publish", "approve", "update", "delete"}:
@@ -89,7 +91,7 @@ def serial_target(scope, step, operation, seen):
     if not writes:
         require(permission.get("effect", "read") == "read", "WRITE")
         return
-    require(len(writes) == 1 and writes[0] in scope["write_targets"] and "autosave" not in step, "WRITE")
+    require(len(writes) == 1 and writes[0] in scope["write_targets"], "WRITE")
     target = scope["write_targets"][writes[0]]
     effect = {"submit": "create", "update": "edit", "delete": "delete"}.get(operation)
     require(isinstance(target, dict) and effect and target.get("effect") == permission.get("effect") == effect
@@ -223,9 +225,17 @@ def authorized(plan, packets, scope, executor, run):
                     require("readonly_steps" in step, "READBACK")
             steps[key] = case, step
             if "autosave" in step:
-                require(executor == "midscene" and step["autosave"] is True
-                        and step.get("permission", {}).get("effect") == "edit"
-                        and len(step["actions"]) == 1 and step["actions"][0].get("write") == "edit", "WRITE")
+                # 串行批次沿用已核对的目标与额度。输入或失焦本身就是唯一的编辑动作。
+                permission = step.get("permission", {})
+                require(step["autosave"] is True and permission.get("effect") == "edit"
+                        and len(step["actions"]) == 1, "WRITE")
+                trigger = step["actions"][0].get("write")
+                if serial:
+                    require(original["action"] == "update" and trigger in scope["write_targets"]
+                            and present(permission.get("entry")) and step.get("effect_guard", {}).get("state")
+                            and "rename" not in scope["write_targets"][trigger], "WRITE")
+                else:
+                    require(executor == "midscene" and trigger == "edit", "WRITE")
             for item in step["actions"]:
                 require(identity(item["id"]) and item["id"] not in actions and item["intent"]
                         and item["kind"] in {"click", "fill", "press_key", "hover", "type_text"}, "ACTION")

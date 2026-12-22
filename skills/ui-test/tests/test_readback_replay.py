@@ -189,7 +189,7 @@ def test_review_accepts_only_the_reconciled_business_deletion():
 
 
 @pytest.mark.parametrize("actor", ["codex", "midscene"])
-@pytest.mark.parametrize("fault", ["ok", "page", "receipt", "actor", "filter", "missing", "failed", "clock", "ids", "no-notice", "wrong-receipt", "old-notice"])
+@pytest.mark.parametrize("fault", ["ok", "page", "receipt", "actor", "filter", "missing", "failed", "clock", "ids", "no-notice", "wrong-receipt", "old-notice", "pre-delete-query"])
 def test_native_lookup_rechecks_query_and_actor(actor, fault):
     pending, row, facts = sample("delete")
     pending["source"].update(verification_actor=actor, action_receipt_ref="tool.json",
@@ -225,6 +225,10 @@ def test_native_lookup_rechecks_query_and_actor(actor, fault):
         pending["source"]["action_receipt_ref"] = "other"
     elif fault == "old-notice":
         pending["source"]["checks"].append(dict(phase="before", actual="删除成功"))
+    elif fault == "pre-delete-query":
+        # 保留重查记录内的先后关系，但实际查询早于本次删除。
+        pending["reads"]["old"]["started_at"] = actions[0]["evidence"]["started_at"] = "2026-12-20T09:59:58.990Z"
+        lookup["completed_at"] = "2026-12-20T09:59:59.050Z"
     elif fault == "clock":
         lookup["completed_at"] = "2026-12-20T09:59:59.000Z"
     else:

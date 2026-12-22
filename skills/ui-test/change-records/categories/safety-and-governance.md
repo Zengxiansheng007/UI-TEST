@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-163 | safety-and-governance | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | safety-and-governance | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | safety-and-governance | fixed | 区分负向操作缺证与页面回读通过 | applied |
 | 2026-12-21 | CR-20261221-732 | safety-and-governance | fixed | 以首返和持久查回核对新增行时间 | applied |
@@ -852,3 +853,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
 - Detail record: [CR-20261222-917](../entries/2026/2026-12/CR-20261222-917-integration.md)
+
+### CR-20261223-163 - 核实删除重查时点与自动保存对象
+
+- Section changed: scripts/durable_readback.cjs scripts/ui_test_core/interactive_projection.py scripts/ui_test_core/interactive_flow.py scripts/effect_guard.cjs references/interactive-exploration.md tests/test_interactive.py tests/interactive.test.cjs tests/test_readback_replay.py tests/readback_guard.test.cjs
+- Before: 早于删除的查询可能被采信。显式串行编辑计划无法声明输入或失焦触发的自动保存。
+- After: 重查从删除观察窗结束后开始。对显式批准的串行编辑，校验唯一触发动作、账号、对象编号、状态和一次额度。其他自动保存路径沿用原有边界。
+- Why: #117 / #162，避免跨对象或跨时点采信
+- Impact: ui-test 的两路探索证据
+- Validation: 两路线过早查询均复现，重查 Node 和 Python 回归通过。串行自动保存计划、身份和余量回归见 green-auto、short-path 与 green-auto-identity。
+- Detail record: [CR-20261223-163](../entries/2026/2026-12/CR-20261223-163-integration.md)

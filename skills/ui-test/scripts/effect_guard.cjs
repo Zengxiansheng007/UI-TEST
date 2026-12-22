@@ -106,7 +106,8 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
     const fields=await host.effectFields({step_id:step.step_id,action:structuredClone(action),phase,
       subject,scope:structuredClone(scope)});
     const names=after ? ['object','identity'] : ['object','account','state'];
-    if (!after && (linked && index || serial && scope.effect==='delete')) names.push('identity');
+    // 输入或失焦本身会写入，同名记录必须在触发前与创建回执匹配。
+    if (!after && (linked && index || serial && (scope.effect==='delete' || step.autosave))) names.push('identity');
     if (scope.recipients) {
       if (!after && index && linked && !fields.recipients) {
         requireFact(saved.recipient_version && fields.recipient_version,'RECIPIENTS');

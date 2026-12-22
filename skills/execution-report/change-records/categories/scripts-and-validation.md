@@ -9,6 +9,7 @@ Track report reader behavior and its executable verification.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-23 | CR-20261223-965 | scripts-and-validation | fixed | 核实关键图来源并隔离登录及恢复画面 | applied |
+| 2026-12-23 | CR-20261223-162 | scripts-and-validation | fixed | 按同一对象分列写入结果 | applied |
 | 2026-12-21 | CR-20261221-734 | scripts-and-validation | fixed | 便携导出和复核识别普通图的辅助说明 | applied |
 | 2026-12-20 | CR-20261220-117 | scripts-and-validation | fixed | 盲审和格式复核按稳定 ID 关联查回步骤 | applied |
 | 2026-12-19 | CR-20261219-802 | scripts-and-validation | fixed | 同一步缩略图选择与双出口回归 | applied |
@@ -692,3 +693,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 共用截图选择与整页判据，探索的输入和交付投影。原观察和 V5 均不改写。
 - Validation: 受控反例、双路离线交付和索引回归，详见 CR-20261223-965 及本机 checks/165/continue。
 - Detail record: [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-picture-selection.md)
+
+### CR-20261223-162 - 按同一对象分列写入结果
+
+- Section changed: scripts/write_effects.py tests/test_native_receipts.py
+- Before: 其他对象的回执会污染发送及送达层。
+- After: 过滤不相符的整个回执，保留原件和独立核实的业务断言。
+- Why: #117 / #162，避免跨对象或跨时点采信
+- Impact: execution-report 的两路探索证据
+- Validation: 两路线错误对象各复现一次，pytest test_native_receipts.py 50 项通过。日志 red-other 和 green-other。
+- Detail record: [CR-20261223-162](../entries/2026/2026-12/CR-20261223-162-integration.md)
