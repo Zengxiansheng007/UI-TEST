@@ -293,6 +293,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-882 | scripts-and-validation | changed | 原生写入被动监听与辅助缺口交付 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-910 | scripts-and-validation | changed | 核准后标记派发并登记超时的原生写入请求 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1279,3 +1284,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
 - Detail record: [CR-20261222-882](../entries/2026/2026-12/CR-20261222-882-integration.md)
+
+### CR-20261222-910 - 核准后标记派发并登记超时的原生写入请求
+
+- Section changed: scripts/observer/technical.cjs、scripts/chrome_batch.cjs、tests/chrome_batch.test.cjs
+- Before: f03204153a0c360326bd1f4bf07ebd6ec7581c3a
+- After: 批次完成授权、页面和登录核对后，在宿主调用前同步标记。通过已有 finish 回调仅登记未返回的活请求，保留原步骤、请求序号、文档、框架、对象及适用的跨例来源。后窗只归属同页同框架原请求，响应对象不符时不采信受理字段。
+- Why: #117 / #161 纠正原生响应的时间和来源归属
+- Impact: ui-test 的探索交接
+- Validation: node --test --test-concurrency=1 与 pytest 离线定向回归，分别 33 项、34 项通过（checks/late/node.log 和 isolated.log）
+- Detail record: [CR-20261222-910](../entries/2026/2026-12/CR-20261222-910-integration.md)

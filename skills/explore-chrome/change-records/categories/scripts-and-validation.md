@@ -233,6 +233,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-905 | scripts-and-validation | changed | 重建未派发记录时保留原视口取证缺口 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-911 | scripts-and-validation | changed | 按原请求保留原生写入的迟到响应和观察归属 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -896,3 +901,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: 撤销与回滚两种保留后未派发路径、原件缺失、缺口被改、重复许可及无防重保护反例
 - Detail record: [CR-20261222-905](../entries/2026/2026-12/CR-20261222-905-integration.md)
+
+### CR-20261222-911 - 按原请求保留原生写入的迟到响应和观察归属
+
+- Section changed: scripts/chrome_page.cjs、scripts/chrome_step.cjs、tests/technical.test.cjs、tests/test_native_effects.py、tests/test_attribution.py
+- Before: f03204153a0c360326bd1f4bf07ebd6ec7581c3a
+- After: 独立调用在检查后标记，批次由已核准的宿主调用入口标记。原生观察携带实际框架、步骤及适用的动作凭据，把已核实文档和框架保存在写入及迟到观察步骤的回读中，沿用原发布核验。旧样本分别设置运行目录，隔离防重复记录。
+- Why: #117 / #161 纠正原生响应的时间和来源归属
+- Impact: explore-chrome 的探索交接
+- Validation: node --test --test-concurrency=1 与 pytest 离线定向回归，分别 33 项、34 项通过（checks/late/node.log 和 isolated.log）
+- Detail record: [CR-20261222-911](../entries/2026/2026-12/CR-20261222-911-integration.md)

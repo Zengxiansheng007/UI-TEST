@@ -8,8 +8,8 @@ const {createHash} = require('node:crypto');
 const {runChromeBatch} = require('../scripts/chrome_batch.cjs');
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-async function fixture() {
-  const output = await mkdtemp(join(tmpdir(),'chrome-batch-'));
+async function fixture(root=tmpdir()) {
+  const output = await mkdtemp(join(root,'chrome-batch-'));
   const session_guard = {selector:'#user',text:'test'};
   const approval_ref = require('node:crypto').randomUUID(), run_id = 'controlled', target_url = 'http://127.0.0.1/fixture';
   const step = {step_id:'query',action:'click',intent:'提交',target:{strategy:'snapshot',role:'button',name:'送审',selector:'button'},
@@ -235,3 +235,59 @@ for (const scenario of ['missing observation','changed original','stale snapshot
     assert.deepEqual(clicks,[1]);
   });
 }
+
+test('native write ignores preflight traffic until the checked MCP call',async t=>{
+  const {EventEmitter}=require('node:events');
+  // Effect reservations live above the run directory.
+  const root=await mkdtemp(join(tmpdir(),'native-preflight-'));
+  t.after(()=>require('node:fs/promises').rm(root,{recursive:true,force:true}));
+  const handoff=await fixture(root),{output}=handoff;
+  const file=join(output,'chrome-plan.json'),plan=JSON.parse(await readFile(file));
+  const [entry]=plan.cases,url=entry.target_url;
+  const step={step_id:'submit',action:'click',intent:'Save',expected_result:'T2 已受理',
+    risk_level:'r2-ui-write-test',target:{strategy:'semantic',area:'Filter',role:'button',name:'Save',row:['T2']},
+    result_checks:[{id:'receipt',area:'Filter',target:'Receipt',expected:'T2 已受理'}],
+    verify:{native:true,write:{level:'accepted',allow_receipt_only:false},response:{origin:new URL(url).origin,
+      pathname:'/save',method:'POST',timeoutMs:300,object:{source:'json',key:'task',value:'T2'},
+      business:{key:'accepted',value:true}}}};
+  plan.cases=[{...entry,steps:[step]}];
+  handoff.plan_sha256=sha(JSON.stringify(plan));
+  await writeFile(file,JSON.stringify(plan));
+  await writeFile(join(output,'.chrome-plan-approval.json'),JSON.stringify(handoff));
+  const page=new EventEmitter(),identity={url,timeOrigin:5};
+  const context={pages:()=>[page],newCDPSession:async()=>({detach:async()=>{},
+    send:async()=>({targetInfo:{targetId:'original',type:'page',url}})})};
+  const browser={contexts:()=>[context],newBrowserCDPSession:async()=>({
+    detach:async()=>{},send:async()=>({windowId:8})})};
+  let clicks=0,sequence=0,preflight=0,hit=false;
+  function emit(accepted) {
+    const req={url:()=>new URL('/save',url).href,method:()=>'POST',frame:()=>page,
+      redirectedFrom:()=>null,postData:()=>JSON.stringify({task:'T2'})};
+    page.emit('request',req);
+    page.emit('response',{request:()=>req,status:()=>200,ok:()=>true,json:async()=>({task:'T2',accepted})});
+    page.emit('requestfinished',req);
+  }
+  Object.assign(page,{url:()=>url,context:()=>context,isClosed:()=>false,mainFrame:()=>page,
+    evaluate:async()=>identity,locator:()=>({count:async()=>1,isVisible:async()=>true,innerText:async()=>{
+      if (hit && !clicks) {preflight++;emit(false);}
+      return 'test';
+    }})});
+  const call=async(name,args)=>{
+    const ref='m'+(++sequence);
+    if(name==='evaluate_script'){
+      if (args.args) hit=true;
+      return {ref,text:JSON.stringify({...identity,clear:true})};
+    }
+    if(name==='take_snapshot') return {ref,text:'uid=1_1 region "Filter"\n  uid=1_2 row "T2"\n'+
+      '    uid=1_3 cell "T2"\n    uid=1_4 button "Save"\n  uid=1_6 status "Receipt" value="'+
+      (clicks?'T2 已受理':'ready')+'"'};
+    if(name==='click') {clicks++;emit(true);}
+    return {ref,text:'1: '+url+' [selected]'};
+  };
+  const batch=await runChromeBatch({handoff,project:output,browser,call,tools:['click','take_snapshot','evaluate_script'],
+    host:{source:'chrome-devtools-mcp',version:'controlled'}});
+  const [row]=batch.cases[0].steps;
+  assert.deepEqual([preflight,clicks],[1,1],row.reason);
+  assert.deepEqual(row.readback.interface_result.events.map(e=>e.accepted),[true]);
+  assert.equal(row.readback.interface_result.status,'passed');
+});
