@@ -6,7 +6,7 @@ from collections import defaultdict
 
 
 def selected(suite):
-    root = suite.skill_path("explore-chrome") / "scripts"
+    root = suite.root / "scripts/observer"
     return root, tuple(runpy.run_path(str(root / (name + ".py"))) for name in ("monitoring", "feedback", "technical"))
 
 
@@ -128,7 +128,7 @@ def project(suite, output, raw):
         if problem and case["status"] == "observed":
             case.update(status="blocked", reason=problem["recommendation"])
     if trace:
-        module = runpy.run_path(str(suite.skill_path("explore-chrome") / "scripts/linked_case.py"))
+        module = runpy.run_path(str(suite.root / "scripts/observer/linked_case.py"))
         links = envelope["plan"]["cases"]
         receipt = dict(cases=cases, transfers=[dict(linked_call=trace, actions_started_at=batch["started_at"],
                                                     actions_ended_at=batch["ended_at"])] + [{} for _ in cases[1:]])

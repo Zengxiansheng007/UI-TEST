@@ -198,6 +198,11 @@ Track downstream-and-handoff decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-818 | downstream-and-handoff | changed | 绑定原始要求和宿主预检 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-823 | downstream-and-handoff | changed | 独立探索共用套件内的观察器 | applied |
+
 ## Detailed Records
 
 ### CR-20261220-140 - model-egress
@@ -740,3 +745,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: Node 运行阶段、页面操作与监测回归
 - Detail record: [CR-20261222-818](../entries/2026/2026-12/CR-20261222-818-integration.md)
+
+### CR-20261222-823 - 独立探索共用套件内的观察器
+
+- Section changed: scripts/stage_monitor.py, stage_capture.cjs, page_actions.cjs, reconcile.cjs, tests/stage_monitor.test.cjs
+- Before: 12c9b5a
+- After: #159 将同页、反馈、技术、取证与关联保护统一归属主套件。独立 Midscene 不再加载另一条路线，Chrome 原导入路径保持可用。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore 的探索交接
+- Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
+- Detail record: [CR-20261222-823](../entries/2026/2026-12/CR-20261222-823-integration.md)

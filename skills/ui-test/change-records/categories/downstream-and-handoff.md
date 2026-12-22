@@ -234,6 +234,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-816 | downstream-and-handoff | changed | 用已批准原稿和逐项事实判断业务覆盖 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-821 | downstream-and-handoff | changed | 独立探索共用套件内的观察器 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -887,3 +892,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: pytest test_original_requirements.py 与同版双路预检反例
 - Detail record: [CR-20261222-816](../entries/2026/2026-12/CR-20261222-816-integration.md)
+
+### CR-20261222-821 - 独立探索共用套件内的观察器
+
+- Section changed: scripts/observer/, scripts/interactive.cjs, scripts/ui_test_core/interactive_flow.py, interactive_publish.py
+- Before: 12c9b5a
+- After: #159 将同页、反馈、技术、取证与关联保护统一归属主套件。独立 Midscene 不再加载另一条路线，Chrome 原导入路径保持可用。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
+- Detail record: [CR-20261222-821](../entries/2026/2026-12/CR-20261222-821-integration.md)

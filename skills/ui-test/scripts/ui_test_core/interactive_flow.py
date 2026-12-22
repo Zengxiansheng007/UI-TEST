@@ -310,7 +310,7 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     new = take_claim(trace / "explore-claim.json", claim)
     output = layout.run_dir(stage, run)
     target = output / ("chrome-plan.json" if executor == "chrome" else "midscene-plan.json")
-    observer = suite.skill_path("explore-chrome") / "scripts"
+    observer = suite.root / "scripts/observer"
     resolve = runpy.run_path(str(observer / "monitoring.py"))["required_steps"]
     required = {s["step_id"]: s["no_error_basis"] for case in plan["cases"]
                 for s in resolve(case) if "no_error_basis" in s}

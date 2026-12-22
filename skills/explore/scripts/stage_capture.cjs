@@ -1,7 +1,7 @@
 /** Capture the live page only at the observation reported by the authorized case. */
 const path = require('node:path');
 const points = new Set(['pre_submit','receipt','final','timeout','failure','blocked','unknown','query','author','ordinary']);
-function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirname,'../../explore-chrome/scripts'),hooks={}) {
+function caseCapture(row, output, caseMasks = [], shared = path.resolve(__dirname,'../../ui-test/scripts/observer'),hooks={}) {
   const {savePage}=require(path.join(shared,'page_evidence.cjs'));
   return async function capture(page, step, moment, missingReason) {
     const {poc,decision}=hooks;

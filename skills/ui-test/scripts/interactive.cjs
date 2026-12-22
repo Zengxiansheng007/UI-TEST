@@ -126,7 +126,7 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const leaf=(chrome?'x':'m')+sha(JSON.stringify([run_id])).slice(0,16);
   requireFact(output===join(project,'运行',leaf) && inside(join(project,'运行'),output) && inside(output,plan) &&
     equal(read(join(output,'interactive-reservation.json')),h),'RESERVATION');
-  requireFact(resolve(suite,'..','explore-chrome','scripts')===observer &&
+  requireFact(resolve(suite,'scripts','observer')===observer &&
     resolve(suite,'..',chrome?'explore-chrome':'explore')===h.child_skill &&
     resolve(runner)===h.runner && h.runner===resolve(project,exp.runner),'RUNNER');
   for (const key of new Set([source.plan.file,exp.runner,exp.steps,...Object.keys(files)])) {
@@ -382,7 +382,7 @@ async function runInteractive(host) {
   }
   async function actorFor(step) {
     const useChrome=chrome || step.credential_entry;
-    const entry=join(useChrome?observer:join(h.child_skill,'scripts'),'interactive.cjs');
+    const entry=join(useChrome?resolve(h.suite,'..','explore-chrome','scripts'):join(h.child_skill,'scripts'),'interactive.cjs');
     const login=!!step.credential_entry, actorKey=login && poc?'local-credentials':entry;
     if (!actors.has(actorKey)) {
       const api=require(entry);
