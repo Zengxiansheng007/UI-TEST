@@ -298,6 +298,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-910 | scripts-and-validation | changed | 核准后标记派发并登记超时的原生写入请求 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-922 | scripts-and-validation | changed | 原生写入的响应时限从首次实际派发开始 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1294,3 +1299,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: node --test --test-concurrency=1 与 pytest 离线定向回归，分别 33 项、34 项通过（checks/late/node.log 和 isolated.log）
 - Detail record: [CR-20261222-910](../entries/2026/2026-12/CR-20261222-910-integration.md)
+
+### CR-20261222-922 - 原生写入的响应时限从首次实际派发开始
+
+- Section changed: scripts/observer/technical.cjs、scripts/observer/step_observation.cjs、tests/native_deadline.test.cjs
+- Before: 1653bb9391262d329283ae8415157f214330d945
+- After: 原生写入在核准前挂接被动监听，派发前不认领请求。首次派发时同步设置请求计时原点及截止定时器，重复标记不续期。未派发时直接结束监听。旧路径仍沿用原有 UI 核验时钟。
+- Why: #117 / #161 核准耗时挤占原生响应时限
+- Impact: ui-test 的探索交接
+- Validation: node --test --test-concurrency=1，离线 26 项通过，见 checks/late/deadline-offline.log
+- Detail record: [CR-20261222-922](../entries/2026/2026-12/CR-20261222-922-integration.md)

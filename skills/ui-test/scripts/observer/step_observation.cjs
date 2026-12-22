@@ -133,7 +133,7 @@ async function readVisible(scope, spec, baseline, elapsed, rejectedText, authori
     result.actual === rejectedText && result.actual !== baseline.actual)) ?? {...timedOut(spec),expected:spec.text,baseline};
 }
 
-function watchResponse(page, spec, frame, timing, elapsed, write) {
+function watchResponse(page, spec, frame, timing, clock, write, {startAtDispatch=false}={}) {
   const scalar = v => typeof v === 'boolean' || typeof v === 'string' || Number.isFinite(v) || v === null;
   if (!textValue(spec.origin) || new URL(spec.origin).origin !== spec.origin || !spec.pathname?.startsWith('/') ||
       !/^[A-Z]+$/.test(spec.method) || !['query','json'].includes(spec.object?.source) ||
@@ -143,7 +143,11 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       !Number.isInteger(bound(spec)) || bound(spec)<1 || bound(spec)>60000)
     throw new TypeError('Invalid passive response expectation');
   const pending = new Map();
-  let started;
+  // A native call can await approval after the listener is armed. Its response
+  // offsets and timer must share one dispatch origin. Legacy steps keep their
+  // existing clock, shared with UI checks.
+  let started, origin = 0;
+  const elapsed = () => clock() - origin;
   let closed = false, result, responses = 0;
   const expired = () => closed || started === undefined || elapsed() >= bound(spec);
   const insufficient = reason => ({status:'insufficient',reason:'接口证据不足（'+reason+'）'});
@@ -239,14 +243,20 @@ function watchResponse(page, spec, frame, timing, elapsed, write) {
       page.on('requestfinished',completed);
       page.on('requestfailed',failed);
     }
-    timer = setTimeout(close,Math.max(0,bound(spec)-elapsed()));
+    if (!startAtDispatch) timer = setTimeout(close,Math.max(0,bound(spec)-elapsed()));
   } catch (error) { close(); throw error; }
   return {
     markDispatched() {
-      started ??= Date.now();
+      if (started !== undefined) return;
+      started = Date.now();
+      if (startAtDispatch && !closed) {
+        origin = clock();
+        timer = setTimeout(close,bound(spec));
+      }
       timing.dispatch_ms ??= elapsed();
     },
     async finish(onPending) {
+      if (startAtDispatch && started === undefined) close();
       // A second matching request can arrive after the first successful response.
       await deadline;
       // Pass only the live identity of an unresolved approved write to
