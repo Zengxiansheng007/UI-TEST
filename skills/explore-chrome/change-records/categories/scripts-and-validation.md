@@ -208,6 +208,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-876 | scripts-and-validation | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-891 | scripts-and-validation | changed | 遇到不可比值保留其他检查及其原件指针 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -821,3 +826,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-876](../entries/2026/2026-12/CR-20261222-876-integration.md)
+
+### CR-20261222-891 - 遇到不可比值保留其他检查及其原件指针
+
+- Section changed: scripts/semantic.cjs, tests/semantic.test.cjs
+- Before: 70f84da
+- After: Chrome 的勾选值不能使用字符串包含操作，按原判据保留为未判定。已读的其他结果独立保留。
+- Why: #117 两路同判据
+- Impact: explore-chrome 的探索交接
+- Validation: node --test 两包原生检查 32 项、pytest 比较及回执回归 93 项通过，受控输入 2704 组对照无 JS 与主仓 Python 差异
+- Detail record: [CR-20261222-891](../entries/2026/2026-12/CR-20261222-891-integration.md)

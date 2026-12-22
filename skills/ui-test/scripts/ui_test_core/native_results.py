@@ -1,5 +1,5 @@
 """Verify each native assertion against its original, route-specific observed fact."""
-from .case_results import _check_reference, _require, _COMPARATORS
+from .case_results import _check_reference, _require, _matches
 
 TOOLS = {"midscene": ("midscene", "explore", {"aiAssert"}),
          "explore-chrome": ("codex", "explore-chrome", {"take_snapshot", "take_screenshot"})}
@@ -52,7 +52,7 @@ def verify_native(stage, case, step, plan, spec, row, project):
     _require(actual is not None and type(row["expected"]) is type(expected) and row["expected"] == expected
              and all(row.get(k) == spec[k] for k in ("source", "wait") if k in spec),
              sid, "native expected")
-    matches = type(actual) is type(expected) and _COMPARATORS[spec.get("compare", "equal")](actual, expected)
+    matches = _matches(spec, actual, sid)
     _require(matches == aid["passed"], sid, "native comparison")
 
 

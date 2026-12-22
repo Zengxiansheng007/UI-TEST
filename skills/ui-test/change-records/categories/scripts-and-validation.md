@@ -273,6 +273,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-875 | scripts-and-validation | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-893 | scripts-and-validation | changed | 统一两路原生比较及回执复核 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1219,3 +1224,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-875](../entries/2026/2026-12/CR-20261222-875-integration.md)
+
+### CR-20261222-893 - 统一两路原生比较及回执复核
+
+- Section changed: scripts/observer/result_comparison.cjs, scripts/ui_test_core/case_results.py, scripts/ui_test_core/native_results.py, tests/test_result_comparison.py
+- Before: 70f84da
+- After: 两条路线通过套件内观察模块比较同一类型的读值。按原判据分别处理相等、成员、上下界。嵌套布尔与数字混比保留未判定，回执不可比时报告步骤错误。
+- Why: #117 两路同判据
+- Impact: ui-test 的探索交接
+- Validation: node --test 两包原生检查 32 项、pytest 比较及回执回归 93 项通过，受控输入 2704 组对照无 JS 与主仓 Python 差异
+- Detail record: [CR-20261222-893](../entries/2026/2026-12/CR-20261222-893-integration.md)
