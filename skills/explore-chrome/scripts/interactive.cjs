@@ -140,7 +140,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
         throw failure;
       }
     }
-    if (beforeVerify && !press && !typing)
+    if (beforeVerify && (host || action.target?.strategy==='semantic') && !press && !typing)
       await checkHit(call,{pageId,...original},uid);
     if (!press && !typing) args.uid=uid;
     await current(original);

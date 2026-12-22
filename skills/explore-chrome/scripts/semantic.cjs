@@ -37,7 +37,7 @@ function tree(snapshot,frame) {
 
 }
 const regions=new Set(['region','form','group','main','table','list','dialog','alertdialog','navigation','search','grid','tabpanel','complementary','RootWebArea']);
-const disabled=n=>[n,...n.parents].some(p=>p.flags.some(f=>['disabled','hidden','inert','ignored','obscured'].includes(f)));
+const disabled=n=>[n,...n.parents].some(p=>p.flags.some(f=>['disabled','hidden','inert','obscured'].includes(f)));
 function cells(row) {
   return row.children.filter(n=>['cell','gridcell','rowheader'].includes(n.role)).map(n=>n.name??'');
 }
@@ -80,7 +80,10 @@ async function resolveTarget({step,snapshot,pageId,chooseTarget,row}) {
 
 function observe(nodes,rule) {
   const label=rule.target??rule.label;
-  const hits=nodes.filter(n=>n.name===label && (!rule.role || n.role===rule.role) && belongs(n,rule));
+  // Verbose MCP repeats the field label under LabelText and the value under
+  // generic containers. Static text is only a target for an explicit text check.
+  const hits=nodes.filter(n=>n.name===label && (!rule.role || n.role===rule.role) &&
+    (rule.attribute==='text' || !['StaticText','text','InlineTextBox'].includes(n.role)) && belongs(n,rule));
   if (!named(label) || !named(rule.area) || hits.length!==1) return;
   const [n]=hits;
   const values=n.children.filter(p=>['StaticText','text'].includes(p.role));

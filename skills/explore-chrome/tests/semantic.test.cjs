@@ -236,3 +236,30 @@ test('uncertain approved write consumes its durable allowance even without a res
   assert.equal(second.steps[0].status,'blocked');
   assert.equal(f.actions.length,1);
 });
+
+// Shape of the official verbose snapshot on the isolated filter sample.
+// The ignored structural ancestors contain enabled, named descendants.
+test('verbose LabelText and MenuListPopup distinguish each label from its actual field',async t=>{
+  const input={...step,step_id:'fill',action:'fill',risk_level:'r2-ui-write-test',value:'needle',
+    target:{...step.target,role:'textbox',name:'Key'},
+    result_checks:[{id:'key',area:'Filter',target:'Key',expected:'needle'}]};
+  const view=(key,value)=>`uid=1_0 RootWebArea "Local filter"
+  uid=1_1 ignored
+    uid=1_2 ignored
+      uid=1_3 region "Filter"
+        uid=1_4 LabelText
+          uid=1_5 "Key"
+          uid=1_6 textbox "Key" value="${key}"
+        uid=1_8 LabelText
+          uid=1_9 "Source"
+          uid=1_10 combobox "Source" expandable haspopup="menu" value="${value}"
+            uid=1_11 MenuListPopup
+              uid=1_12 ignored
+                uid=1_13 option "Site A"${value==='Site A'?' selected':''}
+                uid=1_14 option "Site B"${value==='Site B'?' selected':''}`;
+  const f=fixture(t,{steps:[input,selection]});
+  f.views.splice(0,3,view('','Site A'),view('','Site A'),...Array(3).fill(view('needle','Site A')),view('needle','Site B'));
+  const {steps}=await f.run();
+  assert.deepEqual(steps.map(s=>s.status),['passed','passed']);
+  assert.deepEqual(f.actions.map(([name,args])=>args.uid),['1_6','1_10']);
+});
