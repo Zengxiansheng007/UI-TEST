@@ -14,7 +14,7 @@ RUN = r"""
 const {runChromeCase}=require('./chrome_step.cjs');
 const {beginSignals}=require('./technical.cjs');
 const [output,plan_sha256,input]=process.argv.slice(1);
-const {message,reply,monitor,final,changed,ambiguous}=JSON.parse(input);
+const {message,reply,monitor,final,changed,ambiguous,late}=JSON.parse(input);
 const binding={pageId:9,targetId:'page',url:'http://127.0.0.1:8989/',timeOrigin:110};
 const page=new (require('node:events').EventEmitter)();
 page.mainFrame=()=>page;
@@ -31,6 +31,7 @@ runChromeCase({project:output,output,plan_sha256,bound,host:{source:'chrome-devt
     if (tool==='evaluate_script') return {ref,text:JSON.stringify({...binding,clear:true})};
     if (tool==='click'){
       fired++;
+      if(late) page.emit('request',req);
       if(reply){
         page.emit('request',req);
         page.emit('response',{request:()=>req,status:()=>200,ok:()=>true,json:async()=>reply});
@@ -39,6 +40,11 @@ runChromeCase({project:output,output,plan_sha256,bound,host:{source:'chrome-devt
       return {ref};
     }
     if (!fired && ambiguous) return {ref,text:line+'  uid=1_6 status "Receipt" value="'+message+'"\n  uid=1_8 status "Receipt" value="ready"'};
+    if (late && fired && after===2) {
+      const lateReq=late==='other-request'?{...req}:req;
+      page.emit('response',{request:()=>lateReq,status:()=>409,ok:()=>false,
+        json:async()=>({task:late==='other-object'?'T20':'T2',accepted:false})});
+    }
     const text=fired?(++after===1?message:final??message):'ready';
     const other='    uid=1_10 textbox "Identifier" value="T2"\n  uid=1_11 row "Other"\n    uid=1_12 cell "T3"\n    uid=1_13 cell "T2"\n    uid=1_14 textbox "State" value="draft"\n';
     return {ref,text:(changed && fired?line.replace('draft','published'):line)+other+'  uid=1_6 status "Receipt" value="'+text+'"'};
@@ -47,7 +53,7 @@ runChromeCase({project:output,output,plan_sha256,bound,host:{source:'chrome-devt
 
 
 def exercise(tmp_path, message, level="accepted", *, monitor=True, reply=None, unchanged=False, final=None,
-             kind="business", changed=False, ambiguous=False, extra=None):
+             kind="business", changed=False, ambiguous=False, extra=None, late=None):
     tmp_path = tmp_path / "project" / "run"
     tmp_path.mkdir(parents=True)
     checks = [dict(id="receipt", area="Filter", target="Receipt", expected=message, kind=kind)]
@@ -64,17 +70,23 @@ def exercise(tmp_path, message, level="accepted", *, monitor=True, reply=None, u
                 target=dict(strategy="semantic", role="button", name="Save", area="Filter", row=["T2"]))
     plan = dict(run_id="save", approval_ref="local", case_id="Q1", branch_id="main",
                 attempt_ref="try", target_url="http://127.0.0.1:8989/", steps=[step])
+    if late:
+        plan["steps"].append(dict(action="read", step_id="status", intent="Read", expected_result="draft",
+                                  risk_level="r0-read-only", verify=dict(native=True), target=step["target"],
+                                  result_checks=[dict(id="state", area="Filter", target="State", expected="draft")]))
     raw = json.dumps(plan).encode()
     digest = hashlib.sha256(raw).hexdigest()
     chrome["validate_plan"](raw, digest)
     (tmp_path / "chrome-plan.json").write_bytes(raw)
     (tmp_path / ".chrome-plan-approval.json").write_text(json.dumps(
         dict(run_id="save", approval_ref="local", plan_sha256=digest)))
-    data = dict(message=message, reply=reply, monitor=monitor, final=final, changed=changed, ambiguous=ambiguous)
+    data = dict(message=message, reply=reply, monitor=monitor, final=final, changed=changed, ambiguous=ambiguous, late=late)
     result = json.loads(subprocess.check_output(["node", "-e", RUN, str(tmp_path), digest, json.dumps(data)], cwd=DIR))
     assert result["fired"] == 1, result['row']['steps'][0].get('reason')
     receipt = result["row"]
     receipt.update(run_id="save", plan_sha256=digest, started_at="2026-12-22T10:00:00Z", ended_at="2026-12-22T10:01:00Z")
+    if late:
+        return tmp_path, plan, digest, receipt
     def build():
         return chrome["build_batch"](tmp_path, plan, digest, receipt, check_observations=True)["cases"][0]["steps"][0]
     build.plan = step
@@ -183,3 +195,39 @@ def test_old_native_receipt_only_reopens_under_existing_seal(tmp_path):
     read["write_result"]["object_id"] = "other"
     with pytest.raises(ValueError, match="E_CHROME_NATIVE"):
         check(build.plan, row, build.binding, sealed_native=True)
+
+
+@pytest.mark.parametrize("mode", ["rejected", "other-request", "other-object"])
+def test_late_native_response_stays_with_the_original_window(tmp_path, mode):
+    output, plan, digest, receipt = exercise(tmp_path, "T2 已受理", late=mode)
+    original, observed = receipt["steps"]
+    interface = original["readback"]["interface_result"]
+    assert interface["status"] == "insufficient" and interface["events"][0]["transport"] == "pending"
+    assert original["status"] == observed["status"] == "passed"
+    if mode == "other-request":
+        assert "late_responses" not in observed["technical"]
+        return
+    late, = observed["technical"]["late_responses"]
+    assert (late["source_step_id"], late["request_index"], late["http_status"]) == ("submit", 0, 409)
+    if mode == "other-object":
+        assert "accepted" not in late
+    else:
+        assert late["accepted"] is False
+    case = chrome["build_batch"](output, plan, digest, receipt, check_observations=True)["cases"][0]
+    first, second = case["steps"]
+    assert case["status"] == "blocked"
+    assert first["status"] == second["status"] == "passed"
+    assert first["interface_result"]["status"] == "insufficient"
+    assert second["monitoring"]["technical"]["events"] == 1
+    finding, = [f for f in first["findings"] if f.get("observed_step_id") == "status"]
+    assert finding["source_step_id"] == "submit" and finding["status"] == "pending"
+    for key, value in (("document", {"before": {"url": plan["target_url"], "timeOrigin": 111}}),
+                       ("frame", {"url": plan["target_url"], "timeOrigin": 110})):
+        old = observed["readback"].get(key)
+        observed["readback"][key] = value
+        with pytest.raises(ValueError, match="TECHNICAL"):
+            chrome["build_batch"](output, plan, digest, receipt, check_observations=False)
+        if old is None:
+            del observed["readback"][key]
+        else:
+            observed["readback"][key] = old

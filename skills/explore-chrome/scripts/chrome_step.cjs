@@ -130,15 +130,21 @@ async function execute(options,context) {
     }
   }
   const {poc}=options.bound;
-  const call=!poc?options.call:async(tool,args)=>{
+  // Batch checks may await plan, target and session reads. Mark the actual
+  // dispatch only at the final host call, after those reads and any PoC checks.
+  const invoke=options.callMarksDispatch?options.call:((tool,args,markDispatched)=>{
+    markDispatched?.();
+    return options.call(tool,args);
+  });
+  const call=!poc?invoke:async(tool,args,markDispatched)=>{
     await options.bound.assertCurrent();
     await poc.clean(args);
-    const result=await options.call(tool,args);
+    const result=await invoke(tool,args,markDispatched);
     if (tool==='take_snapshot') await poc.clean(result.text);
     return result;
   };
   const pages=require('./chrome_pages.cjs').pageCollector(options);
-  let monitor,row,dialogs,endSignals,stopped=false,sequence=0;
+  let monitor,row,dialogs,endSignals,actionRef,stopped=false,sequence=0;
   const state={get stopped(){return stopped;}};
   const check=async promise=>{
     if(!dialogs || dialogs.record) return promise;
@@ -155,9 +161,14 @@ async function execute(options,context) {
     // A query's second browser operation follows its independent field check.
     dialogs?.mark(tool,step.target.strategy==='query' && tool==='click' ? 3 : ++sequence);
     endSignals ??= bound.beginSignals?.(step,context?.pendingWrites);
-    armed?.markDispatched?.();
     let answer;
-    try { answer=await call(tool,args); }
+    try {
+      answer=await call(tool,args,()=>{
+        armed?.markDispatched?.();
+        endSignals?.markDispatched?.();
+      });
+      actionRef=answer?.ref;
+    }
     catch (error) {
       if (!dialogs?.record) throw error;
       stopped=true;
@@ -193,7 +204,8 @@ async function execute(options,context) {
       return row;
     }
     row=await perform({...options,call:observedCall,dispatch,startFeedback,state,check,
-      observeResponse:()=>endSignals?.nativeResponse?.()},context);
+      observeResponse:()=>endSignals?.nativeResponse?.(step.step_id,
+        context?.linkedOwner && {...context.linkedOwner,action_receipt_ref:actionRef})},context);
     if (dialogs?.record) row.native_dialog=dialogs.record;
     if (stopped) {
       const event=dialogs?.record;
@@ -209,6 +221,8 @@ async function execute(options,context) {
     if (endSignals) {
       const technical=endSignals();
       if (row) row.technical=technical;
+      if (row?.readback && endSignals.nativeScope && (step.verify.write || technical.late_responses))
+        Object.assign(row.readback,endSignals.nativeScope);
     }
     if (monitor) {
       const feedback=stopped ? monitor.interrupt(dialogs.completed) : await monitor.close();

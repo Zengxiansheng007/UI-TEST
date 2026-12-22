@@ -1,5 +1,5 @@
 // Observe only the selected Page. No script text, URLs, stack traces or arbitrary IDs leave the listener.
-function beginSignals(page,scope,spec,pendingWrites,document) {
+function beginSignals(page,scope,spec,pendingWrites,document,frame) {
   const late=[];
   let closed=false;
   async function previousResponse(res) {
@@ -7,7 +7,8 @@ function beginSignals(page,scope,spec,pendingWrites,document) {
     if (!source || !sameFrame(req)) return;
     pendingWrites.delete(req);
     const at=req.timing?.().startTime;
-    if (source.document.url!==document.url || source.document.timeOrigin!==document.timeOrigin ||
+    if (!document || source.document.url!==document.url || source.document.timeOrigin!==document.timeOrigin ||
+        source.frame && (source.frame.url!==frame?.url || source.frame.timeOrigin!==frame?.timeOrigin) ||
         at>0 && at<source.started) return;
     const {source_step_id,request_index,object}=source;
     const event={source_step_id,request_index,http_status:res.status(),offset_ms:performance.now()-started};
@@ -73,7 +74,6 @@ function beginSignals(page,scope,spec,pendingWrites,document) {
       const timing={};
       const watch=require('./step_observation.cjs').watchResponse(page,spec.response,current,timing,
         ()=>performance.now()-started,spec.write);
-      watch.markDispatched();
       native={watch,timing};
     } catch {coverage.network='status-only';}
   }
@@ -96,9 +96,15 @@ function beginSignals(page,scope,spec,pendingWrites,document) {
     coverage.script='unavailable';
     if (!spec.response || spec.native) coverage.network='unavailable';
   }
-  if (native) stop.nativeResponse=async()=>{
+  if (spec.native && document)
+    stop.nativeScope={document:{before:{url:document.url,timeOrigin:document.timeOrigin}},...(frame && {frame})};
+  if (native) stop.markDispatched=native.watch.markDispatched;
+  if (native) stop.nativeResponse=async(source_step_id,source_ref)=>{
     const {origin,method,pathname,object}=spec.response;
-    const receipt=await native.watch.finish();
+    const receipt=await native.watch.finish((req,request_index,started)=>{
+      if (pendingWrites && source_step_id && document && (!spec.frame || frame))
+        pendingWrites.set(req,{source_step_id,request_index,started,document,frame,object,...(source_ref && {source_ref})});
+    });
     return {timing:native.timing,interface_result:{...receipt,origin,method,pathname,object}};
   };
   return stop;

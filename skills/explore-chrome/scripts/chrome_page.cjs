@@ -79,7 +79,7 @@ async function bindChromePage(browser, selected, observeStep) {
         page,output,image,{...options,originalBusiness:!!poc,check:assertCurrent}),
       watchDialogs:supportsEvents && page.on
         ? step=>watchDialogs(page,binding,step) : undefined,
-      beginSignals:(step,pendingWrites)=>beginSignals(page,scope,step.verify,pendingWrites,document),
+      beginSignals:(step,pendingWrites)=>beginSignals(page,scope,step.verify,pendingWrites,document,frame),
       watchFeedback:step=>watchFeedback(scope,binding,document,frame,step,page,!!poc),
       async presentation(visible,request) {
         await assertCurrent();
