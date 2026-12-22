@@ -60,7 +60,9 @@ def start(project, scenario="pass", *, missing=False):
     resumed = workflow(suite, file, sha(file))
     summary = json.loads(Path(delivery["execution_summary"]).read_bytes())
     assert resumed["deliveries"]["explore"]["assessment_summary"] == summary["assessment_summary"]
-    assert chrome["seal"](suite,project,proof)["report_html"] == delivery["report_html"]
+    reopened = chrome["seal"](suite, project, proof)
+    assert reopened["report_html"] == delivery["report_html"]
+    assert reopened["assessment_summary"] == delivery["assessment_summary"]
     return delivery
 
 

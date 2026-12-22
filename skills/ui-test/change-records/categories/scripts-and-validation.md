@@ -246,12 +246,19 @@ See the linked change records.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-22 | CR-20261222-861 | scripts-and-validation | changed | 两路原生结果按项核实身份与来源 | applied |
 | 2026-12-22 | CR-20261222-821 | scripts-and-validation | changed | 独立探索共用套件内的观察器 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-832 | scripts-and-validation | changed | 批次交接项目根并由主套件提供共享观察 | applied |
+
+| 2026-12-22 | CR-20261222-861 | scripts-and-validation | changed | 两路原生结果按项核实身份与来源 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-835 | scripts-and-validation | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
 | 2026-12-22 | CR-20261222-851 | scripts-and-validation | changed | 写入跨运行防重与同路线删除核验 | applied |
 
 ## Detailed Records
@@ -1111,15 +1118,6 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Validation: pytest test_original_requirements.py 与同版双路预检反例
 - Detail record: [CR-20261222-816](../entries/2026/2026-12/CR-20261222-816-integration.md)
 
-### CR-20261222-861 - 两路原生结果按项核实身份与来源
-
-- Section changed: skills/ui-test/scripts/interactive_native.cjs, skills/ui-test/scripts/ui_test_core/interactive_native.py, skills/ui-test/scripts/ui_test_core/native_results.py, skills/ui-test/tests/native_interactive.test.cjs, skills/ui-test/tests/test_native_interactive.py, skills/ui-test/scripts/interactive.cjs, skills/ui-test/scripts/ui_test_core/case_results.py, skills/ui-test/scripts/ui_test_core/interactive_flow.py, skills/ui-test/scripts/ui_test_core/interactive_projection.py, skills/ui-test/scripts/ui_test_core/interactive_publish.py
-- Before: 12c9b5a
-- After: 交互路径在原计划内选择原生断言，保留写前保护，核实观察时间、原生工具、分支、对象、尝试和逐项事实。旧 Packet 保留原流程。
-- Why: #117 与 #172 使用同一交付入口
-- Impact: ui-test 的探索交接
-- Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
-- Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)
 ### CR-20261222-821 - 独立探索共用套件内的观察器
 
 - Section changed: scripts/observer/, scripts/interactive.cjs, scripts/ui_test_core/interactive_flow.py, interactive_publish.py
@@ -1129,6 +1127,36 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
 - Detail record: [CR-20261222-821](../entries/2026/2026-12/CR-20261222-821-integration.md)
+
+### CR-20261222-832 - 批次交接项目根并由主套件提供共享观察
+
+- Section changed: scripts/{chrome_window,chrome_batch}.cjs, scripts/ui_test_core/workflow.py, scripts/observer/{step_observation,continuation_window}.cjs, tests/chrome_batch.test.cjs
+- Before: 12c9b5a + efd51ed
+- After: Chrome 批次按本阶段授权执行，不加载另一条探索路线。原生观察以项目根保存逐项引用。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: node --test skills/ui-test/tests/chrome_batch.test.cjs, pytest skills/ui-test/tests/test_chrome_batch.py
+- Detail record: [CR-20261222-832](../entries/2026/2026-12/CR-20261222-832-integration.md)
+
+### CR-20261222-861 - 两路原生结果按项核实身份与来源
+
+- Section changed: skills/ui-test/scripts/interactive_native.cjs, skills/ui-test/scripts/ui_test_core/interactive_native.py, skills/ui-test/scripts/ui_test_core/native_results.py, skills/ui-test/tests/native_interactive.test.cjs, skills/ui-test/tests/test_native_interactive.py, skills/ui-test/scripts/interactive.cjs, skills/ui-test/scripts/ui_test_core/case_results.py, skills/ui-test/scripts/ui_test_core/interactive_flow.py, skills/ui-test/scripts/ui_test_core/interactive_projection.py, skills/ui-test/scripts/ui_test_core/interactive_publish.py
+- Before: 12c9b5a
+- After: 交互路径在原计划内选择原生断言，保留写前保护，核实观察时间、原生工具、分支、对象、尝试和逐项事实。旧 Packet 保留原流程。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
+- Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)
+
+### CR-20261222-835 - 重发 Chrome 封存回执时补齐四项摘要
+
+- Section changed: tests/test_original_requirements.py
+- Before: a2c767a
+- After: 从既有受信观察和复核状态读取新版摘要，并和原报告、运行目录对照。旧版不推导新版通过，不重新派发。原件和报告字节不改变。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 同一候选 48 项封存兼容回归通过。对一份真实未派发和两份真实完成回执核对摘要及操作前后文件哈希。未调用额外网页动作。
+- Detail record: [CR-20261222-835](../entries/2026/2026-12/CR-20261222-835-integration.md)
 
 ### CR-20261222-851 - 写入跨运行防重与同路线删除核验
 

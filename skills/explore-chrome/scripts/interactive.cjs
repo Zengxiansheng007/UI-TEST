@@ -53,14 +53,16 @@ function targetIdentity(snapshot,uid,tool) {
     candidates.push({node,identity:{scope,fields}});
   }
   const {identity}=candidates.find(c=>c.node===target);
-  if (target.role==='text' || identity.fields.length)
-    requireFact(candidates.filter(c=>equal(c.identity,identity)).length===1,'TARGET');
+  requireFact(candidates.filter(c=>equal(c.identity,identity)).length===1,'TARGET');
   return identity;
 }
 
 // The workflow owns the live Playwright page, authorization, monitors and
 // durable effect budget. This adapter never opens, navigates or closes a tab.
-function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,beforeDispatch,resolveInput}) {
+function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,beforeDispatch,resolveInput,
+    beforeVerify,host,project,output}) {
+  const {assertions,resolveTarget,checkHit}=require('./semantic.cjs');
+  let last;
   const capabilities=new Set((tools??[]).map(t=>typeof t==='string'?t:t.name));
   let ready=false,closed=false,busy=false;
   const spent=new Set();
@@ -127,6 +129,19 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
     const fresh=await inspect('take_snapshot',{verbose:true});
     const {uid,basis,identity}=fresh.text===snapshot.text ? first : await choose(fresh);
     requireFact(equal(first.identity,identity),'TARGET');
+    if (action.target?.strategy==='semantic') {
+      const row={};
+      try {
+        const resolved=await resolveTarget({step:{...selection,action:tool},pageId,row,snapshot:fresh});
+        requireFact(resolved.uid===uid,'TARGET');
+      } catch {
+        const failure=new InteractionError('TARGET');
+        if (!secret) failure.candidates=row.candidates;
+        throw failure;
+      }
+    }
+    if (beforeVerify && (host || action.target?.strategy==='semantic') && !press && !typing)
+      await checkHit(call,{pageId,...original},uid);
     if (!press && !typing) args.uid=uid;
     await current(original);
     requireFact(!closed,'INACTIVE');
@@ -137,10 +152,12 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
     const receipt=reference(result?.ref)?{ref:result.ref}:null;
     const evidence={actor:'chrome-devtools-mcp',tool,pageId,uid,basis,receipt,
       snapshot_ref:fresh.ref,selection_ref:snapshot.ref,started_at,ended_at:now()};
-    if (!receipt || result.error || (result.outcome!==undefined && result.outcome!=='dispatched')) {
+    if (!receipt || result.error || result.actor && result.actor!=='chrome-devtools-mcp' ||
+        result.uid && result.uid!==uid || result.pageId!==undefined && result.pageId!==pageId || (result.outcome!==undefined && result.outcome!=='dispatched')) {
       closed=true;
       throw new InteractionError(receipt && result?.outcome==='not-dispatched'?'NOT_DISPATCHED':'UNKNOWN',evidence);
     }
+    last=secret?null:{selection_ref:snapshot.ref,before:fresh,original,actionRef:receipt.ref};
     return evidence;
   }
   async function act(action) {
@@ -153,6 +170,30 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       throw new InteractionError('BLOCKED');
     } finally {busy=false;}
   }
-  return {executor:'explore-chrome',ready:initialize,act,close(){closed=true;}};
+  async function verify(spec) {
+    requireFact(ready && !closed && !busy && typeof beforeVerify==='function','INACTIVE');
+    busy=true;
+    try {
+      const step=structuredClone(spec);
+      const {step_id,case_id,branch_id,attempt_id,action_receipt_ref}=step;
+      const read=step.operation==='read';
+      requireFact(host?.source==='chrome-devtools-mcp' && text(host.version) && output && project &&
+        [step_id,case_id,branch_id,attempt_id].every(text) && step.result_checks?.length &&
+        (read?!action_receipt_ref:last && action_receipt_ref===last.actionRef),'ASSERTION');
+      const expected=await current(read?null:last.original);
+      requireFact(await beforeVerify(structuredClone(step))===true && !closed,'DENIED');
+      const after=await inspect('take_snapshot',{verbose:true});
+      await current(expected);
+      requireFact(read || after.ref!==last.selection_ref,'ASSERTION');
+      const before=read?null:last.before;
+      last=null;
+      return await assertions({step,before,after,binding:{...expected,pageId},identity:{run_id:runId,case_id,branch_id,attempt_id},
+        actionRef:action_receipt_ref??after.ref,project,output,host});
+    } catch (error) {
+      if (error instanceof InteractionError) throw error;
+      throw new InteractionError('ASSERTION');
+    } finally {busy=false;}
+  }
+  return {executor:'explore-chrome',ready:initialize,act,verify,close(){closed=true;last=null;}};
 }
 module.exports={createInteractiveActor};

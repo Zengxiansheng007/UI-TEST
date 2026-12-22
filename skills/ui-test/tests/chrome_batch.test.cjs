@@ -20,7 +20,7 @@ async function fixture() {
   const packet = join(output,'packet.json');
   const packets = JSON.stringify(cases.map(c=>({...c,packet:{packet_id:c.packet_id}})));
   const handoff = {output,packet,child_skill:resolve(__dirname,'../../explore-chrome'),
-    observation_skill:resolve(__dirname,'../../explore'),packet_sha256:sha(packets),plan_sha256:sha(plan),approval_ref,run_id};
+    packet_sha256:sha(packets),plan_sha256:sha(plan),approval_ref,run_id};
   await writeFile(packet,packets);
   await writeFile(join(output,'chrome-plan.json'),plan);
   await writeFile(join(output,'.chrome-plan-approval.json'),JSON.stringify(handoff));
