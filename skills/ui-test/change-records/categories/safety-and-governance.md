@@ -213,6 +213,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-851 | safety-and-governance | changed | 写入跨运行防重与同路线删除核验 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-882 | safety-and-governance | changed | 原生写入被动监听与辅助缺口交付 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -807,3 +812,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: node --test tests/interactive.test.cjs tests/readback_guard.test.cjs tests/write_reconciliation.test.cjs 和 pytest tests/test_readback_replay.py tests/test_interactive.py
 - Detail record: [CR-20261222-851](../entries/2026/2026-12/CR-20261222-851-integration.md)
+
+### CR-20261222-882 - 原生写入被动监听与辅助缺口交付
+
+- Section changed: scripts/observer/technical.cjs, scripts/observer/step_observation.cjs, scripts/observer/technical.py
+- Before: 70f84da2f25395025af11898efb5ea92af5f2df7
+- After: 原生写入复用已批准的同对象响应窗口。保留脚本与网络覆盖状态。缺辅助回执可保留原生结果，旧路线的页面及事件校验不变。
+- Why: #160、#162 需在同一次派发中核对写入结果
+- Impact: ui-test 的探索交接
+- Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
+- Detail record: [CR-20261222-882](../entries/2026/2026-12/CR-20261222-882-integration.md)

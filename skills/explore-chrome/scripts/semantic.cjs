@@ -116,7 +116,7 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
   const nodes=tree(after,step.verify?.frame);
   requireState(!before || after.ref!==before.ref && after.ref!==actionRef,'缺操作后的独立快照');
   const facts=[],results=[];
-  const object_id=step.case_binding?.object_id??step.object_id;
+  const object_id=step.case_binding?.object_id??step.object_id??step.verify?.response?.object?.value;
   const native_trace={tool:'take_snapshot',execution_ref:after.ref,action_receipt_ref:actionRef,
     snapshot_sha256:hash(after.text),before_ref:before?.ref,pageId:binding.pageId,host:{source:host.source,version:host.version}};
   for (const check of step.result_checks) {
@@ -170,6 +170,61 @@ async function checkHit(call,binding,uid) {
   requireState(result?.ref && !result.error && data?.url===binding.url &&
     data.timeOrigin===binding.timeOrigin && data.clear===true,'原页面或控件可点击区域无法确认，未派发');
   return result.ref;
+}
+
+const phrases=require('./native_effects.json');
+function outcome(value,id) {
+  if (typeof value==='string') {
+    for (const [state,templates] of Object.entries(phrases))
+      if (templates.some(pattern=>value===pattern.replace('{id}',()=>id))) return state;
+  }
+  return 'unknown';
+}
+
+async function assessNativeWrite(step,result,observeResponse,snap,authorized) {
+  const level=step.verify.write.level,id=step.verify.response.object.value;
+  const effect={object_id:id,level,acceptance:'unknown',sent:'unknown',delivered:'unknown'};
+  result.write_result=effect;
+  const response=await observeResponse();
+  if (response) Object.assign(result,response);
+  const receipt=result.interface_result;
+  const natural=['passed','failed'].includes(receipt.status) ?
+    (receipt.actual?'accepted':'rejected'):'unknown';
+  const business=c=>(c.kind??'business')==='business';
+  const notices=result.results.filter((r,i)=>business(step.result_checks[i]) && r.assertion && ['status','alert'].includes(r.assertion.role)
+    && r.assertion.before!==r.actual && outcome(r.actual,id)!=='unknown');
+  const observed=new Set(notices.map(r=>outcome(r.actual,id)));
+  let acceptance=observed.size===1?[...observed][0]:observed.size?'conflict':'unknown';
+  if (level==='rejected') {
+    const index=step.result_checks.findIndex(c=>business(c) && c.id==='unchanged' && Array.isArray(c.row) && c.row.includes(id));
+    const state=result.results[index];
+    const local=state?.assertion && !['status','alert','log'].includes(state.assertion.role) &&
+      state.assertion.before!==undefined;
+    effect.required={unchanged:!local?'unknown':equal(state.assertion.before,state.actual)?'passed':'failed'};
+  }
+  if (natural!=='unknown' && observed.size && (observed.size>1 || natural!==acceptance)) {
+    acceptance='conflict';
+    // One fresh read of the originally approved field, never a second invocation of the action.
+    const first=notices[0],check=step.result_checks.find(c=>c.id===first.result_id);
+    try {
+      requireState(await authorized());
+      const next=await snap();
+      const {before_ref,execution_ref,action_receipt_ref}=result.native_trace;
+      requireState(![before_ref,execution_ref,action_receipt_ref].includes(next.ref));
+      const actual=observe(tree(next,step.verify.frame),check);
+      requireState(actual?.role===first.assertion.role);
+      effect.recheck={result_id:first.result_id,execution_ref:next.ref,snapshot_sha256:hash(next.text),
+        actual:actual.value,excerpt:actual.excerpt};
+      if (observed.size===1 && outcome(actual.value,id)===natural) acceptance=natural;
+    } catch {effect.recheck={reason:'未能在当前许可内核实原对象，禁止重提'};}
+  }
+  effect.acceptance=acceptance;
+  if (result.status==='failed' || effect.required?.unchanged==='failed' ||
+      ['accepted','rejected'].includes(acceptance) && level!==acceptance) result.status='failed';
+  else if (result.status!=='passed' || acceptance!==level || effect.required?.unchanged==='unknown')
+    result.status='unknown';
+  if (result.status!=='passed') result.actual_result+='，受理判定 '+acceptance+
+    (effect.required?'，未生效核验 '+effect.required.unchanged:'')+'，禁止重提';
 }
 
 async function performNative(opts,context,row) {
@@ -250,16 +305,7 @@ async function performNative(opts,context,row) {
       try {result.auxiliary=await bound.assertBefore(step.verify.auxiliary);}
       catch {result.auxiliary={status:'failed',reason:'辅助回读未完成'};}
     }
-    if (write) {
-      const level=step.verify.write.level,id=step.verify.response.object.value;
-      const established=result.results.some(r=>r.status==='passed' && typeof r.actual==='string' &&
-        r.actual.split(id).length===2 && r.actual.split(id).every((part,index)=>
-          !/[A-Za-z0-9_-]/.test(index===0?part.slice(-1):part.slice(0,1))) &&
-        r.assertion.before!==r.actual && ['status','alert'].includes(r.assertion.role));
-      const acceptance=established?level:'unknown';
-      result.write_result={object_id:id,level,acceptance,sent:'unknown',delivered:'unknown'};
-      if (!established) result.status='unknown';
-    }
+    if (write) await assessNativeWrite(step,result,opts.observeResponse,snap,()=>context.authorized());
     if (result.status!=='passed') return block(result.actual_result,result.status);
     row.status='passed';
     return row;
@@ -272,7 +318,8 @@ function validSemanticWrite(step) {
   const {write,response}=step.verify;
   const id=response?.object?.value;
   return step.action==='click' && step.target.role==='button' && step.risk_level==='r2-ui-write-test' &&
-      step.target.row?.includes(id) && named(id) && (step.max_actions??1)===1 &&
+      step.target.row?.includes(id) && named(id) &&
+      [step.object_id,step.case_binding?.object_id].every(v=>v===undefined || v===id) && (step.max_actions??1)===1 &&
       ['accepted','rejected'].includes(write?.level) && write.allow_receipt_only===false &&
       response.business?.key==='accepted' && response.business.value===(write.level==='accepted');
 }

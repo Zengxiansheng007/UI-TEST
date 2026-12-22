@@ -203,6 +203,11 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-876 | downstream-and-handoff | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-881 | downstream-and-handoff | changed | 按原生业务事实核实受理及预期拒绝 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -790,3 +795,13 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-876](../entries/2026/2026-12/CR-20261222-876-integration.md)
+
+### CR-20261222-881 - 按原生业务事实核实受理及预期拒绝
+
+- Section changed: scripts/semantic.cjs, scripts/native_effects.json, scripts/chrome_step.cjs, scripts/publish.py, tests/test_native_effects.py, tests/write_sample.cjs, tests/technical_sample.cjs, tests/test_technical.py, references/p0-runtime.md
+- Before: 70f84da2f25395025af11898efb5ea92af5f2df7
+- After: 只认本次写入对象和明确结果层级。拒绝还要在同一行对比独立业务状态。可归属矛盾限一次获准只读核实，保留原观察及接口信息。发布端重算。技术样本从采集起使用发布时的运行号、用例及分支，增加错归属拒绝对照。未识别文案及缺未生效证明停止依赖项，禁止重提。
+- Why: #160、#162 需在同一次派发中核对写入结果
+- Impact: explore-chrome 的探索交接
+- Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
+- Detail record: [CR-20261222-881](../entries/2026/2026-12/CR-20261222-881-integration.md)

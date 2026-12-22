@@ -1,0 +1,27 @@
+{
+  "accepted": [
+    "{id} 已受理",
+    "{id} 受理成功",
+    "已受理 {id}",
+    "{id} 已接受",
+    "{id} accepted",
+    "Accepted {id}",
+    "{id} 已保存",
+    "{id} 保存成功",
+    "保存成功 {id}",
+    "{id} 提交成功",
+    "提交成功 {id}",
+    "{id} saved",
+    "Saved {id}"
+  ],
+  "rejected": [
+    "{id} 已拒绝",
+    "{id} 拒绝",
+    "{id} 被拒绝",
+    "已拒绝 {id}",
+    "{id} 受理失败",
+    "{id} 未受理",
+    "{id} rejected",
+    "Rejected {id}"
+  ]
+}
