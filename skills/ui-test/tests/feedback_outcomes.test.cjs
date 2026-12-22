@@ -45,3 +45,58 @@ test('an explicitly foreign write notice cannot establish a forbidden error for 
     {visible:true,node:3,text:'Foreign error',at_ms:5,channel:0,receipt_origin:'other'}]};
   assert.deepEqual(feedbackFindings(view,true).map(f=>f.status),['failed','pending']);
 });
+
+test('independent passive requests survive a missing script listener in a read-only window',async()=>{
+  const {EventEmitter}=require('node:events');
+  const {join}=require('node:path');
+  const {observeTraffic,beginWindow}=require('../scripts/interactive_monitor.cjs');
+  const page=new EventEmitter();
+  const frame={page:()=>page};
+  page.frames=()=>[];
+  page.mainFrame=()=>frame;
+  page.on=function(type,listener){
+    if(type==='console') throw Error('script listener unavailable');
+    return EventEmitter.prototype.on.call(this,type,listener);
+  };
+  const traffic=observeTraffic(page);
+  const h={observer:join(__dirname,'../scripts/observer'),required_steps:{read:'全程无报错'}};
+  const window=await beginWindow(h,page,{}, {step_id:'read',actions:[]},{},traffic);
+  const request={frame:()=>frame,method:()=>'GET',failure:()=>({errorText:'FAILED'})};
+  page.emit('request',request);
+  page.emit('requestfailed',request);
+  const {monitoring,findings,signals}=await window.finish(false);
+  traffic.stop();
+  assert.equal(monitoring.technical.status,'partial');
+  assert.equal(monitoring.technical.events,1);
+  assert.equal(signals.traffic[0].transport,'failed');
+  assert.ok(findings.some(item=>item.source==='自然流量' && item.request_index===1));
+  assert.equal(monitoring.feedback.status,'missing');
+  assert.equal(monitoring.verdict,'insufficient');
+});
+
+test('a quiet surviving listener is partial, while losing both listeners is missing',async()=>{
+  const {EventEmitter}=require('node:events');
+  const {join}=require('node:path');
+  const {observeTraffic,beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for(const [disabled,expected,unattributed] of [
+    [[], 'clear'],[['console'],'partial'],[['console'],'partial',true],[['console','request'],'missing']
+  ]){
+    const page=new EventEmitter();
+    page.frames=()=>[];
+    page.on=function(type,listener){
+      if(disabled.includes(type)) throw Error('listener unavailable');
+      return EventEmitter.prototype.on.call(this,type,listener);
+    };
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../scripts/observer'),required_steps:{}};
+    const window=await beginWindow(h,page,{}, {step_id:'read',actions:[]},{},traffic);
+    // 收到无框架归属的请求，不得把它计为本页请求，也不能抹去已建立的监听。
+    if(unattributed) page.emit('request',{frame(){throw Error('no frame');}});
+    const {monitoring,signals}=await window.finish(false);
+    assert.deepEqual(signals.traffic,[]);
+    traffic.stop();
+    assert.equal(monitoring.technical.status,expected);
+    assert.equal(monitoring.technical.events,0);
+    assert.equal(monitoring.verdict,'note');
+  }
+});

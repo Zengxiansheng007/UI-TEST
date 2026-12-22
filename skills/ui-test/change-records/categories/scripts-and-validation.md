@@ -318,6 +318,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-922 | scripts-and-validation | changed | 原生写入的响应时限从首次实际派发开始 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-161 | scripts-and-validation | fixed | 交互脚本监听中断时保留独立请求窗口 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1354,3 +1359,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: node --test --test-concurrency=1，离线 26 项通过，见 checks/late/deadline-offline.log
 - Detail record: [CR-20261222-922](../entries/2026/2026-12/CR-20261222-922-integration.md)
+
+### CR-20261223-161 - 交互脚本监听中断时保留独立请求窗口
+
+- Section changed: scripts/interactive_monitor.cjs、tests/feedback_outcomes.test.cjs
+- Before: fc43456787362ea51554e1c80949b7ad156a7a75
+- After: 监听注册结果分别核对。独立请求监听仍在或已收到信号、请求和迟到回执时，保留部分覆盖与原事件。两个监听都不可用且没有事件才记未观察。无框架归属的请求不计入本页，也不改变监听注册事实。
+- Why: 脚本监听初始化失败会把其内部网络监听一起标为不可用。即使独立请求监听已捕获失败请求，技术通道仍显示未观察，报告随之隐藏技术时间窗。
+- Impact: 两路交互监测回执和报告时间窗，原判据不变。
+- Validation: 在隔离工作树中运行 node skills/ui-test/tests/feedback_outcomes.test.cjs 和 node skills/ui-test/tests/interactive.test.cjs，均加离线限制。
+- Detail record: [CR-20261223-161](../entries/2026/2026-12/CR-20261223-161-partial-traffic.md)
