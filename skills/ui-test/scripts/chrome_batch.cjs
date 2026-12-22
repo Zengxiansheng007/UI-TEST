@@ -175,7 +175,7 @@ async function runChromeBatch(options) {
       proof.actions_started_at??=now();
       const batchOrigin={proof:structuredClone(proof),started_at:receipt.started_at,packet_sha256:handoff.packet_sha256};
       seal=false;
-      const row=await runChromeCase({plan:current,batchOrigin,resume:recovering,signal:options.signal,bound:scene.bound,call:checkedCall,tools,
+      const row=await runChromeCase({project:options.project??handoff.project,plan:current,batchOrigin,resume:recovering,signal:options.signal,bound:scene.bound,call:checkedCall,tools,
         currentPoc:options.currentPoc,credentialFree:options.credentialFree,
         output,plan_sha256,caseIndex:index+1,reviewPage:options.reviewPage,repairPage:options.repairPage,chooseTarget:options.chooseTarget,host:options.host,locateViewport:options.locateViewport});
       if (row.paused) return {run_id,plan_sha256,paused:true,packet_id,attempt_ref,

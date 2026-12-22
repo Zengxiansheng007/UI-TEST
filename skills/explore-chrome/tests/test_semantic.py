@@ -1,0 +1,64 @@
+"""Controlled same-page MCP fixture through the actual reserved Chrome runner."""
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import subprocess
+
+import pytest
+
+DIR = Path(__file__).resolve().parents[1] / "scripts"
+chrome = runpy.run_path(str(DIR / "publish.py"))
+TARGET = dict(strategy="semantic", role="button", name="Search", area="Filter")
+CHECK = dict(id="site", expected="B", area="Result", target="Site")
+STEP = dict(action="click", step_id="lookup", intent="Filter", expected_result="B",
+            risk_level="r0-read-only", verify={"native":True}, target=TARGET, result_checks=[CHECK])
+
+
+def exercise(tmp_path, step=STEP):
+    plan = dict(run_id="lookup", approval_ref="local", case_id="Q1", branch_id="main",
+                attempt_ref="try", target_url="http://127.0.0.1:8989/", steps=[step])
+    raw = json.dumps(plan).encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    chrome["validate_plan"](raw, digest)
+    (tmp_path / "chrome-plan.json").write_bytes(raw)
+    (tmp_path / ".chrome-plan-approval.json").write_text(json.dumps(
+        dict(run_id="lookup", approval_ref="local",plan_sha256=digest)))
+    command = """
+const {runChromeCase}=require('./chrome_step.cjs');
+const [output,plan_sha256]=process.argv.slice(1);
+const binding={pageId:9,targetId:'page',url:'http://127.0.0.1:8989/',timeOrigin:110};
+let fired=false,n=0;
+runChromeCase({project:output,output,plan_sha256,bound:{binding,async assertCurrent(){}},
+  host:{source:'chrome-devtools-mcp',version:'controlled'},
+  tools:['take_snapshot','evaluate_script','click'],call:async(tool,args)=>{
+    const ref='call-'+(++n);
+    if (tool==='evaluate_script') return {ref,text:JSON.stringify({...binding,clear:true})};
+    if (tool==='click'){fired=true;return {ref};}
+    return {ref,text:'uid=1_1 region "Filter"\\n  uid=1_2 button "Search"\\nuid=1_3 region "Result"\\n  uid=1_4 textbox "Site" value="'+(fired?'B':'A')+'"'};
+  }}).then(row=>console.log(JSON.stringify(row)));
+"""
+    receipt = json.loads(subprocess.check_output(["node", "-e", command, str(tmp_path), digest], cwd=DIR))
+    receipt.update(run_id="lookup",plan_sha256=digest,started_at="2026-12-22T10:00:00Z",ended_at="2026-12-22T10:01:00Z")
+    return lambda:chrome["build_batch"](tmp_path, plan, digest, receipt, check_observations=True),receipt
+
+
+def test_reserved_receipt_contains_fresh_snapshot_and_no_secondary_verifier(tmp_path):
+    build, receipt = exercise(tmp_path)
+    case, = build()["cases"]
+    step, = case["steps"]
+    assert step["action_actor"] == "chrome-devtools-mcp"
+    assert step["verification_actor"] == "codex"
+    assert step["results"][0]["actual"] == "B"
+    assert step["interface_result"]["status"] == "unknown"
+    receipt["steps"][0]["readback"]["results"][0]["actual"] = "forged"
+    with pytest.raises(ValueError):
+        build()
+
+
+def test_local_input_keeps_packet_write_risk_and_never_implies_submit_permission():
+    plan = dict(STEP,action="fill",target=dict(TARGET,role="textbox",name="Key"),
+                risk_level="r2-ui-write-test",value="needle")
+    assert chrome["semantic_plan"](plan)
+    assert not chrome["semantic_plan"](dict(STEP,risk_level="r2-ui-write-test"))
+    assert not chrome["semantic_plan"](dict(plan,verify={"native":True,"write":{}}))

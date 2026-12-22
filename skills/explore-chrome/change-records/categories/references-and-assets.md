@@ -123,6 +123,11 @@ Track references and assets changes in `explore-chrome`.
 | 2026-12-09 | CR-20261209-089 | P1 reference | changed | Add the independent Chrome P1 runtime and review handoff instructions. | applied |
 | 2026-12-09 | CR-20261209-087 | Runtime reference | changed | Document the local bridge API and eligible screenshot evidence. | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-831 | references-and-assets | changed | 按当前业务对象派发并以最新快照逐项判断 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -516,3 +521,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: Chrome 探索及统一报告，保留封存原件。
 - Validation: T01 合成样本、首份报告、历史只读与定向回归。
 - Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)
+
+### CR-20261222-831 - 按当前业务对象派发并以最新快照逐项判断
+
+- Section changed: SKILL.md, references/p0-runtime.md, scripts/{semantic,chrome_page,chrome_step,interactive,step_actions}.cjs, scripts/publish.py, tests/{semantic,chrome_page}.test.cjs, tests/test_semantic.py
+- Before: 12c9b5a + efd51ed
+- After: 两种入口使用最新区域、行、弹框和菜单，保留派发和快照引用，未知派发停止，封存逐项观察。旧计划继续按原约定核验。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: node --test skills/explore-chrome/tests/semantic.test.cjs, pytest skills/explore-chrome/tests/test_semantic.py
+- Detail record: [CR-20261222-831](../entries/2026/2026-12/CR-20261222-831-integration.md)

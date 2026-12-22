@@ -121,7 +121,7 @@ async function runChromeCase(options) {
 
 async function runChromeStep(options) {
   const {step}=options;
-  if ((step.verify?.write || step.target?.name_prefix) && !step.write_guard && !step.native_dialog && !isCompound(step)
+  if ((step.verify?.write || step.verify?.native || step.target?.name_prefix) && !step.write_guard && !step.native_dialog && !isCompound(step)
       && options.output && options.plan_sha256) {
     const result=await runReserved(options,execute,runGuardedReads,step);
     return result.steps[0];
@@ -257,7 +257,9 @@ async function execute(options,context) {
   }
 }
 
-async function perform({bound,step,call,dispatch,startFeedback,state,check,tools,output,caseIndex,host,locateViewport,chooseTarget},context) {
+async function perform(options,context) {
+  const {step,call,dispatch,startFeedback,state,check,tools,output,caseIndex,host,locateViewport,chooseTarget}=options;
+  let {bound}=options;
   const {pageId} = bound.binding;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(step.step_id)) throw new Error('E_CHROME_PLAN_STEP');
   if (caseIndex !== undefined && (!Number.isSafeInteger(caseIndex) || caseIndex < 1))
@@ -317,7 +319,12 @@ async function perform({bound,step,call,dispatch,startFeedback,state,check,tools
   if (write && !step.write_guard && !context) return stop('blocked','缺少本次写入的原始计划和授权预留');
   if (Object.hasOwn(step,'write_guard') && !context)
     return stop('blocked','连续写入需要原始计划和逐项授权');
-  if (Object.hasOwn(step.verify ?? {},'write') && !validWrite(step)) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
+  if (Object.hasOwn(step.verify ?? {},'write') && !(step.target.strategy==='semantic' ? require('./semantic.cjs').validSemanticWrite(step) : validWrite(step))) return stop('blocked','未获准使用本层次的业务回执或操作次数不符');
+  if (step.target.strategy==='semantic') {
+    const result=await require('./semantic.cjs').performNative({...options,action,capabilities},context,row);
+    if (result.status!=='passed') return stop(result.status,result.reason);
+    return complete();
+  }
   const linkedWrite = step.from_step !== undefined && !!write;
   const feedback = step.from_step !== undefined && step.action==='read';
   if (linkedWrite || feedback) {
