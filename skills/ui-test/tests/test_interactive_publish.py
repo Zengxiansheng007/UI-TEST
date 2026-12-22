@@ -1586,7 +1586,7 @@ def test_serial_durable_readback(tmp_path, mode):
             assert item["findings"][0]["status"] == "note" and item["monitoring"]["feedback"]["status"] == "clear"
 
 
-@pytest.mark.parametrize("mode", ["ok", "no-match", "conflict", "extra", "plain-first", "plain-last"])
+@pytest.mark.parametrize("mode", ["ok", "no-match", "conflict", "extra", "plain-first", "plain-last", "body-timeout"])
 def test_serial_capture_gap_keeps_the_natural_response_requirement(tmp_path, mode):
     plan, packets, scope = fixtures["serial_items"](tmp_path)
     plan.update(cases=[plan["cases"][0], plan["cases"][4]], order=["A03", "F03"])
@@ -1602,6 +1602,14 @@ def test_serial_capture_gap_keeps_the_natural_response_requirement(tmp_path, mod
     assert stats["clicks"] == 2 and stats["snapshots"] == 4, stats
     assert row["checks"][-1]["phase"] == "after" and row["checks"][-1]["passed"]
     assert len(list(folder.glob("interactive-write-*.json"))) == 1
+    if mode == "body-timeout":
+        assert stats["stop"] == "E_INTERACTIVE_WRITE_UNKNOWN"
+        assert load(folder / "interactive-end.json")["stop"] == stats["stop"]
+        assert load(folder / "interactive-result-01.json")["outcome"] == "unknown"
+        assert row["write"]["traffic"][0]["receipt_state"] == "missing"
+        assert row["monitoring"]["technical"]["status"] == "partial"
+        assert [p["point"] for p in row["images"] if p["full_page"]] == ["pre_submit", "receipt", "unknown"]
+        assert row["images"][-1]["onsite"]["decision"] == "verified"
     if mode.startswith("plain-"):
         assert row["write"]["traffic"][0]["receipt_state"] == "ambiguous"
     ok = mode == "ok"

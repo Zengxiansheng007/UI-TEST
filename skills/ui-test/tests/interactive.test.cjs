@@ -711,3 +711,42 @@ for (const outcome of ['disconnected','accepted','unknown']) test('spent effect 
   }
   claimWrite(handoff('fresh','Bob','insert-a','explore-chrome'),action,'Case B',before(action));
 });
+
+test('an unfinished response body cannot trap a write or decide it after timeout',{timeout:5500},async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  await Promise.all(['text','json'].map(async kind=>{
+    const page=new EventEmitter(),frame={page:()=>page};
+    page.frames=()=>[];
+    let release,classifications=0;
+    const body=new Promise(resolve=>{release=resolve;});
+    const traffic=observeTraffic(page,()=>kind==='json'?'create':{
+      write:'create',decideReceipt(){classifications++;return 'rejected';}});
+    const h={observer:join(__dirname,'../scripts/observer'),required_steps:{}};
+    const step={step_id:'create',actions:[{kind:'click',write:'create',id:'create'}]};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    traffic.start('create');
+    const req={frame:()=>frame,method:()=>'POST',postData:()=>'',url:()=>''};
+    page.emit('request',req);
+    page.emit('response',{request:()=>req,status:()=>kind==='text'?409:200,[kind]:()=>body});
+    if(kind==='text') await traffic.flush();
+    else page.emit('requestfinished',req);
+    const {signals,monitoring}=await window.finish(true);
+    assert.equal(signals.traffic.length,1);
+    const [row]=signals.traffic;
+    assert.equal(row.transport,kind==='text'?'pending':'finished');
+    assert.equal(row.http_status,kind==='text'?409:200);
+    assert.equal(row.receipt_state,'missing');
+    assert.equal(row.body_timeout,true);
+    assert.equal(row.accepted,undefined);
+    assert.equal(monitoring.technical.status,'partial');
+    assert.match(monitoring.technical.reason,/正文.*超时/);
+    for(const outcome of ['rejected','accepted'])
+      assert.equal(settleWrite([row],[{passed:true}],{outcome,actual:'Stage'}),'unknown');
+    release(kind==='text'?'late':{success:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(classifications,0);
+    assert.deepEqual(traffic.writes('create'),signals.traffic);
+    traffic.stop();
+  }));
+});

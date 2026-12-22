@@ -56,7 +56,7 @@ if (damage) {
       if (fault==='capture-document') origin=2;
       if (fault==='capture-timeout')
         throw Object.assign(Error('fixture-only'),{name:'TimeoutError'});
-      if (!follow && fault!=='capture-refusal' && fault!=='serial-read-matched') expanded=true;
+      if (!follow && fault!=='serial-body-timeout' && fault!=='capture-refusal' && fault!=='serial-read-matched') expanded=true;
     }
     return png;
   };
@@ -94,6 +94,10 @@ function call(tool,{pageId}) {
       // Native page traffic is independent of the screenshot outcome.
       request();
       const req=pending.at(-1);
+      if (fault==='serial-body-timeout') {
+        page.emit('response',{request:()=>req,status:()=>409,text:()=>new Promise(()=>{})});
+        return;
+      }
       page.emit('response',{request:()=>req,status:()=>200,json:async()=>({accepted:true}),text:async()=>'{"accepted":true}'});
       page.emit('requestfinished',req);
       if (follow==='first' || follow==='double' || ['serial-extra','serial-plain-first','serial-plain-last'].includes(fault)) request();

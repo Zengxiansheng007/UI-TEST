@@ -80,6 +80,24 @@ function observeTraffic(page,match) {
       } catch {partial=true;}
     }
   }
+  // A response header can arrive without the body ever finishing. Bound
+  // observation only: never cancel the site's request or process a late body.
+  const expired=Symbol();
+  async function readBody(row,read) {
+    let timer;
+    try {
+      const value=await Promise.race([read(),new Promise(resolve=>{
+        timer=setTimeout(()=>resolve(expired),3000);
+      })]);
+      if (value!==expired) return value;
+      row.receipt_state??='missing';
+      row.body_timeout=true;
+      delete row.accepted;
+      return expired;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   function response(res) {
     const item=requests.get(res.request());
     if (!item) return;
@@ -96,7 +114,11 @@ function observeTraffic(page,match) {
       // to parsed JSON after losing a duplicate key or a conflicting signal.
       pending.push((async()=>{
         let state;
-        try {state=item.decideReceipt(await res.text());} catch {}
+        try {
+          const raw=await readBody(row,()=>res.text());
+          if (raw===expired) return;
+          state=item.decideReceipt(raw);
+        } catch { /* Unreadable or malformed classified response. */ }
         if (row.receipt_state!=='missing') return;
         if (!active || item.source!==stepId) {row.receipt_state='late';return;}
         row.receipt_state=['accepted','rejected','conflict','missing'].includes(state)?state:'invalid';
@@ -107,7 +129,8 @@ function observeTraffic(page,match) {
       // or raw payload in the run folder.
       pending.push((async()=>{
         try {
-          const data=await res.json();
+          const data=await readBody(row,()=>res.json());
+          if (data===expired || row.body_timeout) return;
           const decisions=[data?.success,data?.accepted,data?.ok].filter(x=>typeof x==='boolean');
           if (decisions.length && row.receipt_state!=='ambiguous') row.accepted=decisions.every(Boolean);
         } catch { /* Transport only. A non-JSON response is not a decision. */ }
@@ -349,6 +372,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
         traffic.blocks(item)?'pending':'note'),source_step_id,request_index});
     }
     const techMissing=technical.coverage.script==='unavailable';
+    const bodyTimeout=requests.some(row=>row.body_timeout);
     const partial=traffic.partial() || technical.coverage.network==='unavailable' || blocked;
     // 两个监听器独立注册。脚本监听失败不抹去仍可用的自然请求窗口或已收到的事件。
     const techObserved=!techMissing || technical.coverage.network!=='unavailable' || traffic.available() ||
@@ -359,9 +383,10 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       feedback:{status:state(!covered,gaps.size||blocked,findings.some(f=>['网页提示','原生弹框'].includes(f.source))),
         events:covered?feedback.reduce((n,v)=>n+v.events.length,0):null,
         reason:covered?[...gaps].join('、'):'未能建立网页提示观察'},
-      technical:{status:state(!techObserved,techMissing || partial,trouble.length+failures.length+late_responses.length),
+      technical:{status:state(!techObserved,techMissing || partial || bodyTimeout,trouble.length+failures.length+late_responses.length),
         events:technical.signals.length+failures.length+late_responses.length,
-        reason:techMissing || partial?'技术通道部分不可用或请求来源不可确认':'限同页脚本信号与可归属的自然请求'}};
+        reason:[bodyTimeout && '写入响应正文读取超时', (techMissing || partial) && '技术通道部分不可用或请求来源不可确认']
+          .filter(Boolean).join('、') || '限同页脚本信号与可归属的自然请求'}};
     if (required) monitoring.basis=basis;
     if ([monitoring.feedback,monitoring.technical].some(s=>['missing','partial'].includes(s.status)))
       monitoring.verdict=required?'insufficient':'note';
