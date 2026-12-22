@@ -40,8 +40,10 @@ def test_rebuild_never_borrows_a_neighboring_receipt(tmp_path):
     image = dict(stage="midscene", run_id="r", case_id="A", step_id="read", attempt_ref="once",
                  object_ref="A7", captured_at="2026-12-13T12:00:00Z", full_page=True, capture_id=cid,
                  sha256=hashlib.sha256(original.read_bytes()).hexdigest(), path=str(original))
+    image.update(document_time_origin=7, state_ref="A7-v2")
     (folder / (cid + ".json")).write_text(json.dumps(image))
-    for field, value in (("step_id", "next"), ("object_ref", "A8"), ("captured_at", "2026-12-13T12:01:00Z")):
+    for field, value in (("step_id", "next"), ("object_ref", "A8"), ("captured_at", "2026-12-13T12:01:00Z"),
+                         ("document_time_origin", 3), ("state_ref", "A7-v3")):
         step = dict(step_id="read", images=[dict(image, **{field: value})], action="read A7")
         case = dict(case_id="A", attempt_ref="once", status="observed", run_id="r", steps=[step])
         observations = root / "observations.json"

@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-985 | scripts-and-validation | fixed | 代表图与报告核对同一条补拍链 | applied |
 | 2026-12-23 | CR-20261223-965 | scripts-and-validation | fixed | 核实关键图来源并隔离登录及恢复画面 | applied |
 | 2026-12-23 | CR-20261223-162 | scripts-and-validation | fixed | 按同一对象分列写入结果 | applied |
 | 2026-12-21 | CR-20261221-734 | scripts-and-validation | fixed | 便携导出和复核识别普通图的辅助说明 | applied |
@@ -157,6 +158,16 @@ The selected report owner reads recorded observations or V5 sessions independent
 | 2026-12-22 | CR-20261222-852 | scripts-and-validation | changed | 区分派发、受理、生效、发送与送达 | applied |
 
 ## Detailed Records
+
+### CR-20261223-985 - 代表图与报告核对同一条补拍链
+
+- Section changed: scripts/page_proof.py, stage_report.py, observations.py, review_repairs.py 及对应离线报告测试。
+- Before: 代表图只核补拍所处节点，原文档不一致的图也可能排在合格原图之前。
+- After: 先按步骤核对原请求、故障、状态、文档、复核及时点，再按首选标志挑图。保留原件与限制。
+- Why: 纠正 #165 规格复审第 6 项及复核重认错状态的同类问题。
+- Impact: 日常及打包报告、证据索引和盲评。未重新执行操作，未改写旧报告。
+- Validation: 150 项受控回归通过。见 checks/165/cd2cb69/regression.log。
+- Detail record: [CR-20261223-985](../entries/2026/2026-12/CR-20261223-985-retake-proof.md)
 
 ### CR-20261221-734 - 便携导出保留辅助画面及其证明限制
 

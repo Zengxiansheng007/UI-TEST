@@ -206,3 +206,46 @@ def test_a_late_retake_cannot_recover_a_transient_receipt(tmp_path, stage):
     assert '<figure id="case-1-step-1-image-3">' in page
     rows = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
     assert rows[1]["support"] == "context" and rows[1]["href"]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("mode", ["origin", "neighbor", "unreviewed", "early", "valid", "state", "reused-request"])
+def test_preferred_retake_needs_the_original_failed_request_and_review(tmp_path, stage, mode):
+    event = dict(run_id="batch", case_id="A", attempt_ref="1", step_id="S", object_ref="A7",
+                 point="final", moment_ref="result", state_ref="v2", full_page=True, document_time_origin=7)
+    lost = dict(event, request_id="first", missing_reason="disk full", requested_at="2026-12-23T12:00:00Z",
+                onsite=dict(decision="retake", repair="storage fixed", repaired_at="2026-12-23T12:00:01Z"))
+    retake = image(tmp_path, "retake", **event, preferred=True, request_id="second", capture_id="replacement",
+                   captured_at="2026-12-23T12:00:02Z", original_origin=7, repair_of="first",
+                   visual_review=dict(context="A7"))
+    if mode == "origin":
+        retake["original_origin"] = 3
+    elif mode == "neighbor":
+        retake["repair_of"] = "other"
+    elif mode == "unreviewed":
+        retake.pop("visual_review")
+    elif mode == "state":
+        retake["state_ref"] = "v1"
+    elif mode == "reused-request":
+        retake["request_id"] = "first"
+    elif mode == "early":
+        retake["captured_at"] = "2026-12-23T12:00:00Z"
+    direct = image(tmp_path, "final", **event, capture_id="verified", captured_at="2026-12-23T12:00:03Z")
+    step = dict(step_id="S", status="passed", images=[lost, retake, direct])
+    untouched = json.dumps(step)
+    engine, out = deliver(tmp_path, stage, [step])
+    html = Path(out["report_html"]).read_text("utf8")
+    valid = mode == "valid"
+    assert ('data-page-proof="present"' in html) is valid
+    assert ('data-page-proof="missing"' in html) is not valid
+    winner, alternate = (2, 3) if valid else (3, 2)
+    assert f'<figure id="case-1-step-1-image-{winner}">' in html and html.count("<figure ") == 1
+    assert f'<li id="case-1-step-1-image-{alternate}">' in html.split('<details class="sources">')[1]
+    if not valid:
+        assert "补拍依据不足，仅供参考" in html
+    rows = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+    assert rows[1]["href"] and (rows[1].get("support") == "context") is not valid
+    blind = engine.prepare_business_review(out, tmp_path.parent / (tmp_path.name + "-blind"))
+    facts = json.loads(Path(blind["blind"]).read_bytes())["steps"][0]["images"]
+    assert (facts[1].get("support") == "context") is not valid
+    assert json.dumps(step) == untouched

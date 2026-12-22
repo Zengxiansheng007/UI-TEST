@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .daily_images import DailyImages
-from .page_proof import direct_picture, invalid_retake, page_proof, onsite_history
+from .page_proof import classified_images, direct_picture, page_proof, onsite_history
 from .image_viewer import install_image_viewer, local_io_path, render_image_evidence
 
 
@@ -76,11 +76,9 @@ def case_pictures(stage, case, anchor, images):
         # 登录后的业务读值和图片由独立业务步骤提供，原件保持不变。
         if stage in {"midscene", "explore-chrome"} and authentication(step):
             continue
-        for number, image in enumerate(step_images(step), 1):
+        for number, image in enumerate(classified_images(step_images(step)), 1):
             if image.get("locator_only"):
                 continue  # Raw locator originals stay local to the verified run, outside the report.
-            if invalid_retake(image):
-                image = {**image, "support": "context"}
             if image.get("point") in {"pre_submit", "notice", "receipt", "final", "query", "author",
                                       "failure", "blocked", "unknown", "timeout"}:
                 image = {**image, "role": "key"}  # Bound to this capture, independent of the verdict recorded later.
@@ -360,6 +358,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
                 label += f' · 回执同时证明最终目标「{escaped(goal)}」'
             key_images.append(f'<figure id="{ref}">{picture}<figcaption>{label}</figcaption></figure>')
         else:
+            if (image.get("repair_of") or image.get("revisit_of")) and not direct_picture(image):
+                index_label += " · 补拍依据不足，仅供参考"
             index.append(f'<li id="{ref}">{index_label}{picture}</li>')
             if winners.get(group):
                 related.add(winners[group])

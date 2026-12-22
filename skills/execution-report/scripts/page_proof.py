@@ -36,16 +36,28 @@ def onsite_history(entries):
     return "".join('<p class="capture-history">' + escape(text) + '</p>' for text in records)
 
 
-def page_proof(step, entries, *, gaps=None):
-    """Inspect claims separately from V5. Visual suitability still needs review."""
-    if step.get("recorded") is False or step.get("status") in {"not-executed", "not_executed", "skipped"}:
-        return ""
-    usable = []
+def onsite_pair(first, replacement):
+    """要求原缺口、同一状态、原文档和修复后的新时点。旧版可无重复的故障说明。"""
+    event = first.get("onsite", {})
+    origin = first.get("document_time_origin")
+    return (first.get("missing_reason") and first.get("request_id") == replacement.get("repair_of")
+            and first.get("request_id") != replacement.get("request_id")
+            and first.get("point") in ("ordinary", "query", "final", "pre_submit")
+            and all(first.get(k) == replacement.get(k) for k in ("point", "moment_ref", "object_ref", "state_ref"))
+            and event.get("decision") == "retake" and event.get("repair")
+            and event.get("reason", first["missing_reason"]) == first["missing_reason"] and event.get("repaired_at")
+            and origin and origin == replacement.get("document_time_origin") == replacement.get("original_origin")
+            and replacement.get("captured_at", "") >= event["repaired_at"])
+
+
+def inspect_pages(records):
+    """逐步核实补拍链，返回可用于证明的原图位置及尚未消除的缺口。"""
+    accepted = {}
     missing = set()
     originals = set()
     faults = {}
-    for _, _, image, _, _, available in entries:
-        if image.get("full_page") is not True or not direct_picture(image):
+    for index, (image, available) in enumerate(records):
+        if image.get("full_page") is not True or image.get("locator_only") or not direct_picture(image):
             continue  # Separate optional locator pictures cannot satisfy or invalidate a page.
         point = image.get("point", "unknown")
         moment = (point, image.get("moment_ref"), image.get("object_ref"))
@@ -68,36 +80,53 @@ def page_proof(step, entries, *, gaps=None):
             parent = first.get("repair_of")
             if parent and parent in faults:
                 prior_moment, prior = faults[parent]
-                if prior_moment == moment and prior.get("onsite", {}).get("decision") == "retake":
+                if prior_moment == moment and onsite_pair(prior, first):
                     del faults[parent]
         ref = image.get("repair_of")
         if ref:
-            original_moment, original = faults.get(ref, (None, {}))
-            event = original.get("onsite", {})
-            if (moment != original_moment or not image.get("visual_review") or not event.get("repair")
-                    or event.get("decision") != "retake" or not event.get("repaired_at")
-                    or not original.get("document_time_origin")
-                    or original["document_time_origin"] != image.get("document_time_origin")
-                    or original["document_time_origin"] != image.get("original_origin")
-                    or image["captured_at"] < event["repaired_at"]):
+            _, original = faults.get(ref, (None, {}))
+            if not image.get("visual_review") or not onsite_pair(original, image):
                 missing.add(moment)
                 continue
             del faults[ref]
         originals.add(moment)
-        usable.append(point)
+        accepted[index] = image
     missing.difference_update(originals)
+    return accepted, bool(missing or faults)
+
+
+def classified_images(images):
+    """先按原始记录核对补拍依据。文件能否读取仍由报告的原图解析器验证。"""
+    if not any(i.get("repair_of") or i.get("revisit_of") for i in images):
+        yield from images
+        return
+    accepted, _ = inspect_pages((image, True) for image in images)
+    for index, image in enumerate(images):
+        if ((image.get("repair_of") or image.get("revisit_of")) and not image.get("missing_reason")
+                and index not in accepted):
+            # 仅变更报告投影，保留被拒的原图、顺序及原始请求，不能将其传作盲评的直接证据。
+            yield {**image, "support": "context"}
+        else:
+            yield image
+
+
+def page_proof(step, entries, *, gaps=None):
+    """Inspect claims separately from V5. Visual suitability still needs review."""
+    if step.get("recorded") is False or step.get("status") in {"not-executed", "not_executed", "skipped"}:
+        return ""
+    accepted, incomplete = inspect_pages((entry[2], entry[5]) for entry in entries)
+    usable = [image.get("point", "unknown") for image in accepted.values()]
     if not usable:
         reason = "无当步截图" if not entries else "仅有辅助、缺失或无法核实的画面"
     elif step.get("status") in {"failed", "error", "unknown", "blocked"} and not (
             {"timeout", "failure", "unknown", "blocked"} & set(usable)):
         reason = "缺少失败或停点整页"
     elif set(usable) <= {"pre_submit", "notice", "receipt"} and not any(
-            image.get("final_goal") and available and image.get("full_page") is True and direct_picture(image)
-            for _, _, image, _, _, available in entries):
+            image.get("final_goal") for image in accepted.values()):
         reason = "缺少稳定结果整页"
     elif step.get("receipt_evidence") == "gap":
         reason = "回执缺口 · 无法核实即时提示与取图时段重合，当前页面与最终结果分列"
-    elif missing or faults:
+    elif incomplete:
         reason = "部分时点缺图"
     elif step.get("signals") and step.get("write") and "receipt" in usable and not step.get("receipt_evidence"):
         # Legacy rechecks may correct presentation only. Preserve sealed page counts.
