@@ -143,3 +143,5 @@ Archive recovery requires the saved observations and their referenced evidence.
 - [CR-20261222-877 · 按本次原生操作展示实际输入与无输入状态](entries/2026/2026-12/CR-20261222-877-integration.md)
 
 - [CR-20261222-903 · 未观察到指定行时不借用别行数据](entries/2026/2026-12/CR-20261222-903-integration.md)
+
+- [CR-20261222-892 · 原生断言按同一类型和列表判据复核](entries/2026/2026-12/CR-20261222-892-integration.md)

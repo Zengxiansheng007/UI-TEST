@@ -268,3 +268,17 @@ test('verbose LabelText and MenuListPopup distinguish each label from its actual
       .update(JSON.stringify([row.action_receipt_ref,args.uid,args.value])).digest('hex'));
   }
 });
+
+test('incomparable checkbox does not discard other actual results',async t=>{
+  const {assertions}=require('../scripts/semantic.cjs');
+  const {options:{project,output,host}}=fixture(t);
+  const field={area:'Result',target:'Ready',attribute:'checked'};
+  const result_checks=[{...field,id:'invalid',compare:'contains',expected:true},
+    {...field,id:'valid',expected:true},{...field,id:'typed',expected:1},
+    {area:'Result',target:'Title',id:'text',compare:'contains',expected:'甲'}];
+  const after={ref:'read',text:'uid=0_0 region "Result"\n  uid=0_1 checkbox "Ready" checked\n  uid=0_2 textbox "Title" value="记录甲"'};
+  const row=await assertions({step:{step_id:'read',result_checks},after,binding,project,output,host});
+  assert.deepEqual(row.results.map(r=>r.status),['unreadable','passed','mismatch','passed']);
+  assert.equal(row.results[0].evidence,undefined);
+  assert.equal(row.results[1].evidence.pointer,'/0/value');
+});

@@ -23,7 +23,7 @@ function scenario(t,{pass=true,value='记录甲',controls=1,skip,stale,context}=
   };
   if(!skip)agent.aiAssert=async (prompt,msg,options)=>{
     assert.equal(options.keepRawResponse,true);
-    assert.match(prompt,/记录甲/);
+    assert.ok(prompt.includes(JSON.stringify(spec.result_checks[0].expected)));
     sdk('Assert',prompt,pass);
     return {pass};
   };
@@ -84,5 +84,29 @@ test('Midscene compares observed row and dialog, never copying requested ownersh
       const [fact]=JSON.parse(fs.readFileSync(file));
       assert.deepEqual(fact.row,row);assert.equal(fact.dialog,'Details');
     }
+  }
+});
+
+test('native results must agree with typed comparisons before publishing a fact',async t=>{
+  for(const [compare,value,expected,pass,status] of [
+    ['contains','新记录甲','记录甲',true,'passed'],
+    ['contains',[[1]],[1],true,'passed'],
+    ['contains',true,true,false,'unreadable'],
+    ['contains',3,3,false,'unreadable'],
+    ['contains',{id:1},{id:1},true,'unreadable'],
+    ['at-least','𐀀','\ue000',true,'passed'],
+    ['at-least',2,1,true,'passed'],
+    ['contains',{},[],false,'mismatch'],
+    ['at-least',{a:1},{b:2},true,'unreadable'],
+    ['at-most',[10],[2],false,'mismatch'],
+    ['at-least',2.5,2,false,'mismatch'],
+    ['equal',false,0,false,'mismatch'],
+    ['equal',{id:true},{id:1},true,'unreadable'],
+  ]) {
+    const {options}=scenario(t,{pass,value});
+    Object.assign(options.spec.result_checks[0],{compare,expected});
+    const [row]=(await nativeResults(options)).results;
+    assert.equal(row.status,status,JSON.stringify([compare,value,expected]));
+    assert.equal(!!row.evidence,status!=='unreadable');
   }
 });

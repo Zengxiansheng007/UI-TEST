@@ -1,10 +1,46 @@
 """校验执行计划内的独立结果。旧版未声明逐项检查时保留原有行为。"""
 import hashlib
 import json
-from operator import eq, ge, le, contains
+from operator import eq, ge, le
 from pathlib import Path
 
-_COMPARATORS = {"equal": eq, "contains": contains, "at-least": ge, "at-most": le}
+
+def _guard_nested(a, b):
+    # Python compares booleans as 0/1 even inside JSON arrays and objects.
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and isinstance(a, bool) != isinstance(b, bool):
+        raise TypeError("mixed boolean and number")
+    if isinstance(a, list) and isinstance(b, list):
+        for left, right in zip(a, b):
+            _guard_nested(left, right)
+    elif isinstance(a, dict) and isinstance(b, dict):
+        for key in a.keys() & b.keys():
+            _guard_nested(a[key], b[key])
+
+
+def _checked(op):
+    def compare(actual, expected):
+        _guard_nested(actual, expected)
+        return op(actual, expected)
+    return compare
+
+
+def _contains(actual, expected):
+    if isinstance(actual, list):
+        for item in actual:
+            _guard_nested(item, expected)
+    return expected in actual
+
+
+_COMPARATORS = {"equal": _checked(eq), "contains": _contains, "at-least": _checked(ge), "at-most": _checked(le)}
+
+
+def _matches(check, actual, step):
+    expected = check["expected"]
+    compare = _COMPARATORS[check.get("compare", "equal")]
+    try:
+        return type(actual) is type(expected) and compare(actual, expected)
+    except TypeError as exc:
+        raise ValueError(f"E_CASE_RESULT: {step} {check['id']} incomparable") from exc
 
 
 def _require(condition, step, detail):
@@ -170,11 +206,7 @@ def validate_results(plan, observation, project=None, case=None, *, versioned=Fa
                     identity = dict(case_id=case["case_id"], step_id=step, run_id=case["run_id"],
                                     attempt_id=case["attempt_ref"], case_plan_sha256=plan["case_plan_sha256"])
                 _check_reference(row, project, step, identity)
-            compare = _COMPARATORS[check.get("compare", "equal")]
-            try:
-                matched = type(actual) is type(expected) and compare(actual, expected)
-            except TypeError as exc:
-                raise ValueError(f"E_CASE_RESULT: {step} {name} incomparable") from exc
+            matched = _matches(check, actual, step)
             _require(matched == (status == "passed"), step, name)
 
 

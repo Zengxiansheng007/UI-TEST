@@ -226,6 +226,11 @@ Track scripts-and-validation decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-903 | scripts-and-validation | changed | 未观察到指定行时不借用别行数据 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-892 | scripts-and-validation | changed | 原生断言按同一类型和列表判据复核 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-141 - linked-recovery-window
@@ -840,3 +845,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: 错行及嵌套框架反例先失败，修复后 34 项 Node 和 89 项 Python 检查通过
 - Detail record: [CR-20261222-903](../entries/2026/2026-12/CR-20261222-903-integration.md)
+
+### CR-20261222-892 - 原生断言按同一类型和列表判据复核
+
+- Section changed: scripts/native_results.cjs, tests/native_results.test.cjs
+- Before: 70f84da
+- After: Midscene 保留原生断言，列表包含核对元素，排序不把对象转成文本。无法比较或原生结论冲突时不出具通过事实。
+- Why: #117 两路同判据
+- Impact: explore 的探索交接
+- Validation: node --test 两包原生检查 32 项、pytest 比较及回执回归 93 项通过，受控输入 2704 组对照无 JS 与主仓 Python 差异
+- Detail record: [CR-20261222-892](../entries/2026/2026-12/CR-20261222-892-integration.md)

@@ -4,17 +4,10 @@
 const fs=require('node:fs'),path=require('node:path');
 const {randomUUID,createHash}=require('node:crypto');
 const {isDeepStrictEqual:equal}=require('node:util');
+const {compareResult}=require('../../ui-test/scripts/observer/result_comparison.cjs');
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const text=v=>typeof v==='string' && !!v.trim();
 const now=()=>new Date().toISOString();
-
-function matches(actual,expected,compare='equal') {
-  if(typeof actual!==typeof expected) return false;
-  if(compare==='equal') return equal(actual,expected);
-  if(compare==='contains' && typeof actual==='string') return actual.includes(expected);
-  if(compare==='at-least') return actual>=expected;
-  if(compare==='at-most') return actual<=expected;
-}
 
 async function nativeResults({agent,spec,output,model,actor,check,poc,quiet=fn=>fn()}) {
   const {step_id,case_id,branch_id,attempt_id,run_id,case_binding,case_plan_sha256}=spec;
@@ -96,7 +89,7 @@ async function nativeResults({agent,spec,output,model,actor,check,poc,quiet=fn=>
       if (typeof agent.aiAssert!=='function') {row.status='not-run';row.reason='未执行原生断言';continue;}
       const judgment=await inspect('aiAssert',prompt,id);
       if (!judgment || typeof judgment.result!=='boolean' ||
-          matches(actual,expected,c.compare)!==judgment.result) {
+          compareResult(actual,expected,c.compare)!==judgment.result) {
         row.reason='原生断言缺失或与实际读值冲突';continue;
       }
       const assertion=judgment.stamp;

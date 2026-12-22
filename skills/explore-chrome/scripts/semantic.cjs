@@ -1,6 +1,7 @@
 'use strict';
 const {snapshotNode}=require('./snapshot_node.cjs');
 const {isDeepStrictEqual:equal}=require('node:util');
+const {compareResult}=require('../../ui-test/scripts/observer/result_comparison.cjs');
 const {createHash}=require('node:crypto');
 const {join,relative,sep,isAbsolute}=require('node:path');
 const {writeFile}=require('node:fs/promises');
@@ -121,17 +122,6 @@ function observe(nodes,rule) {
     ...(rule.attribute && {attribute:rule.attribute}),
     excerpt:[...new Set([...n.parents,...(rule.row && row?rowCells(row):[]),n,...selected,...values])].map(p=>p.line)};
 }
-function compare(rule,actual) {
-  const expected=rule.expected;
-  if (typeof actual!==typeof expected) return false;
-  switch (rule.compare??'equal') {
-    case 'equal':return equal(actual,expected);
-    case 'contains':return actual.includes(expected);
-    case 'at-least':return actual>=expected;
-    case 'at-most':return actual<=expected;
-    default:throw Error('E_CHROME_COMPARATOR');
-  }
-}
 async function assertions({step,before,after,binding,identity,actionRef,project,output,host}) {
   const nodes=tree(after,step.verify?.frame);
   requireState(!before || after.ref!==before.ref && after.ref!==actionRef,'缺操作后的独立快照');
@@ -150,7 +140,11 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
       Object.assign(result,{status:'unreadable',reason:actual?'旧反馈未变化':'区域或实际值不唯一'});
       continue;
     }
-    const passed=compare(check,actual.value);
+    const passed=compareResult(actual.value,expected,check.compare);
+    if (passed===undefined) {
+      Object.assign(result,{status:'unreadable',reason:'值无法按原判据比较'});
+      continue;
+    }
     const assertion={...native_trace,role:actual.role,passed,before:old?.value,excerpt:actual.excerpt};
     const fact={...identity,id:result_id,step_id:step.step_id,object_id,...actual,
       case_plan_sha256:step.case_plan_sha256,source_branch_id:step.case_binding?.branch_id,
