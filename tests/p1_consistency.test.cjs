@@ -597,3 +597,133 @@ test('P1 delta keeps only expressly approved additions when another field is ref
   assert.equal(future.find({...original.permission,account:'second'}).sources.account,'delta-reply');
   assert.ok(future.find(original.permission));
 });
+
+test('P1 added field asks only for first recipients and preserves the original decision on dispatch',async t=>{
+  const {run,answer,id,original,root,changed,effects}=changedRead(t,{recipients:'B'});
+  assert.equal(Object.hasOwn(original.permission,'recipients'),false);
+  const asked=await run();
+  const [item]=asked.question.items;
+  assert.deepEqual(item.missing,['recipients']);
+  assert.deepEqual(item.scope,{recipients:'B'});
+  assert.equal(item.permissions[0].base_ref,id);
+  assert.deepEqual(effects(),none);
+  const result=await run(answer(asked));
+  assert.ok(result.consent.attempt.dispatch_ref);
+  assert.equal(result.consent.counts.business,1);
+  assert.equal(result.consent.decisions[0].sources.recipients,'delta-reply');
+  assert.equal(result.consent.decisions[0].sources.account,'original-request');
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  const after=projectConsent(root,'next');
+  assert.equal(after.find(original.permission).id,id);
+  assert.ok(after.find(changed));
+  assert.equal((await run()).p1_handoff,result.p1_handoff);
+  assert.equal(effects().attempts,1);
+});
+
+test('P1 added field preserves a first temporary recipient even when another change is denied',async t=>{
+  const {run,answer,root,original,changed,effects}=changedRead(t,{account:'second',recipients:'B',delivery:'share'});
+  const asked=await run();
+  assert.deepEqual(asked.question.items[0].scope,{account:'second',recipients:'B',delivery:'share'});
+  const result=await run(answer(asked,undefined,{choices:{value:{account:'project',recipients:'task',delivery:'deny'}}}));
+  assert.deepEqual(read(result.p1_handoff).approval.step_ids,[]);
+  assert.deepEqual(effects(),none);
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  const current=projectConsent(root,'task-status'),future=projectConsent(root,'other');
+  assert.equal(current.find(changed),undefined);
+  assert.equal(current.find({...changed,delivery:'local'})?.duration,'task');
+  assert.equal(future.find({...changed,delivery:'local'}),undefined);
+  assert.ok(future.find({...original.permission,account:'second'}));
+});
+
+test('P1 added field cannot be silently approved, dropped or restored after revocation',async t=>{
+  const {run,answer,root,id,effects}=changedRead(t,{recipients:'B'});
+  const asked=await run();
+  const result=await run(answer(asked,{}));
+  assert.deepEqual(read(result.p1_handoff).approval.step_ids,[]);
+  assert.deepEqual(effects(),none);
+  const again=await run({runId:'again'});
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  checkConsent({outputRoot:root,consent:{task_id:'other',instruction:{source:'user',mode:'change',
+    ref:'withdraw',action:'revoke',id,text:'Withdraw the prior grant'}}});
+  await assert.rejects(run({runId:'again',...answer(again)}),/P1 question changed/);
+  assert.deepEqual(effects(),none);
+  const reverse=changedRead(t,{}, {recipients:'B'});
+  delete reverse.changed.recipients;
+  const question=(await reverse.run()).question;
+  assert.deepEqual(question.items[0].scope,reverse.changed);
+  assert.equal(question.items[0].permissions[0].base_ref,undefined);
+});
+
+test('P1 added field keeps the original task limit and cannot cross the project boundary',async t=>{
+  const temporary=changedRead(t,{recipients:'B'},{},'task');
+  assert.equal((await temporary.run()).question.items[0].permissions[0].duration,'task-status');
+  const other=await temporary.run({runId:'cross',consent:{task_id:'next',instruction:temporary.instruction}});
+  assert.deepEqual(other.question.items[0].scope,temporary.changed);
+  const foreign=changedRead(t,{project:'other',recipients:'B'});
+  assert.deepEqual((await foreign.run()).question.items[0].scope,foreign.changed);
+});
+
+test('added fields bind the new model scope and service settings without losing the prior task limit',t=>{
+  const {root,original}=changedRead(t,{}, {},'task');
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  const route={provider:'fixture',model:'offline',fallback:'none',proxy:'direct',destination:'offline',
+    cost:'zero',viewport:'sample',data:'fixture'};
+  const settings={reasoning_effort:'high',service_tier:'priority'};
+  const query=(runId,change,answer)=> {
+    const permission={...original.permission,...change};
+    return checkConsent({outputRoot:root,runId,cases:[{id:'Check',steps:[{...original,operation:'aiQuery',permission}]}],
+      consent:{task_id:'task-status',instruction:{mode:'explore',source:'user',ref:runId,text:'Offline read',requested:{seen:permission}},answer}});
+  };
+  const approve=(question,fields)=>({source:'user',ref:'grant-'+question.ref,text:'Only these fields',
+    question_ref:question.ref,decisions:{seen:fields}});
+  const q=query('model',route).question;
+  assert.deepEqual(q.items[0].scope,route);
+  assert.equal(q.items[0].duration,'task-status');
+  const partial=query('model',route,approve(q,{provider:'fixture'}));
+  assert.equal(partial.allowed,false);
+  assert.equal(projectConsent(root,'task-status').rows.length,1);
+  assert.ok(query('model',route,approve(q,route)).allowed);
+  const full={...route,...settings};
+  const tier=query('tier',full).question;
+  assert.deepEqual(tier.items[0].scope,settings);
+  assert.equal(query('tier',full,approve(tier,{service_tier:'priority'})).allowed,false);
+  assert.equal(projectConsent(root,'task-status').rows.length,2);
+  assert.ok(query('tier',full,approve(tier,settings)).allowed);
+  assert.equal(projectConsent(root,'next').rows.length,0);
+  const additions={account:'B',recipients:'team'};
+  const combined=query('extra',{...full,...additions}).question;
+  assert.deepEqual(combined.items[0].scope,additions);
+});
+
+test('N30 first recipient shares one question with account and fallback but keeps independent choices',t=>{
+  const {root,original}=changedRead(t);
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  const route={...original.permission,provider:'fixture',model:'offline',fallback:'none',proxy:'direct',
+    destination:'offline',cost:'zero',viewport:'sample',data:'fixture'};
+  const delta={recipients:'B',account:'second',fallback:'other'};
+  const query=(task_id,permission,decisions,answer)=>checkConsent({outputRoot:root,runId:task_id,
+    cases:[{id:'Verify',steps:[{...original,operation:'aiQuery',permission}]}],
+    consent:{task_id,instruction:{mode:'explore',source:'user',ref:task_id,text:'Offline',
+      requested:{seen:permission},decisions:{seen:decisions}},answer}});
+  const initial=query('base',route,route);
+  const combined={...route,...delta};
+  const q=query('change',combined).question;
+  assert.deepEqual(q.items.map(item=>item.scope),[delta]);
+  assert.equal(q.items[0].base_ref,initial.decisions[0].project_ref);
+  const reply=query('change',combined,undefined,{source:'user',text:'Only these choices',ref:'split',question_ref:q.ref,
+    decisions:{seen:delta},choices:{seen:{account:'project',recipients:'task',fallback:'deny'}}});
+  assert.equal(reply.counts.business,1);
+  assert.equal(reply.allowed,false);
+  const account={...route,account:'second'};
+  assert.equal(projectConsent(root,'change').find({...account,recipients:'B'}).duration,'task');
+  const next=projectConsent(root,'future');
+  assert.ok(next.find(account));
+  assert.ok(next.find(route));
+  assert.equal(next.find({...account,recipients:'B'}),undefined);
+  assert.equal(next.find(combined),undefined);
+  const extra={account:'third',recipients:'C',reasoning_effort:'high',service_tier:'priority'};
+  const ask=query('new',{...route,...extra}).question;
+  assert.deepEqual(ask.items.map(item=>item.scope),[extra]);
+});

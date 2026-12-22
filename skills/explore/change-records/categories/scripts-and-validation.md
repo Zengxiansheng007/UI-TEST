@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-673 | scripts-and-validation | fixed | 首次增加接收人和模型字段时只问许可差异 | validated |
 | 2026-12-23 | CR-20261223-672 | scripts-and-validation | fixed | Midscene P1 仅询问单一有效许可之外的变化 | validated |
 | 2026-12-23 | CR-20261223-778 | scripts-and-validation | fixed | Midscene 分开引用页面事实、接口和原图 | applied |
 | 2026-12-23 | CR-20261223-774 | 读取器与离线反例 | fixed | 在 Midscene 逐项核对可复用的页面事实 | applied |
@@ -940,3 +941,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 主入口和独立 Midscene P1。Chrome 及正式执行不继承。
 - Validation: 失败复现、同项目和隔离对照、重开及原生入口核对见 checks/169/p1-delta/索引.md。
 - Detail record: [CR-20261223-672](../entries/2026/2026-12/CR-20261223-672-p1-delta.md)
+
+### CR-20261223-673 - 首次增加接收人和模型字段时只问许可差异
+
+- Section changed: scripts/project_consent.cjs、scripts/first_consent.cjs、references/first-consent.md、tests/p1_consistency.test.cjs
+- Before: 键集不同时重问已准字段，首次增加的独立字段在混合决定中丢失。
+- After: 一条原有许可可比对新增字段，保留明确同意的独立变化和有效期限。
+- Why: #169 AC1、AC2 与 #163 AC3 要求只问未批准的差异。
+- Impact: Midscene P1 和首次许可入口共用本地判定，不影响 Chrome 或正式执行。
+- Validation: 离线定向 9 项通过。记录与扫描见 checks/169/fields/索引.md。
+- Detail record: [CR-20261223-673](../entries/2026/2026-12/CR-20261223-673-scope-fields.md)
