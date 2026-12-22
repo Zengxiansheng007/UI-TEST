@@ -153,7 +153,10 @@ for (const variant of ['accepted','unattributed','none','stale','no-notice','dup
 
 
 for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']]){
-  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query','stale-node','baseline-only','early','other','wrong-time','duplicate','new-node','wrong-subject','preexisting']){
+  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query','stale-node','baseline-only','early','other','wrong-time','duplicate','new-node','wrong-subject','preexisting',
+    'notification','toast','message','unbound','no-monitor','old-cross-frame','wrong-page','other-document',
+    'old-no-document','wrong-step','error','dialog','old-status','stale-reference',
+    'legacy-status','legacy-child','legacy-unproven','legacy-changed']){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
       const start=Date.parse('2026-01-01T00:00:00Z');
       const when=ms=>new Date(start+ms).toISOString();
@@ -177,6 +180,35 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
         at_ms:90,wall_ms:start+90,in_dialog:false};
       const frame={actions:[{at_ms:10}],channels:[{kind:'success'}],baseline:[],events:[notice]};
       source.signals.feedback=[frame];
+      source.native_readback.feedback_document={frame_index:0,timeOrigin:123};
+      Object.assign(frame,{frame:null,binding:source.binding,step_id:source.step_id,document:{timeOrigin:123}});
+      if(['notification','toast','message','error','dialog','old-status','unbound'].includes(fault)){
+        frame.channels[0].kind=['dialog','old-status','unbound'].includes(fault)?'notification':fault;
+        notice.receipt_origin=fault==='unbound'?'unbound':'action';
+        notice.in_dialog=fault==='dialog';
+      }
+      if(fault==='old-status')frame.baseline.push({...notice});
+      if(fault==='no-monitor')source.signals.feedback=[];
+      if(fault==='old-cross-frame'){
+        source.signals.feedback.push({...frame,frame:{title:'frame',timeOrigin:124},document:{timeOrigin:124}});
+        frame.baseline=[{...notice}];
+        frame.events=[];
+      }
+      if(fault==='wrong-page')frame.binding={pageId:9};
+      if(fault==='wrong-step')frame.step_id='other';
+      if(fault==='other-document')frame.document.timeOrigin+=5;
+      if(fault==='old-no-document')delete frame.document;
+      if(fault==='stale-reference')source.native_readback.feedback_document=null;
+      if(fault.startsWith('legacy-')){
+        delete source.native_readback.feedback_document;
+        if(fault!=='legacy-unproven')source.images=['pre_submit','final'].map(point=>({point,document_time_origin:123}));
+        if(fault==='legacy-child')frame.frame={title:'frame',timeOrigin:123};
+        if(fault==='legacy-changed')source.images[1].document_time_origin=124;
+        if(fault==='legacy-status'){
+          frame.channels[0].kind='notification';
+          notice.receipt_origin='action';
+        }
+      }
       source.native_readback.object_id=fault==='wrong-subject'?'Other':'New';
       if(fault==='preexisting')frame.events.unshift({...notice,at_ms:2,wall_ms:start-8});
       if(['stale-node','baseline-only','new-node'].includes(fault))frame.baseline.push({...notice});
@@ -211,7 +243,7 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
           object_ref:'New',binding:source.binding,actions:[{disposition:'dispatched',dispatched:true,
             evidence:{receipt:{ref:'search'},started_at:when(fault==='pre-delete-query'?10:330),ended_at:when(400)}}]});
       };
-      if(['ok','new-node'].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
+      if(['ok','new-node','notification','toast','message','unbound','no-monitor','legacy-status'].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
       else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
     });
   }

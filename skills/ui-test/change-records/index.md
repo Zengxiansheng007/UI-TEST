@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-462 · 按主文档核实删除提示并支持普通状态消息](entries/2026/2026-12/CR-20261223-462-notice-document.md)
+
 - [CR-20261223-773 · 在所选主包按原报告核验 P1 事实](entries/2026/2026-12/CR-20261223-773-p1-source-review.md)
 - [CR-20261223-362 · 排除旧删除提示并核实串行自动保存原入口](entries/2026/2026-12/CR-20261223-362-notice-entry.md)
 
@@ -195,6 +197,7 @@ Trace all behavior, contract, validation, security and downstream changes in the
 
 | Date | Change ID | Summary | Status |
 |---|---|---|---|
+| 2026-12-23 | CR-20261223-462 | 按主文档核实删除提示并支持普通状态消息 | applied |
 | 2026-12-23 | CR-20261223-362 | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-262 | 独立查回后只将本次删除成功提示记为附注 | applied |
 | 2026-09-04 | CR-20260904-002 | Add 2.2/V3/AttemptV2/RunResultV5 transactional finalization, SessionResult and external PyCharm acceptance | validated |

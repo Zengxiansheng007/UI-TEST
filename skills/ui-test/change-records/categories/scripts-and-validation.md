@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-462 | scripts-and-validation | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
 | 2026-12-23 | CR-20261223-962 | scripts-and-validation | fixed | 写入响应正文未结束时按时收尾 | applied |
 | 2026-12-23 | CR-20261223-362 | scripts-and-validation | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-163 | scripts-and-validation | fixed | 核实删除重查时点与自动保存对象 | applied |
@@ -1435,3 +1436,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 主入口、异地子包、两路观察原件和历史查回。未变更既有权限或历史原件。
 - Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
 - Detail record: [CR-20261223-773](../entries/2026/2026-12/CR-20261223-773-p1-source-review.md)
+
+### CR-20261223-462 - 按主文档核实删除提示并支持普通状态消息
+
+- Section changed: interactive.cjs、interactive_monitor.cjs、durable_readback.cjs、interactive_projection.py 及回归
+- Before: 跨框架同文可能被当作本次新消息，普通状态提示会被成功样式条件拦截。
+- After: 由原生读值与本次文档核对提示归属和时点，兼容普通状态组件，保留未能归属的冲突。
+- Why: #162 复审第 1、3 项要求排除旧提示及异框架干扰，并按动作和目标判断实际业务结果。
+- Impact: 两路交互删除均使用原生读取前后稳定的主文档，历史原件另核对文档时点。
+- Validation: 293 项离线回归与 3 项独立验证通过。变更行敏感信息扫描无匹配，见 checks/162/review-b58/scan.log。
+- Detail record: [CR-20261223-462](../entries/2026/2026-12/CR-20261223-462-notice-document.md)

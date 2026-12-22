@@ -305,6 +305,7 @@ test('actual feedback adapter keeps missing ends and native confirmations separa
     const window=await beginWindow(h,page,{},step,{},traffic);
     await window.mark('observe');
     await window.mark('click');
+    if (mode==='normal') assert.deepEqual(window.mainDocument(),{frame_index:0,timeOrigin:1});
     if (mode==='confirm') page.emit('dialog',{type:()=>mode});
     const row=await window.finish(window.blocked());
     assert.equal(row.monitoring.feedback.status,mode==='normal'?'clear':'partial',mode);

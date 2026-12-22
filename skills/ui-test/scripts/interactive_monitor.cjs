@@ -396,7 +396,14 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     return {monitoring,signals:{started_at,ended_at:new Date().toISOString(),native,
       termination:cancelled?'cancelled':'complete',feedback,technical,traffic:requests,late_responses},findings};
   }
-  return {mark,guard,finish,traffic,waitReceipt,visibleReceipt,blocked:()=>blocked};
+  // Use the already registered main-frame handle. Action marks alone are
+  // broadcast to every frame and cannot locate the actual native observation.
+  function mainDocument() {
+    const frame=page.mainFrame(), mark=marks.get(frame);
+    if (!mark || frame.isDetached() || mark.view.current().coverage.gap) return null;
+    return {frame_index:records.indexOf(mark.view),timeOrigin:mark.origin};
+  }
+  return {mark,guard,finish,traffic,waitReceipt,visibleReceipt,mainDocument,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.
