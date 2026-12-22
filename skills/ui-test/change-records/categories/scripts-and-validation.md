@@ -11,6 +11,7 @@ Changes affecting scripts-and-validation.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-23 | CR-20261223-962 | scripts-and-validation | fixed | 写入响应正文未结束时按时收尾 | applied |
+| 2026-12-23 | CR-20261223-362 | scripts-and-validation | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-163 | scripts-and-validation | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | scripts-and-validation | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | scripts-and-validation | fixed | 区分负向操作缺证与页面回读通过 | applied |
@@ -1413,3 +1414,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 两路交互式探索共用的被动监测，未改变动作授权。
 - Validation: 纯内存反例和离线主入口合成样本，详见记录。
 - Detail record: [CR-20261223-962](../entries/2026/2026-12/CR-20261223-962-body-timeout.md)
+
+### CR-20261223-362 - 排除旧删除提示并核实串行自动保存原入口
+
+- Section changed: durable_readback.cjs、interactive_projection.py、effect_guard.cjs、interactive_flow.py 及对应测试
+- Before: 旧提示只影响附注，仍可能确认删除。自动保存允许与创建许可同源但路径不同的入口。
+- After: 观察窗口与复算分别检查本次新提示。计划与动作前分别核对同一对象的创建入口，接续使用已核准的目标。
+- Why: #162，旧提示不得证明当次删除，串行编辑不得改变原入口。
+- Impact: 两路交互原生删除与串行自动保存。冲突时保留未知，禁止重删或越权触发。
+- Validation: 离线 Python 143 项与 Node 120 项通过，C162A 复算一致，受控旧提示副本保留未知写入。
+- Detail record: [CR-20261223-362](../entries/2026/2026-12/CR-20261223-362-notice-entry.md)

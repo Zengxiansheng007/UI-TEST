@@ -57,7 +57,8 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       const next=handoff.attempt.decisions.find(d=>d.allowed && d.scope.object===source.object &&
         ['edit','delete'].includes(d.scope.effect));
       requireFact(next && !next.scope.recipients,'RESUME');
-      subjects.set(source.object,{...source,scope:next.scope});
+      // verifyResumeCreate binds the original creation grant to this target.
+      subjects.set(source.object,{...source,scope:{...next.scope,entry:handoff.scope.target_ref}});
     }
   }
   let linkedReceipt;
@@ -86,7 +87,8 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       if (scope.effect==='create') {
         requireFact(!saved && ![...subjects.values()].some(s=>s.subject===subject),'SUBJECT');
       } else {
-        requireFact(!after && saved?.subject===subject && ['project','account','environment','recipients']
+        requireFact(!after && saved?.subject===subject && (!step.autosave || scope.entry===saved.scope.entry) &&
+          ['project','account','environment','recipients']
           .every(k=>scope[k]===saved.scope[k]),'SUBJECT');
         const edit=writes.slice(0,index+1).map(id=>handoff.scope.write_targets[id])
           .find(t=>t.object===scope.object && t.effect==='edit');
@@ -169,7 +171,7 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       if (row.effect_binding) requireFact(equal(values,row.effect_binding),'CHANGED');
       Object.defineProperty(row,'effect_binding',{value:values,configurable:true});
     } else {
-      const receipt={scope,step_id:step.step_id,subject,identity:fields.identity.expected,...row.effect_binding};
+      const receipt={scope:{...scope},step_id:step.step_id,subject,identity:fields.identity.expected,...row.effect_binding};
       if (names.includes('recipient_version')) receipt.recipient_version=fields.recipient_version.expected;
       if (serial) subjects.set(scope.object,receipt);
       else linkedReceipt=receipt;

@@ -65,7 +65,7 @@ function fixture(t) {
       if (permission.effect==='create') await guard.verify(row,step,action,'after');
       finishWrite(handoff,action,row.object_ref,'accepted');
     }
-    return {action,verify,execute};
+    return {action,step,verify,execute};
   }
   return {init,next,handoff,data,remove:()=>{available=false;},counts:()=>[verified,claims]};
 }
@@ -145,4 +145,25 @@ test('resume two accepted creations without granting either create again',async 
   await assert.rejects(remove.verify(guard),/IDENTITY/);
   await f.next('delete-B').execute(guard);
   assert.equal(readdirSync(h.output).length,6);
+});
+
+
+test('resumed autosave uses the original entry, not the next decision as its own proof',async t=>{
+  const f=fixture(t),h=f.handoff;
+  for (const scope of [h.scope,h.attempt.scope]) {
+    scope.target_ref='https://example.invalid/app';
+    delete scope.write_targets['edit-A'].rename;
+  }
+  const grant=h.attempt.decisions.find(d=>d.step_id==='edit-A').scope;
+  grant.entry='https://example.invalid/other';
+  const guard=f.init();
+  await f.next('create-B').execute(guard);
+  const edit=f.next('edit-A');
+  edit.step.autosave=true;
+  edit.action.kind='fill';
+  f.data.display='Old A';
+  await assert.rejects(edit.verify(guard),/SUBJECT/);
+  assert.equal(f.counts()[1],1);
+  grant.entry=h.scope.target_ref;
+  assert.equal((await edit.verify(guard)).verified,true);
 });

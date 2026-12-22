@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-362 | safety-and-governance | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-163 | safety-and-governance | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | safety-and-governance | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | safety-and-governance | fixed | 区分负向操作缺证与页面回读通过 | applied |
@@ -874,3 +875,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
 - Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
 - Detail record: [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md)
+
+### CR-20261223-362 - 排除旧删除提示并核实串行自动保存原入口
+
+- Section changed: 单次删除的确认条件与自动保存准入
+- Before: 旧提示只影响附注，仍可能确认删除。自动保存允许与创建许可同源但路径不同的入口。
+- After: 观察窗口与复算分别检查本次新提示。计划与动作前分别核对同一对象的创建入口，接续使用已核准的目标。
+- Why: #162，旧提示不得证明当次删除，串行编辑不得改变原入口。
+- Impact: 两路交互原生删除与串行自动保存。冲突时保留未知，禁止重删或越权触发。
+- Validation: 离线 Python 143 项与 Node 120 项通过，C162A 复算一致，受控旧提示副本保留未知写入。
+- Detail record: [CR-20261223-362](../entries/2026/2026-12/CR-20261223-362-notice-entry.md)

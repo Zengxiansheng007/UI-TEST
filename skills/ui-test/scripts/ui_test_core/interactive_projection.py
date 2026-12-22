@@ -804,26 +804,38 @@ def verify_readback_original(pending, row, closure, read, hashes):
     return queries
 
 
-def confirm_deletion_notice(source, deletion):
-    """仅在原生断言与全量重查均已核准后，按本次提示的时点和原文核对单条反馈。"""
+def current_deletion_notice(source, deletion):
+    """Recheck original signals, including baseline-only nodes absent from findings."""
+    if source.get("object_id", source["object_ref"]) != source["object_ref"]:
+        return False, None
+    observed = False
     matches = []
-    for finding in source["findings"]:
-        if finding["source"] != "网页提示" or finding["status"] != "pending":
-            continue
-        frame = source["signals"]["feedback"][finding["frame_index"]]
-        event = frame["events"][finding["frame_event_index"]]
+    for fi, frame in enumerate(source["signals"].get("feedback", [])):
+        old = {item.get("node") for item in frame.get("baseline", [])
+               if item.get("visible") and item.get("text") == deletion["message"]}
+        observed |= bool(old)
         actions = frame.get("actions")
-        # 同节点在操作前已经可见的同文提示不能作为本次新反馈。
-        if any(old.get("visible") and old.get("node") == event.get("node")
-               and old.get("text") == deletion["message"] for old in frame.get("baseline", [])):
-            continue
-        if (frame["channels"][event["channel"]]["kind"] == "success"
-                and event.get("receipt_origin") in ("action", "unbound")
-                and event.get("in_dialog") is False and event.get("visible")
-                and event.get("wall_ms") == deletion["notice_ms"] and event.get("text") == deletion["message"]
-                and actions and tick(event.get("at_ms")) and tick(actions[-1].get("at_ms"))
-                and event["at_ms"] > actions[-1]["at_ms"]):
-            matches.append(finding)
+        for ei, event in enumerate(frame["events"]):
+            if not event.get("visible") or event.get("text") != deletion["message"]:
+                continue
+            observed = True
+            if (actions and tick(event.get("at_ms")) and tick(actions[-1].get("at_ms"))
+                    and event["at_ms"] <= actions[-1]["at_ms"]):
+                old.add(event.get("node"))
+            if (type(event.get("node")) is int and event["node"] not in old
+                    and frame["channels"][event["channel"]]["kind"] == "success"
+                    and event.get("receipt_origin") in ("action", "unbound") and event.get("in_dialog") is False
+                    and event.get("wall_ms") == deletion["notice_ms"]
+                    and actions and tick(event.get("at_ms")) and tick(actions[-1].get("at_ms"))
+                    and event["at_ms"] > actions[-1]["at_ms"]):
+                matches.append((fi, ei))
+    return not observed or len(matches) == 1, matches[0] if len(matches) == 1 else None
+
+
+def confirm_deletion_notice(source, position):
+    """Annotate only the independently identified event, never the entire step."""
+    matches = [item for item in source["findings"] if item["source"] == "网页提示"
+               and item["status"] == "pending" and (item["frame_index"], item["frame_event_index"]) == position]
     if len(matches) != 1:
         return
     matches[0].update(status="note", recommendation="本次删除成功提示与同一对象的独立查回一致")
@@ -926,10 +938,20 @@ def reconcile_readback(row, step, item, scope, state, read):
     identities = state.setdefault("readback_ids", {})
     require(request["object_id"] in (None, stable) and
             all((key == target["object"]) == (value == stable) for key, value in identities.items()), "READBACK")
+    deletion = target["effect"] == "delete"
+    position = None
+    if deletion and source.get("verification_actor") in ("codex", "midscene"):
+        proven, position = current_deletion_notice(source, request["expected"]["deletion"])
+        if not proven:
+            # Older executors could seal a complete lookup despite a stale notice.
+            # Preserve the raw ledger and queries without crediting a confirmation.
+            source["status"] = "unknown"
+            source["decision_reason"] += " · 无法唯一确认本次删除成功提示，结果未知，禁止重删"
+            del state["readback"]
+            return
     identities[target["object"]] = stable
     state["subjects"][target["object"]] = original["subject"]
     source["reconciliation"] = dict(closure, final_record=item["source_record"])
-    deletion = target["effect"] == "delete"
     no_receipt = deletion and request["expected"]["deletion"]["network"] == "unattributed"
     if deletion:
         source["decision_reason"] += " · 业务删除成功 · 接口受理" + ("未知" if no_receipt else "已确认")
@@ -937,7 +959,7 @@ def reconcile_readback(row, step, item, scope, state, read):
     if not no_receipt:
         source["write_result"]["acceptance"] = "accepted"
     if deletion and source.get("verification_actor") in ("codex", "midscene"):
-        confirm_deletion_notice(source, request["expected"]["deletion"])
+        confirm_deletion_notice(source, position)
     elif state.pop("readback_success", False) and not no_receipt:
         # The source observation was pending at capture time. Classify only
         # the projected notice after the same object is durably confirmed.

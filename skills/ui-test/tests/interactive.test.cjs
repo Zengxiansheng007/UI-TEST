@@ -77,6 +77,9 @@ test(stage+' binds identity before '+(autosave?'automatic saving':'rename')+' an
     if (autosave && effect==='edit') {
       step.autosave=true;
       action.kind='fill';
+      permission.entry='https://example.invalid/other';
+      await assert.rejects(guard.verify(row,step,action,'before'),/SUBJECT/);
+      permission.entry=page.url();
     }
     if (effect!=='create' && !autosave) {
       await assert.rejects(guard.verify(row,step,action,'before'),/SUBJECT/);

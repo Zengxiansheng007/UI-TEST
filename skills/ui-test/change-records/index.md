@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-362 · 排除旧删除提示并核实串行自动保存原入口](entries/2026/2026-12/CR-20261223-362-notice-entry.md)
+
 - [CR-20261223-262 · 独立查回后只将本次删除成功提示记为附注](entries/2026/2026-12/CR-20261223-262-deletion-notice.md)
 
 - [CR-20261221-735 · 独立判定业务删除与接口受理](entries/2026/2026-12/CR-20261221-735-deletion-proof.md)
@@ -192,6 +194,7 @@ Trace all behavior, contract, validation, security and downstream changes in the
 
 | Date | Change ID | Summary | Status |
 |---|---|---|---|
+| 2026-12-23 | CR-20261223-362 | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-262 | 独立查回后只将本次删除成功提示记为附注 | applied |
 | 2026-09-04 | CR-20260904-002 | Add 2.2/V3/AttemptV2/RunResultV5 transactional finalization, SessionResult and external PyCharm acceptance | validated |
 | 2026-09-04 | CR-20260904-001 | Add v2.1 project config, ExecutionContextV2, AttemptV1, ApprovalV2, RunResultV4 schemas and deprecate v2.0/v1/v3 | applied |
