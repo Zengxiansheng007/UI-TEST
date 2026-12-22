@@ -74,7 +74,14 @@ p1_answer: {source:'user', ref:replyId, text:replyText, question_ref:question.re
 
 拿到完整初稿后，指定本轮路线和确切 P0 尝试。用 target_url 绑定原页面，p0.version 取该次业务版本，无业务版本时用 sha256: 加原计划摘要。p0.steps 取原稿动作、操作方式、预期、输入和 result_checks，保留 step_id。原计划没有 condition 时按原浏览器绑定的完整网址填入，business_object 优先取计划同名字段，缺省用 Midscene 的原目标或 Chrome 语义目标的 name。无法唯一识别时停止。不得从末态倒推之前的情形。
 
-初稿每步用 source_step_id 指向原来那个时点。同一动作有多项独立断言时，可分别选择相同 id、判据、对象和时点的 result_checks。新目标不带原步骤引用。拿到 p0_ref 时核对 scope.native 的原始执行者、回执、读值及原件指针。原步骤的失败、待审和辅助缺项仍保留。原生断言不要求第二工具、固定选择器、辅助图或接口成功。涉及视觉必验或全程无错时显式填写 evidence_required，保留缺口，不能用文字读值证明。
+初稿每步用 source_step_id 指向原来那个时点。同一动作有多项独立断言时，可分别选择相同 id、判据、对象和时点的 result_checks。新目标不带原步骤引用。拿到 p0_ref 时核对 scope.native 的原始执行者、回执、读值及原件指针。原步骤的失败、待审和辅助缺项仍保留。原生断言不要求第二工具、固定选择器、辅助图或接口成功。涉及视觉必验或全程无错时显式填写 evidence_required，不能用文字读值证明。
+
+按本轮主套件及 Python 环境复核原件。直接调用异地子包前，将 UI_TEST_SUITE 指向所选主包绝对目录。输入 data、实际观察者、监测来源和封存投影须可核实。只引用事实的步骤不能再充当原始观察。
+
+- original-page 必须有通过现场视觉检查的当步直接整页，核对原图字节、回执、尝试、时点和用途。辅助图、事后重访或缺图保留缺口。
+- scope.native.technical 单列初稿指定的技术项、原件指针或未核实原因，技术缺项不触发页面补查。
+- 接口受理未知保存在 scope.native.interface。独立核实生效后可以引用合格页面事实。写入结果未知、对象不符或存在反证时停止，禁止重提。
+- 查历史时把原 p1_handoff 交给 p1-review。review_only 会新建评审交接。
 
 已证不符、写入未知和无法安全抵达时不重试。瞬时结果用 transient 标明。仅对能在同对象安全重读的 read 步骤指定 recoverable 为 true。保留 prior_ref 的已证项和 missing，本次只对 missing 派发。新阶段统一交一个报告，current_ref 只代表新观察。全覆盖、仅查历史或没有获准项时交还已有证据，独立入口结束。
 

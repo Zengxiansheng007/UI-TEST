@@ -230,6 +230,7 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-917 | safety-and-governance | changed | 在首次实际交互动作前传递本步原稿的变化要求 | applied |
 | 2026-12-23 | CR-20261223-963 | safety-and-governance | changed | 主入口按本轮选路并核验原生观察 | applied |
+| 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
 
@@ -885,3 +886,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两路交互原生删除与串行自动保存。冲突时保留未知，禁止重删或越权触发。
 - Validation: 离线 Python 143 项与 Node 120 项通过，C162A 复算一致，受控旧提示副本保留未知写入。
 - Detail record: [CR-20261223-362](../entries/2026/2026-12/CR-20261223-362-notice-entry.md)
+
+### CR-20261223-773 - 在所选主包按原报告核验 P1 事实
+
+- Section changed: 套件归属、写入边界和真实性。SKILL.md、scripts/p1_round.cjs、scripts/p1_native.py
+- Before: 原先按相邻路径查读取器，逐项原件合格时未核观察来源。历史查看被指向新建交接。
+- After: 向子入口传递主包绝对目录和 Python。使用所选报告包重算来源、断言和写入层级，复核整页原图及回执。历史查看只打开原交接。
+- Why: #163 只沿用可归属到同一目标、同一输入和时点的事实，保留缺项并避免重提。
+- Impact: 主入口、异地子包、两路观察原件和历史查回。未变更既有权限或历史原件。
+- Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
+- Detail record: [CR-20261223-773](../entries/2026/2026-12/CR-20261223-773-p1-source-review.md)

@@ -78,6 +78,7 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-813 | downstream-and-handoff | changed | 复核重播保留原稿的业务判定 | applied |
 | 2026-12-23 | CR-20261223-966 | downstream-and-handoff | changed | 重开 P1 引用逐项复核原生读值和原件 | applied |
+| 2026-12-23 | CR-20261223-776 | 证据范围和交接 | fixed | 首次评审和重开均复核原生输入及原件 | applied |
 
 ## Detailed Records
 
@@ -327,3 +328,13 @@ Record changes to downstream-and-handoff.
 - Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
 - Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
 - Detail record: [CR-20261223-966](../entries/2026/2026-12/CR-20261223-966-native-p1.md)
+
+### CR-20261223-776 - 首次评审和重开均复核原生输入及原件
+
+- Section changed: 证据范围和交接。scripts/p1_review.cjs、references/p1-review.md
+- Before: 首次评审时仅改变初稿 data 仍可采纳原结论。有整页标记的有效原件也会被拒绝。
+- After: 从选定套件定位来源子包，首次和重开都核实原稿、输入数据、来源及逐项事实，重新验证必验原图。
+- Why: #163 只沿用可归属到同一目标、同一输入和时点的事实，保留缺项并避免重提。
+- Impact: 已有交接的离线查回、新评审和 Chrome 提议防重提检查。未变更既有权限或历史原件。
+- Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
+- Detail record: [CR-20261223-776](../entries/2026/2026-12/CR-20261223-776-p1-source-review.md)

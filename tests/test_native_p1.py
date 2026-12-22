@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
+import shutil
 
 import pytest
 
@@ -17,12 +19,14 @@ def save(file, payload):
     return hashlib.sha256(data).hexdigest()
 
 
-def sample(project, stage, consumer, *, sibling="mismatch"):
+def sample(project, stage, consumer, *, sibling="mismatch", technical=False):
     chrome = stage == "explore-chrome"
     actor = "codex" if chrome else "midscene"
     folder = project / "运行" / "batch"
     identity = dict(case_id="C", branch_id="main", attempt_ref="A", run_id="R")
     checks = [dict(id=name, area="Panel", target=name, expected=0) for name in ("Count", "Errors")]
+    if technical:
+        checks.append(dict(id="Trace", kind="technical", area="Panel", target="Trace", expected=0))
     source = dict(step_id="s", action="Read summary", operation="read",
                   expected_result="Verify summary", result_checks=checks)
     original = dict(version="1.3", case_id="C", source="C.md", steps=[source])
@@ -32,6 +36,7 @@ def sample(project, stage, consumer, *, sibling="mismatch"):
     batch = dict(stage=stage, execution_method=stage, run_id="R", cases=[row])
     step = dict(step_id="s", action=source["action"], operation="read", status="failed",
                 expected_result=source["expected_result"], verification_actor=actor,
+                observation_actor="chrome-devtools-mcp" if chrome else "midscene",
                 image_missing_reason="No auxiliary image", results=[])
     if chrome:
         plan = dict(source, action="read", intent=source["action"], target=target, verify=dict(native=True))
@@ -50,7 +55,7 @@ def sample(project, stage, consumer, *, sibling="mismatch"):
     row["steps"] = [step]
     for check in checks:
         name = check["id"]
-        if name == "Errors" and sibling == "missing":
+        if name == "Errors" and sibling == "missing" or name == "Trace" and technical == "missing":
             continue
         actual = int(name == "Errors" and sibling == "mismatch")
         assertion = dict(tool="take_snapshot" if chrome else "aiAssert", execution_ref="after", passed=actual == 0)
@@ -73,7 +78,7 @@ def sample(project, stage, consumer, *, sibling="mismatch"):
                 approval_ref="offline", target_url=URL)
 
 
-def run(project, consumer, request):
+def run(project, consumer, request, root=ROOT):
     file = project / "request.json"
     digest = save(file, request)
     script = """
@@ -82,7 +87,7 @@ def run(project, consumer, request):
       .then(x=>console.log(JSON.stringify(x))).catch(e=>{console.error(e);process.exitCode=1});
     """
     result = subprocess.run(["node", "-e", script, consumer, str(project), str(file), digest],
-                            cwd=ROOT, capture_output=True, encoding="utf8", timeout=120)
+                            cwd=root, capture_output=True, encoding="utf8", timeout=120)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -185,3 +190,135 @@ def test_expired_instant_keeps_original_and_never_plans_approved_read(tmp_path):
     assert h["entries"][0]["reason"] == "instant-expired"
     assert h["entries"][0]["prior_ref"]["step_id"] == "s"
     assert not h["approval"]["step_ids"]
+
+def rebind(request, **updates):
+    path = Path(request["p0"]["observations"])
+    archive = json.loads(path.read_bytes())
+    archive["cases"][0]["steps"][0].update(updates)
+    digest = save(path, archive)
+    next(path.parent.glob(".*-projection.sha256")).write_text(digest)
+    request["p0"]["observations_sha256"] = digest
+
+
+def entry(project, consumer, request, root=ROOT):
+    file = Path(run(project, consumer, request, root)["p1_handoff"])
+    return json.loads(file.read_bytes())["entries"][0], file
+
+
+def review(file, root=ROOT):
+    request = file.parent / "open.json"
+    save(request, dict(p1_handoff=str(file)))
+    script = root / "skills/ui-test/scripts/ui_test_suite.py"
+    return subprocess.run([sys.executable, "-B", str(script), "--suite", str(script.parents[1]),
+                           "p1-review", str(request)], cwd=root, capture_output=True, encoding="utf8", timeout=120)
+
+
+ROUTES = [("midscene", "chrome"), ("explore-chrome", "midscene")]
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+@pytest.mark.parametrize("changes", [dict(observation_actor=None), dict(reference_only=True),
+                                     dict(monitoring=dict(source="imported"))])
+def test_source_eligibility(tmp_path, source, consumer, changes):
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    rebind(request, **changes)
+    item, _ = entry(tmp_path, consumer, request)
+    assert item["classification"] != "reference" and item["unavailable"]
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+def test_review_reopens_draft_data(tmp_path, source, consumer):
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    item, file = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference"
+    h = json.loads(file.read_bytes())
+    h["draft"]["steps"][0]["data"] = {"filter": "other"}
+    save(file, h)
+    result = review(file)
+    assert result.returncode and "Native P1 evidence changed" in result.stderr, result
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+@pytest.mark.parametrize("technical", ["missing", "present"])
+def test_technical_is_separate(tmp_path, source, consumer, technical):
+    request = sample(tmp_path, source, consumer, sibling="passed", technical=technical)
+    item, _ = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference"
+    proof = item["p0_ref"]["scope"]["native"]
+    check, = proof["technical"]
+    assert check["id"] == "Trace" and not proof["missing"] and len(proof["results"]) == 2
+    if technical == "missing":
+        assert check["status"] == "unreadable" and check["reason"]
+    else:
+        assert check["status"] == "passed" and check["evidence"]["file"] == "Trace.json"
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+def test_interface_unknown_with_established_page(tmp_path, source, consumer):
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    rebind(request, write_result=dict(acceptance="unknown"), write_state="write_succeeded_verified")
+    item, file = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference"
+    assert item["p0_ref"]["scope"]["native"]["interface"] == "unknown"
+    result = review(file)
+    assert not result.returncode, result.stderr
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+def test_required_image_and_original_receipt(tmp_path, source, consumer):
+    from base64 import b64decode
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    request["draft"]["steps"][0]["evidence_required"] = "original-page"
+    folder = Path(request["p0"]["observations"]).parent
+    picture = folder / "images/p.png"
+    picture.parent.mkdir()
+    picture.write_bytes(b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+    image = dict(stage=source, step_id="s", case_id="C", run_id="R", branch_id="main", attempt_ref="A",
+                 capture_id="a"*36, full_page=True, path="images/p.png", point="final",
+                 moment_ref="after", object_ref="Summary", captured_at="2026-12-23T10:00:00Z",
+                 visual_review=True, sha256=hashlib.sha256(picture.read_bytes()).hexdigest())
+    save(picture.parent / (image["capture_id"]+".json"), image)
+    rebind(request, images=[image], status="passed", image_missing_reason=None)
+    item, file = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference"
+    assert item["p0_ref"]["scope"]["native"]["original_page"] == "verified"
+    result = review(file)
+    assert not result.returncode, result.stderr
+    picture.write_bytes(b"modified")
+    result = review(file)
+    assert result.returncode and "Native P1 evidence changed" in result.stderr, result
+    request["run_id"] = "Broken"
+    item, _ = entry(tmp_path, consumer, request)
+    assert item["reason"] == "missing-required-visual-evidence" and item["unavailable"]
+    assert item["prior_ref"]["scope"]["native"]["original_page"] == "unverified"
+    request["run_id"] = "Absent"
+    rebind(request, images=[])
+    item, _ = entry(tmp_path, consumer, request)
+    assert item["prior_ref"]["scope"]["native"]["original_page"] == "missing" and item["unavailable"]
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+def test_relocated_producer(tmp_path, source, consumer):
+    selected = tmp_path / "selected"
+    main = selected / "skills/ui-test"
+    producer = "explore-chrome" if consumer == "chrome" else "explore"
+    remote = tmp_path / "elsewhere" / producer
+    for name, target in (("ui-test", main), (producer, remote)):
+        package = ROOT / "skills" / name
+        shutil.copytree(package / "scripts", target / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copyfile(package / "SKILL.md", target / "SKILL.md")
+    (main / "references").mkdir()
+    shutil.copyfile(ROOT / "skills/ui-test/references/capabilities.json", main / "references/capabilities.json")
+    layout = {p.name: str(p) for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()}
+    layout[producer] = str(remote)
+    save(main / "references/suite-layout.json", layout)
+    wrong = remote.parent / "ui-test/scripts/p1_native.py"
+    wrong.parent.mkdir(parents=True)
+    wrong.write_text("from pathlib import Path\nPath(__file__).with_suffix('.used').touch()\nraise SystemExit(1)")
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    item, file = entry(tmp_path, consumer, request, selected)
+    assert not wrong.with_suffix(".used").exists()
+    assert item["classification"] == "reference"
+    result = review(file, selected)
+    assert not result.returncode, result.stderr
+    assert not wrong.with_suffix(".used").exists()

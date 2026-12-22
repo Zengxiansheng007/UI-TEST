@@ -344,27 +344,27 @@ function unsafeStep(steps, selected, context, approvalRef) {
 
 // A previous approved plan may already have left the browser. Missing receipts
 // cannot restore its write allowance. Also check claims issued from review.
-function priorClaim(project, steps, selected, url) {
+function priorClaim(project, steps, selected, url, runtime) {
   if (!steps.some(s=>selected.has(s.step_id) && !pureRead(s.chrome))) return;
   return priorP1Write(project,steps,selected,url,false) ||
-    scanClaims(path.join(project,'P1评审'),steps,selected,url) ||
-    scanClaims(path.join(project,'运行'),steps,selected,url);
+    scanClaims(path.join(project,'P1评审'),steps,selected,url,runtime) ||
+    scanClaims(path.join(project,'运行'),steps,selected,url,runtime);
 }
 
 // Only the original publisher can reconcile the registration, receipt,
 // sealed observations and evidence. An unavailable reader proves nothing.
-function unusedWrites(dir,digest) {
+function unusedWrites(dir,digest,{suite,python}={}) {
   if (!fs.existsSync(path.join(dir,'stage.json'))) return [];
   try {
-    const main=path.resolve(__dirname,'../../ui-test');
-    const result=require('node:child_process').spawnSync('python',
+    const main=suite || process.env.UI_TEST_SUITE || path.resolve(__dirname,'../../ui-test');
+    const result=require('node:child_process').spawnSync(python || process.env.UI_TEST_PYTHON || 'python',
       ['-X','utf8','-B',path.join(__dirname,'publish.py'),'--suite',main,'--project',path.dirname(path.dirname(dir)),
        'check-undispatched',dir,digest],{windowsHide:true,encoding:'utf8',timeout:60000});
     return result.status===0 ? JSON.parse(result.stdout) : [];
   } catch {return [];}
 }
 
-function scanClaims(reviews, steps, selected, url) {
+function scanClaims(reviews, steps, selected, url, runtime) {
   if (!fs.existsSync(reviews)) return;
   if (fs.realpathSync(reviews)!==reviews) throw Error('Invalid Chrome history directory');
   for (const folder of fs.readdirSync(reviews,{withFileTypes:true})) {
@@ -388,7 +388,7 @@ function scanClaims(reviews, steps, selected, url) {
         const check=stepsRecorded=>unsafeStep(steps,selected,{row:{steps:stepsRecorded},plan:writes});
         let stop=check(recorded);
         if (stop?.prior_step_id && path.basename(reviews)==='运行') {
-          unused ??= unusedWrites(dir,hash(bytes));
+          unused ??= unusedWrites(dir,hash(bytes),runtime);
           stop=check(recorded.filter(s=>!unused.some(([i,id])=>i===index && s.step_id===id)));
         }
         if (stop) return {...stop,prior_run_id:past.run_id,reason:'prior-write-plan-reserved'};
@@ -397,7 +397,7 @@ function scanClaims(reviews, steps, selected, url) {
   }
 }
 
-function checkProposal(project,p0,step,targetUrl,approvalRef) {
+function checkProposal(project,p0,step,targetUrl,approvalRef,runtime) {
   const url = businessUrl(targetUrl);
   if (!url) throw Error('Invalid proposal URL');
   // Pure observations cannot replay a submission. Legacy cross-route review
@@ -405,7 +405,7 @@ function checkProposal(project,p0,step,targetUrl,approvalRef) {
   if (pureRead(step.chrome)) return;
   const selected = new Set([step.step_id]);
   return unsafeStep([step],selected,checkedAttempt(p0,url),approvalRef) ||
-    priorClaim(project,[step],selected,url);
+    priorClaim(project,[step],selected,url,runtime);
 }
 
 // An approved gap never confers permission to replay an earlier step.
@@ -490,7 +490,7 @@ function collectSelection(reviews,input,entries) {
 }
 
 
-function prepare(project, request, approvedSha256) {
+function prepare(project, request, approvedSha256, {suite,python}={}) {
   const bytes = fs.readFileSync(request);
   if (hash(bytes) !== approvedSha256) throw new Error('P1 input differs from the reviewed request');
   const input=JSON.parse(bytes);
@@ -507,7 +507,7 @@ function prepare(project, request, approvedSha256) {
   validateDraft(draft);
   sourceCase(draft,draft.steps);
   businessSteps(p0.steps);
-  const context = {...checkedAttempt(p0, approvedUrl), observations_sha256:p0.observations_sha256};
+  const context = {...checkedAttempt(p0, approvedUrl), suite, python, observations_sha256:p0.observations_sha256};
   if(draft.target_url && businessUrl(draft.target_url)!==approvedUrl) throw Error('P1 target URL mismatch');
   const {row, observations, route} = context;
   const entries = draft.steps.map(step => classify(step,p0,context,(selected,observed) =>
@@ -534,7 +534,7 @@ function prepare(project, request, approvedSha256) {
     return {next_action:'review',p1_handoff:target,execution_method:CHROME};
   }
   const stop = unsafeStep(draft.steps,selected,context,approval_ref) ||
-    priorClaim(root,draft.steps,selected,approvedUrl);
+    priorClaim(root,draft.steps,selected,approvedUrl,{suite,python});
   fs.mkdirSync(directory);
   for (const entry of entries) {
     const requiredBy = draft.steps.filter(s=>selected.has(s.step_id) && s.requires?.includes(entry.step_id));

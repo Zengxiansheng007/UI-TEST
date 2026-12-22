@@ -9,8 +9,10 @@ const nonempty=s=>typeof s==='string' && !!s.trim();
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const CHROME='explore-chrome';
 const MIDSCENE='midscene';
-const defaultExplore=path.join(__dirname,'../../explore');
-const defaultChrome=path.join(__dirname,'../../explore-chrome');
+function producerPath(suite,name) {
+  const layout=read(path.join(suite,'references/suite-layout.json'));
+  return path.resolve(suite,layout[name]??'../'+name);
+}
 const evidenceFields=['readback','control_result','page_result','interface_result'];
 function evidence(ref){
   if(!ref || !path.isAbsolute(ref.observations) || path.basename(ref.observations)!=='observations.json') fail('Invalid evidence archive');
@@ -59,8 +61,9 @@ function checkReference(h,step,entry,source,producer,context){
     Object.assign(context,{row,observations:ref.observations,observations_sha256:ref.observations_sha256,route:ref.stage});
     const scope=evidenceScope(selected[0],actual,context,step);
     if(step.result_checks){
+      if(!equal(member.original_case,row.original_requirements)) fail('Native P1 original case changed');
       const fact=nativeFact(step,prior,selected[0],actual,context);
-      if(fact.reason || !fact.proof || step.evidence_required) fail('Native P1 evidence changed');
+      if(fact.reason || !fact.proof) fail('Native P1 evidence changed');
       scope.native=fact.proof;
     }
     if(!objectMatches(step,prior,selected[0],actual) || !equal(ref.scope,scope)) fail('Evidence scope or review history changed');
@@ -91,9 +94,9 @@ function currentIssues(h) {
   return issues;
 }
 
-function revise(h,edits,reviewId,producer){
+function revise(h,edits,reviewId,producer,context){
   const draft=structuredClone(h.draft), revisions=[],conflicts=[],unresolved=[];
-  const facts=new Map(),context={};
+  const facts=new Map();
   for(const s of draft.steps){
     const entry=h.entries.find(e=>e.step_id===s.step_id) || fail('Missing handoff entry');
     if(entry.current_ref && entry.p0_ref?.scope)
@@ -290,7 +293,9 @@ function closeChromePoint(state, result, root){
   point.delivery=delivery;
 }
 async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAgent,python,agentOptions,maskSelectors,captureUnknown,reviewPage,repairPage,
-  exploreDir=defaultExplore,chromeDir=defaultChrome,approval_ref,chrome_result}){
+  suite=process.env.UI_TEST_SUITE || path.resolve(__dirname,'../../ui-test'),
+  exploreDir=producerPath(suite,'explore'),chromeDir=producerPath(suite,'explore-chrome'),approval_ref,chrome_result}){
+  const context={suite,python};
   const file=fs.realpathSync(p1_handoff),original=fs.readFileSync(file),h=JSON.parse(original);
   if(h.schema!=='ui-test.p1-handoff.v1' || h.draft?.status!=='complete' || path.basename(file)!=='p1-handoff.json' ||
     path.basename(path.dirname(path.dirname(file)))!=='P1评审') fail('Expected a completed P1 handoff');
@@ -313,7 +318,6 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
     let state;
     if(fs.existsSync(journal)){
       state=read(journal);
-      const context={};
       for(const entry of h.entries){
         if(entry.p0_ref?.stage && (!entry.current_ref || entry.p0_ref.scope))
           checkReference(h,h.draft.steps.find(s=>s.step_id===entry.step_id),entry,evidence(entry.p0_ref),
@@ -324,7 +328,7 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
     }else{
       if(Object.keys(decisions).length) fail('Present the individual review questions before recording decisions');
       validatePoints(points??[],h.draft,method,exploreDir,validateChrome);
-      const revision=revise(h,edits??[],reviewId,method===CHROME?chromeDir:exploreDir);
+      const revision=revise(h,edits??[],reviewId,method===CHROME?chromeDir:exploreDir,context);
       state={schema:'ui-test.p1-review.v1',source_sha256:hash,approval:h.approval,stop:h.stop,source_handoff:file,entries:h.entries,edits:edits??[],proposals:points??[],...revision,
         points:(points??[]).map(point=>({...point,status:'awaiting-decision',ref:null}))};
     }
@@ -352,7 +356,7 @@ async function reviewP1({p1_handoff,edits,points,decisions={},page,PlaywrightAge
       if(method===CHROME){
         if(!nonempty(approval_ref)) fail('Supply the exact approval reference for this Chrome action');
         const {checkProposal}=require(path.join(chromeDir,'scripts/p1_exploration.cjs'));
-        const stop=checkProposal(root,h.p0,p.step,p.target_url,approval_ref);
+        const stop=checkProposal(root,h.p0,p.step,p.target_url,approval_ref,context);
         if(stop){
           state.stop=stop;
           Object.assign(p,{status:'blocked',reason:stop.reason});
