@@ -131,6 +131,13 @@ def test_chrome_native_read_is_attempted_without_dispatch(monkeypatch):
     assert attempted(case, prefix)
     single = dict(case, dispatch_count=0, steps=[first], planned_steps=case["planned_steps"][:1])
     assert attempted(single, prefix)
+    # 新版计划只读调用计为一次快照，不能算作点击或写入。旧记录保留零派发。
+    current = dict(first, dispatch_count=1, native_trace=dict(first["native_trace"], native_version=2))
+    assert attempted(dict(single, dispatch_count=1, steps=[current]), prefix)
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        attempted(dict(single, steps=[dict(current, dispatch_count=0)]), prefix)
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        attempted(dict(single, dispatch_count=1, steps=[dict(first, dispatch_count=1)]), prefix)
     with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
         attempted(dict(case, dispatch_count=3), prefix)
     for bad in (dict(first, operation="click"), dict(first, action_tool="click"),

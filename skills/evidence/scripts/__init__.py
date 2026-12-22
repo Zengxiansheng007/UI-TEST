@@ -237,10 +237,15 @@ def chrome_case_attempted(case, prefix):
                 raise gap
             count += sum(child["dispatched"] for child in children)
         elif step.get("operation") == "read" and step.get("action_tool") == "take_snapshot" and "dispatch_count" in step:
-            # Native reads observe a page without dispatching a business action.
-            # Preserve legacy counts when no per-step count was recorded.
-            if type(step["dispatch_count"]) is not int or step["dispatch_count"] != 0:
+            # 旧原生快照只记录观察。第二版把计划中的读取计为一次调用，不计成写入。
+            trace = step.get("native_trace") or {}
+            if not isinstance(trace, dict):
                 raise gap
+            dispatched = int(trace.get("native_version") == 2 or (
+                not trace and step.get("status") != "passed" and step.get("dispatch_count") == 1))
+            if type(step["dispatch_count"]) is not int or step["dispatch_count"] != dispatched:
+                raise gap
+            count += dispatched
             locator = step.get("locator")
             binding = case.get("browser_binding")
             if (not isinstance(locator, dict) or locator.get("strategy") != "semantic"

@@ -36,6 +36,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-906 | downstream-and-handoff | changed | 核对 Chrome 原生只读快照的零派发计数 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-919 | downstream-and-handoff | changed | 区分计划快照调用与历史零计数 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -110,3 +115,13 @@
 - Impact: evidence 的探索交接
 - Validation: pytest -q skills/evidence/tests/test_evidence_entry.py，5 项通过。隔离回执副本派发 0、1、0，逐项结果通过。
 - Detail record: [CR-20261222-906](../entries/2026/2026-12/CR-20261222-906-integration.md)
+
+### CR-20261222-919 - 区分计划快照调用与历史零计数
+
+- Section changed: scripts/__init__.py, tests/test_evidence_entry.py
+- Before: 4801a68
+- After: 新版计划中指定的快照调用计一次，保留旧原生读取零派发与无显式计数的存量格式。校验读取来源、同页身份、调用与合计，不增加写入次数。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: evidence 的探索交接
+- Validation: 取证入口 5 项通过，含旧版、新版和反例
+- Detail record: [CR-20261222-919](../entries/2026/2026-12/CR-20261222-919-integration.md)
