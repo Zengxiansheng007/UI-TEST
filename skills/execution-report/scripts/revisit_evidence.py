@@ -68,7 +68,10 @@ def project_revisits(batch, cases, output):
         return cases
     source = output / "observations.json"
     require(load_strict_json(source) == batch)
-    script = selected_suite().skill_path("explore-chrome") / "scripts/revisit_source.py"
+    suite = selected_suite()
+    script = suite.root / "scripts/observer/revisit_source.py"
+    if not script.is_file():
+        script = suite.skill_path("explore-chrome") / "scripts/revisit_source.py"
     lookup = runpy.run_path(str(script))["lookup"]
     result = [dict(case, steps=[dict(step) for step in case["steps"]]) for case in cases]
     for marker in markers:

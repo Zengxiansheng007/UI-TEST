@@ -45,7 +45,7 @@ def _check(spec, step, qualified, pointer):
     return dict(check, actual=actual, status="passed" if ok else "mismatch")
 
 
-def _attempt(case, stage, trusted, index):
+def _attempt(case, stage, trusted, index, project=None):
     original = case["original_requirements"]
     facts = {s["step_id"]: (i, s) for i, s in enumerate(case["steps"])}
     steps, gaps, technical = [], [], []
@@ -65,11 +65,15 @@ def _attempt(case, stage, trusted, index):
                   and step.get("dispatch_outcome") != "not-dispatched")
         if req["operation"] == "aiQuery":
             action = step.get("observation_actor") == actor
-        qualified = bool(source_ok and same and verifier == "playwright" and
+        eligible = source_ok and same and not step.get("reference_only")
+        qualified = bool(eligible and verifier == "playwright" and
                          (action or stage == "midscene" and req["operation"] == "read"))
-        if step.get("reference_only"):
-            qualified = False
-        checks = [_check(spec, step, qualified, pointer) for spec in req.get("result_checks", [])]
+        native = set()
+        if eligible and (step.get("observation_actor") == actor if read else action):
+            from ui_test_core.native_results import qualified_ids
+            native = qualified_ids(stage, case, step, req, project)
+        checks = [_check(spec, step, qualified or spec["id"] in native, pointer)
+                  for spec in req.get("result_checks", [])]
         if source_ok and step.get("write_result") and step["write_result"].get("acceptance") == "conflict":
             gaps.append(sid + " · 写入结果冲突")
         if not step or not same or not source_ok or (not read and not action):
@@ -87,7 +91,7 @@ def _attempt(case, stage, trusted, index):
                 gaps.append(sid + " / " + row["id"])
         steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"),
                           disposition="referenced" if step.get("reference_only") else
-                          "observed" if read and qualified else "executed" if action and not read else "not-run",
+                          "observed" if read and (qualified or native) else "executed" if action and not read else "not-run",
                           object_ref=step.get("object_id") or step.get("action_target") or
                           (step.get("locator") or {}).get("selector") or (step.get("guard_after") or {}).get("actual"),
                           moment=step.get("observed_at") or step.get("ended_at") or step.get("timing")
@@ -126,7 +130,7 @@ def assess_batch(batch, folder):
     groups = defaultdict(list)
     for index, case in enumerate(cases):
         if (case.get("original_requirements") or {}).get("version") == "1.3":
-            case["assessment"] = _attempt(case, batch["stage"], trusted, index)
+            case["assessment"] = _attempt(case, batch["stage"], trusted, index, folder.parent.parent)
             groups[case["case_id"], case["branch_id"]].append(case)
     for attempts in groups.values():
         businesses = {a["assessment"]["business"] for a in attempts}

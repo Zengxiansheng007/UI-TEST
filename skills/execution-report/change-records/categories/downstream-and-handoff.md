@@ -139,6 +139,11 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-811 | downstream-and-handoff | changed | 探索报告按原稿与读值给出四项结论 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-862 | downstream-and-handoff | changed | 逐项采信本次原生断言并核对封存件 | applied |
+
 ## Detailed Records
 
 ### CR-20261220-117 - 盲审和格式复核按稳定 ID 关联查回步骤
@@ -606,3 +611,13 @@ Record changes to downstream-and-handoff.
 - Detail record: [CR-20261222-811](../entries/2026/2026-12/CR-20261222-811-integration.md)
 
 - Q5 复核补充 · 正文按步骤就近展示原稿业务项与观察，技术依据折叠，分别保留视口和整页图片缺口。
+
+### CR-20261222-862 - 逐项采信本次原生断言并核对封存件
+
+- Section changed: skills/execution-report/tests/test_native_receipts.py, skills/execution-report/scripts/four_results.py, skills/execution-report/scripts/revisit_evidence.py
+- Before: 12c9b5a
+- After: 只有匹配本次计划、执行者、受信投影及逐项原件的读值才进入四项结果。缺项不得退回工具成功。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: execution-report 的探索交接
+- Validation: test_native_receipts.py、test_four_results.py 和 test_case_result_seal.py
+- Detail record: [CR-20261222-862](../entries/2026/2026-12/CR-20261222-862-integration.md)

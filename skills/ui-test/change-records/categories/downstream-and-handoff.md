@@ -238,6 +238,7 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-821 | downstream-and-handoff | changed | 独立探索共用套件内的观察器 | applied |
+| 2026-12-22 | CR-20261222-861 | downstream-and-handoff | changed | 两路原生结果按项核实身份与来源 | applied |
 
 ## Detailed Records
 
@@ -902,3 +903,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
 - Detail record: [CR-20261222-821](../entries/2026/2026-12/CR-20261222-821-integration.md)
+
+### CR-20261222-861 - 两路原生结果按项核实身份与来源
+
+- Section changed: skills/ui-test/scripts/interactive_native.cjs, skills/ui-test/scripts/ui_test_core/interactive_native.py, skills/ui-test/scripts/ui_test_core/native_results.py, skills/ui-test/tests/native_interactive.test.cjs, skills/ui-test/tests/test_native_interactive.py, skills/ui-test/scripts/interactive.cjs, skills/ui-test/scripts/ui_test_core/case_results.py, skills/ui-test/scripts/ui_test_core/interactive_flow.py, skills/ui-test/scripts/ui_test_core/interactive_projection.py, skills/ui-test/scripts/ui_test_core/interactive_publish.py
+- Before: 12c9b5a
+- After: 交互路径在原计划内选择原生断言，保留写前保护，核实观察时间、原生工具、分支、对象、尝试和逐项事实。旧 Packet 保留原流程。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
+- Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)
