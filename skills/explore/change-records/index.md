@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-778 · Midscene 分开引用页面事实、接口和原图](entries/2026/2026-12/CR-20261223-778-p1-original-review.md)
+
 - [CR-20261223-774 · 在 Midscene 逐项核对可复用的页面事实](entries/2026/2026-12/CR-20261223-774-p1-source-review.md)
 
 - [CR-20261221-141 · 串行恢复测试覆盖审批确认的完整时段](entries/2026/2026-12/CR-20261221-141-linked-recovery-window.md)

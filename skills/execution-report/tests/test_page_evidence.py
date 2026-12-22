@@ -74,7 +74,7 @@ def test_only_correctly_bound_onsite_repair_closes_a_missing_original(tmp_path):
                  onsite=dict(decision="retake", repair="storage restored", repaired_at="2026-12-13T12:00:01Z"))
     for name, repaired in (("neighbor", "other"), ("repaired", "first")):
         second = dict(event, capture_id="second", request_id="second", path=str(source), original_origin=4,
-                      repair_of=repaired, captured_at="2026-12-13T12:00:02Z", visual_review=dict(context="T-07"),
+                      repair_of=repaired, captured_at="2026-12-13T12:00:02Z", visual_review=dict(context="T-07", at="2026-12-13T12:00:03Z"),
                       sha256=hashlib.sha256(source.read_bytes()).hexdigest())
         step = dict(step_id="read", status="passed", action="read T-07", images=[first, second])
         case = dict(run_id="r", case_id="c", attempt_ref="a", status="observed", steps=[step])

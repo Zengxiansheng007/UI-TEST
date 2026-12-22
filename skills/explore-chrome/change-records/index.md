@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-779 · Chrome 复核同对象原图、页面受理和未派发证明](entries/2026/2026-12/CR-20261223-779-p1-original-review.md)
+
 - [CR-20261223-775 · 在 Chrome 按所选套件复核页面与技术证据](entries/2026/2026-12/CR-20261223-775-p1-source-review.md)
 
 - [CR-20261219-902 · 取图前后按两轴核实整页覆盖](entries/2026/2026-12/CR-20261219-902-reflow-coverage.md)

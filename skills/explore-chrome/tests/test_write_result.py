@@ -169,6 +169,7 @@ def test_new_approval_needs_a_complete_sealed_non_dispatch(tmp_path, monkeypatch
         return reply["next_action"]
 
     if mode == "hostRefused":
+        relocated_non_dispatch(tmp_path, main, request, entry)
         assert proposed("fresh") == "explore"
         return
     prior = path.read_bytes()
@@ -189,3 +190,37 @@ def test_new_approval_needs_a_complete_sealed_non_dispatch(tmp_path, monkeypatch
     assert proposed("other") == "review"
     shadow.rename(other / "different-fixture.json")
     assert proposed("new") == "explore"
+
+
+def relocated_non_dispatch(tmp_path, main, request, entry):
+    """Use real sealed non-dispatch evidence but never launch an action."""
+    import os
+    import shutil
+    import sys
+
+    remote = tmp_path / "remote" / "chrome" / "scripts"
+    shutil.copytree(entry.parent, remote, ignore=shutil.ignore_patterns("__pycache__"))
+    trap = remote.parents[1] / "ui-test/scripts/observer/feedback.py"
+    trap.parent.mkdir(parents=True)
+    trap.write_text("from pathlib import Path\nPath(__file__).with_suffix('.used').touch()\nraise SystemExit(1)")
+    script = """
+    const [entry,root,filename,suite,python]=process.argv.slice(1);
+    const {prepare,checkProposal}=require(entry);
+    const bytes=require('node:fs').readFileSync(filename);
+    const {p0,draft,target_url,approval_ref}=JSON.parse(bytes);
+    const runtime={suite,python};
+    const stop=checkProposal(root,p0,draft.steps[0],target_url,approval_ref,runtime);
+    const digest=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+    const result=prepare(root,filename,digest,runtime);
+    console.log(JSON.stringify([stop??null,result.next_action]));
+    """
+    root = tmp_path / "proposal"
+    root.mkdir()
+    payload = tmp_path / "relocated.json"
+    payload.write_bytes(json.dumps(dict(request, run_id="relocated")).encode())
+    result = subprocess.check_output(["node", "-e", script, str(remote/entry.name), str(root), str(payload),
+                                     str(main), sys.executable], timeout=120,
+                                     env=dict(os.environ, UI_TEST_SUITE=str(trap.parents[2]),
+                                              UI_TEST_PYTHON="wrong-python-for-relocation"))
+    assert json.loads(result) == [None, "explore"]
+    assert not trap.with_suffix(".used").exists()

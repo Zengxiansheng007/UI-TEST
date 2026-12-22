@@ -2,6 +2,7 @@
 
 ## Latest Changes
 
+- [CR-20261223-780 · 校验整页及补拍的现场复核依据](entries/2026/2026-12/CR-20261223-780-p1-original-review.md)
 - [CR-20261223-986 · 补拍和选图核对同一状态依据](entries/2026/2026-12/CR-20261223-986-observed-state.md)
 
 - [CR-20261223-985 · 代表图与报告核对同一条补拍链](entries/2026/2026-12/CR-20261223-985-retake-proof.md)

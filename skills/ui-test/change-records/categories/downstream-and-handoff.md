@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-777 | downstream-and-handoff | fixed | 按现场记录复核原生整页与新受理提示 | applied |
 | 2026-12-23 | CR-20261223-462 | downstream-and-handoff | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
 | 2026-12-23 | CR-20261223-362 | downstream-and-handoff | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-163 | downstream-and-handoff | fixed | 核实删除重查时点与自动保存对象 | applied |
@@ -1189,3 +1190,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两路交互删除均使用原生读取前后稳定的主文档，历史原件另核对文档时点。
 - Validation: 293 项离线回归与 3 项独立验证通过。变更行敏感信息扫描无匹配，见 checks/162/review-b58/scan.log。
 - Detail record: [CR-20261223-462](../entries/2026/2026-12/CR-20261223-462-notice-document.md)
+
+### CR-20261223-777 - 按现场记录复核原生整页与新受理提示
+
+- Section changed: scripts/p1_native.py、scripts/observer/page_evidence.cjs
+- Before: 封存读取器只检查图像文件头和复核标记真值，未查证页面受理的原生提示。
+- After: 按报告所有者核对原图和回执，使用采集器的页面覆盖和像素检查。接口未知时，按对象及新的提示原件复核页面受理。
+- Why: #163 要求核对原件适用性，不能用缺失的辅助证据否定独立事实。
+- Impact: 原生 P1 资格查询和整页原件只读检查。已有报告和写入许可不变。
+- Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
+- Detail record: [CR-20261223-777](../entries/2026/2026-12/CR-20261223-777-p1-original-review.md)

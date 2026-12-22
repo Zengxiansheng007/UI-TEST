@@ -78,9 +78,9 @@ Check `p1_handoff`, the shared offline report and the original evidence. `classi
 
 按本轮主套件及 Python 环境复核原件。直接调用异地子包前，将 UI_TEST_SUITE 指向所选主包绝对目录。输入 data、实际观察者、监测来源和封存投影须可核实。只引用事实的步骤不能再充当原始观察。
 
-- original-page 必须有通过现场视觉检查的当步直接整页，核对原图字节、回执、尝试、时点和用途。辅助图、事后重访或缺图保留缺口。
+- original-page 需核对当步对象、时点、用途、原图、回执和现场复核。visual_review 中的 at 及非空 context 应与采集记录一致，布尔值、极窄图、空白图和事后重访均不能代替直接整页。图像只作辅助时，缺图不改变独立证明的业务事实，不派发补拍或重做操作。
 - scope.native.technical 单列初稿指定的技术项、原件指针或未核实原因，技术缺项不触发页面补查。
-- 接口受理未知保存在 scope.native.interface。独立核实生效后可以引用合格页面事实。写入结果未知、对象不符或存在反证时停止，禁止重提。
+- 按 scope.native.interface 查看接口未知或归属不足，按 scope.native.acceptance 查看页面受理。已确认页面受理且有独立原件时只引用对应事实，不能从中推定接口成功。写入结果未知、对象不符或存在反证时停止，禁止重提。
 - 查历史时把原 p1_handoff 交给 p1-review。review_only 会新建评审交接。
 
 已证不符、写入未知和无法安全抵达时不重试。瞬时结果用 transient 标明。仅对能在同对象安全重读的 read 步骤指定 recoverable 为 true。保留 prior_ref 的已证项和 missing，本次只对 missing 派发。新阶段统一交一个报告，current_ref 只代表新观察。全覆盖、仅查历史或没有获准项时交还已有证据，独立入口结束。

@@ -319,7 +319,7 @@ function unsafeStep(steps, selected, context, approvalRef) {
         action.write_guard && action.verify?.write;
       if (context.route===CHROME && context.plan_sha256 && old.dispatch_count===0 &&
           old.status==='blocked' && (old.dispatch_outcome==='not-dispatched' || preflight)) {
-        context.unused ??= unusedWrites(path.dirname(context.observations),context.plan_sha256);
+        context.unused ??= unusedWrites(path.dirname(context.observations),context.plan_sha256,context);
         if (context.unused.some(([i,id])=>i===context.caseIndex && id===old.step_id)) return false;
       }
       const original = context.plan.find(s=>s.step_id===old.step_id);
@@ -404,7 +404,8 @@ function checkProposal(project,p0,step,targetUrl,approvalRef,runtime) {
   // handoffs may lack the archive digest required to authorize a new click.
   if (pureRead(step.chrome)) return;
   const selected = new Set([step.step_id]);
-  return unsafeStep([step],selected,checkedAttempt(p0,url),approvalRef) ||
+  const context={...checkedAttempt(p0,url),suite:runtime?.suite,python:runtime?.python};
+  return unsafeStep([step],selected,context,approvalRef) ||
     priorClaim(project,[step],selected,url,runtime);
 }
 

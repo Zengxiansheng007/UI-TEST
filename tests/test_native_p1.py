@@ -205,9 +205,9 @@ def entry(project, consumer, request, root=ROOT):
     return json.loads(file.read_bytes())["entries"][0], file
 
 
-def review(file, root=ROOT):
+def review(file, root=ROOT, **inputs):
     request = file.parent / "open.json"
-    save(request, dict(p1_handoff=str(file)))
+    save(request, dict(p1_handoff=str(file), **inputs))
     script = root / "skills/ui-test/scripts/ui_test_suite.py"
     return subprocess.run([sys.executable, "-B", str(script), "--suite", str(script.parents[1]),
                            "p1-review", str(request)], cwd=root, capture_output=True, encoding="utf8", timeout=120)
@@ -266,19 +266,9 @@ def test_interface_unknown_with_established_page(tmp_path, source, consumer):
 
 @pytest.mark.parametrize("source,consumer", ROUTES)
 def test_required_image_and_original_receipt(tmp_path, source, consumer):
-    from base64 import b64decode
     request = sample(tmp_path, source, consumer, sibling="passed")
     request["draft"]["steps"][0]["evidence_required"] = "original-page"
-    folder = Path(request["p0"]["observations"]).parent
-    picture = folder / "images/p.png"
-    picture.parent.mkdir()
-    picture.write_bytes(b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
-    image = dict(stage=source, step_id="s", case_id="C", run_id="R", branch_id="main", attempt_ref="A",
-                 capture_id="a"*36, full_page=True, path="images/p.png", point="final",
-                 moment_ref="after", object_ref="Summary", captured_at="2026-12-23T10:00:00Z",
-                 visual_review=True, sha256=hashlib.sha256(picture.read_bytes()).hexdigest())
-    save(picture.parent / (image["capture_id"]+".json"), image)
-    rebind(request, images=[image], status="passed", image_missing_reason=None)
+    picture = attach_image(request, source)
     item, file = entry(tmp_path, consumer, request)
     assert item["classification"] == "reference"
     assert item["p0_ref"]["scope"]["native"]["original_page"] == "verified"
@@ -319,6 +309,166 @@ def test_relocated_producer(tmp_path, source, consumer):
     item, file = entry(tmp_path, consumer, request, selected)
     assert not wrong.with_suffix(".used").exists()
     assert item["classification"] == "reference"
-    result = review(file, selected)
+    inputs = {}
+    if consumer == "chrome":
+        control = dict(selector="#value", label="Reference")
+        point = dict(step_id="more", condition="open", action="Read value", business_object="#value",
+                     expected_result="The label is Reference", chrome=dict(action="read", verify=dict(control=control)))
+        inputs["points"] = [dict(id="check", question="Read value?", target_url=URL, step=point)]
+    result = review(file, selected, **inputs)
     assert not result.returncode, result.stderr
     assert not wrong.with_suffix(".used").exists()
+
+
+def summary_png(width, height, blank=False):
+    """Synthetic RGB receipt fixture with two visible labels, no browser or image library."""
+    import struct
+    import zlib
+    font = dict(C="74447", O="75557", U="55557", N="57775", T="72222", E="74747",
+                R="65655", S="74717", **{"0": "75557", " ": "00000"})
+    rows = [bytearray(b"\xff" * (width*3)) for _ in range(height)]
+    if not blank and width >= 200 and height >= 110:
+        for top, text in [(16, "COUNT 0"), (65, "ERRORS 0")]:
+            for i, char in enumerate(text):
+                for j, line in enumerate(font[char]):
+                    for x in range(3):
+                        if int(line) & (4 >> x):
+                            index = (12 + i*22 + x*5) * 3
+                            for row in rows[top+j*5:top+j*5+5]:
+                                row[index:index+15] = bytes(15)
+
+    def chunk(tag, payload):
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
+    pixels = zlib.compress(b"".join(b"\0" + line for line in rows))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", pixels) + chunk(b"IEND", b""))
+
+
+def attach_image(request, source, size=(240, 120), blank=False, **overrides):
+    folder = Path(request["p0"]["observations"]).parent
+    picture = folder / "images/p.png"
+    picture.parent.mkdir()
+    picture.write_bytes(summary_png(*size, blank))
+    image = dict(stage=source, step_id="s", case_id="C", run_id="R", branch_id="main", attempt_ref="A",
+                 capture_id="a"*36, full_page=True, path="images/p.png", point="query", support="direct",
+                 moment_ref="query" if source == "explore-chrome" else "query-0", object_ref="Summary",
+                 width=size[0], height=size[1], document_extent=dict(width=size[0], height=size[1]),
+                 captured_at="2026-12-23T10:00:00.000Z", completed_at="2026-12-23T10:00:00.100Z",
+                 visual_review=dict(at="2026-12-23T10:00:01.000Z", context="Summary shows Count 0 and Errors 0"),
+                 sha256=hashlib.sha256(picture.read_bytes()).hexdigest())
+    image.update(overrides)
+    save(picture.parent / (image["capture_id"]+".json"), image)
+    image["onsite"] = dict(decision="verified", at="2026-12-23T10:00:01.500Z")
+    rebind(request, images=[image], status="passed", image_missing_reason=None)
+    return picture
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+@pytest.mark.parametrize("bad", [dict(size=(2,39)), dict(blank=True), dict(visual_review=True),
+                                 dict(visual_review=dict(at="2026-12-23T10:00:01Z", context=" ")),
+                                 dict(object_ref="Another summary"), dict(moment_ref="receipt"),
+                                 dict(point="final", moment_ref="final"), dict(width=500)])
+def test_unusable_page_keeps_independent_value(tmp_path, source, consumer, bad):
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    attach_image(request, source, **bad)
+    step = request["draft"]["steps"][0]
+    request["draft"]["steps"].append(dict(step, step_id="visual", evidence_required="original-page"))
+    item, file = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference"
+    visual = json.loads(file.read_bytes())["entries"][1]
+    assert visual["classification"] == "insufficient-evidence" and visual["unavailable"]
+    assert visual["prior_ref"]["scope"]["native"]["original_page"] == "unverified"
+
+
+def accepted_page(project, consumer, interface):
+    request = sample(project, "explore-chrome", consumer, sibling="passed")
+    path = Path(request["p0"]["observations"])
+    archive = json.loads(path.read_bytes())
+    case = archive["cases"][0]
+    plan = json.loads((path.parent/"chrome-plan.json").read_bytes())
+    target = dict(strategy="semantic", area="Panel", role="button", name="Approve", row=["A-1"])
+    response = dict(origin="https://example.invalid", method="POST", pathname="/approve",
+                    object=dict(key="id", source="json", value="A-1"), business=dict(key="accepted", value=True))
+    req = dict(step_id="s", operation="click", action="Approve A-1", expected_result="Approval confirmed",
+               result_checks=[dict(id="Message", area="Panel", target="Message", expected="A-1 accepted"),
+                              dict(id="State", area="Panel", target="State", expected="Approved", write_level="effective")])
+    case["original_requirements"]["steps"] = [req]
+    case["planned_steps"] = [req]
+    plan["original_case"] = case["original_requirements"]
+    plan["steps"] = [dict(req, action="click", intent=req["action"], target=target, risk_level="r2-ui-write-test",
+                          verify=dict(native=True, write=dict(level="accepted", allow_receipt_only=False), response=response))]
+    archive["plan_sha256"] = save(path.parent/"chrome-plan.json", plan)
+    write = dict(object_id="A-1", level="accepted", acceptance="accepted", sent="unknown", delivered="unknown")
+    receipt = (dict(status="unknown", reason="No attributed response") if interface == "unknown" else
+               dict(status="insufficient", matches=0, events=[], **response))
+    step = case["steps"][0]
+    step.update(action=req["action"], operation="click", action_tool="click", status="passed",
+                expected_result=req["expected_result"], object_id="A-1", write_result=write, interface_result=receipt,
+                locator=dict(identity=dict(row=["A-1"])), timing=dict(dispatch_ms=10), results=[])
+    step.pop("observation_actor")
+    for check in req["result_checks"]:
+        name, value = check["id"], check["expected"]
+        assertion = dict(tool="take_snapshot", execution_ref="after", passed=True, role="status" if name=="Message" else "cell",
+                         before="Pending", excerpt=value, action_receipt_ref="receipt", pageId=2)
+        fact = dict(id=name, value=value, case_id="C", step_id="s", run_id="R", attempt_id="A", object_id="A-1",
+                    branch_id="main", area="Panel", controls=1, label=name, ready=True, strategy="explore-chrome",
+                    verification_actor="codex", assertion=assertion)
+        evidence = dict(file=name+".json", sha256=save(project / (name+".json"), [fact]), pointer="/0/value")
+        step["results"].append(dict(result_id=name, actual=value, expected=value, assertion=assertion, ownership="label",
+                                    verification_actor="codex", evidence=evidence, status="passed"))
+    import runpy
+    publisher = runpy.run_path(str(ROOT/"skills/explore-chrome/scripts/publish.py"))
+    assert publisher["semantic_plan"](plan["steps"][0])
+    def require(condition):
+        assert condition
+    publisher["verify_native_effect"](plan["steps"][0], step, step, require)
+    digest = save(path, archive)
+    (path.parent/".chrome-projection.sha256").write_text(digest)
+    prior = dict(req, condition=URL, object_id="A-1", business_object="Approve")
+    request["p0"].update(steps=[prior], observations_sha256=digest)
+    draft = dict(prior, step_id="next", source_step_id="s", result_checks=req["result_checks"][1:])
+    if consumer == "chrome":
+        draft["chrome"] = dict(action="click", target=target, verify=dict(native=True), risk_level="r0-read-only")
+    else:
+        draft.update(operation="aiTap", target="Approve", phase="test")
+    request["draft"]["steps"] = [draft]
+    return request
+
+
+@pytest.mark.parametrize("consumer", ["chrome", "midscene"])
+@pytest.mark.parametrize("interface", ["unknown", "insufficient"])
+def test_accepted_chrome_page_with_unknown_network(tmp_path, consumer, interface):
+    request = accepted_page(tmp_path, consumer, interface)
+    item, file = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference" and item["execution"] == "not-executed"
+    proof = item["p0_ref"]["scope"]["native"]
+    assert proof["interface"] == interface and proof["acceptance"] == "accepted"
+    assert [r["result_id"] for r in proof["results"]] == ["State"]
+    for _ in range(2):
+        result = review(file)
+        assert not result.returncode, result.stderr
+
+
+@pytest.mark.parametrize("consumer", ["chrome", "midscene"])
+def test_unknown_network_does_not_hide_broken_acceptance(tmp_path, consumer):
+    request = accepted_page(tmp_path, consumer, "unknown")
+    (tmp_path / "Message.json").write_bytes(b"[]")
+    item, _ = entry(tmp_path, consumer, request)
+    assert item["classification"] == "insufficient-evidence" and item["unavailable"]
+    assert item["execution"] == "not-executed"
+
+
+@pytest.mark.parametrize("source,consumer", ROUTES)
+def test_broken_review_receipt_blocks_reopen(tmp_path, source, consumer):
+    request = sample(tmp_path, source, consumer, sibling="passed")
+    request["draft"]["steps"][0]["evidence_required"] = "original-page"
+    picture = attach_image(request, source)
+    item, file = entry(tmp_path, consumer, request)
+    assert item["classification"] == "reference"
+    assert not review(file).returncode
+    receipt = picture.parent / ("a"*36 + ".json")
+    original = json.loads(receipt.read_bytes())
+    for changes in (dict(visual_review=True), dict(document_extent=dict(width=1000, height=999))):
+        save(receipt, dict(original, **changes))
+        refused = review(file)
+        assert refused.returncode and "Native P1 evidence changed" in refused.stderr

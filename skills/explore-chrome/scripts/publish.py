@@ -13,16 +13,29 @@ from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
 
+# Resolve shared readers before importing them. Relocated Chrome packages need
+# the explicit CLI suite even on the read-only check-undispatched path.
+def shared_scripts():
+    if __name__ == "__main__":
+        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        parser.add_argument("--suite", type=Path)
+        options, _ = parser.parse_known_args()
+        if options.suite:
+            return options.suite.resolve() / "scripts"
+    return Path(__file__).resolve().parents[2] / "ui-test/scripts"
+
+
+SHARED = shared_scripts()
 navigation = runpy.run_path(str(Path(__file__).with_name("navigation.py")))
 presentation = runpy.run_path(str(Path(__file__).with_name("presentation.py")))
-feedback = runpy.run_path(str(Path(__file__).with_name("feedback.py")))
+feedback = runpy.run_path(str(SHARED / "observer/feedback.py"))
 native = runpy.run_path(str(Path(__file__).with_name("native_dialog.py")))
 
 audit_transfers = runpy.run_path(str(Path(__file__).with_name("batch_transfer.py")))["audit"]
-linked = runpy.run_path(str(Path(__file__).with_name("linked_case.py")))
+linked = runpy.run_path(str(SHARED / "observer/linked_case.py"))
 chain = runpy.run_path(str(Path(__file__).with_name("write_chain.py")))
-technical = runpy.run_path(str(Path(__file__).with_name("technical.py")))
-monitoring = runpy.run_path(str(Path(__file__).with_name("monitoring.py")))
+technical = runpy.run_path(str(SHARED / "observer/technical.py"))
+monitoring = runpy.run_path(str(SHARED / "observer/monitoring.py"))
 findings_pass = feedback["findings_pass"]
 STAGE = "explore-chrome"
 TOOLS = {"read": "take_snapshot", "fill": "fill", "click": "click", "select": "fill"}
@@ -281,7 +294,7 @@ def write_evidence(spec, row):
 
 def case_results_contract():
     # check-plan 可以在完整套件尚未激活时单独运行。
-    source = Path(__file__).resolve().parents[2] / "ui-test/scripts/ui_test_core/case_results.py"
+    source = SHARED / "ui_test_core/case_results.py"
     return runpy.run_path(str(source))
 
 

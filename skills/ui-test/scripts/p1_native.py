@@ -21,6 +21,7 @@ def original_page(report, observations, archive, case, step, folder):
         owner.update(stage=archive["stage"], step_id=step["step_id"])
         ambiguous = sum(c["case_id"] == case["case_id"] and c["attempt_ref"] == case["attempt_ref"]
                         for c in archive["cases"]) > 1
+        paths = {}
         for image in step["images"]:
             if image.get("full_page") is not True or not proof.direct_picture(image):
                 continue
@@ -29,15 +30,37 @@ def original_page(report, observations, archive, case, step, folder):
             if "branch_id" in image or ambiguous:
                 expected["branch_id"] = case["branch_id"]
             path = observations.verify_capture(image, expected, folder)
-            if path:
-                pixels, _ = observations.read_bitmap(dict(image, path=path))
-                if not pixels:
-                    return False
-            elif not image.get("missing_reason"):
+            if image.get("missing_reason"):
+                continue
+            if not path or image["capture_id"] in paths or image.get("onsite", {}).get("decision") != "verified":
                 return False
-        return True
+            # Only resolved local paths from the report owner may reach the PNG reader.
+            paths[image["capture_id"]] = str(path)
+        return paths or False
     except (AttributeError, KeyError, TypeError, ValueError, OSError):
         return False
+
+
+def accepted_notice(suite, step, original, ids):
+    """Match the Chrome publisher's fresh, identity-bound confirmation, not a prior notice."""
+    subject = step.get("object_id")
+    if not subject or subject != step["write_result"].get("object_id"):
+        return False
+    messages = suite.skill_path("explore-chrome") / "scripts/native_effects.json"
+    templates = json.loads(messages.read_bytes())
+    checks = {c["id"] for c in original.get("result_checks", []) if c.get("kind", "business") == "business"}
+    outcomes = set()
+    for result in step.get("results", []):
+        assertion = result.get("assertion") or {}
+        if (result["result_id"] not in checks or assertion.get("role") not in {"status", "alert"}
+                or assertion.get("before") == result.get("actual")):
+            continue
+        for outcome, phrases in templates.items():
+            if any(result.get("actual") == phrase.replace("{id}", subject) for phrase in phrases):
+                if result["result_id"] not in ids or result["status"] != "passed":
+                    return False
+                outcomes.add(outcome)
+    return outcomes == {"accepted"}
 
 
 def inspect(file, expected, identity):
@@ -74,6 +97,10 @@ def inspect(file, expected, identity):
                                if c["kind"] in ("business", "technical") and c["status"] in ("passed", "mismatch")],
                           original_page=original_page(report, observations, archive, case, step, file.parent),
                           effective=(row.get("write_effect") or {}).get("effective"))
+        if (stage == "explore-chrome" and (step.get("write_result") or {}).get("acceptance") == "accepted"
+                and (step.get("interface_result") or {}).get("status") in ("unknown", "insufficient")):
+            req, = [s for s in original["steps"] if s["step_id"] == sid]
+            facts[sid]["accepted_notice"] = accepted_notice(suite, step, req, facts[sid]["ids"])
     return facts
 
 
