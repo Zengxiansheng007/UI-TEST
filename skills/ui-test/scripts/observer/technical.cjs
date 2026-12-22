@@ -73,7 +73,7 @@ function beginSignals(page,scope,spec,pendingWrites,document,frame) {
     try {
       const timing={};
       const watch=require('./step_observation.cjs').watchResponse(page,spec.response,current,timing,
-        ()=>performance.now()-started,spec.write);
+        ()=>performance.now()-started,spec.write,{startAtDispatch:true});
       native={watch,timing};
     } catch {coverage.network='status-only';}
   }
