@@ -7,9 +7,10 @@ def write_effect(step, requirement, checks, dispatched):
     if not (result or state):
         return None, None
     subject = step.get("object_ref") or step.get("object_id")
-    receipt = result.get("acceptance", "unknown")
+    # 一条回执的归属适用于全部结果层级。独立页面断言仍按当前对象核算。
     if subject and result.get("object_id") and subject != result["object_id"]:
-        receipt = "unknown"
+        result = {}
+    receipt = result.get("acceptance", "unknown")
     levels = dict(dispatched="verified" if dispatched else "unknown", acceptance=receipt,
                   effective="unknown", sent=result.get("sent", "unknown"), delivered=result.get("delivered", "unknown"))
     for level in ("effective", "sent", "delivered"):
