@@ -54,10 +54,17 @@ def acceptance(stage, cases, review):
         states = Counter(progress.values())
         parts.append(f'<p>执行完整 {states["complete"]} · 中断 {states["interrupted"]} · 未启动 {states["not_started"]}'
                      f' · 最终通过 {len(passed)} · 写入未知 {len(unknown)} 条用例</p>')
+    if stage != "playwright":
+        from .four_results import assessment_summary
+        if counts := assessment_summary(cases):
+            parts.append(f'<p>v1.3 业务结果 · 通过 {counts["passed"]} · 失败 {counts["failed"]} · '
+                         f'未判定 {counts["undetermined"]} · 未启动 {counts["not_started"]} · '
+                         f'业务缺口 {counts["business_gaps"]} 项 · 指定技术检查未满足 {counts["technical_gaps"]} 项</p>')
     if stage == "playwright":
         parts.append(f'<p>正式结果依本次 RunResult V5 · 已封存 {sum(bool(c.get("run_result")) for c in cases)} 次尝试</p>')
     if totals:
-        labels = {"passed": "符合预期", "failed": "失败", "blocked": "受阻", "unknown": "结果未知",
+        passed_label = "执行回执成功" if any("assessment" in c for c in cases) else "符合预期"
+        labels = {"passed": passed_label, "failed": "失败", "blocked": "受阻", "unknown": "结果未知",
                   "error": "错误", "skipped": "跳过", "not_executed": "未执行", "not-executed": "未执行"}
         parts.append('<p>步骤原判 · ' + " · ".join(f'{escape(labels.get(k, k))} {v}' for k, v in totals.items()) + "</p>")
     if origins:

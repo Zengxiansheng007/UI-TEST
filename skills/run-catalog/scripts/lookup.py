@@ -86,6 +86,8 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
     filters = {column: value for column, value in selectors.items() if value is not None}
     if filters:
         sql += " WHERE " + " AND ".join(column + "=?" for column in filters)
+    from .assessments import assessments
+    assessments_by_stage = {}
     matches = {}
     pending = {}
 
@@ -136,6 +138,9 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                                     stage_category=row["stage_category"], execution_method=row["execution_method"],
                                     local_date=row["local_date"], started_at=row["started_at"],
                                     report_ref=row["report_ref"], cases=[], attempts=[])
+                result = assessments_by_stage[sid] = assessments(root, row["stage_type"], sid, current)
+                if result:
+                    matches[sid]["assessment_summary"] = result["summary"]
                 if current:
                     matches[sid]["review"] = current
                     if current["state"] == "unavailable":
@@ -144,9 +149,16 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                     origin = json.loads((root / source).read_text(encoding="utf8")).get("origin")
                     if origin:
                         matches[sid]["origin"] = origin
+            result = assessments_by_stage[sid]
+            key = (row["case_id"], row["branch_id"])
             cases = matches[sid]["cases"]
             if row["case_id"] is not None:
                 owner = {k: row[k] for k in ("case_id", "branch_id", "case_status")}
+                if result and key in result["owners"]:
+                    assessment = result["owners"][key]
+                    owner["business"] = assessment["case_business"]
+                    if row["attempt_ref"] is None:
+                        owner["assessment"] = assessment
                 if not cases or cases[-1] != owner:  # Rows are ordered by case and branch.
                     cases.append(owner)
             if row["attempt_ref"] is None:
@@ -161,13 +173,19 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                 item.update(plan_entry=row["entry"], plan_sha256=row["sha256"])
                 item.update(chrome_attempt(root, sid, row, missing))
                 if current and current["revision"] and "final_passed" in item:
-                    result = next(c for c in current["cases"] if (c["case_id"], c["branch_id"]) ==
+                    reviewed = next(c for c in current["cases"] if (c["case_id"], c["branch_id"]) ==
                                   (item["case_id"], item["branch_id"]))
-                    item.update(original_final_passed=item["final_passed"], final_passed=result["final_passed"])
+                    item.update(original_final_passed=item["final_passed"], final_passed=reviewed["final_passed"])
             for dep in item["dependencies"]:
                 require(dep["entry"], key + ": dependency", dep["sha256"])
             for field in ("execution_ref", "evidence_ref"):
                 require(row[field], key + ": " + field)
+            identity = row["case_id"], row["branch_id"], row["attempt_ref"]
+            if result and identity in result["attempts"]:
+                item["assessment"] = result["attempts"][identity]
+                if "final_passed" in item:
+                    item.setdefault("original_final_passed", item["final_passed"])
+                    item["final_passed"] = item["assessment"]["case_business"] == "passed"
             matches[sid]["attempts"].append(item)
     outcome = "not_found"
     if not matches and stage is not None:

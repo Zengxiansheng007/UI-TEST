@@ -99,3 +99,7 @@ Midscene 和 Chrome 探索在原阶段通过 $review 记录答复。复核后从
 - [日常重建](scripts/daily_lifecycle.py)仅在确需重建的已登记探索上调用 rebuild_daily(stage)，stage 是原 stage.json 路径。补拍只能由执行方按原请求追加。获准修订审阅预期时另传 amendment 对象，四个字段为上版 version、原步骤 anchor、确认后的 expected_result 和 basis。保留执行原预期、原判、历史意见和旧版快照。业务复判按最新审阅预期独立判断，封存后才对照执行原判。改判仍从原裁决入口办理。每次变化后重新取得 review_delivery(stage)，按新 review_version 准备两份独立审阅。一方暂不可用时分别标明。不改写 V5、原图、观察或已发便携文件。
 - 对显式导出的新单文件使用[便携复核](scripts/portable_review.py)。inspect_portable(path) 离线查日常版本、内嵌逐图摘要、业务复判沿用情况及缺口。核对未修改的原版业务意见、实际授权和来源，旧版格式意见不能代表导出件。成对核验时按[同版交接](references/appearance-review.md)把原阶段 stage_record 传入便携审阅入口，分别收取两份格式意见。缺失历史绑定先查回原件，不能追认。
 - 调用 prepare_portable_review(path, folder) 向独立新格式上下文交付清单和清单所列材料，核查实际导出件、每张提取原图与弹窗。收取真实答复后调用 receive_portable_review(path, folder, opinion, output, context=实际上下文, dispatch=实际分派引用)，output 为新 HTML 路径。待审原件保持不变。登记后逐图核对新文件内容版本和文件摘要。验签、图像摘要及程序替身均不能代替独立目视核验，未通过或有缺件时交付实际缺口。
+
+### 按批准原稿核对四项结论
+
+探索交付带有 `original_requirements.version=1.3` 时，用阶段报告与 `execution-summary.json` 逐例核对 `assessment`，按用例和分支汇总 `assessment_summary`。分别看执行进度、业务结果、异常与复核、证据质量。只读步骤只展示实际观察。必要断言缺失即未判定，有明确不符则优先判失败并保留缺口。指定技术检查单列，按需诊断未请求不计故障。复核时从同批原件重建，保留每次尝试，旧记录不从通过字段推算新判定。正式阶段仍依本次 V5。

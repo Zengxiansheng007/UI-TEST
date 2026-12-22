@@ -65,3 +65,5 @@
 - [core-skill-md](categories/core-skill-md.md)
 
 ## Open Risks
+
+- [CR-20261222-813 · 复核重播保留原稿的业务判定](entries/2026/2026-12/CR-20261222-813-integration.md)

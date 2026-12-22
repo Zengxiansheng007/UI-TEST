@@ -110,3 +110,5 @@
 See the current detail record for the scope of installation testing.
 
 - [CR-20261222-803 · 逐项预期和实值在步骤正文展示](entries/2026/2026-12/CR-20261222-803-integration.md)
+
+- [CR-20261222-811 · 探索报告按原稿与读值给出四项结论](entries/2026/2026-12/CR-20261222-811-integration.md)

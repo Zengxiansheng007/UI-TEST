@@ -137,6 +137,11 @@ The selected report owner reads recorded observations or V5 sessions independent
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-803 | scripts-and-validation | changed | 逐项预期和实值在步骤正文展示 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-811 | scripts-and-validation | changed | 探索报告按原稿与读值给出四项结论 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-734 - 便携导出保留辅助画面及其证明限制
@@ -612,3 +617,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: execution-report 的探索交接
 - Validation: pytest test_case_result_seal.py，折叠反例先失败，调整后 3 项通过
 - Detail record: [CR-20261222-803](../entries/2026/2026-12/CR-20261222-803-integration.md)
+
+### CR-20261222-811 - 探索报告按原稿与读值给出四项结论
+
+- Section changed: SKILL.md、four_results.py、observations.py、stage_report.py、acceptance.py、review_report.py、__init__.py、tests/test_four_results.py
+- Before: b051af3
+- After: 对 v1.3 原稿分列执行进度、业务结果、异常与复核、证据质量。原步骤与每次尝试保留可核来源，漏验为未判定，已证不符优先。
+- Why: #158 统一报告与登记中的四项判定
+- Impact: execution-report 的探索交接
+- Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
+- Detail record: [CR-20261222-811](../entries/2026/2026-12/CR-20261222-811-integration.md)

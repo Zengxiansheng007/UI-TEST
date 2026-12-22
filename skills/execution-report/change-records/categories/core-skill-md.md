@@ -71,6 +71,11 @@ Track offline report selection instructions.
 
 The formal stage reader accepts the original journal path and batch ID.
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-811 | core-skill-md | changed | 探索报告按原稿与读值给出四项结论 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-802 - 优先展示业务整页，按同一步传递可核对的实际输入
@@ -285,3 +290,13 @@ The formal stage reader accepts the original journal path and batch ID.
 - Impact: Chrome 探索及统一报告，保留封存原件。
 - Validation: T01 合成样本、首份报告、历史只读与定向回归。
 - Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)
+
+### CR-20261222-811 - 探索报告按原稿与读值给出四项结论
+
+- Section changed: SKILL.md、four_results.py、observations.py、stage_report.py、acceptance.py、review_report.py、__init__.py、tests/test_four_results.py
+- Before: b051af3
+- After: 对 v1.3 原稿分列执行进度、业务结果、异常与复核、证据质量。原步骤与每次尝试保留可核来源，漏验为未判定，已证不符优先。
+- Why: #158 统一报告与登记中的四项判定
+- Impact: execution-report 的探索交接
+- Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
+- Detail record: [CR-20261222-811](../entries/2026/2026-12/CR-20261222-811-integration.md)

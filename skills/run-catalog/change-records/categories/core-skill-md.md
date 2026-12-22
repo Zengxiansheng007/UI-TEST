@@ -21,6 +21,11 @@ Track changes to the skill entry and operating instructions.
 
 - CR-20261209-288 · 双路线探索目录
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-812 | core-skill-md | changed | 按运行号和尝试查回同版结论 | applied |
+
 ## Detailed Records
 
 ### CR-20261213-509 - 两条探索路线按批复核与限定引用
@@ -75,3 +80,13 @@ Track changes to the skill entry and operating instructions.
 - Impact: 正常交付、重建和离线查阅。原观察与 V5 不变。
 - Validation: 隔离原件、目录和报告回归，见本次变更详情。
 - Detail record: [CR-20261213-511](../entries/2026/2026-12/CR-20261213-511-first-delivery.md)
+
+### CR-20261222-812 - 按运行号和尝试查回同版结论
+
+- Section changed: SKILL.md、assessments.py、lookup.py、catalog_html.py
+- Before: b051af3
+- After: 从本次原件及复核版本核对每项依据，项目目录按运行号展示原稿与实际读值。SQLite 只保留汇总状态，待审与缺图不改业务原判。
+- Why: #158 统一报告与登记中的四项判定
+- Impact: run-catalog 的探索交接
+- Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
+- Detail record: [CR-20261222-812](../entries/2026/2026-12/CR-20261222-812-integration.md)

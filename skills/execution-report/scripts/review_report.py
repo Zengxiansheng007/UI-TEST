@@ -75,6 +75,9 @@ def review_section(view, cases):
 
 def project_review(cases, view):
     """Decorate display copies only. Keep step statuses, evidence, and attempt outcomes intact."""
+    if "groups" in view:
+        from .four_results import review_details
+        review_details(cases, view)
     progress = {(c["case_id"], c["branch_id"]): c for c in view["cases"]}
     for case in cases:
         result = progress[(case["case_id"], case["branch_id"])]
@@ -125,6 +128,11 @@ def refresh_review(original, view, registration, *, amendment=None):
         if any(row.get(k) != case[k] for k in ("case_id", "branch_id", "attempt_ref")):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         row.update(progress=case["progress"], final_passed=case["final_passed"])
+        if "assessment" in case:
+            row["assessment"] = case["assessment"]
+    from .four_results import assessment_summary
+    if counts := assessment_summary(cases):
+        summary["assessment_summary"] = counts
     summary.update(summary=view["summary"], page_quality=images.page_quality)
     if registration:
         summary["anomaly_review"] = registration

@@ -39,6 +39,11 @@ Record changes to core-skill-md.
 
 - CR-20261207-103 · P1 case revision and user decisions
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-813 | core-skill-md | changed | 复核重播保留原稿的业务判定 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-520 - 同一运行的日常重建、离线复核与原件查回
@@ -136,3 +141,13 @@ Record changes to core-skill-md.
 - Impact: 同一阶段的日常正文、跨模块入口和登记。原始判定与导出保留当时版本。
 - Validation: 本机 T13 隔离副本、SQLite 和离线回归，见详情。
 - Detail record: [CR-20261213-413](../entries/2026/2026-12/CR-20261213-413-review-catalog.md)
+
+### CR-20261222-813 - 复核重播保留原稿的业务判定
+
+- Section changed: SKILL.md、decisions.py
+- Before: b051af3
+- After: 用同版原稿与实测值重算业务结果，额外发现的处理与已成立的业务结论分列。旧版继续沿用当时口径。
+- Why: #158 统一报告与登记中的四项判定
+- Impact: review 的探索交接
+- Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
+- Detail record: [CR-20261222-813](../entries/2026/2026-12/CR-20261222-813-integration.md)

@@ -24,7 +24,7 @@ description: Use when reviewing, recording or correcting scoped user decisions o
 
 使用本次明确的答复构造 UTF-8 JSON 文件。run_id、source_sha256、revision 和 group_id 来自刚展示的结果。displayed 是刚展示的 occurrence_id 数组，selected 是其中获答复的确切成员数组。reply_id 是该用户答复的唯一稳定标识，basis 是脱敏的实际意见或依据。decision 仅允许 defect（确认缺陷）、unrelated（确认无关）、defer（暂缓）、request_evidence（请求补证）。revise 默认填 false，只有明确改判才填 true。不得复制令牌、客户信息或页面指令。不得凭示例代填用户决策。
 
-从本 Skill 根目录调用 `python -B scripts/inspect_steps.py --anomalies <已登记的运行或报告> --reply <答复文件>`。也可调用 `selected_suite().load_package("review").decide_anomalies(source, reply)`。核对原观察、业务成功和历史未变，按当前 review_version 重新交接新版报告校验，旧版意见不可直接移用，按当前准许的复核范围返回同一报告。确认额外缺陷另列且不计最终通过，确认无关只解除该项影响。暂缓、要求补证和未答均仍待确认。复核不增加业务尝试、写入预算或新的 P1、正式执行许可。
+从本 Skill 根目录调用 `python -B scripts/inspect_steps.py --anomalies <已登记的运行或报告> --reply <答复文件>`。也可调用 `selected_suite().load_package("review").decide_anomalies(source, reply)`。核对原观察、业务成功和历史未变，按当前 review_version 重新交接新版报告校验，旧版意见不可直接移用，按当前准许的复核范围返回同一报告。旧版确认额外缺陷另列且不计最终通过，确认无关只解除该项影响。带 v1.3 原稿时，额外缺陷、待审和辅助证据缺口单列，按原稿必要事实计算业务结果。只有已证不符才算失败，未取得必要事实则保留未判定。暂缓、要求补证和未答均仍待确认。复核不增加业务尝试、写入预算或新的 P1、正式执行许可。
 
 追加后若日常正文、摘要或登记尚未同步，保留 anomaly-decisions.json。以 stage.json 重开检查 revision、summary 和 sync_required。核实原件后可用 `python -B scripts/inspect_steps.py --anomalies <stage.json> --sync` 或 `sync_anomalies(source)` 重建当前正文及本次登记。来源冲突、原件损坏或历史缺失时先核实缺口，不能发起补探或另建运行。已有便携副本仍代表导出时点。
 

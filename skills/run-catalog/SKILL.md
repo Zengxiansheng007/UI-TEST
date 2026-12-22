@@ -40,3 +40,7 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 ## Safety
 
 读写范围为所选项目的本地索引与登记文件，查询无需页面操作、模型或网络。
+
+### 查回探索阶段的四项结论
+
+按运行号查询带 v1.3 原稿的探索，核对 `assessment_summary` 及各次尝试的 `assessment`。未启动用例从 `cases` 查回，不计一次尝试。目录和报告均展示原稿来源、观察位置、实际操作者及断言者。核对复核版本和缺项后再引用，旧记录保留原版本与判定。

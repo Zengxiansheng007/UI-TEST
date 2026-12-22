@@ -464,7 +464,9 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
     if exploration:
         from .business_step import business_step
         state = escaped(step.get("status", ""))
-        if state == "passed":
+        if step.get("assessed"):
+            status = "步骤原判 · " + status
+        elif state == "passed":
             status += " · 符合预期"
         grid = business_step(step, pictures, page_readback(step))
         return navigation, (f'<li id="{anchor}"><div class="step-head" data-state="{state}">'
@@ -531,6 +533,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
              "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage]
     from .timeline import render_timeline, filters
+    from .four_results import assessment_html
     from .acceptance import acceptance
     contents, sections, diagnostics, labels, bodies = [], [], [], [], []
     gaps = {}
@@ -545,6 +548,9 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         for position, step in enumerate(case["steps"], 1):
             owner = (case.get("case_id") or case.get("node_id"), case.get("branch_id"))
             proof = page_proof(step, entries[position], gaps=gaps.setdefault(owner, [])) + onsite_history(entries[position])
+            if case.get("assessment"):
+                # Show each measured value once, beside its corresponding approved expectation.
+                step = dict(step, assessed=True, results=[])
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
                                                 chrome=stage == "explore-chrome", review=anomaly_review,
                                                 exploration=stage != "playwright", proof=proof)
@@ -560,7 +566,9 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         identity += attempt_label
         if "dispatch_count" in case:
             identity += f' · 实际派发 {escaped(case["dispatch_count"])} 次'
-        if "final_passed" in case:
+        if "assessment" in case:
+            identity += " · v1.3"
+        elif "final_passed" in case:
             identity += " · 整例通过" if case["final_passed"] else " · 整例未通过"
         actions = (step for step in reversed(case["steps"]) if recorded_action(step))
         if stage == "explore-chrome":
@@ -577,6 +585,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
             steps = f'<a href="#{anchor}-step-1">查看首步</a>' if rows else ""
         reason = case_reason(case, anomaly_review)
         explanation = f'<p>{escaped(reason)}</p>' if reason else ""
+        if "assessment" in case:
+            explanation += assessment_html(case["assessment"])
         sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case, anomaly_review))}</strong>'
                         f'</header><p class="identity">{identity}</p>{explanation}'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p>{steps}</section>')
@@ -675,7 +685,7 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     index = output / "evidence-index.json"
     identities = [{key: case[key] for key in ("case_id", "branch_id", "node_id", "session_id", "run_id", "attempt_ref",
                                                "status", "reason", "run_result_hash", "dispatch_count",
-                                               "progress", "attempt_progress", "final_passed") if key in case} for case in cases]
+                                               "progress", "attempt_progress", "final_passed", "assessment") if key in case} for case in cases]
     for path, rows in ((summary, identities), (index, [without_inline_pixels(case.get("evidence_index", {})) for case in cases])):
         payload = dict(stage=stage, run_id=run_id, cases=rows)
         if path == index:
@@ -695,6 +705,9 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             if anomaly_review and anomaly_review.get("registration"):
                 payload["anomaly_review"] = anomaly_review["registration"]
         if path == summary:
+            from .four_results import assessment_summary
+            if stage != "playwright" and (counts := assessment_summary(cases)):
+                payload["assessment_summary"] = counts
             from .review_panel import correction_constraints
             if stage != "playwright" and (constraints := correction_constraints(cases, anomaly_review)):
                 payload["correctable_steps"] = constraints
@@ -711,6 +724,8 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     version = review_version(html_document, payload, summary_payload)
     delivery = dict(review_version=version, report_html=str(report), report_url=report.as_uri(),
                     execution_summary=str(summary), evidence_index=str(index))
+    if "assessment_summary" in summary_payload:
+        delivery["assessment_summary"] = summary_payload["assessment_summary"]
     if owner:
         delivery["report_owner"] = owner
     if "observation_sha256" in material:

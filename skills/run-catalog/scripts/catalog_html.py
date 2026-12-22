@@ -74,6 +74,14 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
                     f'{label(stage["started_at"])} 至 {label(stage["ended_at"])} · 项目开始日 {label(stage["local_date"])} '
                     + report_link + '</p>')
         review = (reviews or {}).get(stage_id)
+        from .assessments import assessments
+        results = assessments(root, stage["stage_type"], stage_id, review)
+        if results:
+            from ui_test_core.suite import selected_suite
+            reports = selected_suite().load_package("execution-report")
+            stats = results["summary"]
+            html.append(f'<p>业务结果 · 通过 {stats["passed"]} · 失败 {stats["failed"]} · '
+                        f'未判定 {stats["undetermined"]} · 未启动 {stats["not_started"]}</p>')
         if review and review["summary"] is None:
             html.append("<p>复核材料缺失或冲突 · " + label("、".join(review["unsynced"])) + "</p>")
         elif review:
@@ -120,8 +128,15 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
             evidence = historical_link(historical["evidence_file"], "证据索引") if historical is not None else link(root,row["evidence_ref"],"证据索引")
             if historical is None and not evidence:
                 evidence = "证据索引未提供"
+            detail = ""
+            if results:
+                identity = row["case_id"], row["branch_id"], row["attempt_ref"]
+                assessment = (results["attempts"].get(identity) if row["attempt_ref"]
+                              else results["owners"].get(identity[:2]))
+                if assessment:
+                    detail = reports.assessment_html(assessment)
             html.append(f'<details {attrs}><summary>{label(row["case_id"])} / {label(row["branch_id"])} · {attempt} · {label(row["status"])}</summary>'
-                        f'<p>实际版本 {label(row["version"])} · {execution} {evidence}</p><p>{binding}</p></details>')
+                        f'<p>实际版本 {label(row["version"])} · {execution} {evidence}</p><p>{binding}</p>{detail}</details>')
         html.append('</section>')
     legacy = list(legacy)
     if legacy:

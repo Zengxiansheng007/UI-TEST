@@ -1,0 +1,201 @@
+"""Evaluate only approved, versioned exploration requirements against sealed facts."""
+from collections import defaultdict
+from html import escape
+import json
+
+from ui_test_core.case_results import _COMPARATORS
+
+BUSINESS = dict(passed="通过", failed="失败", undetermined="未判定", not_started="未启动")
+PROGRESS = dict(complete="到达计划终点", interrupted="中断", not_started="未启动")
+KINDS = dict(business="业务必验", technical="指定技术检查", diagnostic="按需诊断")
+
+
+def _check(spec, step, qualified, pointer):
+    name = spec["id"]
+    check = dict(id=name, kind=spec.get("kind", "business"), expected=spec["expected"],
+                 source=spec.get("source"), compare=spec.get("compare", "equal"),
+                 selector=spec.get("selector"), status="unreadable" if step else "not-run")
+    if not step:
+        return check
+    from .business_step import authentication
+    if authentication(step):
+        return dict(check, expected="受控账号", reason="凭据不展示")
+    rows = [r for r in step.get("results", []) if r["result_id"] == name]
+    if len(rows) == 1:
+        result = rows[0]
+        if result["status"] in {"not-ready", "unreadable", "not-run"}:
+            return dict(check, status=result["status"], reason=result.get("reason"))
+        qualified = qualified and bool(result.get("evidence")) and result["status"] in {"passed", "mismatch"}
+        check["evidence"] = result.get("evidence")
+    elif name == "page_result" and "results" not in step:
+        result = step.get("page_result") or {}
+        qualified = qualified and result.get("status") in {"passed", "failed", "mismatch"}
+        check["evidence"] = pointer + "/page_result"
+    else:
+        return check
+    if spec.get("selector") and spec["selector"] != result.get("selector"):
+        return dict(check, reason="对象不匹配或无法核实")
+    actual, expected = result.get("actual"), spec["expected"]
+    if not qualified or actual is None:
+        return dict(check, reason="未取得可核实的原始断言")
+    try:
+        ok = type(actual) is type(expected) and _COMPARATORS[check["compare"]](actual, expected)
+    except (TypeError, KeyError):
+        return dict(check, reason="无法比较")
+    return dict(check, actual=actual, status="passed" if ok else "mismatch")
+
+
+def _attempt(case, stage, trusted, index):
+    original = case["original_requirements"]
+    facts = {s["step_id"]: (i, s) for i, s in enumerate(case["steps"])}
+    steps, gaps, technical = [], [], []
+    failed = False
+    for req in original["steps"]:
+        sid = req["step_id"]
+        i, step = facts.get(sid, (None, {}))
+        pointer = f"observations.json#/cases/{index}/steps/{i}" if step else None
+        read = req.get("operation") in {"read", "aiQuery"}
+        actor = ("chrome-devtools-mcp" if stage == "explore-chrome" else
+                 "playwright" if req.get("operation") in {"goto", "click"} else "midscene")
+        verifier = step.get("verification_actor")
+        source_ok = trusted and (step.get("monitoring") or {}).get("source", "standard") == "standard"
+        same = step.get("operation") == req.get("operation") and step.get("action") == req["action"]
+        receipt = step.get("action_receipt_ref")
+        action = (step.get("action_actor") == actor and isinstance(receipt, str) and bool(receipt.strip())
+                  and step.get("dispatch_outcome") != "not-dispatched")
+        if req["operation"] == "aiQuery":
+            action = step.get("observation_actor") == actor
+        qualified = bool(source_ok and same and verifier == "playwright" and
+                         (action or stage == "midscene" and req["operation"] == "read"))
+        if step.get("reference_only"):
+            qualified = False
+        checks = [_check(spec, step, qualified, pointer) for spec in req.get("result_checks", [])]
+        if source_ok and step.get("write_result") and step["write_result"].get("acceptance") == "conflict":
+            gaps.append(sid + " · 写入结果冲突")
+        if not step or not same or not source_ok or (not read and not action):
+            gaps.append(sid + " · 未核实原步骤")
+        if not any(c["kind"] == "business" for c in checks) and (read or req.get("expected_result")):
+            gaps.append(sid + " · 原预期无对应断言")
+        for row in checks:
+            if row["kind"] == "diagnostic" or row["status"] == "passed":
+                continue
+            if row["kind"] == "technical":
+                technical.append(sid + " / " + row["id"])
+            elif row["status"] == "mismatch":
+                failed = True
+            else:
+                gaps.append(sid + " / " + row["id"])
+        steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"),
+                          disposition="referenced" if step.get("reference_only") else
+                          "observed" if read and qualified else "executed" if action and not read else "not-run",
+                          object_ref=step.get("object_id") or step.get("action_target") or
+                          (step.get("locator") or {}).get("selector") or (step.get("guard_after") or {}).get("actual"),
+                          moment=step.get("observed_at") or step.get("ended_at") or step.get("timing")
+                          or (f"第 {i + 1} 步回读，未记录单步时间" if step else None),
+                          monitoring={k: v.get("status") for k, v in (step.get("monitoring") or {}).items()
+                                      if k in ("feedback", "technical")},
+                          action_actor=None if read else step.get("action_actor"),
+                          observation_actor=step.get("observation_actor"), verification_actor=verifier,
+                          receipt=step.get("action_receipt_ref"), pointer=pointer,
+                          checks=checks, reason=step.get("reason") or (case.get("reason") if not step else None)))
+    if not gaps and not any(c["kind"] == "business" for row in steps for c in row["checks"]):
+        gaps.append("原稿无可核验的业务断言")
+    progress = case.get("attempt_progress", "interrupted")
+    if not facts:
+        progress = "not_started"
+    elif progress == "complete" and original["steps"][-1]["step_id"] not in facts:
+        progress = "interrupted"
+    business = ("not_started" if progress == "not_started" else "failed" if failed else
+                "undetermined" if gaps or progress != "complete" else "passed")
+    missing = [s["step_id"] for s in case["steps"]
+               if any(img.get("missing_reason") for img in s.get("images", []))]
+    return dict(version=original["version"], source=original["source"], progress=progress, business=business,
+                review=dict(findings=[f["status"] for s in case["steps"] for f in s.get("findings", [])]),
+                evidence=dict(gaps=gaps, technical=technical, missing_images=missing, projection_verified=trusted), steps=steps)
+
+
+def assess_batch(batch, folder):
+    """Never trust derived fields in an imported observation or upgrade prior versions."""
+    from .observations import projection_matches
+
+    cases = [{k: v for k, v in case.items() if k != "assessment"} for case in batch["cases"]]
+    versioned = [c for c in cases if (c.get("original_requirements") or {}).get("version") == "1.3"]
+    if not versioned:
+        return cases
+    trusted = projection_matches(batch, folder)
+    groups = defaultdict(list)
+    for index, case in enumerate(cases):
+        if (case.get("original_requirements") or {}).get("version") == "1.3":
+            case["assessment"] = _attempt(case, batch["stage"], trusted, index)
+            groups[case["case_id"], case["branch_id"]].append(case)
+    for attempts in groups.values():
+        businesses = {a["assessment"]["business"] for a in attempts}
+        progress = {a["assessment"]["progress"] for a in attempts}
+        result = next(v for v in ("failed", "passed", "undetermined", "not_started") if v in businesses)
+        state = next(v for v in ("complete", "interrupted", "not_started") if v in progress)
+        for case in attempts:
+            case.update(progress=state, final_passed=result == "passed")
+            case["assessment"]["case_business"] = result
+    return cases
+
+
+def review_details(cases, view):
+    """Attach effective decisions only to their matching occurrence, retaining first judgments."""
+    for case in cases:
+        if "assessment" not in case:
+            continue
+        review = case["assessment"]["review"]
+        occurrences = {f["occurrence_id"] for s in case["steps"] for f in s.get("findings", [])
+                       if f.get("occurrence_id")}
+        pending = [sum(m["occurrence_id"] in occurrences for m in g["members"]) for g in view["groups"]]
+        review.update(revision=view["revision"], pending_groups=sum(bool(n) for n in pending),
+                      pending_occurrences=sum(pending),
+                      decisions={k: v["decision"] for k, v in view["effective"].items() if k in occurrences})
+
+
+def assessment_summary(cases):
+    rows = {(c["case_id"], c["branch_id"]): c for c in cases if "assessment" in c}
+    if not rows:
+        return None
+    details = [c["assessment"] for c in cases if "assessment" in c]
+    return dict(completed=sum(c["progress"] == "complete" for c in rows.values()),
+                business_gaps=sum(len(r["evidence"]["gaps"]) for r in details),
+                technical_gaps=sum(len(r["evidence"]["technical"]) for r in details),
+                pending_occurrences=sum(r["review"].get("pending_occurrences", 0) for r in details),
+                interrupted=sum(c["progress"] == "interrupted" for c in rows.values()),
+                **{key: sum(c["assessment"]["case_business"] == key for c in rows.values()) for key in BUSINESS})
+
+
+def _label(value):
+    return escape(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+
+
+def assessment_html(row):
+    evidence = row["evidence"]
+    gaps = "、".join(evidence["gaps"]) or "无"
+    technical = "、".join(evidence["technical"]) or "无"
+    parts = [f'<p>原稿 {_label(row["source"])} · v1.3 · 执行进度 · {PROGRESS[row["progress"]]}'
+             f' · 业务结果 · {BUSINESS[row["business"]]} · 整例 · {BUSINESS[row["case_business"]]}</p>',
+             f'<p>异常与人工复核 · 原始发现 {len(row["review"]["findings"])} 次 · 证据质量 · '
+             f'业务缺口 {_label(gaps)} · 指定技术检查未满足 {_label(technical)}'
+             f' · 缺图步骤 {len(evidence["missing_images"])} · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>',
+             '<details open><summary>逐项核对原稿与实际观察</summary><ol>']
+    labels = {"passed": "符合", "mismatch": "不符", "not-ready": "未就绪",
+              "unreadable": "未取得读值", "not-run": "未执行"}
+    for step in row["steps"]:
+        who = step["action_actor"] or step["observation_actor"] or "无"
+        what = {"observed": "只读观察", "executed": "执行", "not-run": "未执行",
+                "referenced": "仅引用"}[step["disposition"]]
+        parts.append(f'<li><b>{_label(step["step_id"])} · {_label(step["action"])}</b>'
+                     f'<p>{what} · {_label(who)} · 断言者 {_label(step["verification_actor"] or "无")}'
+                     f' · 对象 {_label(step["object_ref"] or "未记录")} · 时点 {_label(step["moment"] or "未记录")}'
+                     f' · {_label(step["reason"] or step["pointer"] or "无记录")}</p>')
+        for check in step["checks"]:
+            actual = _label(check["actual"]) if "actual" in check else "未取得读值"
+            ref = check.get("evidence") or check.get("reason") or "缺少观察"
+            parts.append(f'<p>{KINDS[check["kind"]]} · {_label(check["id"])}'
+                         f' · 对象 {_label(check["selector"] or step["action"])}'
+                         f' · 预期 {_label(check["expected"])} · 实际 {actual} · {labels[check["status"]]}'
+                         f'<br>依据 {_label(check["source"] or row["source"])} · 观察来源 {_label(ref)}</p>')
+        parts.append("</li>")
+    return "".join(parts) + "</ol></details>"

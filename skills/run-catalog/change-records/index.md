@@ -32,3 +32,5 @@
 ## Open Risks
 
 See the detail record for the acceptance scope.
+
+- [CR-20261222-812 · 按运行号和尝试查回同版结论](entries/2026/2026-12/CR-20261222-812-integration.md)

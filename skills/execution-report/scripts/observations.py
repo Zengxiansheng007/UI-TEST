@@ -123,10 +123,12 @@ def _observation_cases(batch, output):
     if scan_sensitive(batch):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     source = output / "observations.json"
+    from .four_results import assess_batch
+    cases = assess_batch(batch, output)
     if stage == "explore-chrome":
         from ui_test_core.suite import selected_suite
         evidence = selected_suite().load_package("evidence")
-        cases = [case if evidence.chrome_case_attempted(case, f"/cases/{i}/steps")
+        cases = [case if evidence.chrome_case_attempted(batch["cases"][i], f"/cases/{i}/steps")
                  else dict(case, status="not_executed", attempt_progress="not_started")
                  for i, case in enumerate(cases)]
     remapped = {}

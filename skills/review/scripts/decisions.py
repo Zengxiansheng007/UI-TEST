@@ -75,8 +75,13 @@ def _progress(cases, effective):
         state = "complete" if "complete" in states else "not_started" if states == {"not_started"} else "interrupted"
         passed = states == {"complete"} and all(
             a["steps"] and all(_passed(s, effective) for s in a["steps"]) for a in attempts)
+        assessed = all("assessment" in a for a in attempts)
+        if assessed:
+            state, passed = attempts[0]["progress"], attempts[0]["final_passed"]
         rows.append(dict(case_id=case_id, branch_id=branch_id, progress=state, final_passed=passed,
                          unknown_write=any(write_outcome_unknown(s) for a in attempts for s in a["steps"])))
+        if assessed:
+            rows[-1]["business"] = attempts[0]["assessment"]["case_business"]
     return rows
 
 
@@ -104,7 +109,11 @@ def _check_reply(answer, view, index, effective, seen, *, choices=DECISIONS):
 
 
 def _view(source, history):
-    return _replay(*original_view(source), history)
+    view, batch = original_view(source)
+    if any("original_requirements" in c for c in batch["cases"]):
+        reports = selected_suite().load_package("execution-report")
+        batch = dict(batch, cases=reports.assess_batch(batch, source.parent))
+    return _replay(view, batch, history)
 
 
 def archived_review(batch, index, history, registration):
