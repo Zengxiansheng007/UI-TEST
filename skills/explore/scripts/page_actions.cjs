@@ -50,7 +50,7 @@ async function readExpected(page, expected, authorize) {
 }
 
 async function runPageSteps({page, poc, PlaywrightAgent, steps, record, capture, stop, modelService, decision, outputRoot, agentOptions = {}, chooseTarget, midsceneRoot, linked,
-    shared = require('node:path').resolve(__dirname,'../../explore-chrome/scripts')}) {
+    shared = require('node:path').resolve(__dirname,'../../ui-test/scripts/observer')}) {
   const {monitorCase,agentSource}=require('./stage_monitor.cjs');
   let denied;
   const check=step=>{

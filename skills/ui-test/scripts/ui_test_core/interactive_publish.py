@@ -70,7 +70,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         batch["cases"].append(case)
         cases[spec["case_id"]] = case
 
-    source = selected_suite().skill_path("explore-chrome") / "scripts" / "monitoring.py"
+    source = selected_suite().root / "scripts/observer" / "monitoring.py"
     resolve = runpy.run_path(str(source))["required_steps"]
     required = {s["step_id"]: s["no_error_basis"] for c in plan["cases"]
                 for s in resolve(c) if "no_error_basis" in s}
