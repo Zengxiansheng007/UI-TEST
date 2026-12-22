@@ -60,6 +60,9 @@ def observation_cases(batch, output):
         if not all(isinstance(v, str) and v for v in identity) or identity in identities:
             raise ValueError("E_EXPLORATION_ATTEMPT_IDENTITY")
         identities.add(identity)
+        if any("result_checks" in s for s in case.get("planned_steps", [])):
+            from ui_test_core.case_results import validate_case_results
+            validate_case_results(case, output.parent.parent)
         for step in case["steps"]:
             check_image_identity(stage, case, step)
             owner = dict(stage=stage, run_id=run_id, case_id=case["case_id"],
@@ -148,4 +151,5 @@ def deliver_observations(suite, batch, output, *, archived=False, require_produc
             delivery["stage_record"] = str(record)
     if cases[0].get("native_replay_url"):
         delivery["native_replay_url"] = cases[0]["native_replay_url"]
-    return dict(delivery, observations=str(source), step_evidence=str(steps))
+    from ui_test_core.case_delivery import finish_case_delivery
+    return finish_case_delivery(batch, output, dict(delivery, observations=str(source), step_evidence=str(steps)))
