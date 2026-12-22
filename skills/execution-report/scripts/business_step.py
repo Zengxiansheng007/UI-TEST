@@ -79,7 +79,7 @@ def individual_results(step):
     return "".join(rows)
 
 
-def business_step(step, pictures, readback):
+def business_step(step, pictures, readback, *, assessment=None):
     status = step.get("status")
     extra = ""
     if step.get("reference_only") or status == "referenced":
@@ -103,8 +103,13 @@ def business_step(step, pictures, readback):
         extra += f'<dt class="page-value">关键依据</dt><dd>{text(step["key_reason"])}</dd>'
     if status == "unknown" and step.get("write"):
         extra += '<dt class="step-reason">写入结果未知</dt><dd>禁止重提</dd>'
+    if assessment is not None and not authentication(step):
+        from .four_results import business_checks
+        checks = business_checks(assessment)
+    else:
+        checks = individual_results(step)
     return ('<div class="business-grid">'
             f'<div><h4>使用数据</h4>{data}</div>'
             f'<div><h4>预期结果</h4>{expected}</div>'
-            f'<div><dl><dt>实际结果</dt><dd>{outcome}</dd>{individual_results(step)}{extra}</dl></div>'
+            f'<div><dl><dt>实际结果</dt><dd>{outcome}</dd>{checks}{extra}</dl></div>'
             f'<div class="business-images"><h4>业务截图</h4>{pictures or empty}</div></div>')

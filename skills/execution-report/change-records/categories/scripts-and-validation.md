@@ -627,3 +627,5 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: execution-report 的探索交接
 - Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
 - Detail record: [CR-20261222-811](../entries/2026/2026-12/CR-20261222-811-integration.md)
+
+- Q5 复核补充 · 正文按步骤就近展示原稿业务项与观察，技术依据折叠，分别保留视口和整页图片缺口。

@@ -322,7 +322,8 @@ def ordinary_priority(image):
     return 1  # Legacy image without full-page metadata.
 
 
-def render_step(step, anchor, entries, winners, *, chrome=False, review=None, exploration=False, proof=""):
+def render_step(step, anchor, entries, winners, *, chrome=False, review=None, exploration=False, proof="",
+                assessment=None, source=None):
     action = step.get("action") or step.get("step_id") or "步骤"
     title = escaped(action)
     if step.get("step_id") and (chrome or action != step["step_id"]):
@@ -410,6 +411,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
                 if result and result.get("status") not in {None, "not-required"}:
                     fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
+    if chrome and step.get("viewport_gap"):
+        explanations += f'<dt>视口图缺口</dt><dd>{escaped(step["viewport_gap"])}</dd>'
     if chrome or step.get("monitoring") or review and step.get("findings"):
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
                                 for label, value in chrome_facts(step, review))
@@ -419,6 +422,9 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
                                                        and step["page_result"]["actual"]):
             explanations += f"<dt>页面回读</dt><dd>{escaped(actual)}</dd>"
     if exploration:
+        if assessment is not None:
+            from .four_results import check_details
+            explanations += check_details(assessment, source)
         explanations = f'<dl>{explanations}</dl>' if explanations else ""
     elif chrome and not important and step.get("status") == "passed" and not step.get("findings"):
         explanations = f'<details><summary>执行、回读与监测详情</summary><dl>{explanations}</dl></details>'
@@ -464,11 +470,12 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
     if exploration:
         from .business_step import business_step
         state = escaped(step.get("status", ""))
-        if step.get("assessed"):
-            status = "步骤原判 · " + status
+        if assessment is not None:
+            if not notice:
+                status = "步骤原判 · " + status
         elif state == "passed":
             status += " · 符合预期"
-        grid = business_step(step, pictures, page_readback(step))
+        grid = business_step(step, pictures, page_readback(step), assessment=assessment)
         return navigation, (f'<li id="{anchor}"><div class="step-head" data-state="{state}">'
                             f'<h3>{title}</h3><span>{status}</span></div>'
                             f'{notice}{grid}{proof}{explanations}</li>'), "".join(index)
@@ -545,15 +552,16 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         anchor = f"case-{index}"
         links, rows, image_index = [], [], []
         entries, winners = case_pictures(stage, case, anchor, images)
+        assessment = case.get("assessment") if stage != "playwright" else None
+        checks = {s["step_id"]: s for s in assessment["steps"]} if assessment else {}
         for position, step in enumerate(case["steps"], 1):
             owner = (case.get("case_id") or case.get("node_id"), case.get("branch_id"))
             proof = page_proof(step, entries[position], gaps=gaps.setdefault(owner, [])) + onsite_history(entries[position])
-            if case.get("assessment"):
-                # Show each measured value once, beside its corresponding approved expectation.
-                step = dict(step, assessed=True, results=[])
             link, row, step_index = render_step(step, f"{anchor}-step-{position}", entries[position], winners,
                                                 chrome=stage == "explore-chrome", review=anomaly_review,
-                                                exploration=stage != "playwright", proof=proof)
+                                                exploration=stage != "playwright", proof=proof,
+                                                assessment=checks.get(step.get("step_id")),
+                                                source=assessment["source"] if assessment else None)
             links.append(link)
             rows.append(row)
             image_index.append(step_index)
@@ -586,7 +594,7 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         reason = case_reason(case, anomaly_review)
         explanation = f'<p>{escaped(reason)}</p>' if reason else ""
         if "assessment" in case:
-            explanation += assessment_html(case["assessment"])
+            explanation += assessment_html(case["assessment"], include_steps=False)
         sections.append(f'<section id="{anchor}"><header><h2>{label}</h2><strong>{escaped(attempt_label_for(case, anomaly_review))}</strong>'
                         f'</header><p class="identity">{identity}</p>{explanation}'
                         f'<p>最后记录的动作 · {escaped(last_action)}</p>{steps}</section>')

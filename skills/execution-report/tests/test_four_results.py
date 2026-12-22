@@ -162,10 +162,13 @@ def test_success_claim_alone_cannot_be_upgraded(tmp_path):
 
 def test_technical_only_cannot_prove_explicit_business_expectation(tmp_path):
     folder, batch, case = fixture(tmp_path)
-    for step in case["original_requirements"]["steps"]:
+    for step, actual in zip(case["original_requirements"]["steps"], case["steps"], strict=True):
         step["expected_result"] = "The title must match"
         step["result_checks"] = [dict(id="timing", expected=3, kind="technical")]
-    summary, _ = deliver(folder, batch)
+        actual["results"] = [dict(result_id="timing", expected=3, actual=3, status="passed", evidence="timer")]
+    summary, html = deliver(folder, batch)
+    assert summary["assessment_summary"]["technical_gaps"] == 0
+    assert html.count("原预期无对应业务断言 · 未判定") == 3
     assert summary["assessment_summary"]["undetermined"] == 1
     assert summary["assessment_summary"]["passed"] == 0
 
@@ -189,3 +192,27 @@ def test_extra_pending_review_does_not_block_established_business(tmp_path):
     assert summary["assessment_summary"]["passed"] == 1
     assert summary["assessment_summary"]["pending_occurrences"] == 1
     assert lookup(tmp_path)["assessment_summary"] == summary["assessment_summary"]
+
+
+def test_versioned_business_checks_are_next_to_their_own_inputs_and_pictures(tmp_path):
+    folder, batch, case = fixture(tmp_path)
+    for i, (actual, approved) in enumerate(zip(case["steps"], case["original_requirements"]["steps"])):
+        actual["business_data"] = {"产品": f"sku-{i}"}
+        approved["result_checks"] = [dict(id=f"stock-{i}", expected=10),
+                                     dict(id=f"latency-{i}", expected=3, kind="technical")]
+        actual["results"] = [] if i == 2 else [
+            dict(result_id=f"stock-{i}", actual=10-i, expected=10, status="mismatch" if i else "passed",
+                 evidence=f"measure-{i}")]
+    summary, html = deliver(folder, batch)
+    assert summary["assessment_summary"]["failed"] == 1
+    for i, verdict in enumerate(("实际 10 · 符合", "实际 9 · 不符", "实际 未取得读值 · 未判定")):
+        step = html.split(f'<li id="case-1-step-{i+1}">', 1)[1].split("</li>", 1)[0]
+        grid, details = step.split('<details class="step-technical">', 1)
+        assert f"sku-{i}" in grid and "业务截图" in grid
+        assert f"stock-{i}" in grid and "预期 10" in grid and verdict in grid
+        assert html.count(f"stock-{i}") == 1
+        assert f"latency-{i}" not in grid and f"latency-{i}" in details
+        if i != 2:
+            assert f"measure-{i}" not in grid and f"measure-{i}" in details
+        else:
+            assert "缺口" in grid

@@ -170,32 +170,54 @@ def _label(value):
     return escape(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
 
 
-def assessment_html(row):
+def check_text(check):
+    actual = _label(check["actual"]) if "actual" in check else "未取得读值"
+    verdict = {"passed": "符合", "mismatch": "不符", "not-ready": "未判定 · 缺口为尚未就绪",
+               "unreadable": "未判定 · 缺口为缺少可核实读值", "not-run": "未执行 · 缺口为未核验"}
+    return f'预期 {_label(check["expected"])} · 实际 {actual} · {verdict[check["status"]]}'
+
+
+def business_checks(step):
+    rows = [f'<dt>业务必验 · {_label(check["id"])}</dt><dd>{check_text(check)}</dd>'
+            for check in step["checks"] if check["kind"] == "business"]
+    return "".join(rows) or "<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>"
+
+
+def check_details(step, source):
+    who = step["action_actor"] or step["observation_actor"] or "无"
+    what = {"observed": "只读观察", "executed": "执行", "not-run": "未执行",
+            "referenced": "仅引用"}[step["disposition"]]
+    parts = [f'<dt>{what}</dt><dd>{_label(who)} · 断言者 {_label(step["verification_actor"] or "无")}'
+             f' · 对象 {_label(step["object_ref"] or "未记录")} · 时点 {_label(step["moment"] or "未记录")}'
+             f' · {_label(step["reason"] or step["pointer"] or "无记录")}</dd>']
+    number = 0
+    for check in step["checks"]:
+        ref = check.get("evidence") or check.get("reason") or "缺少观察"
+        if check["kind"] == "business":
+            number += 1
+            title, outcome = f"第 {number} 项业务依据", ""
+        else:
+            kind = KINDS[check["kind"]]
+            if check["kind"] == "technical" and check["status"] != "passed":
+                kind += "未满足"
+            title = f'{kind} {_label(step["step_id"])} / {_label(check["id"])}'
+            outcome = check_text(check) + "<br>"
+        parts.append(f'<dt>{title}</dt><dd>{outcome}对象 {_label(check["selector"] or step["action"])}'
+                     f' · 依据 {_label(check["source"] or source)} · 观察来源 {_label(ref)}</dd>')
+    return "".join(parts)
+
+
+def assessment_html(row, *, include_steps=True):
+    """Catalog entries include the facts. A stage report shows them beside their own pictures."""
     evidence = row["evidence"]
-    gaps = "、".join(evidence["gaps"]) or "无"
-    technical = "、".join(evidence["technical"]) or "无"
     parts = [f'<p>原稿 {_label(row["source"])} · v1.3 · 执行进度 · {PROGRESS[row["progress"]]}'
              f' · 业务结果 · {BUSINESS[row["business"]]} · 整例 · {BUSINESS[row["case_business"]]}</p>',
              f'<p>异常与人工复核 · 原始发现 {len(row["review"]["findings"])} 次 · 证据质量 · '
-             f'业务缺口 {_label(gaps)} · 指定技术检查未满足 {_label(technical)}'
-             f' · 缺图步骤 {len(evidence["missing_images"])} · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>',
-             '<details open><summary>逐项核对原稿与实际观察</summary><ol>']
-    labels = {"passed": "符合", "mismatch": "不符", "not-ready": "未就绪",
-              "unreadable": "未取得读值", "not-run": "未执行"}
-    for step in row["steps"]:
-        who = step["action_actor"] or step["observation_actor"] or "无"
-        what = {"observed": "只读观察", "executed": "执行", "not-run": "未执行",
-                "referenced": "仅引用"}[step["disposition"]]
-        parts.append(f'<li><b>{_label(step["step_id"])} · {_label(step["action"])}</b>'
-                     f'<p>{what} · {_label(who)} · 断言者 {_label(step["verification_actor"] or "无")}'
-                     f' · 对象 {_label(step["object_ref"] or "未记录")} · 时点 {_label(step["moment"] or "未记录")}'
-                     f' · {_label(step["reason"] or step["pointer"] or "无记录")}</p>')
-        for check in step["checks"]:
-            actual = _label(check["actual"]) if "actual" in check else "未取得读值"
-            ref = check.get("evidence") or check.get("reason") or "缺少观察"
-            parts.append(f'<p>{KINDS[check["kind"]]} · {_label(check["id"])}'
-                         f' · 对象 {_label(check["selector"] or step["action"])}'
-                         f' · 预期 {_label(check["expected"])} · 实际 {actual} · {labels[check["status"]]}'
-                         f'<br>依据 {_label(check["source"] or row["source"])} · 观察来源 {_label(ref)}</p>')
-        parts.append("</li>")
-    return "".join(parts) + "</ol></details>"
+             f'业务缺口 {len(evidence["gaps"])} 项 · 指定技术检查未满足 {len(evidence["technical"])} 项'
+             f' · 缺图步骤 {len(evidence["missing_images"])} · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>']
+    if include_steps:
+        for step in row["steps"]:
+            parts.append(f'<b>{_label(step["step_id"])} · {_label(step["action"])}</b>'
+                         f'<dl>{business_checks(step)}</dl><details><summary>执行、回读与监测详情</summary>'
+                         f'<dl>{check_details(step, row["source"])}</dl></details>')
+    return "".join(parts)
