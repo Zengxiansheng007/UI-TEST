@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def _guard_nested(a, b):
-    # Python compares booleans as 0/1 even inside JSON arrays and objects.
+    # Python 默认把布尔值等同于数字 0 或 1，数组和对象内也要检查。
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and isinstance(a, bool) != isinstance(b, bool):
         raise TypeError("mixed boolean and number")
     if isinstance(a, list) and isinstance(b, list):
@@ -15,6 +15,17 @@ def _guard_nested(a, b):
     elif isinstance(a, dict) and isinstance(b, dict):
         for key in a.keys() & b.keys():
             _guard_nested(a[key], b[key])
+
+
+def same_value(left, right):
+    """逐层核对判据与事实的类型和值，不使用业务比较器判定来源身份。"""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(same_value(v, right[k]) for k, v in left.items())
+    if isinstance(left, list):
+        return len(left) == len(right) and all(same_value(a, b) for a, b in zip(left, right))
+    return left == right
 
 
 def _checked(op):
@@ -74,6 +85,14 @@ def validate_checks(plan):
     return checks
 
 
+def _check_criteria(original, planned, sid):
+    defaults = {"compare": "equal", "kind": "business", "require_change": False}
+    for field in ("expected", "source", "wait", "compare", "kind", "selector", "target", "area",
+                  "label", "row", "dialog", "role", "attribute", "require_change", "write_level"):
+        default = defaults.get(field)
+        _require(same_value(original.get(field, default), planned.get(field, default)), sid, "changed " + field)
+
+
 def original_requirements(plan):
     """Keep the approved source separate from the generated checks and the receipt."""
     source = plan.get("original_case") or {}
@@ -100,17 +119,11 @@ def original_requirements(plan):
                      sid, "source binding differs")
         _require(all(c.get("kind", "business") in ("business", "technical", "diagnostic")
                      for c in checks.values()), sid, "check kind")
-        # A generated plan may omit a check. Never let it replace its original value or purpose.
+        # 计划可以漏项，但不能替换原稿的判据或用途。
         if "result_checks" in generated:
             for key, row in validate_checks(generated).items():
                 _require(key in checks, sid, "unknown result")
-                src = checks[key]
-                defaults = {"compare": "equal", "kind": "business", "require_change": False}
-                for field in ("expected", "source", "wait", "compare", "kind", "selector", "target", "area",
-                              "label", "row", "dialog", "role", "attribute", "require_change", "write_level"):
-                    default = defaults.get(field)
-                    required, supplied = src.get(field, default), row.get(field, default)
-                    _require(type(supplied) is type(required) and supplied == required, sid, "changed " + field)
+                _check_criteria(checks[key], row, sid)
     return {"original_requirements": source}
 
 
@@ -141,7 +154,7 @@ def _check_reference(row, project, step, identity):
                      and parts[1] == "value" and isinstance(value, list), step, name + " reference")
             fact = value[int(parts[0])]
             _require(isinstance(fact, dict) and fact.get("id") == name
-                     and all(fact.get(k) == v for k, v in identity.items()), step, name + " identity")
+                     and all(same_value(fact.get(k), v) for k, v in identity.items()), step, name + " identity")
         for segment in parts:
             segment = segment.replace("~1", "/").replace("~0", "~")
             if isinstance(value, list):
@@ -150,7 +163,7 @@ def _check_reference(row, project, step, identity):
             value = value[segment]
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"E_CASE_RESULT: {step} {name} pointer") from exc
-    _require(type(value) is type(row["actual"]) and value == row["actual"], step, name + " value")
+    _require(same_value(value, row["actual"]), step, name + " value")
     return fact
 
 
@@ -161,11 +174,12 @@ def validate_results(plan, observation, project=None, case=None, *, versioned=Fa
     checks = validate_checks(plan) if "result_checks" in plan else None
     passed = observation.get("status") == "passed"
     binding = plan.get("case_binding")
-    # The raw step status describes the operation. A versioned assessment owns
-    # business success. Retain absent observations as gaps, never add readings.
+    # 有原稿时由版本化评估判定业务结果，保留缺项，不能补造读值。
     separate = versioned or bool(case and case.get("original_requirements"))
+    native = (isinstance(plan.get("verify"), dict) and plan["verify"].get("native") is True
+              and observation.get("verification_actor") in ("codex", "midscene"))
     if binding and "object_id" in binding and observation.get("object_id") is not None:
-        _require(observation["object_id"] == binding["object_id"], step, "object mismatch")
+        _require(same_value(observation["object_id"], binding["object_id"]), step, "object mismatch")
     if (not passed or separate) and "results" not in observation:
         return
     if separate and observation.get("results") == []:
@@ -179,24 +193,26 @@ def validate_results(plan, observation, project=None, case=None, *, versioned=Fa
         check = checks[name] if checks is not None else row
         for field in ("source", "wait"):
             if field in check:
-                _require(check[field] == row.get(field), step, name + " " + field)
+                _require(same_value(check[field], row.get(field)), step, name + " " + field)
         expected = check["expected"]
-        _require(type(row["expected"]) is type(expected) and row["expected"] == expected, step, name)
+        _require(same_value(row["expected"], expected), step, name)
         status = row.get("status")
         _require(status in ("passed", "mismatch", "not-ready", "not-run", "unreadable"), step, name)
-        _require(separate or not passed or status == "passed", step, name)
-        if status not in ("passed", "mismatch") and separate:
+        # 旧版原生步骤仅允许计划明确列出的辅助项单独记录未通过状态。
+        auxiliary = native and checks is not None and check.get("kind") in ("technical", "diagnostic")
+        _require(separate or auxiliary or not passed or status == "passed", step, name)
+        if status not in ("passed", "mismatch") and (separate or auxiliary):
             _require(row.get("actual") is None, step, name + " unverified actual")
         if status in ("passed", "mismatch"):
             if binding and "object_id" in binding:
-                _require(observation.get("object_id") == binding["object_id"], step, "missing object")
+                _require(same_value(observation.get("object_id"), binding["object_id"]), step, "missing object")
             actual = row.get("actual")
             evidence = row.get("evidence")
             _require(actual is not None and (isinstance(evidence, str) and evidence.strip()
                      or isinstance(evidence, dict) and evidence), step, name)
             if checks is None:
                 continue
-            if separate and case and project and observation.get("verification_actor") in {"codex", "midscene"}:
+            if (separate or native) and case and project and observation.get("verification_actor") in {"codex", "midscene"}:
                 from ui_test_core.native_results import verify_native
                 stage = "midscene" if observation["verification_actor"] == "midscene" else "explore-chrome"
                 verify_native(stage, case, observation, plan, check, row, project)

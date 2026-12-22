@@ -280,6 +280,11 @@
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-882 | downstream-and-handoff | changed | 原生写入被动监听与辅助缺口交付 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-913 | downstream-and-handoff | changed | 原始判据与回读逐层核对类型，区分原生辅助项缺口 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1063,3 +1068,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
 - Detail record: [CR-20261222-882](../entries/2026/2026-12/CR-20261222-882-integration.md)
+
+### CR-20261222-913 - 原始判据与回读逐层核对类型，区分原生辅助项缺口
+
+- Section changed: scripts/ui_test_core/case_results.py, scripts/ui_test_core/native_results.py, tests/test_result_comparison.py
+- Before: 4801a68
+- After: 原稿、生成计划、原始事实、回执及原生反查核对嵌套类型。非版本化步骤只有明确声明原生核验、原生执行方与技术或诊断类别时才允许辅助项单列未通过，继续校验实际值与来源。未获读值不能补造事实，业务项仍按原规则判定。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: PYTHONUTF8=1 pytest test_result_comparison.py test_semantic_identity.py test_original_requirements.py test_native_inputs.py test_case_result_seal.py
+- Detail record: [CR-20261222-913](../entries/2026/2026-12/CR-20261222-913-integration.md)
