@@ -48,6 +48,7 @@
 | 两路离线回归 | Python 定向用例、Node 本地脚本 | Python 143 项，Node 82、33、5 项通过 | checks/162/review-448 下 red.log、red2.log、red3.log、green2.log、resume.log |
 | 复算和受控中断 | shadow.py | C162A 原投影一致。受控副本中断，待审 1，未知写入 1，通过 0 | checks/162/review-448/shadow.log |
 | 独立运行 | 本地原件与受控样本 | 真实留存记录、同屏错误和旧提示三项通过 | checks/162/review-448/runtime/result.json |
+| 敏感信息检查 | 提交 42bc861 新增行扫描 | 高风险匹配 0 | checks/162/review-448/scan.log |
 
 ## Safety And Privacy
 

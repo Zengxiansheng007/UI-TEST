@@ -44,6 +44,7 @@ Chrome 计划准备、原件引用与防重提检查。不合格原件不能通�
 | 离线复现 | 隔离样本与真实文件读取器 | 保留原始失败日志及图像样本依赖修正记录 | checks/163/review-cd2cb69/red.log、red-image.log |
 | 双路线 | python -B -m pytest tests/test_native_p1.py | 首轮 27 项通过，细化原图状态后定向 8 项通过 | checks/163/review-cd2cb69/green1.log、green2.log |
 | 接口与防重 | node --test tests/p1_native_binding.test.cjs | 两路有保护对象的页面事实、未知和冲突分开判定 | checks/163/review-cd2cb69/layers.log |
+| 敏感信息检查 | 提交 b10216f 新增行扫描 | 高风险匹配 0 | checks/163/review-cd2cb69/scan.log |
 
 ## Safety And Privacy
 
