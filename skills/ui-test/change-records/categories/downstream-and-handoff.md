@@ -252,6 +252,11 @@
 | 2026-12-22 | CR-20261222-825 | downstream-and-handoff | changed | 交互只读步骤按实际原生核验核对模型许可 | applied |
 | 2026-12-22 | CR-20261222-835 | downstream-and-handoff | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-840 | downstream-and-handoff | changed | 同版用例默认使用两路原生绑定 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -955,3 +960,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: 同一候选 48 项封存兼容回归通过。对一份真实未派发和两份真实完成回执核对摘要及操作前后文件哈希。未调用额外网页动作。
 - Detail record: [CR-20261222-835](../entries/2026/2026-12/CR-20261222-835-integration.md)
+
+### CR-20261222-840 - 同版用例默认使用两路原生绑定
+
+- Section changed: references/case-result-delivery.md
+- Before: 220e7a6, coedx-home d5bbecd
+- After: 明确同版原生模式由适配层绑定元数据，宿主持有执行和阶段交付。旧字段回读按需使用，使用者和原稿要求的技术检查仍执行。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 适配层 7 项含旧版读值，新接口对实际两项预期逐项生成相同绑定。
+- Detail record: [CR-20261222-840](../entries/2026/2026-12/CR-20261222-840-integration.md)

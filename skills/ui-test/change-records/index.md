@@ -361,3 +361,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261222-825 · 交互只读步骤按实际原生核验核对模型许可](entries/2026/2026-12/CR-20261222-825-integration.md)
 
 - [CR-20261222-835 · 重发 Chrome 封存回执时补齐四项摘要](entries/2026/2026-12/CR-20261222-835-integration.md)
+
+- [CR-20261222-840 · 同版用例默认使用两路原生绑定](entries/2026/2026-12/CR-20261222-840-integration.md)

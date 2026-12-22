@@ -170,6 +170,11 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-816 | references-and-assets | changed | 用已批准原稿和逐项事实判断业务覆盖 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -774,3 +779,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: pytest test_original_requirements.py 与同版双路预检反例
 - Detail record: [CR-20261222-816](../entries/2026/2026-12/CR-20261222-816-integration.md)
+
+### CR-20261222-840 - 同版用例默认使用两路原生绑定
+
+- Section changed: references/case-result-delivery.md
+- Before: 220e7a6, coedx-home d5bbecd
+- After: 明确同版原生模式由适配层绑定元数据，宿主持有执行和阶段交付。旧字段回读按需使用，使用者和原稿要求的技术检查仍执行。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: 适配层 7 项含旧版读值，新接口对实际两项预期逐项生成相同绑定。
+- Detail record: [CR-20261222-840](../entries/2026/2026-12/CR-20261222-840-integration.md)
