@@ -113,6 +113,7 @@ See the current detail record for the scope of installation testing.
 
 - [CR-20261222-811 · 探索报告按原稿与读值给出四项结论](entries/2026/2026-12/CR-20261222-811-integration.md)
 
+- [CR-20261222-842 · 将必验时段纳入业务判定并展示交互提示](entries/2026/2026-12/CR-20261222-842-integration.md)
 - [CR-20261222-862 · 逐项采信本次原生断言并核对封存件](entries/2026/2026-12/CR-20261222-862-integration.md)
 
 - [CR-20261222-874 · 按原稿判断唯一必验整页是否充分](entries/2026/2026-12/CR-20261222-874-integration.md)

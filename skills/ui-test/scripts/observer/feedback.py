@@ -155,6 +155,25 @@ def finding(identity, step, event, status, source, impact, recommendation, **fie
                 recommendation=recommendation, observed_step_id=step["step_id"], **fields)
 
 
+def native_notice(plan, row, step, event, data):
+    """Only the current, unambiguous message may match the route's own observed result."""
+    actor = step.get("verification_actor")
+    if (actor not in ("midscene", "codex") or not step.get("action_receipt_ref")
+            or step["action_receipt_ref"] != row.get("action_receipt_ref")
+            or row.get("dispatch_outcome") == "not-dispatched" or event["at_ms"] <= data["actions"][-1]["at_ms"]
+            or event["source"] not in (None, plan.get("feedback", {}).get("source"))):
+        return False
+    matches = [e for e in data["events"] if e["visible"] and e["text"] == event["text"]
+               and e["at_ms"] > data["actions"][-1]["at_ms"]]
+    if len(matches) != 1:
+        return False
+    expected = {c["id"] for c in plan.get("result_checks", [])
+                if c.get("kind", "business") == "business" and c.get("expected") == event["text"]}
+    return any(r.get("result_id") in expected and r.get("actual") == event["text"] == r.get("expected")
+               and r.get("verification_actor") == actor and r.get("status") == "passed" and r.get("evidence")
+               for r in step.get("results", []))
+
+
 def collect_feedback(planned, rows, steps, binding, identity):
     previous = {}
     for plan, row, step in zip(planned, rows, steps):
@@ -194,13 +213,20 @@ def collect_feedback(planned, rows, steps, binding, identity):
             rejection = (step["status"] == "passed" and write.get("level") == "rejected"
                          and write.get("acceptance") == "rejected"
                          and write.get("required", {}).get("unchanged") == "passed")
-            if (event is status_target and not gap
+            if (event is status_target
                     and (rejection or "status_target" in data and severity == "unknown")
                     and page.get("status") == "passed" and page.get("selector") == visible.get("selector")
                     and event["text"] == page.get("actual") == visible.get("text")
                     and event["source"] in (None, spec.get("source"))):
                 status = "note"
                 advice = "同一对象按预期拒绝且已核实未写入" if rejection else "同一状态节点与独立回读均符合原预期"
+            elif (severity == "unknown" and native_notice(plan, row, step, event, data)
+                  and write.get("acceptance") not in ("rejected", "unknown", "conflict")):
+                status, advice = "note", "本次原生断言与唯一新提示一致"
+            elif (channel["kind"] == "modal" and severity == "unknown"
+                  and (step.get("confirmation") or {}).get("identity_verified") is True
+                  and step["confirmation"].get("actual") == event["text"] == step["confirmation"].get("expected")):
+                status, advice = "note", "已核对本次预期确认内容，未代为确认"
             elif severity == "info":
                 status, advice = "note", "保留信息类提示"
             elif severity == "error" and expectation == "no-error":

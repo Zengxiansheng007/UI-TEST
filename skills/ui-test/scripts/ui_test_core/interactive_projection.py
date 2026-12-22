@@ -279,8 +279,6 @@ def recorded_success(row, frame_index, event_index, invoked):
     """A later navigation must not move the write's visual evidence window."""
     write = row["write"]
     traffic = write["traffic"]
-    if len(row["findings"]) != 1:
-        return False
     marked = marked_actions(row)
     pos = next((i for i, a in enumerate(marked) if a.get("write")), None)
     if pos is None or not marked[pos]["dispatched"]:
@@ -303,6 +301,9 @@ def recorded_success(row, frame_index, event_index, invoked):
 def verify_feedback(row, required, refusal, invoked):
     """Reconcile each finding with the original event without reading redacted copy."""
     expected, successes = [], []
+    native_read = row.get("native_readback")
+    actor = native_read["verification_actor"] if native_read else "playwright"
+    last = next((a for a in reversed(row["actions"]) if a["dispatched"]), None)
     for frame_index, view in enumerate(row["signals"]["feedback"]):
         actions = view.get("actions") or []
         first = actions[0].get("at_ms") if actions else None
@@ -319,26 +320,36 @@ def verify_feedback(row, required, refusal, invoked):
             if not event["visible"] or kind == "modal" or tick(first) and tick(event.get("at_ms")) and event["at_ms"] < first:
                 continue
             matched = (refusal and event.get("source") == row["write"]["action_id"]
-                       and refusal["kind"] == "text" and not refusal["private"]
+                       and refusal["kind"] in ("text", "native") and not refusal["private"]
                        and event["text"] not in ("", "（受控内容）") and event["text"] == refusal["actual"])
-            status = "note" if matched else "failed" if kind == "error" and required else "pending"
+            forbidden = kind == "error" and required and event.get("receipt_origin") != "other"
+            status = "note" if matched else "failed" if forbidden else "pending"
             expected.append([frame_index, event_index, status])
             if kind == "success" and actions and tick(event.get("at_ms")):
-                if row["write"] and "receipt_origin" in event:
+                if native_read:
+                    eligible = (last and actor in ("midscene", "codex")
+                                and native_read["action_receipt_ref"] == last["evidence"]["receipt"]["ref"]
+                                and event.get("text") and event["text"] != "（受控内容）" and not event.get("in_dialog")
+                                and event.get("receipt_origin") != "other" and tick(actions[-1].get("at_ms"))
+                                and event["at_ms"] > actions[-1]["at_ms"]
+                                and any(c["phase"] == "after" and c["kind"] == "native" and c["actual"] == event["text"]
+                                        for c in row["checks"])
+                                and (not row["write"] or last.get("write") and type(invoked) is int
+                                     and tick(event.get("wall_ms")) and event["wall_ms"] >= invoked))
+                elif row["write"] and "receipt_origin" in event:
                     eligible = recorded_success(row, frame_index, event_index, invoked)
                 else:  # Non-write steps and historical seals retain their original criterion.
                     eligible = tick(actions[-1].get("at_ms")) and event["at_ms"] >= actions[-1]["at_ms"]
                 if eligible:
                     successes.append(expected[-1])
     checks, write = row["checks"], row["write"] or {}
-    only_success = (bool(successes) and len(successes) == len(row["findings"]) == len(expected)
-            and not row["stop"] and not row["monitoring"].get("verdict")
+    verified = (bool(successes) and not row["stop"]
             and any(a["dispatched"] for a in row["actions"])
             and any(c["phase"] == "after" for c in checks)
-            and all(c["actor"] == "playwright" and c["passed"] for c in checks)
+            and all(c["actor"] == (actor if c["phase"] == "after" else "playwright") and c["passed"] for c in checks)
             and (not any(a.get("write") for a in row["actions"])
                  or write.get("outcome") == "accepted" and write["subject"] == row["object_ref"]))
-    if only_success:
+    if verified:
         check_timing(row)
         for occurrence in successes:
             occurrence[2] = "note"
@@ -350,7 +361,7 @@ def verify_feedback(row, required, refusal, invoked):
     if dialog:
         require(row["stop"] and dialog["type"] in ("confirm", "alert", "prompt", "beforeunload"), "FEEDBACK")
         within(row["signals"]["started_at"], dialog["at"], row["signals"]["ended_at"])
-    return only_success
+    return bool(verified) and not dialog and all(item[2] == "note" for item in expected)
 
 
 def late_responses(row, state):

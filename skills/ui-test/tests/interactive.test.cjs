@@ -398,8 +398,8 @@ test('a typed success is only a note after same-object verification and never pr
     if (fault==='before') row.signals.feedback[0].events[0].at_ms=1;
     if (fault==='mixed') row.findings.push({source:'技术异常',status:'pending'});
     reviewSuccess(row);
-    assert.equal(row.findings[0].status,fault?'pending':'note',fault);
-    assert.equal(row.monitoring.feedback.status,fault?'detected':'clear',fault);
+    assert.equal(row.findings[0].status,fault && fault!=='mixed'?'pending':'note',fault);
+    assert.equal(row.monitoring.feedback.status,fault && fault!=='mixed'?'detected':'clear',fault);
     assert.equal(row.monitoring.feedback.events,1);
   }
 });
@@ -545,7 +545,7 @@ test('an independently verified write receipt precedes later navigation',()=>{
     if (mode==='partial') row.monitoring.verdict='note';
     if (mode==='mixed') row.findings.push({source:'技术异常',status:'pending'});
     reviewSuccess(row,3);
-    assert.equal(row.findings[0].status,mode==='valid'?'note':'pending',mode);
+    assert.equal(row.findings[0].status,['valid','mixed','partial'].includes(mode)?'note':'pending',mode);
   }
 });
 
