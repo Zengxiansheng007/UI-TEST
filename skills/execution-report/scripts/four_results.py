@@ -4,6 +4,7 @@ from html import escape
 import json
 
 from ui_test_core.case_results import _COMPARATORS
+from .process_check import process_check
 from .write_effects import effect_details, write_effect
 
 BUSINESS = dict(passed="通过", failed="失败", undetermined="未判定", not_started="未启动")
@@ -48,6 +49,8 @@ def _check(spec, step, qualified, pointer):
 
 def _attempt(case, stage, trusted, index, project=None):
     original = case["original_requirements"]
+    from observer.monitoring import required_steps
+    by_id = {s["step_id"]: s.get("no_error_basis") for s in required_steps(original)}
     facts = {s["step_id"]: (i, s) for i, s in enumerate(case["steps"])}
     steps, gaps, technical = [], [], []
     failed = False
@@ -82,6 +85,9 @@ def _attempt(case, stage, trusted, index, project=None):
             gaps.append(sid + " · 未核实原步骤")
         if not any(c["kind"] == "business" for c in checks) and (read or req.get("expected_result")):
             gaps.append(sid + " · 原预期无对应断言")
+        process = process_check(step, pointer, source_ok and same, by_id[sid])
+        if process:
+            checks.append(process)
         for row in checks:
             if row["kind"] == "diagnostic" or row["status"] == "passed":
                 continue

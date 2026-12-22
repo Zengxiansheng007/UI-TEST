@@ -156,9 +156,10 @@ function feedbackFindings(view,required,frame_index=0,refusal) {
     if (!ev.visible || Number.isFinite(first) && ev.at_ms<first) continue;
     const {kind}=view.channels[ev.channel];
     if (kind==='modal') continue;
-    const expected=refusal && ev.source===refusal.action && refusal.check.kind==='text' &&
+    const expected=refusal && ev.source===refusal.action && ['text','native'].includes(refusal.check.kind) &&
       !refusal.check.private && ev.text && ev.text!=='（受控内容）' && ev.text===refusal.check.actual;
-    const status=expected?'note':kind==='error' && required?'failed':'pending';
+    const forbidden=kind==='error' && required && ev.receipt_origin!=='other';
+    const status=expected?'note':forbidden?'failed':'pending';
     result.push({...finding('网页提示','本步新增提示，节点 '+ev.node+'（'+kind+'）',status),
       frame_index,event_index});
   }
@@ -390,7 +391,7 @@ function capturedWriteSuccess(row,item,frame,event,invoked) {
   const pos=marked.findIndex(a=>a.write);
   const image=row.images?.find(pic=>pic.point==='receipt' && pic.feedback_ref?.frame_index===item.frame_index &&
     pic.feedback_ref.event_index===item.event_index);
-  if (row.findings.length!==1 || !marked[pos]?.dispatched || !image?.full_page || image.missing_reason ||
+  if (!marked[pos]?.dispatched || !image?.full_page || image.missing_reason ||
       image.onsite?.decision!=='verified' || image.object_ref!==row.write.subject ||
       event.in_dialog!==false || !['action','unbound'].includes(event.receipt_origin) ||
       !Number.isSafeInteger(invoked) || !(invoked<=event.wall_ms && event.wall_ms<=Date.parse(image.captured_at)) ||
@@ -406,22 +407,35 @@ function capturedWriteSuccess(row,item,frame,event,invoked) {
 }
 
 function reviewSuccess(row,invoked) {
-  const {write,actions,checks,findings}=row;
-  if (!findings.length || row.stop || row.monitoring.verdict || !actions.some(a=>a.dispatched) ||
+  const {write,actions,checks,findings,native_readback:native}=row;
+  const actor=native?.verification_actor;
+  const last=actions.filter(a=>a.dispatched).at(-1);
+  if (native && (!['codex','midscene'].includes(actor) || !last?.evidence?.receipt?.ref ||
+      native.action_receipt_ref!==last.evidence.receipt.ref)) return;
+  if (!findings.length || row.stop || !actions.some(a=>a.dispatched) ||
       !orderedReadbacks(actions,checks) || !checks.some(c=>c.phase==='after') ||
-      !checks.every(c=>c.actor==='playwright' && c.passed) ||
-      (actions.some(a=>a.write) && (write?.outcome!=='accepted' || write.subject!==row.object_ref)) ||
-      !findings.every(item=>{
-        if (item.source!=='网页提示') return false;
-        const frame=row.signals.feedback[item.frame_index],event=frame.events[item.event_index];
-        if (frame.channels[event.channel].kind!=='success') return false;
-        if (write && 'receipt_origin' in event) return capturedWriteSuccess(row,item,frame,event,invoked);
-        return event.at_ms>=frame.actions.at(-1).at_ms;
-      })) return;
-  row.monitoring.feedback.status='clear';
+      !checks.every(c=>c.passed && c.actor===(native && c.phase==='after'?actor:'playwright')) ||
+      (actions.some(a=>a.write) && (write?.outcome!=='accepted' || write.subject!==row.object_ref))) return;
   for (const item of findings) {
+    if (item.source!=='网页提示') continue;
+    const frame=row.signals.feedback[item.frame_index],event=frame.events[item.event_index];
+    if (frame.channels[event.channel].kind!=='success') continue;
+    if (native) {
+      // A typed component does not identify the subject. Match the current
+      // native observation, dispatch and document clock before annotating it.
+      if (!event.visible || !event.text || event.text==='（受控内容）' || event.in_dialog ||
+          event.receipt_origin==='other' || !(event.at_ms>frame.actions.at(-1)?.at_ms) ||
+          !checks.some(c=>c.phase==='after' && c.kind==='native' && c.actual===event.text) ||
+          (write && (!last.write || !Number.isSafeInteger(invoked) || !(event.wall_ms>=invoked)))) continue;
+    }
+    const matched=!native && write && 'receipt_origin' in event
+      ?capturedWriteSuccess(row,item,frame,event,invoked)
+      :event.at_ms>=frame.actions.at(-1)?.at_ms;
+    if (!matched) continue;
     item.status='note';
     item.recommendation='成功组件与本步独立回读一致，仅作附注';
   }
+  const remaining=findings.some(item=>['网页提示','原生弹框'].includes(item.source) && item.status!=='note');
+  if (!remaining && row.monitoring.feedback.status==='detected') row.monitoring.feedback.status='clear';
 }
 module.exports={observeTraffic,feedbackFindings,beginWindow,orderedReadbacks,reviewSuccess};
