@@ -192,6 +192,19 @@ def test_reserved_but_undispatched_write_requires_new_authority_and_verified_his
     path.write_bytes(b"{}")
     assert prepare("missing")["next_action"] == "review"
     path.write_bytes(raw)
+    # Reconstruct the viewport gap from the receipt. It cannot be filled by a later image.
+    sealed = original.read_bytes()
+    record = json.loads(sealed)
+    assert record["capture_gap_version"] == 1
+    assert record["cases"][0]["steps"][1]["viewport_gap"]
+    # w1 was reserved and never dispatched. w2 was not reached. Only w1 is requested below.
+    assert record["cases"][0]["stopped_before"] == "w2"
+    assert publisher["undispatched"](suite, tmp_path, output, digest) == [[0, "w1"], [0, "w2"]]
+    record["cases"][0]["steps"][1]["viewport_gap"] = "substitute"
+    original.write_bytes(json.dumps(record).encode())
+    with pytest.raises(ValueError, match="E_CHROME_HISTORY_CONFLICT"):
+        publisher["undispatched"](suite, tmp_path, output, digest)
+    original.write_bytes(sealed)
     approved = prepare("fresh")
     assert approved["next_action"] == "explore"
     renewed = json.loads(Path(approved["chrome_plan"]).read_bytes())

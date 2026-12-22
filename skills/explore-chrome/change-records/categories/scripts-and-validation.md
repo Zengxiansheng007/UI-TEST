@@ -208,6 +208,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-876 | scripts-and-validation | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-905 | scripts-and-validation | changed | 重建未派发记录时保留原视口取证缺口 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -821,3 +826,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: 输入缺失反例已复现，修复后 Node 30 项及 Python 56 项通过，含错配、缺口和旧格式。
 - Detail record: [CR-20261222-876](../entries/2026/2026-12/CR-20261222-876-integration.md)
+
+### CR-20261222-905 - 重建未派发记录时保留原视口取证缺口
+
+- Section changed: scripts/publish.py, tests/test_write_chain.py
+- Before: 70f84da
+- After: 封存和同一回执的历史核验复用视口缺口投影，不借用后续页面，也不放松原件比对。未到达和确认未派发的步骤都由回执核实，只有新批准的一项进入计划。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: 撤销与回滚两种保留后未派发路径、原件缺失、缺口被改、重复许可及无防重保护反例
+- Detail record: [CR-20261222-905](../entries/2026/2026-12/CR-20261222-905-integration.md)
