@@ -277,6 +277,12 @@ def write_evidence(spec, row):
     return evidence
 
 
+def case_results_contract():
+    # check-plan 可以在完整套件尚未激活时单独运行。
+    source = Path(__file__).resolve().parents[2] / "ui-test/scripts/ui_test_core/case_results.py"
+    return runpy.run_path(str(source))
+
+
 def validate_case(plan, *, archived=False):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
@@ -303,6 +309,8 @@ def validate_case(plan, *, archived=False):
                 not all(text(step.get(k)) for k in ("intent", "expected_result"))):
             raise ValueError("E_CHROME_PLAN_STEP: " + str(step_id))
         ids.add(step_id)
+        if "result_checks" in step:
+            case_results_contract()["validate_checks"](step)
         if "presentation" in step:
             presentation["validate"](step, guard)
         if "feedback" in step:
@@ -863,6 +871,14 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin):
     elif compound_step(plan_step):
         verification.update(validate_actions(plan_step, row, binding))
     verification.update(native["evidence"](plan_step, row, binding))
+    if readback and "results" in readback:
+        verification["results"] = readback["results"]
+        if "case_binding" in plan_step and actor:
+            verification.setdefault("action_count", int(row.get("dispatch_outcome") != "not-dispatched"))
+            if readback.get("object_id") is not None:
+                verification["object_id"] = readback["object_id"]
+    if "result_checks" in plan_step or "results" in verification:
+        case_results_contract()["validate_results"](plan_step, dict(verification, status=status))
     failure = status != "passed"
     point = "failure" if failure else "after"
     if not failure and linked_result(plan_step):
@@ -1041,7 +1057,9 @@ def build_case(output, plan, receipt, run_id, *, require_origin, legacy_stop=Fal
                                    for step in recorded),
                 stopped_before=before, browser_binding=binding,
                 planned_steps=[dict(step_id=step["step_id"], action=step["intent"],
-                                    expected_result=step["expected_result"]) for step in planned],
+                                    expected_result=step["expected_result"],
+                                    **{k: step[k] for k in ("result_checks", "case_plan_sha256", "case_binding") if k in step})
+                               for step in planned],
                 steps=recorded, attempt_progress="not_started" if not rows else "complete" if reached else "interrupted")
 
 
@@ -1196,7 +1214,8 @@ def seal(suite, project, receipt_path):
                     view = suite.load_package("review").review_anomalies(original)
                     if view.get("sync_required"):
                         raise ValueError("E_REVIEW_SYNC_REQUIRED")
-                return existing
+                from ui_test_core.case_delivery import finish_case_delivery
+                return finish_case_delivery(batch, output, existing)
             if approved is None:
                 raise ValueError("E_CHROME_LEGACY_DELIVERY_INCOMPLETE")
         return reporter.deliver_observations(suite, batch, output, archived=archived is not None)

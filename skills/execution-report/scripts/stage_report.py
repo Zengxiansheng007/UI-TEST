@@ -284,6 +284,12 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None):
     explanations = "".join(f'<dt>{label}</dt><dd>{escaped(step[field])}</dd>'
                            for field, label in (("expected_result", "预期"), ("actual_result", "实际"),
                                                 ("reason", "原因"), ("key_reason", "关键依据")) if step.get(field))
+    for result in step.get("results") or []:
+        if not isinstance(result, dict) or "result_id" not in result:
+            continue
+        actual = json.dumps(result["actual"], ensure_ascii=False) if "actual" in result else "未取得读值"
+        explanations += (f'<dt>逐项实测 · {escaped(result["result_id"])}</dt>'
+                         f'<dd>{escaped(actual)} · {escaped(result.get("status", "pending"))}</dd>')
     if step.get("phase"):
         roles = {"preparation": "前置准备", "test": "本轮测试", "control": "对照操作"}
         fields = [("步骤用途", roles.get(step["phase"], step["phase"])), ("动作执行方", step.get("action_actor")),

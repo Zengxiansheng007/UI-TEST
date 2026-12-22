@@ -5,6 +5,8 @@ description: Plan, execute, review, repair, and stabilize Agent-driven Web UI te
 
 # UI Test
 
+同版功能用例与 Agent 材料按[执行计划、独立读值和自动回查](references/case-result-delivery.md)处理。
+
 真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。
 
 For a new project case release, use `scripts/compile_project_case.py --project <project> --source <source-case.json> --test-data <test-data.json> --dependencies <dependency-assets.json> --module-registry <page-module-registry.json> --display-name <name>`. The project contains its governed `ui-test.project.yaml`. For cases with runtime bindings, supply their authorized local compiler material using `--runtime-material`. Use the returned release path or the case's `active.json` to open its generated Playwright script. The project keeps case releases under `用例`, stage evidence under `运行`, daily reports under `report/<业务起步模块>`, and compilation staging under `临时`.
