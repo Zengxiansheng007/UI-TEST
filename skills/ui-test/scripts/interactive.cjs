@@ -241,7 +241,7 @@ function code(error) {
 }
 
 function reportText(checks) {
-  return checks.map(c=>c.label+'「'+c.actual+'」'+(c.passed?'':'，应为「'+c.expected+'」')).join('，');
+  return checks.map(c=>c.label+'「'+(c.actual??'未取得')+'」'+(c.passed?'':'，应为「'+c.expected+'」')).join('，');
 }
 
 // Only the frozen adapter can identify an approved, visible business field.
@@ -301,7 +301,10 @@ async function runInteractive(host) {
   const {page,pageId}=host;
   const {run_id,request_sha256,plan_sha256,stage,observer,output}=h;
   const chrome=stage==='explore-chrome';
-  requireFact([host.validatePage,host.reviewPage,host.read,host.guard].every(f=>typeof f==='function') &&
+  const needsRead=plan.cases.some(c=>c.steps.some(s=>c.original_case?.version!=='1.3' ||
+    s.credential_entry || !s.result_checks || s.actions.some(a=>a.write)));
+  requireFact([host.validatePage,host.reviewPage,host.guard].every(f=>typeof f==='function') &&
+    (!needsRead || typeof host.read==='function') &&
     (!h.scope.writes.length || [host.subject,host.matchTraffic,host.writeProof].every(f=>typeof f==='function')) &&
     (!chrome && !h.scope.credential_entry || Number.isSafeInteger(pageId)),'HOST');
   const binding=await pageBinding(page,pageId);
@@ -390,6 +393,7 @@ async function runInteractive(host) {
         modelService:host.modelService,decision:h.model_decision,outputRoot:h.project,
         poc,requestLimit:h.scope.model_calls,validateModelPage:validate});
       const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
+        project:h.project,beforeVerify:spec=>context.permitRead(spec),
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{
           await context.guard(action);
@@ -441,6 +445,16 @@ async function runInteractive(host) {
       checkRead();
       await validate();
       checkRead();
+      if (phase==='after' && !login && owner.original_case?.version==='1.3' && step.result_checks) {
+        const actor=await actorFor(step);
+        const results=await require('./interactive_native.cjs').readNative({
+          actor,row,step,attempt_ref,subject,chrome,checkPermission
+        });
+        if (poc) await poc.clean(results);
+        requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
+        await validate();
+        return results;
+      }
       const items=await host.read(key,phase);
       checkRead();
       const results=await readChecks(page,poc?items.map(item=>({...item,private:false})):items,phase,step);
@@ -552,7 +566,15 @@ async function runInteractive(host) {
         'WRITE_UNKNOWN');
     }
     let blockedBeforeTool=false;
-    context={guard,beforeTool(){
+    context={guard,async permitRead(spec){
+      requireFact(!ended && !login && !active && !window.blocked() &&
+        spec.step_id===key && spec.case_id===case_id && spec.branch_id===branch_id &&
+        spec.attempt_id===attempt_ref && equal(spec.result_checks,step.result_checks),'NATIVE_SCOPE');
+      checkPermission();
+      await validate();
+      checkPermission();
+      return !ended && !window.blocked();
+    },beforeTool(){
       try { checkFollowUp(active); }
       catch (error) { blockedBeforeTool=true; throw error; }
     },revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){

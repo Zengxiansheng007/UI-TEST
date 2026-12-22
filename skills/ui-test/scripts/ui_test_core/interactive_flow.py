@@ -202,6 +202,8 @@ def authorized(plan, packets, scope, executor, run):
                 and isinstance(case["case_version"], str) and case["case_version"].strip()
                 and case["case_version"] == scope.get("case_version"), "IDENTITY")
         require(case["steps"] and len(case["steps"]) == len(packet["steps"]))
+        from .interactive_native import check_plan
+        check_plan(case)
         owners.add(case["case_id"])
         entries.add(case["packet_id"])
         for step, original in zip(case["steps"], packet["steps"]):
@@ -289,6 +291,8 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     source = path_in(project, exp["steps"])
     plan = load_strict_json(source)
     steps = authorized(plan, packets, scope, executor, run)
+    from .case_delivery import validate_case_sources
+    validate_case_sources(project, stage, run, plan["cases"])
     if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or
                                     any("permission" in s for case in plan["cases"] for s in case["steps"])):
         from .workflow import initial_consent
@@ -356,6 +360,8 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     delivery, observations = load_exploration(layout, run, stage)
     require(observations["request_sha256"] == claim["request_sha256"]
             and observations["plan_sha256"] == claim["plan_sha256"], "DELIVERY")
+    from .case_delivery import finish_case_delivery
+    delivery = finish_case_delivery(observations, output, delivery)
     delivery.update(execution_method=method)
     result["deliveries"]["explore"] = delivery
     view = suite.load_package("review").review_anomalies(delivery["observations"])

@@ -58,6 +58,12 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         planned = [dict(step_id=s["step_id"], action=s["intent"], expected_result=s["expected_result"],
                         case_version=spec["case_version"]) for s in spec["steps"]]
         case = dict(owner(spec), run_id=plan["run_id"], steps=[], planned_steps=planned, dispatch_count=0)
+        from .case_results import original_requirements
+        case.update(original_requirements(spec))
+        if "original_requirements" in case:
+            for item, step in zip(planned, spec["steps"], strict=True):
+                item.update({k:step[k] for k in ("operation", "result_checks", "case_binding", "case_plan_sha256")
+                             if k in step})
         for k in ("start_module", "topic"):
             if k in spec:
                 case[k] = spec[k]
