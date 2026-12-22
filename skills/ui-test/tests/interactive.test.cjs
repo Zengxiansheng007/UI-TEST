@@ -49,12 +49,13 @@ test('ordered write IDs bind each object to one original subject across rename a
   }
 });
 
-for (const stage of ['midscene','explore-chrome']) test(stage+' binds renamed objects and deletion identity',async()=>{
+for (const stage of ['midscene','explore-chrome']) for (const autosave of [false,true])
+test(stage+' binds identity before '+(autosave?'automatic saving':'rename')+' and deletion',async()=>{
   const {effectGuard}=require('../scripts/effect_guard.cjs');
   const page={url:()=>'https://example.invalid/app'};
   const writes=['create-A','create-B','edit-A','edit-B','delete-A','delete-B'];
   const write_targets=Object.fromEntries(writes.map(id=>[id,{object:'generated.'+id.at(-1),effect:id.split('-')[0],
-    ...(id.startsWith('edit')?{rename:{from:'Old',to:'New'}}:{})}]));
+    ...(!autosave && id.startsWith('edit')?{rename:{from:'Old',to:'New'}}:{})}]));
   const decisions=[];
   const handoff={scope:{writes,write_targets,environment:'test'},stage,
     ...(stage==='midscene'?{model_decision:{decisions}}:{})};
@@ -73,11 +74,15 @@ for (const stage of ['midscene','explore-chrome']) test(stage+' binds renamed ob
     subject=row.object_ref;
     display=subject;
     identity='First '+id;
-    if (effect!=='create') {
+    if (autosave && effect==='edit') {
+      step.autosave=true;
+      action.kind='fill';
+    }
+    if (effect!=='create' && !autosave) {
       await assert.rejects(guard.verify(row,step,action,'before'),/SUBJECT/);
       display='New '+id;
     }
-    if (effect==='delete') {
+    if (effect==='delete' || step.autosave) {
       identity='Other';
       await assert.rejects(guard.verify(row,step,action,'before'),/IDENTITY/);
       identity='First '+id;

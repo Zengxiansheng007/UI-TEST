@@ -118,3 +118,6 @@ See the current detail record for the scope of installation testing.
 
 - [CR-20261222-874 · 按原稿判断唯一必验整页是否充分](entries/2026/2026-12/CR-20261222-874-integration.md)
 - [CR-20261222-852 · 区分派发、受理、生效、发送与送达](entries/2026/2026-12/CR-20261222-852-integration.md)
+- [CR-20261223-965 · 核实关键图来源并隔离登录及恢复画面](entries/2026/2026-12/CR-20261223-965-picture-selection.md)
+
+- [CR-20261223-162 · 按同一对象分列写入结果](entries/2026/2026-12/CR-20261223-162-integration.md)

@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-163 | downstream-and-handoff | fixed | 核实删除重查时点与自动保存对象 | applied |
 | 2026-12-21 | CR-20261221-735 | downstream-and-handoff | changed | 独立判定业务删除与接口受理 | applied |
 | 2026-12-21 | CR-20261221-733 | downstream-and-handoff | fixed | 区分负向操作缺证与页面回读通过 | applied |
 | 2026-12-21 | CR-20261221-732 | downstream-and-handoff | fixed | 以首返和持久查回核对新增行时间 | applied |
@@ -294,6 +295,11 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-917 | downstream-and-handoff | changed | 在首次实际交互动作前传递本步原稿的变化要求 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-161 | downstream-and-handoff | fixed | 交互脚本监听中断时保留独立请求窗口 | applied |
 
 ## Detailed Records
 
@@ -1108,5 +1114,25 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: ui-test 的探索交接
 - Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
 - Detail record: [CR-20261222-917](../entries/2026/2026-12/CR-20261222-917-integration.md)
+
+### CR-20261223-161 - 交互脚本监听中断时保留独立请求窗口
+
+- Section changed: scripts/interactive_monitor.cjs、tests/feedback_outcomes.test.cjs
+- Before: fc43456787362ea51554e1c80949b7ad156a7a75
+- After: 监听注册结果分别核对。独立请求监听仍在或已收到信号、请求和迟到回执时，保留部分覆盖与原事件。两个监听都不可用且没有事件才记未观察。无框架归属的请求不计入本页，也不改变监听注册事实。
+- Why: 脚本监听初始化失败会把其内部网络监听一起标为不可用。即使独立请求监听已捕获失败请求，技术通道仍显示未观察，报告随之隐藏技术时间窗。
+- Impact: 两路交互监测回执和报告时间窗，原判据不变。
+- Validation: 在隔离工作树中运行 node skills/ui-test/tests/feedback_outcomes.test.cjs 和 node skills/ui-test/tests/interactive.test.cjs，均加离线限制。
+- Detail record: [CR-20261223-161](../entries/2026/2026-12/CR-20261223-161-partial-traffic.md)
+
+### CR-20261223-163 - 核实删除重查时点与自动保存对象
+
+- Section changed: scripts/durable_readback.cjs scripts/ui_test_core/interactive_projection.py scripts/ui_test_core/interactive_flow.py scripts/effect_guard.cjs references/interactive-exploration.md tests/test_interactive.py tests/interactive.test.cjs tests/test_readback_replay.py tests/readback_guard.test.cjs
+- Before: 早于删除的查询可能被采信。显式串行编辑计划无法声明输入或失焦触发的自动保存。
+- After: 重查从删除观察窗结束后开始。对显式批准的串行编辑，校验唯一触发动作、账号、对象编号、状态和一次额度。其他自动保存路径沿用原有边界。
+- Why: #117 / #162，避免跨对象或跨时点采信
+- Impact: ui-test 的两路探索证据
+- Validation: 两路线过早查询均复现，重查 Node 和 Python 回归通过。串行自动保存计划、身份和余量回归见 green-auto、short-path 与 green-auto-identity。
+- Detail record: [CR-20261223-163](../entries/2026/2026-12/CR-20261223-163-integration.md)
 
 - [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。

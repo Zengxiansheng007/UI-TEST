@@ -180,6 +180,7 @@ new attempt. Do not retry an unknown write.
 
 - before 提供 account、object、state 及适用的 recipients。每项为 {locator, kind, expected, source}，以 text 或 value 精确对比，state 也可核实 enabled、selected、checked、editable 的 true。source 只放受控业务来源说明，账号、对象和接收人另用 ref 对应许可引用。object.expected 等于本轮 subject() 的完整业务名称。选择器保留所有候选，不能用 first 或序号挑中一条。多行同名时先用已知身份信息只读限定。一般项目按原有规则设置 private，获准 POC 保留业务值。
 - 关联步骤按 submit（或 create、publish）、approve、send 逐项确认。三者都声明同一接收范围。送审后在 after 提供 object 和 identity，两者结合应能唯一标识本次对象。后续 before 复读 identity。可用同一申请时间配合完整名称及当前状态，不能要求不同模块内部编号相等。后续每次写前优先直接核实 recipients。若后页不显示接收人，须在同页核对能随接收范围变动的 recipient_version（与其他字段相同的定位器结构，ref 为 scope.recipients）。送审前与接收人共同核实该版本，或在首次受理的 after 同时回读该版本与实际接收人。只接受能证明该组内容未变的业务修订号。申请时间、任务名称及组名不能替代。无此依据则停。可见接收人变化、条目不唯一或现场不可核查均停止。查看本步原件 effect_checks 的字段、候选数、来源和 remaining 复核。宿主须按写入标识对照实际自然响应，不因弹窗关闭而认定审核成功。
+- 两路显式串行批次中的自动保存只可用于已批准的 update 编辑。绑定本批已创建的对象、同账号、当前状态、原入口及一次额度，保留原题，核实唯一记录标识后才能派发。把唯一的 fill、失焦 Tab 或点击声明为该 edit 的写入动作，不再附加保存或后续只读查回动作。授权缺失或同名难分时停止。非串行计划仍沿用 Midscene 现有边界。
 - 对单独自动保存的写入用 autosave 为 true，按获准 edit 效果声明一项 fill、失焦 press_key（Tab）或点击操作。before_checks 和写入保护要放在该动作前。只准创建不覆盖删除。不能核实自动保存时机则停止。主动请求、重放、重复提交及凭技术回执推断送达均不允许。
 
 ### 首次受理的名称与编号同格

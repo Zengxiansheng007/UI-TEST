@@ -375,6 +375,31 @@ def test_unbound_plan_never_reserves_a_run(tmp_path, fault):
     assert "exploration_handoff" not in result and result["status"] == "stopped"
     assert not list(tmp_path.glob("运行/*"))
 
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("kind", ["fill", "press_key"])
+def test_serial_autosave_binds_the_only_trigger_to_the_approved_edit(executor, kind):
+    from ui_test_core.interactive_flow import authorized
+
+    plan, packets, scope = serial_items(None)
+    plan["executor"] = executor
+    scope["model_calls"] = 20 if executor == "midscene" else 0
+    step = plan["cases"][2]["steps"][0]
+    trigger = dict(step["actions"][-1], kind=kind)
+    trigger.update({"value_ref": "draft"} if kind == "fill" else {"key": "Tab"})
+    step.update(actions=[trigger], autosave=True, effect_guard={"state": "Draft"})
+    step["permission"]["entry"] = "https://example.invalid/"
+    assert authorized(plan, packets, scope, executor, plan["run_id"])
+    for bad in (dict(trigger, optional=True), dict(trigger, write="edit-B"),
+                dict(trigger, kind="press_key", key="Enter"), dict(trigger, write=None)):
+        step["actions"] = [bad]
+        with pytest.raises(ValueError, match="E_INTERACTIVE_"):
+            authorized(plan, packets, scope, executor, plan["run_id"])
+    step["actions"] = [trigger]
+    step["permission"]["count"] = 0
+    with pytest.raises(ValueError, match="WRITE_TARGET"):
+        authorized(plan, packets, scope, executor, plan["run_id"])
+
+
 @pytest.mark.parametrize("kind", ["fill", "press_key"])
 def test_midscene_autosave_requires_the_write_on_the_input_or_blur(kind):
     from ui_test_core.interactive_flow import authorized

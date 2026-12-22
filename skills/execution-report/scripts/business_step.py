@@ -24,7 +24,7 @@ def text(value):
 
 def authentication(step):
     return (str(step.get("step_id")).upper() == "AUTH" or step.get("credential_entry")
-            or step.get("operation") in ("login", "authenticate")
+            or step.get("operation") in ("login", "authenticate", "recovery")
             or step.get("action") in ("登录", "login"))
 
 
