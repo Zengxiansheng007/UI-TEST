@@ -64,6 +64,21 @@ def usage(step):
     return "".join(rows)
 
 
+def individual_results(step):
+    """Show each observation once, including missing values and false or zero."""
+    if authentication(step):
+        return ""
+    rows = []
+    for result in step.get("results") or []:
+        if not isinstance(result, dict) or "result_id" not in result:
+            continue
+        actual = text(result["actual"]) if "actual" in result else "未取得读值"
+        expected = text(result["expected"]) if "expected" in result else "未记录预期"
+        rows.append(f'<dt>逐项实测 · {text(result["result_id"])}</dt>'
+                    f'<dd>预期 {expected} · 实际 {actual} · {text(result.get("status", "pending"))}</dd>')
+    return "".join(rows)
+
+
 def business_step(step, pictures, readback):
     status = step.get("status")
     extra = ""
@@ -91,5 +106,5 @@ def business_step(step, pictures, readback):
     return ('<div class="business-grid">'
             f'<div><h4>使用数据</h4>{data}</div>'
             f'<div><h4>预期结果</h4>{expected}</div>'
-            f'<div><dl><dt>实际结果</dt><dd>{outcome}</dd>{extra}</dl></div>'
+            f'<div><dl><dt>实际结果</dt><dd>{outcome}</dd>{individual_results(step)}{extra}</dl></div>'
             f'<div class="business-images"><h4>业务截图</h4>{pictures or empty}</div></div>')

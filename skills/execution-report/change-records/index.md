@@ -108,3 +108,5 @@
 ## Open Risks
 
 See the current detail record for the scope of installation testing.
+
+- [CR-20261222-803 · 逐项预期和实值在步骤正文展示](entries/2026/2026-12/CR-20261222-803-integration.md)

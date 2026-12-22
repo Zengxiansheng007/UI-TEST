@@ -7,6 +7,8 @@ description: Plan, execute, review, repair, and stabilize Agent-driven Web UI te
 
 本轮遇到[动态目标、交互式选择或关联用例](references/selected-workflow.md#special-exploration-paths)，先按该说明核对适用能力和停点。
 
+普通用例沿用主 Packet。遇到同版功能用例与 Agent JSON，按[执行计划、逐项实测和自动回查](references/case-result-delivery.md)启用适配层，核对版本、选区、动态值和逐项预期。主入口继续统一编排执行、接续、防重与交付，适配层只解析和回流证据。
+
 真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。
 
 For a new project case release, use `scripts/compile_project_case.py --project <project> --source <source-case.json> --test-data <test-data.json> --dependencies <dependency-assets.json> --module-registry <page-module-registry.json> --display-name <name>`. The project contains its governed `ui-test.project.yaml`. For cases with runtime bindings, supply their authorized local compiler material using `--runtime-material`. Use the returned release path or the case's `active.json` to open its generated Playwright script. The project keeps case releases under `用例`, stage evidence under `运行`, daily reports under `report/<业务起步模块>`, and compilation staging under `临时`.

@@ -55,6 +55,11 @@ Changes affecting core-skill-md.
 
 See the linked change records.
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-801 | core-skill-md | changed | 统一主入口与同版用例适配 | applied |
+
 ## Detailed Records
 
 ### CR-20261215-528 - Midscene 分项授权、撤销和派发前复查
@@ -281,3 +286,13 @@ Track normative routing, workflow, validation and escalation changes in `SKILL.m
 - Impact: Original catalog, reports, attempts and archives remain unchanged.
 - Validation: See #108 local results in the detail record.
 - Detail record: [Portable HTML](../entries/2026/2026-12/CR-20261212-108-portable-html.md)
+
+### CR-20261222-801 - 统一主入口与同版用例适配
+
+- Section changed: SKILL.md、case-result-delivery.md、case_results.py、case_delivery.py
+- Before: 050f867 + 65d4bdb
+- After: 保留动态对象和关联调用，按照冻结的用例计划验证来源及逐项证据，登记后交由受信任适配层索引。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: pytest test_packet_validator.py、test_linked_batch.py
+- Detail record: [CR-20261222-801](../entries/2026/2026-12/CR-20261222-801-integration.md)

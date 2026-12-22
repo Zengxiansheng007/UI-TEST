@@ -347,3 +347,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261219-723 · 从同一任务已核实的创建结果接续](entries/2026/2026-12/CR-20261219-723-resume-created.md)
 
 - [CR-20261219-724 · 对账后完成从未派发的原动作](entries/2026/2026-12/CR-20261219-724-cancelled-action.md)
+
+- [CR-20261222-801 · 统一主入口与同版用例适配](entries/2026/2026-12/CR-20261222-801-integration.md)

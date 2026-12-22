@@ -132,6 +132,11 @@ Track report reader behavior and its executable verification.
 
 The selected report owner reads recorded observations or V5 sessions independently.
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-803 | scripts-and-validation | changed | 逐项预期和实值在步骤正文展示 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-734 - 便携导出保留辅助画面及其证明限制
@@ -597,3 +602,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 不变更采集、原件、V5 和业务执行。
 - Validation: 六组图像反例及对照，扩展回归 97 项。
 - Detail record: [记录](../entries/2026/2026-12/CR-20261221-731-pre-submit-evidence.md)
+
+### CR-20261222-803 - 逐项预期和实值在步骤正文展示
+
+- Section changed: observations.py、business_step.py、test_case_result_seal.py
+- Before: 050f867 + 65d4bdb
+- After: 结果条目只在工程师正文渲染一次，技术细节保持折叠。封存前检查读值归属，登记后交付映射。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: execution-report 的探索交接
+- Validation: pytest test_case_result_seal.py，折叠反例先失败，调整后 3 项通过
+- Detail record: [CR-20261222-803](../entries/2026/2026-12/CR-20261222-803-integration.md)

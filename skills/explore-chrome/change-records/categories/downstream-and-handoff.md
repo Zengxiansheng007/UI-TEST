@@ -167,6 +167,11 @@ Record changes to downstream-and-handoff.
 
 - CR-20261209-089 · Offline P1 evidence comparison
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-802 | downstream-and-handoff | changed | 合并关联计划与逐项回执校验 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -674,3 +679,13 @@ Record changes to downstream-and-handoff.
 - Impact: Chrome 探索及统一报告，保留封存原件。
 - Validation: T01 合成样本、首份报告、历史只读与定向回归。
 - Detail record: [CR-20261213-501](../entries/2026/2026-12/CR-20261213-501-monitoring.md)
+
+### CR-20261222-802 - 合并关联计划与逐项回执校验
+
+- Section changed: scripts/publish.py
+- Before: 050f867 + 65d4bdb
+- After: 同一次计划校验保留关联分支、截图配置和独立结果，重发先核封存与监测来源。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: pytest test_linked.py、test_delivery_origin.py
+- Detail record: [CR-20261222-802](../entries/2026/2026-12/CR-20261222-802-integration.md)

@@ -153,6 +153,11 @@ Track safety and governance changes in `explore-chrome`.
 | 2026-12-12 | CR-20261212-097 | safety-and-governance | fixed | Frame-bound Chrome readback | applied |
 | 2026-12-09 | CR-20261209-087 | Page data and action boundaries | changed | Keep unscoped snapshot text local, require viewport authorization, and stop after an unconfirmed effect. | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-802 | safety-and-governance | changed | 合并关联计划与逐项回执校验 | applied |
+
 ## Detailed Records
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
@@ -619,3 +624,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: explore-chrome 保留原尝试和正式阶段权限边界。
 - Validation: T15 定向受控回归，双入口隔离核对。6024c72 集成失败后隔离两步样本，防重提与纯读互不干扰。本票全文件 9/9，旧提议 3/3。
 - Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)
+
+### CR-20261222-802 - 合并关联计划与逐项回执校验
+
+- Section changed: scripts/publish.py
+- Before: 050f867 + 65d4bdb
+- After: 同一次计划校验保留关联分支、截图配置和独立结果，重发先核封存与监测来源。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: pytest test_linked.py、test_delivery_origin.py
+- Detail record: [CR-20261222-802](../entries/2026/2026-12/CR-20261222-802-integration.md)

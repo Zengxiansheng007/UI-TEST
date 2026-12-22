@@ -224,6 +224,11 @@
 
 - CR-20261120-026 · 入口与共享待办示例、决定复用函数及针对性测试。
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-801 | downstream-and-handoff | changed | 统一主入口与同版用例适配 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -857,3 +862,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 只影响原任务的交互接续。
 - Validation: 34 项计划回归和 4 项写入校验通过。
 - Detail record: [两份受理回执接续原任务](../entries/2026/2026-12/CR-20261219-726-two-receipts.md)
+
+### CR-20261222-801 - 统一主入口与同版用例适配
+
+- Section changed: SKILL.md、case-result-delivery.md、case_results.py、case_delivery.py
+- Before: 050f867 + 65d4bdb
+- After: 保留动态对象和关联调用，按照冻结的用例计划验证来源及逐项证据，登记后交由受信任适配层索引。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: pytest test_packet_validator.py、test_linked_batch.py
+- Detail record: [CR-20261222-801](../entries/2026/2026-12/CR-20261222-801-integration.md)

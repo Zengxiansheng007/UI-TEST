@@ -123,3 +123,5 @@
 - [CR-20261212-097 · C05 review repair](entries/2026/2026-12/CR-20261212-097-same-page-readback.md#c05-review-repair-after-d4c9fe6)
 
 - [CR-20261212-201 · Preserve parent steps and approval](entries/2026/2026-12/CR-20261212-201-parent-actions.md)
+
+- [CR-20261222-802 · 合并关联计划与逐项回执校验](entries/2026/2026-12/CR-20261222-802-integration.md)
