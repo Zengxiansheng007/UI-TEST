@@ -1512,6 +1512,21 @@ def matches_relocated_seal(output, batch, archived):
     return previous is not None and json.dumps(batch, sort_keys=True) == json.dumps(archived, sort_keys=True)
 
 
+def _project_capture_gaps(batch, plan, receipt, archived):
+    # The original viewport and the independent full-page capture may both
+    # be missing, for different reasons. Preserve older sealed shapes.
+    if archived is None or archived.get("capture_gap_version") == 1:
+        raw_cases = receipt["cases"] if "cases" in plan else [receipt]
+        for projected, raw_case in zip(batch["cases"], raw_cases, strict=True):
+            for observed, raw_step in zip(projected["steps"], raw_case["steps"], strict=True):
+                gap = raw_step.get("image_missing_reason")
+                if raw_step.get("pages") and not raw_step.get("image") and text(gap):
+                    if not any(item.get("missing_reason") == gap for item in observed["images"]):
+                        observed["viewport_gap"] = gap
+                        batch["capture_gap_version"] = 1
+    return batch
+
+
 def seal(suite, project, receipt_path):
     from ui_test_core.artifact_layout import ProjectLayout
     from ui_test_core.file_lock import exclusive_file_lock
@@ -1547,17 +1562,7 @@ def seal(suite, project, receipt_path):
             # Compare the previous stop projection only for re-delivery of a sealed record.
             batch = build_batch(output, plan, plan_sha256, receipt, require_origin=approved is not None,
                                 legacy_stop=True, historical=historical, check_observations=check_observations)
-        # The original viewport and the independent full-page capture may both
-        # be missing, for different reasons. Preserve older sealed shapes.
-        if archived is None or archived.get("capture_gap_version") == 1:
-            raw_cases = receipt["cases"] if "cases" in plan else [receipt]
-            for projected, raw_case in zip(batch["cases"], raw_cases, strict=True):
-                for observed, raw_step in zip(projected["steps"], raw_case["steps"], strict=True):
-                    gap = raw_step.get("image_missing_reason")
-                    if raw_step.get("pages") and not raw_step.get("image") and text(gap):
-                        if not any(item.get("missing_reason") == gap for item in observed["images"]):
-                            observed["viewport_gap"] = gap
-                            batch["capture_gap_version"] = 1
+        _project_capture_gaps(batch, plan, receipt, archived)
         if archived is not None and "summary" not in archived:
             # Older sealed originals did not store derived progress. Compare their exact original shape.
             batch.pop("summary")
@@ -1634,9 +1639,11 @@ def undispatched(suite, project, output, digest):
         if not confirmed_poc(poc, poc):
             raise ValueError("E_CHROME_HISTORY_CONFLICT")
     if (approval != dict(run_id=run, plan_sha256=digest, approval_ref=plan["approval_ref"])
-            or receipt.get("run_id") != run
-            or build_batch(output, plan, digest, receipt, require_origin=True,
-                           check_observations=saved.get("observation_version") == 1) != saved):
+            or receipt.get("run_id") != run):
+        raise ValueError("E_CHROME_HISTORY_CONFLICT")
+    rebuilt = build_batch(output, plan, digest, receipt, require_origin=True,
+                          check_observations=saved.get("observation_version") == 1)
+    if _project_capture_gaps(rebuilt, plan, receipt, saved) != saved:
         raise ValueError("E_CHROME_HISTORY_CONFLICT")
     stage = load("stage.json")
     report = report_path(output, STAGE, run)
