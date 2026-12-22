@@ -554,7 +554,7 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
             require(displayed.count(rename["from"]) == 1, "RESUME_EFFECT")
             displayed = displayed.replace(rename["from"], rename["to"])
     expected = dict(object=displayed, account=prior["account"], state=step.get("effect_guard", {}).get("state"))
-    if target["effect"] == "delete":
+    if target["effect"] == "delete" or step.get("autosave"):
         expected["identity"] = (source["identity"] if original or "resume_second" in scope
                                 else state.get("current_identity"))
     guard_fields(row, step, proofs[0], "before", scope["writes"][number-1:], expected,
@@ -734,6 +734,7 @@ def native_lookup(query, pending, actor):
                and a["evidence"]["receipt"]["ref"] == ref]
     at = lookup.get("completed_at")
     require(text(ref) and ref != pending["operation_ref"] and len(actions) == 1 and text(at)
+            and epoch_ms(pending["source"]["signals"]["ended_at"]) <= epoch_ms(actions[0]["started_at"])
             and observation["started_at"] <= actions[0]["started_at"] <= at
             and any(c["phase"] == "after" and c["at"] >= at for c in observation["checks"])
             and lookup.get("result") == "success" and same(lookup.get("filters"), dict(

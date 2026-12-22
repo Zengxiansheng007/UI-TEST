@@ -153,7 +153,7 @@ for (const variant of ['accepted','unattributed','none','stale','no-notice','dup
 
 
 for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']]){
-  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice']){
+  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query']){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
       const start=Date.parse('2026-01-01T00:00:00Z');
       const when=ms=>new Date(start+ms).toISOString();
@@ -181,7 +181,7 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
       if(fault==='old')lookup.operation_ref='click';
       if(fault==='query-id')lookup.operation_ref='other';
       if(fault==='route')lookup.actor='playwright';
-      if(fault==='time')lookup.completed_at=when(20);
+      if(fault==='time' || fault==='pre-delete-query')lookup.completed_at=when(20);
       if(fault==='missing')delete query.lookup;
       if(fault==='id')source.effect_checks[0].fields.identity.actual='6';
       let saved;
@@ -194,10 +194,10 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
           readonly_steps:['verify']},action,source.write.traffic);
         gate.anchor(source);
         gate.seal(source,{file:'raw'});
-        await gate.observe({stage,step_id:'verify',started_at:when(320),native_readback:{verification_actor:actor,action_receipt_ref:'search'},
+        await gate.observe({stage,step_id:'verify',started_at:when(fault==='pre-delete-query'?-10:320),native_readback:{verification_actor:actor,action_receipt_ref:'search'},
           checks:[{phase:'after',passed:true,actor,actual:'New',expected:'New',at:when(440)}],
           object_ref:'New',binding:source.binding,actions:[{disposition:'dispatched',dispatched:true,
-            evidence:{receipt:{ref:'search'},started_at:when(330),ended_at:when(400)}}]});
+            evidence:{receipt:{ref:'search'},started_at:when(fault==='pre-delete-query'?10:330),ended_at:when(400)}}]});
       };
       if(fault==='ok'){await attempt();assert.deepEqual(saved.queries,[query]);}
       else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
