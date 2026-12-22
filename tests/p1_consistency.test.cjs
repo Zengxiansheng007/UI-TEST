@@ -474,3 +474,126 @@ test('P1 carries the concrete item selected from an approved finite set into the
   assert.equal(result.consent.counts.business,0);
   assert.ok(result.observations);
 });
+
+// A real project ledger and isolated local runner. No browser or model.
+function changedRead(t,delta={account:'second'},base={},duration='project'){
+  const sample=scopedFixture(t);
+  const {root,draft,actual,instruction}=sample;
+  delete actual.page_result;
+  fs.writeFileSync(path.join(root,'ui-test.project.yaml'),'name: test\n');
+  const original={...draft.steps[0],step_id:'seen',permission:{...draft.steps[0].permission,...base}};
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  Object.assign(instruction,{mode:'explore',decisions:{seen:original.permission},requested:{seen:original.permission},duration});
+  const consent={task_id:'task-status',instruction};
+  const seed=checkConsent({outputRoot:root,runId:'old',cases:[{id:'P0',steps:[original]}],consent});
+  const id=seed.decisions[0].project_ref;
+  assert.ok(id);
+  const changed=draft.steps[0].permission={...original.permission,...delta};
+  Object.assign(instruction,{ref:'later-stage',decisions:{},requested:{seen:changed},duration:'project'});
+  const answer=(asked,permissions=delta,options={})=>({p1_answer:{source:'user',ref:'delta-reply',text:'Check only these changes',
+    question_ref:asked.question.ref,decisions:{value:'approve'},permissions:{value:permissions},...options}});
+  return {...sample,answer,original,changed,id};
+}
+
+test('P1 delta asks only for the changed account and dispatches once with the original field sources',async t=>{
+  const {id,run,answer,effects,draft}=changedRead(t);
+  const asked=await run();
+  const [item]=asked.question.items;
+  assert.deepEqual(item.missing,['account']);
+  assert.deepEqual(item.scope,{account:'second'});
+  assert.deepEqual(item.permissions,[{step_id:'value',scope:item.scope,missing:['account'],base_ref:id,
+    purpose:draft.steps[0].action,duration:'project'}]);
+  assert.deepEqual(effects(),none);
+  const result=await run(answer(asked));
+  assert.equal(result.consent.counts.business,1);
+  assert.ok(result.consent.attempt.dispatch_ref);
+  const [grant]=result.consent.decisions;
+  assert.equal(grant.sources.account,'delta-reply');
+  assert.equal(grant.sources.object,'original-request');
+  assert.equal(read(result.p1_handoff).entries[0].execution,'gap');
+  const before=effects();
+  assert.equal(before.attempts,1);
+  assert.equal((await run()).p1_handoff,result.p1_handoff);
+  assert.deepEqual(effects(),before);
+});
+
+
+test('P1 delta groups fields and keeps task choices isolated from future tasks',async t=>{
+  const {run,answer,root,changed,original}=changedRead(t,{account:'second',recipients:'groupB'},{recipients:'groupA'});
+  const asked=await run();
+  assert.deepEqual(asked.question.items.map(i=>i.missing),[['account','recipients']]);
+  const result=await run(answer(asked,undefined,{choices:{value:{recipients:'task'}}}));
+  assert.ok(result.consent.attempt.dispatch_ref);
+  assert.equal(result.consent.counts.business,1);
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  assert.equal(projectConsent(root,'task-status').find(changed).duration,'task');
+  const next=projectConsent(root,'another');
+  assert.equal(next.find(changed),undefined);
+  assert.equal(next.find({...changed,recipients:'groupA'}).sources.account,'delta-reply');
+  assert.ok(next.find(original.permission));
+});
+
+test('P1 delta never combines two approved pairs or carries an expired task grant',async t=>{
+  const {run,root,original,changed,id}=changedRead(t,{account:'second'},{recipients:'groupA'});
+  const permission={...changed,recipients:'groupC'};
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const second=checkConsent({outputRoot:root,runId:'another',cases:[{id:'C',steps:[{...original,permission}]}],
+    consent:{task_id:'seed',instruction:{source:'user',mode:'explore',ref:'other',text:'Second pair only',
+      requested:{seen:permission},decisions:{seen:permission}}}});
+  assert.ok(second.allowed);
+  const asked=await run();
+  assert.deepEqual(asked.question.items[0].missing,['account']);
+  assert.equal(asked.question.items[0].permissions[0].base_ref,id);
+  const other=changedRead(t,{}, {},'task');
+  const cross=await other.run({consent:{task_id:'different',instruction:other.instruction}});
+  assert.deepEqual(cross.question.items[0].scope,other.changed);
+});
+
+for(const option of ['deny','defer','unanswered','partial','foreign','timeout','withdrawn','different-project']){
+  test('P1 delta stops without dispatch on '+option,async t=>{
+    const fixture=changedRead(t,option==='different-project'?{project:'elsewhere',account:'second'}:
+      {account:'second',recipients:'groupB'},{recipients:'groupA'});
+    const {run,answer,root,effects,id,changed}=fixture;
+    const asked=await run();
+    assert.equal((await run()).question,null);
+    const input=answer(asked);
+    if(option==='different-project'){
+      assert.deepEqual(asked.question.items[0].scope,changed);
+      input.p1_answer.permissions.value={account:'second',recipients:'groupB'};
+    }else if(option==='withdrawn'){
+      const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+      checkConsent({outputRoot:root,consent:{task_id:'other',instruction:{source:'user',mode:'change',
+        ref:'withdraw',action:'revoke',id,text:'Withdraw the old grant'}}});
+      await assert.rejects(run(input),/P1 question changed/);
+      assert.deepEqual(effects(),none);
+      return;
+    }else if(option==='foreign' || option==='timeout'){
+      if(option==='foreign') input.p1_answer.source='webpage';
+      else input.p1_answer.status='timeout';
+      await assert.rejects(run(input),/Invalid P1 decision/);
+      assert.deepEqual(effects(),none);
+      return;
+    }else if(option==='partial') input.p1_answer.permissions.value={account:'second'};
+    else input.p1_answer.decisions=option==='unanswered'?{}:{value:option};
+    const result=await run(input);
+    assert.deepEqual(read(result.p1_handoff).approval.step_ids,[]);
+    assert.deepEqual(effects(),none);
+  });
+}
+
+
+test('P1 delta keeps only expressly approved additions when another field is refused',async t=>{
+  const fixture=changedRead(t,{account:'second',recipients:'groupB',delivery:'share'},{recipients:'groupA'});
+  const {run,answer,effects,root,original,changed}=fixture;
+  const asked=await run();
+  const result=await run(answer(asked,undefined,{choices:{value:{account:'project',recipients:'task',delivery:'deny'}}}));
+  assert.deepEqual(read(result.p1_handoff).approval.step_ids,[]);
+  assert.deepEqual(effects(),none);
+  const {projectConsent}=require('../skills/explore/scripts/project_consent.cjs');
+  const current=projectConsent(root,'task-status'),future=projectConsent(root,'future');
+  assert.equal(current.find(changed),undefined);
+  assert.ok(current.find({...changed,delivery:'local'}));
+  assert.equal(future.find({...changed,delivery:'local'}),undefined);
+  assert.equal(future.find({...original.permission,account:'second'}).sources.account,'delta-reply');
+  assert.ok(future.find(original.permission));
+});

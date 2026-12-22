@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-672 · Midscene P1 仅询问单一有效许可之外的变化](entries/2026/2026-12/CR-20261223-672-p1-delta.md)
+
 - [CR-20261223-778 · Midscene 分开引用页面事实、接口和原图](entries/2026/2026-12/CR-20261223-778-p1-original-review.md)
 
 - [CR-20261223-774 · 在 Midscene 逐项核对可复用的页面事实](entries/2026/2026-12/CR-20261223-774-p1-source-review.md)
