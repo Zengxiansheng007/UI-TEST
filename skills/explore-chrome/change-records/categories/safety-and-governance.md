@@ -164,6 +164,11 @@ Track safety and governance changes in `explore-chrome`.
 | 2026-12-22 | CR-20261222-804 | safety-and-governance | changed | 核对异地副本的截图归属后重发封存报告 | applied |
 | 2026-12-22 | CR-20261222-817 | safety-and-governance | changed | 执行前保留原稿要求，封存部分实值 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-831 | safety-and-governance | changed | 按当前业务对象派发并以最新快照逐项判断 | applied |
+
 ## Detailed Records
 
 ### CR-20261215-717 - 收证前复查当步许可并保留撤销停点
@@ -660,3 +665,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: pytest test_chrome_progress.py、test_original_requirements.py
 - Detail record: [CR-20261222-817](../entries/2026/2026-12/CR-20261222-817-integration.md)
+
+### CR-20261222-831 - 按当前业务对象派发并以最新快照逐项判断
+
+- Section changed: SKILL.md, references/p0-runtime.md, scripts/{semantic,chrome_page,chrome_step,interactive,step_actions}.cjs, scripts/publish.py, tests/{semantic,chrome_page}.test.cjs, tests/test_semantic.py
+- Before: 12c9b5a + efd51ed
+- After: 两种入口使用最新区域、行、弹框和菜单，保留派发和快照引用，未知派发停止，封存逐项观察。旧计划继续按原约定核验。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: node --test skills/explore-chrome/tests/semantic.test.cjs, pytest skills/explore-chrome/tests/test_semantic.py
+- Detail record: [CR-20261222-831](../entries/2026/2026-12/CR-20261222-831-integration.md)

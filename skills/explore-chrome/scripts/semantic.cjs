@@ -1,0 +1,273 @@
+'use strict';
+const {snapshotNode}=require('./snapshot_node.cjs');
+const {isDeepStrictEqual:equal}=require('node:util');
+const {createHash}=require('node:crypto');
+const {join,relative,sep,isAbsolute}=require('node:path');
+const {writeFile}=require('node:fs/promises');
+const hash=v=>createHash('sha256').update(v).digest('hex');
+const named=v=>typeof v==='string' && v.trim().length>0;
+function requireState(ok,reason='当前快照或页面身份无法核实') {
+  if (!ok) throw Object.assign(Error('E_CHROME_NATIVE'),{reason});
+}
+
+function tree(snapshot,frame) {
+  requireState(!snapshot?.actor || snapshot.actor==='chrome-devtools-mcp');
+  requireState(named(snapshot?.text) && named(snapshot.ref) && !snapshot.error);
+  const stack=[],nodes=[],ids=new Set();
+  for (const line of snapshot.text.split('\n')) {
+    const n=snapshotNode(line);
+    if (!n) continue;
+    requireState(!ids.has(n.uid));
+    ids.add(n.uid);
+    while (stack.length && stack.at(-1).depth>=n.depth) stack.pop();
+    n.parents=[...stack];
+    n.children=[];
+    n.flags=n.line.replace(/"(?:[^"\\]|\\.)*"/g,'').split(/\s+/);
+    for (const parent of stack) parent.children.push(n);
+    nodes.push(n);
+    stack.push(n);
+  }
+  if (!frame) return nodes.filter(n=>!n.parents.some(p=>p.role==='Iframe'));
+  const owners=nodes.filter(n=>n.role==='Iframe' && n.name===frame.title);
+  const roots=nodes.filter(n=>n.role==='RootWebArea' && n.parents.at(-1)?.role==='Iframe' &&
+    n.line.includes(' url='+JSON.stringify(frame.url)));
+  requireState(owners.length===1 && roots.length===1 && roots[0].parents.at(-1)===owners[0],
+    '框架身份或当前文档不唯一');
+  return roots[0].children;
+
+}
+const regions=new Set(['region','form','group','main','table','list','dialog','alertdialog','navigation','search','grid','tabpanel','complementary','RootWebArea']);
+const disabled=n=>[n,...n.parents].some(p=>p.flags.some(f=>['disabled','hidden','inert','ignored','obscured'].includes(f)));
+function cells(row) {
+  return row.children.filter(n=>['cell','gridcell','rowheader'].includes(n.role)).map(n=>n.name??'');
+}
+function belongs(n,target) {
+  const path=[...n.parents,n];
+  if (target.area && !path.some(p=>regions.has(p.role) && p.name===target.area)) return false;
+  const dialog=path.findLast(p=>['dialog','alertdialog'].includes(p.role));
+  if (target.dialog && dialog?.name!==target.dialog) return false;
+  const row=path.findLast(p=>p.role==='row');
+  return !target.row || !!row && equal(cells(row),target.row);
+}
+function select(nodes,step) {
+  const t=step.target;
+  const similar=nodes.filter(n=>n.role===t.role && n.name===t.name);
+  const hits=similar.filter(n=>belongs(n,t) && !disabled(n));
+  const candidate=n=>({uid:n.uid,role:n.role,name:n.name,
+    scope:n.parents.map(p=>[p.role,p.name??'']),row:cells(n.parents.findLast(p=>p.role==='row')??{children:[]})});
+  const candidates=similar.map(candidate);
+  if (hits.length!==1) return {candidates};
+  const [node]=hits;
+  const dialog=node.parents.findLast(p=>['dialog','alertdialog'].includes(p.role));
+  if (nodes.some(p=>['dialog','alertdialog'].includes(p.role) && !disabled(p)) && !dialog) return {candidates};
+  const items=step.action==='select'?node.children.filter(n=>n.role==='option' && n.name===step.value && !disabled(n)):[];
+  if (step.action==='select' && (node.role!=='combobox' || items.length!==1))
+    return {candidates,menuPending:node.role==='combobox' && items.length===0};
+  const {uid,...identity}=candidate(node);
+  return {node,candidates,identity,option_uid:items[0]?.uid};
+}
+async function resolveTarget({step,snapshot,pageId,chooseTarget,row}) {
+  const {node,candidates,identity,option_uid}=select(tree(snapshot,step.verify?.frame),step);
+  row.candidates=candidates.map(c=>JSON.stringify(c));
+  row.candidate_receipt_ref=snapshot.ref;
+  requireState(node,'当前区域、整行、弹层或菜单无唯一可用目标，未派发');
+  const selected=chooseTarget?await chooseTarget(structuredClone({step,pageId,snapshot,candidates})):
+    {uid:node.uid,basis:step.intent+' · '+JSON.stringify(identity)};
+  requireState(selected?.uid===node.uid && named(selected.basis),'交互选择与当前业务目标不符，未派发');
+  return {strategy:'semantic',uid:node.uid,pageId,basis:selected.basis,identity,option_uid,
+    snapshot_receipt_ref:snapshot.ref,snapshot_excerpt:node.line};
+}
+
+function observe(nodes,rule) {
+  const label=rule.target??rule.label;
+  const hits=nodes.filter(n=>n.name===label && (!rule.role || n.role===rule.role) && belongs(n,rule));
+  if (!named(label) || !named(rule.area) || hits.length!==1) return;
+  const [n]=hits;
+  const values=n.children.filter(p=>['StaticText','text'].includes(p.role));
+  const selected=n.children.filter(p=>p.role==='option' && p.flags.includes('selected'));
+  const raw=/(?:^|\s)value=("(?:[^"\\]|\\.)*")/.exec(n.line.replace(/^uid=\S+ \S+ "(?:[^"\\]|\\.)*"/,''));
+  let value=raw?JSON.parse(raw[1]):undefined;
+  if (n.role==='combobox' && selected.length) {
+    if (selected.length!==1 || value!==undefined && value!==selected[0].name) return;
+    value=selected[0].name;
+  }
+  if (value===undefined && values.length===1) value=values[0].name;
+  if (rule.attribute==='checked' && ['checkbox','radio','switch'].includes(n.role)) value=n.flags.includes('checked');
+  if (rule.attribute==='text' && ['text','StaticText'].includes(n.role)) value=n.name;
+  if (value===undefined) return;
+  return {value,label:n.name,area:rule.area,controls:1,role:n.role,
+    excerpt:[...n.parents,n,...selected,...values].map(p=>p.line)};
+}
+function compare(rule,actual) {
+  const expected=rule.expected;
+  if (typeof actual!==typeof expected) return false;
+  switch (rule.compare??'equal') {
+    case 'equal':return equal(actual,expected);
+    case 'contains':return actual.includes(expected);
+    case 'at-least':return actual>=expected;
+    case 'at-most':return actual<=expected;
+    default:throw Error('E_CHROME_COMPARATOR');
+  }
+}
+async function assertions({step,before,after,binding,identity,actionRef,project,output,host}) {
+  const nodes=tree(after,step.verify?.frame);
+  requireState(!before || after.ref!==before.ref && after.ref!==actionRef,'缺操作后的独立快照');
+  const facts=[],results=[];
+  const object_id=step.case_binding?.object_id??step.object_id;
+  const native_trace={tool:'take_snapshot',execution_ref:after.ref,action_receipt_ref:actionRef,
+    snapshot_sha256:hash(after.text),before_ref:before?.ref,pageId:binding.pageId,host:{source:host.source,version:host.version}};
+  for (const check of step.result_checks) {
+    const {id:result_id,expected,source,wait}=check;
+    const result={result_id,expected,source,wait,verification_actor:'codex'};
+    results.push(result);
+    const actual=observe(nodes,check);
+    const old=before && observe(tree(before,step.verify?.frame),check);
+    if (!actual || (old && (check.require_change || ['status','alert','log'].includes(actual.role)) &&
+          equal(actual.value,old.value))) {
+      Object.assign(result,{status:'unreadable',reason:actual?'旧反馈未变化':'区域或实际值不唯一'});
+      continue;
+    }
+    const passed=compare(check,actual.value);
+    const assertion={...native_trace,role:actual.role,passed,before:old?.value,excerpt:actual.excerpt};
+    const fact={...identity,id:result_id,step_id:step.step_id,object_id,...actual,
+      case_plan_sha256:step.case_plan_sha256,source_branch_id:step.case_binding?.branch_id,
+      strategy:'explore-chrome',ready:true,verification_actor:'codex',assertion};
+    Object.assign(result,{actual:actual.value,ownership:'label',assertion,status:passed?'passed':'mismatch',
+      evidence:{pointer:'/'+facts.length+'/value'}});
+    facts.push(fact);
+  }
+  if (facts.length) {
+    const data=JSON.stringify(facts),sha256=hash(data);
+    const path=join(output,'native-'+sha256+'.json');
+    const file=relative(project,path).split(sep).join('/');
+    requireState(!isAbsolute(file) && !file.startsWith('../'));
+    await writeFile(path,data,{flag:'wx'});
+    for (const r of results) if (r.evidence) Object.assign(r.evidence,{file,sha256});
+  }
+  const mismatch=results.some(r=>r.status==='mismatch');
+  const status=mismatch?'failed':results.every(r=>r.status==='passed')?'passed':'blocked';
+  const actual_result=results.map(r=>r.result_id+' · '+(r.reason??String(r.actual))).join('，');
+  return {verification_actor:'codex',binding,status,actual_result,results,object_id,native_trace,
+    interface_result:{status:'unknown',reason:'未取得可归属接口依据'}};
+}
+
+// Read-only hit testing. Never click, focus, scroll or change the DOM here.
+function hit(node) {
+  const doc=node.ownerDocument;
+  const r=node.getBoundingClientRect();
+  const top=doc.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+  return {url:location.href,timeOrigin:performance.timeOrigin,
+    clear:node.isConnected && node.checkVisibility({opacityProperty:true,visibilityProperty:true})
+      && !node.closest('[inert],[hidden],[aria-hidden="true"],[aria-disabled="true"]') &&
+      !node.matches(':disabled') && (node===top || node.contains(top))};
+}
+async function checkHit(call,binding,uid) {
+  const result=await call('evaluate_script',{pageId:binding.pageId,function:hit.toString(),args:[uid]});
+  const data=JSON.parse(result?.text?.match(/\{.*\}/s)?.[0]??'null');
+  requireState(result?.ref && !result.error && data?.url===binding.url &&
+    data.timeOrigin===binding.timeOrigin && data.clear===true,'原页面或控件可点击区域无法确认，未派发');
+  return result.ref;
+}
+
+async function performNative(opts,context,row) {
+  const {step,call,dispatch,host,chooseTarget,project,output,capabilities,action}=opts;
+  let {bound}=opts;
+  const {binding}=bound,{pageId}=binding;
+  const read=step.action==='read',write=!!step.verify.write;
+  const needed=['take_snapshot',action,...read?[]:['evaluate_script']];
+  const missing=needed.find(tool=>!capabilities.has(tool));
+  if (missing) row.missing_capability=missing;
+  const block=(reason,status='blocked')=>Object.assign(row,{status,reason});
+  if (missing || !context || !project || host?.source!=='chrome-devtools-mcp' || !named(host.version))
+    return block('缺少官方 MCP、原计划或项目目录，未派发');
+  const snap=async()=>{
+    await bound.assertCurrent();
+    const answer=await call('take_snapshot',{pageId,verbose:true});
+    await bound.assertCurrent();
+    return answer;
+  };
+  try {
+    const frame=step.verify.frame;
+    if (frame) bound=await bound.forFrame(frame);
+    const choose=snapshot=>resolveTarget({snapshot,step,pageId,row,chooseTarget});
+    let before=await snap();
+    if (step.action==='select' && select(tree(before,frame),step).menuPending) {
+      row.menu_recovery={observed:before.ref,dispatched:false,reason:'所属菜单暂未展示选项，仅重取当前快照'};
+      before=await snap();
+    }
+    const initial=await choose(before);
+    row.selection_ref=before.ref;
+    if (!read) {
+      const latest=await snap();
+      const current=await choose(latest);
+      requireState(equal(initial.identity,current.identity),'业务对象已变化，未派发');
+      row.locator=current;
+      before=latest;
+      current.hit_ref=await checkHit(call,binding,current.uid);
+    } else row.locator=initial;
+    delete row.candidates;
+    delete row.candidate_receipt_ref;
+    if (bound.frame) row.locator.frame=bound.frame;
+    await bound.assertCurrent();
+    requireState(await context.authorized(),'当前授权已变，未派发');
+    if (write) {
+      const id=step.verify.response.object.value;
+      requireState(row.locator.identity.row.includes(id),'写入对象不在核实的目标行');
+      row.claim=await context.reserve(step,action,[id]);
+    }
+    const args=read?{pageId,verbose:true}:{pageId,uid:row.locator.uid};
+    if (action==='fill') args.value=step.value;
+    row.action_tool=action;
+    row.dispatch_count=read?0:1;
+    const answer=await dispatch(bound,action,args);
+    if (answer?.ref) row.action_receipt_ref=answer.ref;
+    if (answer?.actor && answer.actor!=='chrome-devtools-mcp' ||
+        answer?.uid && answer.uid!==row.locator.uid || answer?.pageId!==undefined && answer.pageId!==pageId ||
+        answer?.tool && answer.tool!==action) {
+      row.deviation={actor:answer.actor,uid:answer.uid,tool:answer.tool,pageId:answer.pageId};
+      return block('实际执行者、目标或页面偏离原计划，禁止追加派发','unknown');
+    }
+    if (!read && answer?.outcome==='not-dispatched' && answer.ref) {
+      row.dispatch_count=0;
+      row.dispatch_outcome='not-dispatched';
+      return block('宿主确认未派发');
+    }
+    requireState(!answer?.error && named(answer?.ref) && (!answer.outcome || answer.outcome==='dispatched') &&
+      !opts.state.stopped,'派发结果未核实，停止后续操作');
+    await bound.assertCurrent();
+    const after=read?answer:await snap();
+    requireState(after?.ref!==row.selection_ref,'读取到初次选择的旧快照，未能核实当前状态');
+    const result=await assertions({step,before:read?null:before,after,binding,identity:context.identity,
+      actionRef:answer.ref,project,output,host});
+    row.readback=result;
+    if (step.verify.auxiliary) {
+      try {result.auxiliary=await bound.assertBefore(step.verify.auxiliary);}
+      catch {result.auxiliary={status:'failed',reason:'辅助回读未完成'};}
+    }
+    if (write) {
+      const level=step.verify.write.level,id=step.verify.response.object.value;
+      const established=result.results.some(r=>r.status==='passed' && typeof r.actual==='string' &&
+        r.actual.split(id).length===2 && r.actual.split(id).every((part,index)=>
+          !/[A-Za-z0-9_-]/.test(index===0?part.slice(-1):part.slice(0,1))) &&
+        r.assertion.before!==r.actual && ['status','alert'].includes(r.assertion.role));
+      const acceptance=established?level:'unknown';
+      result.write_result={object_id:id,level,acceptance,sent:'unknown',delivered:'unknown'};
+      if (!established) result.status='unknown';
+    }
+    if (result.status!=='passed') return block(result.actual_result,result.status);
+    row.status='passed';
+    return row;
+  } catch (e) {
+    return block(e.reason??(row.action_tool?'核验未完成，禁止重复派发':'未能核对原页面、控件或授权，未派发'),
+      row.dispatch_count?'unknown':'blocked');
+  }
+}
+function validSemanticWrite(step) {
+  const {write,response}=step.verify;
+  const id=response?.object?.value;
+  return step.action==='click' && step.target.role==='button' && step.risk_level==='r2-ui-write-test' &&
+      step.target.row?.includes(id) && named(id) && (step.max_actions??1)===1 &&
+      ['accepted','rejected'].includes(write?.level) && write.allow_receipt_only===false &&
+      response.business?.key==='accepted' && response.business.value===(write.level==='accepted');
+}
+module.exports={validSemanticWrite,performNative,resolveTarget,assertions,checkHit};

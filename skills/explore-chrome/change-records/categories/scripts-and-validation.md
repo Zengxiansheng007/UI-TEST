@@ -188,6 +188,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-822 | scripts-and-validation | changed | 独立探索共用套件内的观察器 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-831 | scripts-and-validation | changed | 按当前业务对象派发并以最新快照逐项判断 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -761,3 +766,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
 - Detail record: [CR-20261222-822](../entries/2026/2026-12/CR-20261222-822-integration.md)
+
+### CR-20261222-831 - 按当前业务对象派发并以最新快照逐项判断
+
+- Section changed: SKILL.md, references/p0-runtime.md, scripts/{semantic,chrome_page,chrome_step,interactive,step_actions}.cjs, scripts/publish.py, tests/{semantic,chrome_page}.test.cjs, tests/test_semantic.py
+- Before: 12c9b5a + efd51ed
+- After: 两种入口使用最新区域、行、弹框和菜单，保留派发和快照引用，未知派发停止，封存逐项观察。旧计划继续按原约定核验。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: node --test skills/explore-chrome/tests/semantic.test.cjs, pytest skills/explore-chrome/tests/test_semantic.py
+- Detail record: [CR-20261222-831](../entries/2026/2026-12/CR-20261222-831-integration.md)

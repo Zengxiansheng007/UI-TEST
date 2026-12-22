@@ -285,6 +285,87 @@ def case_results_contract():
     return runpy.run_path(str(source))
 
 
+def semantic_plan(step):
+    verify, target = step["verify"], step.get("target")
+    checks = step.get("result_checks")
+    if (not isinstance(target, dict) or target.get("strategy") != "semantic" or
+            set(target) - {"strategy","area","dialog","row","role","name"} or
+            not all(text(target.get(k)) for k in ("role","name")) or
+            any(not text(target[k]) for k in ("area","dialog") if k in target) or
+            "row" in target and not (isinstance(target["row"], list) and target["row"] and
+                                     all(isinstance(v,str) for v in target["row"])) or
+            not isinstance(verify,dict) or verify.get("native") is not True or
+            set(verify) - {"native","frame","auxiliary","write","response"} or
+            "frame" in verify and (not isinstance(verify["frame"],dict) or not valid_frame(verify["frame"])) or
+            "auxiliary" in verify and (not isinstance(verify["auxiliary"],dict) or
+                set(verify["auxiliary"]) != {"selector","before_text"} or
+                not all(text(v) for v in verify["auxiliary"].values())) or
+            any(k in step for k in ("write_guard","from_step","native_dialog","navigation_recovery",
+                                    "allowed_actions","presentation","display_only")) or
+            type(step.get("capture_viewport",False)) is not bool or type(step.get("max_actions",1)) is not int or
+            step.get("max_actions",1) != 1 or
+            not checks or any(not text(c.get("area")) or not text(c.get("target",c.get("label"))) for c in checks)):
+        return False
+    if step["action"] in ("fill","select"):
+        if (not isinstance(step.get("value"),str) or
+                step["action"] == "select" and (target["role"] != "combobox" or not text(step["value"]))):
+            return False
+    elif "value" in step:
+        return False
+    if "write" not in verify:
+        return "response" not in verify and (
+            step.get("risk_level") in ("r0-read-only","r1-read-only-authenticated") or
+            step["action"] in ("fill","select") and step.get("risk_level") == "r2-ui-write-test")
+    response, write = verify.get("response"), verify["write"]
+    return (step["action"] == "click" and target["role"] == "button" and step.get("risk_level") == "r2-ui-write-test"
+            and isinstance(response,dict) and valid_response(response) and text(response["object"]["value"])
+            and response["object"]["value"] in target.get("row", []) and isinstance(write,dict)
+            and set(write) == {"level","allow_receipt_only"} and write["level"] in ("accepted","rejected")
+            and write["allow_receipt_only"] is False and response["business"]["key"] == "accepted"
+            and response["business"]["value"] is (write["level"] == "accepted"))
+
+
+def semantic_proof(step, row, binding):
+    read, locator = row.get("readback"), row.get("locator")
+    def require(condition):
+        if not condition:
+            raise ValueError("E_CHROME_NATIVE: " + step["step_id"])
+    if locator:
+        require(text(locator.get("basis")) and text(locator.get("snapshot_receipt_ref"))
+                and locator["snapshot_excerpt"].startswith("uid=" + locator["uid"] + " ")
+                and locator.get("identity",{}).get("name") == step["target"]["name"])
+    if row.get("action_tool"):
+        require(locator and (step["action"] == "read" or text(locator.get("hit_ref"))))
+    result = {k:row[k] for k in ("dispatch_count","claim","selection_ref","menu_recovery","deviation") if k in row}
+    if "write" in step["verify"] and row.get("action_tool"):
+        require(re.fullmatch("[0-9a-f]{64}",row.get("claim","")) and
+                step["verify"]["response"]["object"]["value"] in locator["identity"]["row"])
+    if read is None:
+        return result
+    trace = read.get("native_trace",{})
+    require(row.get("action_receipt_ref") and read.get("binding") == binding and
+            read.get("verification_actor") == "codex" and row.get("status") == read.get("status") and
+            trace.get("host",{}).get("source") == "chrome-devtools-mcp" and text(trace["host"].get("version")) and
+            trace.get("pageId") == binding["pageId"] and trace.get("tool") == "take_snapshot" and
+            text(trace.get("execution_ref")) and trace.get("action_receipt_ref") == row["action_receipt_ref"])
+    if step["action"] == "read":
+        require(trace["execution_ref"] == row["action_receipt_ref"])
+    else:
+        require(trace.get("before_ref") == locator["snapshot_receipt_ref"] and
+                trace["execution_ref"] not in (trace["before_ref"],row["action_receipt_ref"],row.get("selection_ref")))
+    require([r["result_id"] for r in read["results"]] == [c["id"] for c in step["result_checks"]])
+    for item in read["results"]:
+        require(item.get("verification_actor") == "codex")
+        if item["status"] not in ("passed","mismatch"):
+            continue
+        proof = item.get("assertion",{})
+        require(all(proof.get(k)==v for k,v in trace.items()) and proof.get("passed") is (item["status"]=="passed")
+                and proof.get("excerpt"))
+    result.update({key:read[key] for key in ("verification_actor","actual_result","interface_result","native_trace",
+                   "object_id","auxiliary","write_result") if key in read})
+    return result
+
+
 def validate_case(plan, *, archived=False, linked_pair=False):
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
@@ -327,6 +408,10 @@ def validate_case(plan, *, archived=False, linked_pair=False):
                     raise ValueError("E_CHROME_FEEDBACK")
                 feedback_sources.add(source)
         verify = step.get("verify")
+        if isinstance(step.get("target"),dict) and step["target"].get("strategy")=="semantic":
+            if guard or not semantic_plan(step):
+                raise ValueError("E_CHROME_PLAN_NATIVE: " + step_id)
+            continue
         if (not isinstance(verify, dict) or set(verify) - {"control", "visible", "response", "frame", "query", "dialog", "write"} or
                 not all(isinstance(value, dict) for value in verify.values())):
             raise ValueError("E_CHROME_PLAN_VERIFICATION: " + step_id)
@@ -447,7 +532,7 @@ def prepare(suite, project, plan_path, approved_sha256, *, poc=None):
     (output / APPROVAL).write_text(json.dumps({
         "run_id": plan["run_id"], "plan_sha256": approved_sha256, "approval_ref": plan["approval_ref"], **original,
     }), encoding="utf8")
-    return dict(status="prepared", output=str(output), plan=str(source),
+    return dict(status="prepared", output=str(output), plan=str(source), project=str(project),
                 plan_sha256=approved_sha256, approval_ref=plan["approval_ref"],
                 run_id=plan["run_id"], execution_method=STAGE, **original)
 
@@ -802,6 +887,8 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin, vers
         raise ValueError("E_CHROME_STEP_ACTOR: " + step_id)
     if "missing_capability" in row:
         required = (expected_tool, "take_screenshot" if strategy == "viewport" else "take_snapshot")
+        if strategy == "semantic":
+            required = (*required, "evaluate_script")
         if row["missing_capability"] not in required or actor or status != "blocked":
             raise ValueError("E_STEP_MATERIAL_REQUIRED: " + step_id)
     candidates = row.get("candidates")
@@ -827,6 +914,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin, vers
                 raise ValueError("E_CHROME_STEP_SCREENSHOT: " + step_id)
         elif not text(locator.get("uid")) or not text(locator.get("snapshot_excerpt")):
             raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
+        elif strategy == "semantic":
+            if not text(locator.get("basis")):
+                raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
         elif strategy == "query":
             if not text(locator.get("snapshot_receipt_ref")):
                 raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
@@ -879,7 +969,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin, vers
                 raise ValueError("E_CHROME_STEP_TARGET: " + step_id)
             verification["target_evidence"] = evidence
         verification["action_count"] = int(actor is not None)
-    if "write" in plan_step["verify"]:
+    if strategy == "semantic":
+        verification.update(semantic_proof(plan_step,row,binding))
+    elif "write" in plan_step["verify"]:
         if (strategy == "row" and row.get("dispatch_count")
                 and plan_step["verify"]["response"]["object"]["value"] not in locator["identity"]):
             raise ValueError("E_CHROME_STEP_WRITE")
@@ -913,9 +1005,9 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin, vers
         if row.get("before_readback") != before:
             raise ValueError("E_CHROME_STEP_VERIFICATION: " + step_id)
         verification["before_readback"] = before
-    if action == "select":
+    if action == "select" and strategy != "semantic":
         verification.update(selection_checks(plan_step, row))
-    if readback is not None:
+    if readback is not None and strategy != "semantic":
         verification.update(readback_checks(plan_step, row, binding, require_origin=require_origin))
     if linked_result(plan_step):
         verification.update(from_step=plan_step["from_step"], source=row.get("source"))
@@ -962,7 +1054,7 @@ def recorded_step(plan_step, row, binding, output, case, *, require_origin, vers
             images[-1]["caption"] = "写入回读 · " + plan_step["intent"]
     observation_method = "take_screenshot" if strategy == "viewport" else "take_snapshot"
     return dict(step_id=step_id, action=plan_step["intent"], expected_result=plan_step["expected_result"],
-                phase="control", status=status, reason=row.get("reason"), action_actor="chrome-devtools-mcp" if actor else None,
+                phase="control", status=status, reason=row.get("reason"), action_actor=(row.get("deviation") or {}).get("actor", "chrome-devtools-mcp") if actor else None,
                 operation=action, target_actor="codex" if locator else None,
                 observation_actor="chrome-devtools-mcp" if locator else None,
                 observation_method="chrome-devtools-mcp." + observation_method if locator else None, action_tool=actor,
