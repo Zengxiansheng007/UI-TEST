@@ -183,6 +183,16 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-822 | downstream-and-handoff | changed | 独立探索共用套件内的观察器 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-831 | downstream-and-handoff | changed | 按当前业务对象派发并以最新快照逐项判断 | applied |
+
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-834 | downstream-and-handoff | changed | 重发 Chrome 封存回执时补齐四项摘要 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -730,3 +740,23 @@ Record changes to downstream-and-handoff.
 - Impact: explore-chrome 的探索交接
 - Validation: node --test skills/explore/tests/stage_monitor.test.cjs 和 Chrome 观察器定向回归
 - Detail record: [CR-20261222-822](../entries/2026/2026-12/CR-20261222-822-integration.md)
+
+### CR-20261222-831 - 按当前业务对象派发并以最新快照逐项判断
+
+- Section changed: SKILL.md, references/p0-runtime.md, scripts/{semantic,chrome_page,chrome_step,interactive,step_actions}.cjs, scripts/publish.py, tests/{semantic,chrome_page}.test.cjs, tests/test_semantic.py
+- Before: 12c9b5a + efd51ed
+- After: 两种入口使用最新区域、行、弹框和菜单，保留派发和快照引用，未知派发停止，封存逐项观察。旧计划继续按原约定核验。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: node --test skills/explore-chrome/tests/semantic.test.cjs, pytest skills/explore-chrome/tests/test_semantic.py
+- Detail record: [CR-20261222-831](../entries/2026/2026-12/CR-20261222-831-integration.md)
+
+### CR-20261222-834 - 重发 Chrome 封存回执时补齐四项摘要
+
+- Section changed: scripts/publish.py
+- Before: a2c767a
+- After: 从既有受信观察和复核状态读取新版摘要，并和原报告、运行目录对照。旧版不推导新版通过，不重新派发。原件和报告字节不改变。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: 同一候选 48 项封存兼容回归通过。对一份真实未派发和两份真实完成回执核对摘要及操作前后文件哈希。未调用额外网页动作。
+- Detail record: [CR-20261222-834](../entries/2026/2026-12/CR-20261222-834-integration.md)

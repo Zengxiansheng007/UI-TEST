@@ -135,3 +135,5 @@ Archive recovery requires the saved observations and their referenced evidence.
 - [CR-20261222-823 · 独立探索共用套件内的观察器](entries/2026/2026-12/CR-20261222-823-integration.md)
 
 - [CR-20261222-824 · 按原稿执行并保留同页原生观察与断言](entries/2026/2026-12/CR-20261222-824-integration.md)
+
+- [CR-20261222-833 · 沿用原观察和续窗入口](entries/2026/2026-12/CR-20261222-833-integration.md)

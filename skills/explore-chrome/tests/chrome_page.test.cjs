@@ -36,6 +36,12 @@ function browser(...documents) {
   return {contexts:() => [context]};
 }
 
+test('a native case binds its page without a second assertion provider',async()=>{
+  const bound=await bindChromePage(browser({timeOrigin:42,targetId:'confirmed'}),selected);
+  await bound.assertCurrent();
+  await assert.rejects(bound.begin({}),/SECONDARY_UNAVAILABLE/);
+});
+
 async function verify(page, spec, action) {
   await action();
   return {actual_result:page.targetId,verification_actor:'playwright'};

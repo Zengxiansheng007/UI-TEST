@@ -206,6 +206,11 @@ Track scripts-and-validation decisions for exploration.
 | 2026-12-22 | CR-20261222-823 | scripts-and-validation | changed | 独立探索共用套件内的观察器 | applied |
 | 2026-12-22 | CR-20261222-824 | scripts-and-validation | changed | 按原稿执行并保留同页原生观察与断言 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-22 | CR-20261222-833 | scripts-and-validation | changed | 沿用原观察和续窗入口 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-141 - linked-recovery-window
@@ -780,3 +785,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: explore 的探索交接
 - Validation: node --test skills/explore/tests/native_results.test.cjs skills/explore/tests/stage_monitor.test.cjs 及受控 SDK 消息结构复核
 - Detail record: [CR-20261222-824](../entries/2026/2026-12/CR-20261222-824-integration.md)
+
+### CR-20261222-833 - 沿用原观察和续窗入口
+
+- Section changed: scripts/{step_observation,continuation_window}.cjs
+- Before: 12c9b5a + efd51ed
+- After: 共享脚本移至主套件，原路径兼容导出相同函数。
+- Why: #117 与 #160 使用同一交付入口
+- Impact: explore 的探索交接
+- Validation: node --test skills/explore-chrome/tests/chrome_page.test.cjs, skills/ui-test/tests/chrome_batch.test.cjs
+- Detail record: [CR-20261222-833](../entries/2026/2026-12/CR-20261222-833-integration.md)
