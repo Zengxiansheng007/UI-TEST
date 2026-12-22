@@ -94,7 +94,9 @@ function projectConsent(outputRoot, task) {
     const keys=Object.keys(scope);
     const score=row=>keys.filter(k=>row.scope[k]!==scope[k]).length;
     return rows.filter(row=>context.every(k=>row.scope[k]===scope[k]) &&
-      keys.length===Object.keys(row.scope).length && keys.every(k=>Object.hasOwn(row.scope,k)))
+      // requirements() supplies the current field set. A new field has
+      // no prior source. Never discard an existing restriction in reverse.
+      Object.keys(row.scope).every(k=>Object.hasOwn(scope,k)))
       .sort((a,b)=>score(a)-score(b))[0];
   }
   function find(scope) {
@@ -124,8 +126,13 @@ function projectConsent(outputRoot, task) {
         const held=new Set(blocked);
         for (const keys of [['account','role'],['model','provider','proxy','destination','reasoning_effort','service_tier']])
           if (keys.some(key=>held.has(key))) keys.forEach(key=>held.add(key));
+        // Recipients are independent. Newly required model fields (including
+        // service settings) must form a complete group at the chosen term.
+        const fields=Object.keys(decision.scope);
+        const additions=fields.filter(key=>key!=='recipients' && !Object.hasOwn(base.scope,key));
+        if (additions.some(key=>held.has(key))) additions.forEach(key=>held.add(key));
         const scope={...base.scope}, sources={...base.sources};
-        for (const key of Object.keys(scope)) if (!held.has(key) && decision.sources[key]) {
+        for (const key of fields) if (!held.has(key) && decision.sources[key]) {
           scope[key]=decision.scope[key];
           sources[key]=decision.sources[key];
         }

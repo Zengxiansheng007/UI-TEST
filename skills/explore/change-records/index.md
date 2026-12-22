@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-673 · 首次增加接收人和模型字段时只问许可差异](entries/2026/2026-12/CR-20261223-673-scope-fields.md)
+
 - [CR-20261223-672 · Midscene P1 仅询问单一有效许可之外的变化](entries/2026/2026-12/CR-20261223-672-p1-delta.md)
 
 - [CR-20261223-778 · Midscene 分开引用页面事实、接口和原图](entries/2026/2026-12/CR-20261223-778-p1-original-review.md)

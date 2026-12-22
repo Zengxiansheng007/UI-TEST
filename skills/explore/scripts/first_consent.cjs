@@ -193,7 +193,8 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     if (missing.length) {
       const delta=prior ? Object.fromEntries(missing.map(k=>[k,scope[k]])) : scope;
       pending.push({step_id,scope:delta,missing:[...missing],purpose,
-        ...(prior && {base_ref:prior.id}),duration:project && [undefined,'project'].includes(instruction.duration) ? 'project' : task_id});
+        ...(prior && {base_ref:prior.id}),
+        duration:project && prior?.duration!=='task' && instruction.duration!=='task' ? 'project' : task_id});
     }
     decisions.push({step_id,scope,sources,missing,absent,project_ref:project?.find(scope)?.id,
       ...(nativeSteps.has(step_id) && {native_verification:true}),
