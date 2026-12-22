@@ -308,7 +308,8 @@ function sourceCase(draft,steps) {
     checksOf(step);
     const {step_id,action,expected_result,result_checks,evidence_required}=step;
     return {step_id,action,expected_result,result_checks,operation:step.chrome?.action??step.operation,
-      ...(evidence_required && {evidence_required}),...(!step.chrome && {target:step.target,value:step.value})};
+      ...(evidence_required && {evidence_required}),...(!step.chrome && {target:step.target}),
+      ...(!step.chrome && step.value!==undefined && {value:step.value})};
   })};
 }
 
