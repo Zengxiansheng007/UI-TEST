@@ -243,6 +243,7 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-841 | downstream-and-handoff | changed | 独立核对每条反馈及其原稿要求 | applied |
+| 2026-12-22 | CR-20261222-861 | downstream-and-handoff | changed | 两路原生结果按项核实身份与来源 | applied |
 
 ## Detailed Records
 
@@ -913,7 +914,17 @@ The approved node and phase limit restricts protected writes before the click. S
 - Section changed: scripts/observer/feedback.py、monitoring.py、scripts/interactive_monitor.cjs、scripts/ui_test_core/interactive_projection.py 与 tests
 - Before: 12c9b5a + efd51ed
 - After: 原稿 v1.3 决定禁错。计划与交互路径分别核对当前动作、对象、提示时序和本次断言，成功提示与额外错误、技术信号分别保留。未核实的拒绝和未确定的提示保留待查。
-- Why: #117 与 #172 使用同一交付入口
+- Why: #161 需要分别核对提示性质和原稿必验时段
 - Impact: ui-test 的探索交接
 - Validation: node --test --test-concurrency=1 skills/ui-test/tests/feedback_outcomes.test.cjs 与 pytest skills/ui-test/tests/test_interactive_publish.py 的提示、拒绝和时段回归
 - Detail record: [CR-20261222-841](../entries/2026/2026-12/CR-20261222-841-integration.md)
+
+### CR-20261222-861 - 两路原生结果按项核实身份与来源
+
+- Section changed: skills/ui-test/scripts/interactive_native.cjs, skills/ui-test/scripts/ui_test_core/interactive_native.py, skills/ui-test/scripts/ui_test_core/native_results.py, skills/ui-test/tests/native_interactive.test.cjs, skills/ui-test/tests/test_native_interactive.py, skills/ui-test/scripts/interactive.cjs, skills/ui-test/scripts/ui_test_core/case_results.py, skills/ui-test/scripts/ui_test_core/interactive_flow.py, skills/ui-test/scripts/ui_test_core/interactive_projection.py, skills/ui-test/scripts/ui_test_core/interactive_publish.py
+- Before: 12c9b5a
+- After: 交互路径在原计划内选择原生断言，保留写前保护，核实观察时间、原生工具、分支、对象、尝试和逐项事实。旧 Packet 保留原流程。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: test_native_interactive.py、test_interactive.py、native_interactive.test.cjs 与旧交互封存回归
+- Detail record: [CR-20261222-861](../entries/2026/2026-12/CR-20261222-861-integration.md)

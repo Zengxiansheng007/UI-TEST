@@ -143,6 +143,7 @@ Record changes to downstream-and-handoff.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-842 | downstream-and-handoff | changed | 将必验时段纳入业务判定并展示交互提示 | applied |
+| 2026-12-22 | CR-20261222-862 | downstream-and-handoff | changed | 逐项采信本次原生断言并核对封存件 | applied |
 
 ## Detailed Records
 
@@ -617,7 +618,17 @@ Record changes to downstream-and-handoff.
 - Section changed: scripts/four_results.py、process_check.py、coverage_view.py、tests/test_monitoring_outcomes.py
 - Before: 12c9b5a + efd51ed
 - After: 按同版原稿逐步核对禁错条件。保留已观察到的失败，再列缺口。辅助异常只进入复核。按框架展示网页提示、变化、消失和技术信号各自时段，引用和未执行不计新观察。
-- Why: #117 与 #172 使用同一交付入口
+- Why: #161 需要分别核对提示性质和原稿必验时段
 - Impact: execution-report 的探索交接
 - Validation: python -m pytest -q skills/execution-report/tests/test_monitoring_outcomes.py 和 test_four_results.py 以及交互首发 HTML 回归
 - Detail record: [CR-20261222-842](../entries/2026/2026-12/CR-20261222-842-integration.md)
+
+### CR-20261222-862 - 逐项采信本次原生断言并核对封存件
+
+- Section changed: skills/execution-report/tests/test_native_receipts.py, skills/execution-report/scripts/four_results.py, skills/execution-report/scripts/revisit_evidence.py
+- Before: 12c9b5a
+- After: 只有匹配本次计划、执行者、受信投影及逐项原件的读值才进入四项结果。缺项不得退回工具成功。
+- Why: #117 与 #172 使用同一交付入口
+- Impact: execution-report 的探索交接
+- Validation: test_native_receipts.py、test_four_results.py 和 test_case_result_seal.py
+- Detail record: [CR-20261222-862](../entries/2026/2026-12/CR-20261222-862-integration.md)

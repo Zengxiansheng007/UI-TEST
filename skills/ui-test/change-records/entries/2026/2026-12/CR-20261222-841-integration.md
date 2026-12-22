@@ -40,14 +40,14 @@
 
 | Check | Command or Method | Result | Evidence |
 |---|---|---|---|
-| 兼容性 | node --test --test-concurrency=1 skills/ui-test/tests/feedback_outcomes.test.cjs 与 pytest skills/ui-test/tests/test_interactive_publish.py 的提示、拒绝和时段回归 | 见本地候选检查记录 | 受控样本。红绿日志位于隔离验证目录 checks/161，未作为真实业务验收 |
+| 兼容性 | node --test --test-concurrency=1 skills/ui-test/tests/feedback_outcomes.test.cjs 与 pytest skills/ui-test/tests/test_interactive_publish.py 的提示、拒绝和时段回归 | 阶段监听 18 项、报告与覆盖 46 项、交互和禁错 34 项通过，部分重叠 | 受控样本。红绿日志位于隔离验证目录 checks/161，未作为真实业务验收 |
 
 ## Safety And Privacy
 
-仅使用受控程序路径。无新增模型、页面、安装或发布权限。敏感字段扫描随候选验证。
+仅使用受控程序路径。无新增模型、页面、安装或发布权限。新增行敏感模式扫描零匹配。
 
 ## Risks And Follow-up
 
-原生路线和真实环境需分别验收。历史观察不得追认为新执行。
+本地 Chromium 两路共用监听以受控页面驱动，未调用外部模型或真实业务。独立宿主晋级检查仍缺原包的 gate-contract.json。原生路线和真实环境需分别验收。历史观察不得追认为新执行。
 
 Refs: #117, #161
