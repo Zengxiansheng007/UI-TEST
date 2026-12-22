@@ -232,6 +232,7 @@ Record changes to downstream-and-handoff.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-923 | downstream-and-handoff | changed | 核对同一条记录中的合法状态值和迟到响应 | applied |
+| 2026-12-23 | CR-20261223-965 | downstream-and-handoff | changed | Chrome 按本轮逐项选择生成原生缺项计划 | applied |
 
 ## Detailed Records
 
@@ -881,4 +882,12 @@ Record changes to downstream-and-handoff.
 - Validation: 原拒绝反例可复现，修复后状态值正反、迟到响应、错请求、错对象与证据入口共 34 项回归。
 - Detail record: [CR-20261222-923](../entries/2026/2026-12/CR-20261222-923-integration.md)
 
-- [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md) · Chrome 按本轮逐项选择生成原生缺项计划。基线 fc43456，离线原件与受控回归见详单。
+### CR-20261223-965 - Chrome 按本轮逐项选择生成原生缺项计划
+
+- Section changed: references/p1-runtime.md、scripts/p1_facts.cjs、scripts/p1_exploration.cjs
+- Before: 旧版依赖固定定位及第二次读取，无法逐项复用原生断言。
+- After: Chrome 按本轮逐项选择生成原生缺项计划。保留各独立事实的原始来源、缺口和已有失败。
+- Why: #117 的 #163 要求按原始业务事实判断是否需要补探。
+- Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
+- Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
+- Detail record: [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md)

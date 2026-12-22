@@ -69,6 +69,7 @@ Record changes to safety-and-governance.
 - [CR-20261212-106 · Module reports](../entries/2026/2026-12/CR-20261212-106-module-reports.md)
 
 - CR-20261207-103 · P1 case revision and user decisions
+| 2026-12-23 | CR-20261223-966 | safety-and-governance | changed | 重开 P1 引用逐项复核原生读值和原件 | applied |
 
 ## Detailed Records
 
@@ -276,4 +277,12 @@ Record changes to safety-and-governance.
 - Validation: T15 定向受控回归，双入口隔离核对。
 - Detail record: [CR-20261213-415](../entries/2026/2026-12/CR-20261213-415-approved-p1.md)
 
-- [CR-20261223-966](../entries/2026/2026-12/CR-20261223-966-native-p1.md) · 重开 P1 引用逐项复核原生读值和原件。基线 fc43456，离线原件与受控回归见详单。
+### CR-20261223-966 - 重开 P1 引用逐项复核原生读值和原件
+
+- Section changed: scripts/p1_review.cjs
+- Before: 旧版依赖固定定位及第二次读取，无法逐项复用原生断言。
+- After: 重开 P1 引用逐项复核原生读值和原件。保留各独立事实的原始来源、缺口和已有失败。
+- Why: #117 的 #163 要求按原始业务事实判断是否需要补探。
+- Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
+- Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
+- Detail record: [CR-20261223-966](../entries/2026/2026-12/CR-20261223-966-native-p1.md)

@@ -183,6 +183,7 @@ Track safety and governance changes in `explore-chrome`.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-881 | safety-and-governance | changed | 按原生业务事实核实受理及预期拒绝 | applied |
+| 2026-12-23 | CR-20261223-965 | safety-and-governance | changed | Chrome 按本轮逐项选择生成原生缺项计划 | applied |
 
 ## Detailed Records
 
@@ -721,4 +722,12 @@ Track safety and governance changes in `explore-chrome`.
 - Validation: test_native_effects.py、Chrome 技术/语义与原生输入回归、Node 串行测试、validate_create_skill.py --require-change-records
 - Detail record: [CR-20261222-881](../entries/2026/2026-12/CR-20261222-881-integration.md)
 
-- [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md) · Chrome 按本轮逐项选择生成原生缺项计划。基线 fc43456，离线原件与受控回归见详单。
+### CR-20261223-965 - Chrome 按本轮逐项选择生成原生缺项计划
+
+- Section changed: references/p1-runtime.md、scripts/p1_facts.cjs、scripts/p1_exploration.cjs
+- Before: 旧版依赖固定定位及第二次读取，无法逐项复用原生断言。
+- After: Chrome 按本轮逐项选择生成原生缺项计划。保留各独立事实的原始来源、缺口和已有失败。
+- Why: #117 的 #163 要求按原始业务事实判断是否需要补探。
+- Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
+- Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
+- Detail record: [CR-20261223-965](../entries/2026/2026-12/CR-20261223-965-native-p1.md)

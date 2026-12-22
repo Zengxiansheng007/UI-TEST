@@ -59,6 +59,7 @@ See the linked change records.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-801 | core-skill-md | changed | 统一主入口与同版用例适配 | applied |
+| 2026-12-23 | CR-20261223-963 | core-skill-md | changed | 主入口按本轮选路并核验原生观察 | applied |
 
 ## Detailed Records
 
@@ -297,4 +298,12 @@ Track normative routing, workflow, validation and escalation changes in `SKILL.m
 - Validation: pytest test_packet_validator.py、test_linked_batch.py
 - Detail record: [CR-20261222-801](../entries/2026/2026-12/CR-20261222-801-integration.md)
 
-- [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。
+### CR-20261223-963 - 主入口按本轮选路并核验原生观察
+
+- Section changed: SKILL.md、scripts/p1_round.cjs、scripts/p1_native.py
+- Before: 旧版依赖固定定位及第二次读取，无法逐项复用原生断言。
+- After: 主入口按本轮选路并核验原生观察。保留各独立事实的原始来源、缺口和已有失败。
+- Why: #117 的 #163 要求按原始业务事实判断是否需要补探。
+- Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
+- Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
+- Detail record: [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md)

@@ -228,6 +228,7 @@ Track downstream-and-handoff decisions for exploration.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-916 | downstream-and-handoff | changed | 原稿要求字段变化时采集同一对象操作前后原生读值 | applied |
+| 2026-12-23 | CR-20261223-964 | downstream-and-handoff | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
 
@@ -842,4 +843,12 @@ Track downstream-and-handoff decisions for exploration.
 - Validation: Node 离线单元测试，详见开发工作区 checks/midchange 下 test1.log、native.log、stage.log
 - Detail record: [CR-20261222-916](../entries/2026/2026-12/CR-20261222-916-integration.md)
 
-- [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md) · Midscene 按完整初稿引用两路原件，只补可恢复读值。基线 fc43456，离线原件与受控回归见详单。
+### CR-20261223-964 - Midscene 按完整初稿引用两路原件，只补可恢复读值
+
+- Section changed: references/p1-exploration.md、scripts/p1_facts.cjs、scripts/p1_exploration.cjs、scripts/p1_selection.cjs
+- Before: 旧版依赖固定定位及第二次读取，无法逐项复用原生断言。
+- After: Midscene 按完整初稿引用两路原件，只补可恢复读值。保留各独立事实的原始来源、缺口和已有失败。
+- Why: #117 的 #163 要求按原始业务事实判断是否需要补探。
+- Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
+- Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
+- Detail record: [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md)

@@ -241,6 +241,7 @@ Track scripts-and-validation decisions for exploration.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-23 | CR-20261223-169 | scripts-and-validation | security | 原生读值与断言复核当前业务视口 | applied |
+| 2026-12-23 | CR-20261223-964 | scripts-and-validation | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
 
@@ -887,7 +888,15 @@ Track scripts-and-validation decisions for exploration.
 - Validation: 两项通过，见 checks/late/visible-fix/focused.log。
 - Detail record: [CR-20261222-925](../entries/2026/2026-12/CR-20261222-925-integration.md)
 
-- [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md) · Midscene 按完整初稿引用两路原件，只补可恢复读值。基线 fc43456，离线原件与受控回归见详单。
+### CR-20261223-964 - Midscene 按完整初稿引用两路原件，只补可恢复读值
+
+- Section changed: references/p1-exploration.md、scripts/p1_facts.cjs、scripts/p1_exploration.cjs、scripts/p1_selection.cjs
+- Before: 旧版依赖固定定位及第二次读取，无法逐项复用原生断言。
+- After: Midscene 按完整初稿引用两路原件，只补可恢复读值。保留各独立事实的原始来源、缺口和已有失败。
+- Why: #117 的 #163 要求按原始业务事实判断是否需要补探。
+- Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
+- Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
+- Detail record: [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-native-p1.md)
 
 ### CR-20261223-169 - 原生读值与断言复核当前业务视口
 

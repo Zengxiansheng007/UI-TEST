@@ -324,6 +324,8 @@ See the linked change records.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-23 | CR-20261223-161 | scripts-and-validation | fixed | 交互脚本监听中断时保留独立请求窗口 | applied |
+| 2026-12-23 | CR-20261223-963 | scripts-and-validation | changed | 主入口按本轮选路并核验原生观察 | applied |
+| 2026-12-23 | CR-20261223-262 | scripts-and-validation | fixed | 独立查回后只将本次删除成功提示记为附注 | applied |
 
 ## Detailed Records
 
@@ -1382,7 +1384,15 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Validation: 两路线过早查询均复现，重查 Node 和 Python 回归通过。串行自动保存计划、身份和余量回归见 green-auto、short-path 与 green-auto-identity。
 - Detail record: [CR-20261223-163](../entries/2026/2026-12/CR-20261223-163-integration.md)
 
-- [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md) · 主入口按本轮选路并核验原生观察。基线 fc43456，离线原件与受控回归见详单。
+### CR-20261223-963 - 主入口按本轮选路并核验原生观察
+
+- Section changed: SKILL.md、scripts/p1_round.cjs、scripts/p1_native.py
+- Before: 旧版依赖固定定位及第二次读取，无法逐项复用原生断言。
+- After: 主入口按本轮选路并核验原生观察。保留各独立事实的原始来源、缺口和已有失败。
+- Why: #117 的 #163 要求按原始业务事实判断是否需要补探。
+- Impact: 初稿完成后的交接可复用原件。编写前的审批和手动启动保持独立。
+- Validation: 12 次交接检查核对 71 份未变原件。另有原生引用与选项反例，实际补探单独验收。
+- Detail record: [CR-20261223-963](../entries/2026/2026-12/CR-20261223-963-native-p1.md)
 
 ### CR-20261223-262 - 独立查回后只将本次删除成功提示记为附注
 
