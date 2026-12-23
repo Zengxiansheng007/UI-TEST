@@ -354,3 +354,59 @@ def test_chrome_preserves_viewport_gaps_without_publishing_locator_originals(tmp
     assert "legacy reason" in second and third.count("<dd>same</dd>") == 1
     assert "private gap" not in auth and "local-only" not in page
     assert not json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("status,label", [("passed", "符合预期"), ("failed", "失败"), ("unknown", "结果未知")])
+def test_legacy_photo_does_not_replace_the_original_step_status(tmp_path, stage, status, label):
+    frame = image(tmp_path, "legacy", point="ordinary", full_page=True)
+    _, out = deliver(tmp_path, stage, [dict(step_id="S", status=status, action="核对", images=[frame])])
+    html = Path(out["report_html"]).read_text("utf8")
+    assert 'class="ui-image-thumb"' in html
+    assert f'data-state="{status}"' in html and f"<span>{status} · {label}</span>" in html
+    assert "本步无业务必验" not in html and "原始执行回执" not in html
+
+
+def publish_with_requirements(tmp_path, stage, frame, **fields):
+    engine = selected_suite().load_package("execution-report")
+    req = dict(step_id="S", operation="read", action="核对", expected_result="Stage = Confirm",
+               result_checks=[dict(id="stage", expected="Confirm")])
+    original = dict(version="1.3", case_id="A", source="approved.md#A&B", steps=[req])
+    step = dict(step_id="S", status="passed", action="核对", operation="read", images=[frame], **fields)
+    case = dict(case_id="A", branch_id="main", run_id="r", attempt_ref="one", status="observed",
+                original_requirements=original, steps=[step])
+    cases = engine.assess_batch(dict(stage=stage, run_id="r", cases=[case]), tmp_path)
+    return engine.publish_stage_report(stage, "r", cases, tmp_path)
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_photo_source_cannot_override_the_approved_business_source(tmp_path, stage):
+    frame = image(tmp_path, "screen", point="ordinary", full_page=True, source_ref="capture&A")
+    report = publish_with_requirements(tmp_path, stage, frame)
+    html = Path(report["report_html"]).read_text("utf8")
+    details = html.split('<details class="step-technical">', 1)[1].split("</details>", 1)[0]
+    assert "依据 approved.md#A&amp;B" in details and "capture" not in details
+    assert "capture&amp;A" in html.split('<details class="sources">', 1)[1]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("receipt,missing,affected", [("gap", 0, 1), ("observed", 0, 0), ("observed", 1, 1)])
+def test_recorded_image_loss_is_separate_from_page_coverage(tmp_path, stage, receipt, missing, affected):
+    if missing:
+        frame = dict(point="ordinary", full_page=True, missing_reason="disk full")
+    else:
+        frame = image(tmp_path, "page", point="ordinary", full_page=True, step_id="S", run_id="r",
+                      attempt_ref="one", case_id="A", capture_id="page", object_ref="T1",
+                      captured_at="2026-12-13T10:30:00Z")
+    report = publish_with_requirements(tmp_path, stage, frame, receipt_evidence=receipt)
+    summary = json.loads(Path(report["execution_summary"]).read_bytes())
+    html = Path(report["report_html"]).read_text("utf8")
+    assert summary["page_quality"]["missing_cases"] == affected
+    assert summary["cases"][0]["assessment"]["evidence"]["missing_images"] == (["S"] if missing else [])
+    assert f"原件标注缺图 {missing} 步" in html
+    quality = html.split('id="page-quality">', 1)[1].split("</p>", 1)[0]
+    assert f"截图待补 {affected} 例" in quality and "即时回执取图时段" in quality
+    if not affected:
+        assert "仍需独立校验" in quality and "整页齐备" not in quality
+    if receipt == "gap":
+        assert "无法核实即时提示与取图时段重合" in html
