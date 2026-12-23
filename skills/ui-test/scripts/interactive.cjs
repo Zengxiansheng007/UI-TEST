@@ -423,7 +423,7 @@ async function runInteractive(host) {
     return actors.get(actorKey);
   }
 
-  const session=observeTraffic(page,host.matchTraffic);
+  const session=observeTraffic(page,host.matchTraffic,readback.permitsPending);
   try {
     for (const [index,key] of plan.order.entries()) {
       await runStep(index,key);
@@ -637,7 +637,7 @@ async function runInteractive(host) {
       }
       await window.mark(action.kind);
       requireFact(!ended,'STOPPED');
-      requireFact(session.safe(),'LATE_RESPONSE');
+      requireFact(session.safe(!action.write),'LATE_RESPONSE');
       if (poc) await validate(login);
       checkPermission();
       readback.before(step);

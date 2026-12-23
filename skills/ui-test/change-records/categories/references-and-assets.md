@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-964 | references-and-assets | fixed | 单条辅助流量与公告删除只读核验 | applied |
 | 2026-12-23 | CR-20261223-462 | references-and-assets | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
 | 2026-12-23 | CR-20261223-362 | references-and-assets | fixed | 排除旧删除提示并核实串行自动保存原入口 | applied |
 | 2026-12-23 | CR-20261223-163 | references-and-assets | fixed | 核实删除重查时点与自动保存对象 | applied |
@@ -844,3 +845,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两路交互删除均使用原生读取前后稳定的主文档，历史原件另核对文档时点。
 - Validation: 293 项离线回归与 3 项独立验证通过。变更行敏感信息扫描无匹配，见 checks/162/review-b58/scan.log。
 - Detail record: [CR-20261223-462](../entries/2026/2026-12/CR-20261223-462-notice-document.md)
+
+### CR-20261223-964 - 单条辅助流量与公告删除只读核验
+
+- Section changed: interactive-exploration.md 的删除判据
+- Before: 单条未归属候选或尚无受理结论的超时会拦截已批准的删除查回。
+- After: 原生删除绑定本次请求与只读步骤，独立核对提示和全量结果。业务通过时仍可保留接口未知。
+- Why: #162 AC1、AC4 要求分列业务效果与接口受理。
+- Impact: 保留未决写入保护、次数与旧核验路径。迟到拒绝及明确冲突不放行。
+- Validation: 受控双路线、封存原件只读复算与敏感信息检查，见 checks/accept-9c/net162。
+- Detail record: [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-delete-transport.md)

@@ -294,6 +294,122 @@ def native_deletion(actor, network, *, document=True):
 
 
 @pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("timeout", [True, False, 1])
+def test_only_explicit_transport_timeout_can_clear_a_failed_match(actor, timeout):
+    source, _, apply = native_deletion(actor, "missing")
+    event, = source["signals"]["traffic"]
+    event.update(transport="failed", http_status=None, transport_timeout=timeout)
+    if timeout is not True:
+        with pytest.raises(ValueError, match="READBACK"):
+            apply()
+        return
+    apply()
+    assert source["write_state"] == "deleted" and source["write_result"]["acceptance"] == "unknown"
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("code", [None, 200, 409])
+def test_matched_timeout_is_not_a_deletion_refusal(actor, code):
+    source, _, apply = native_deletion(actor, "missing")
+    event, = source["signals"]["traffic"]
+    event.update(transport="pending", http_status=code)
+    if code == 409:
+        with pytest.raises(ValueError, match="READBACK"):
+            apply()
+        return
+    apply()
+    assert source["write_state"] == "deleted"
+    assert source["write_result"]["acceptance"] == source["write"]["outcome"] == "unknown"
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("fault", ["pending", "late", "other", "write", "wrong-index", "rejected", "conflict",
+                                   "wrong-step", "wrong-route", "wrong-target", "legacy", "refused", "timeout", "failure"])
+def test_only_planned_lookup_can_cross_pending_delete(actor, fault):
+    from ui_test_core.interactive_projection import late_responses
+
+    source, row, _ = native_deletion(actor, "missing")
+    event, = source["signals"]["traffic"]
+    event.update(index=1, transport="pending", http_status=None)
+    if fault == "legacy":
+        source["verification_actor"] = "playwright"
+    if fault == "wrong-route":
+        row["native_readback"]["verification_actor"] = "other"
+    if fault == "wrong-target":
+        row["object_ref"] = "Other"
+    if fault == "wrong-step":
+        row["step_id"] = "later"
+    if fault == "write":
+        row["actions"][0]["write"] = "save"
+    ref = ("other" if fault == "other" else "commit", 2 if fault == "wrong-index" else 1)
+    state = dict(readback=dict(source=source, target=dict(effect="delete"), refs=[{}]),
+                 pending_traffic={ref: event}, traffic_end=source["signals"]["ended_at"])
+    row.update(signals=dict(traffic=[], late_responses=[], ended_at=row["ended_at"]), findings=[])
+    if fault in ("late", "rejected", "conflict", "refused"):
+        row["signals"]["late_responses"].append(dict(source_step_id="commit", request_index=1,
+            response_at=row["started_at"], ended_at=row["ended_at"], transport="finished",
+            http_status=409 if fault == "refused" else 200, receipt_state="missing" if fault == "late" else fault))
+        row["findings"].append(dict(source="迟到响应", source_step_id="commit", request_index=1, status="note"))
+    if fault in ("timeout", "failure"):
+        row["signals"]["late_responses"].append(dict(source_step_id="commit", request_index=1, ended_at=row["ended_at"],
+            transport="failed", http_status=None, transport_timeout=fault == "timeout"))
+        row["findings"].append(dict(source="迟到响应", source_step_id="commit", request_index=1, status="note"))
+    if fault in ("late", "pending", "timeout"):
+        late_responses(row, state)
+    else:
+        with pytest.raises(ValueError, match="LATE_RESPONSE"):
+            late_responses(row, state)
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("transport,status", [("pending", None), ("failed", None), ("cancelled", None),
+                                               ("finished", 503)])
+def test_unattributed_transport_does_not_decide_native_deletion(actor, transport, status):
+    source, _, apply = native_deletion(actor, "unattributed")
+    event, = source["signals"]["traffic"]
+    event.update(transport=transport, http_status=status)
+    original = event.copy()
+    apply()
+    assert source["status"] == "passed" and source["write_state"] == "deleted"
+    assert source["write_result"]["acceptance"] == source["write"]["outcome"] == "unknown"
+    assert source["signals"]["traffic"] == [original] and not source["write"]["traffic"]
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("fault", ["duplicate", "early", "late", "invalid", "accepted", "negative", "other",
+                                   "matched", "rejected", "conflict", "claimed", "refusal", "wrong-id", "stale"])
+def test_unattributed_candidate_cannot_override_delete_guards(actor, fault):
+    source, row, apply = native_deletion(actor, "unattributed")
+    traffic = source["signals"]["traffic"]
+    event, = traffic
+    event["http_status"] = 503
+    if fault == "duplicate":
+        traffic.append(event.copy())
+    elif fault in ("early", "late"):
+        event["started_at"] = "2026-12-20T09:59:58.990Z" if fault == "early" else "2026-12-20T09:59:59.501Z"
+    elif fault == "invalid":
+        event["transport"] = "invalid"
+    elif fault in ("accepted", "negative"):
+        event["accepted"] = fault == "accepted"
+    elif fault == "other":
+        event["write"] = "other"
+    elif fault in ("matched", "rejected", "conflict"):
+        event.update(write="action", receipt_state="missing" if fault == "matched" else fault)
+        source["write"]["traffic"].append(event)
+    elif fault == "claimed":
+        source["write"]["pending_readback"]["expected"]["deletion"]["network"] = "accepted"
+    elif fault == "refusal":
+        source["signals"]["feedback"][0]["events"].append(dict(receipt_origin="action", text="删除被拒绝"))
+    elif fault == "wrong-id":
+        row["reconciliation"]["object_id"] = "other"
+    elif fault == "stale":
+        source["checks"].append(dict(phase="before", actual="删除成功"))
+    with pytest.raises(ValueError, match="READBACK"):
+        apply()
+    assert source["write"]["outcome"] == source["write_state"] == "unknown"
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
 @pytest.mark.parametrize("network", ["no-request", "missing", "accepted", "unattributed"])
 def test_deletion_notice_is_classified_only_after_verified_queries(actor, network):
     source, _, apply = native_deletion(actor, network)

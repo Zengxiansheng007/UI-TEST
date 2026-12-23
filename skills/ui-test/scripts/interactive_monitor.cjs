@@ -4,7 +4,7 @@
 const {randomUUID}=require('node:crypto');
 const {join}=require('node:path');
 
-function observeTraffic(page,match) {
+function observeTraffic(page,match,permitsPending=()=>false) {
   const requests=new Map(),pending=[],unresolved=new Set();
   const late=new Map();
   let rows=[],stepId=null,armed=null,partial=false;
@@ -38,14 +38,22 @@ function observeTraffic(page,match) {
   function arrivals() {
     return Array.from(late,([item,event])=>{
       const {http_status,transport,accepted}=item.row;
-      return {...event,http_status,transport,...(typeof accepted==='boolean' && {accepted})};
+      return {...event,http_status,transport,...(typeof accepted==='boolean' && {accepted}),
+        ...(item.row.transport_timeout && {transport_timeout:true}),
+        ...(item.lateReceipt && {receipt_state:item.lateReceipt})};
     });
   }
   const confirmed=row=>row?.transport==='finished' && row.accepted===true &&
     row.http_status>=200 && row.http_status<300;
-  const safe=()=>[...unresolved].every(item=>confirmed(item.row));
+  const lookup=item=>permitsPending(item.source,item.row.index,stepId) &&
+    ['missing','accepted'].includes(item.lateReceipt??item.row.receipt_state) &&
+    (['pending','finished'].includes(item.row.transport) ||
+      item.row.transport==='failed' && item.row.transport_timeout===true) &&
+    !Object.hasOwn(item.row,'accepted') &&
+    (item.row.http_status===null || item.row.http_status>=200 && item.row.http_status<300);
+  const safe=(readonly=false)=>[...unresolved].every(item=>confirmed(item.row) || readonly===true && lookup(item));
   const blocks=event=>[...unresolved].some(item=>item.source===event.source_step_id &&
-    item.row.index===event.request_index && !confirmed(event));
+    item.row.index===event.request_index && !confirmed(event) && !lookup(item));
   function request(req) {
     if (!active) return;
     let frame;
@@ -120,7 +128,12 @@ function observeTraffic(page,match) {
           state=item.decideReceipt(raw);
         } catch { /* Unreadable or malformed classified response. */ }
         if (row.receipt_state!=='missing') return;
-        if (!active || item.source!==stepId) {row.receipt_state='late';return;}
+        if (!active || item.source!==stepId) {
+          // Keep a late refusal visible without rewriting the source receipt.
+          item.lateReceipt=['accepted','rejected','conflict','missing'].includes(state)?state:'invalid';
+          row.receipt_state='late';
+          return;
+        }
         row.receipt_state=['accepted','rejected','conflict','missing'].includes(state)?state:'invalid';
         if (state==='accepted' || state==='rejected') row.accepted=state==='accepted';
       })());
@@ -144,8 +157,14 @@ function observeTraffic(page,match) {
     record(item,'ended_at');
     requests.delete(req);
   }
-  const listeners={request,response,requestfinished:req=>finish(req,'finished'),
-    requestfailed:req=>finish(req,/ABORTED|CANCELLED|CANCELED/i.test(req.failure?.()?.errorText)?'cancelled':'failed')};
+  function requestfailed(req) {
+    const reason=req.failure?.()?.errorText;
+    const row=requests.get(req)?.row;
+    if (row?.write && row.receipt_state==='missing' && /^(?:net::)?ERR_(?:CONNECTION_)?TIMED_OUT$/.test(reason))
+      row.transport_timeout=true;
+    finish(req,/ABORTED|CANCELLED|CANCELED/i.test(reason)?'cancelled':'failed');
+  }
+  const listeners={request,response,requestfinished:req=>finish(req,'finished'),requestfailed};
   const stop=()=>{for (const pair of Object.entries(listeners)) page.off(...pair);return rows;};
   try {for (const pair of Object.entries(listeners)) page.on(...pair);}
   catch {stop();partial=unavailable=true;}

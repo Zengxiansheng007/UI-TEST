@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-964 | downstream-and-handoff | fixed | 单条辅助流量与公告删除只读核验 | applied |
 | 2026-12-23 | CR-20261223-782 | downstream-and-handoff | fixed | 按原始测量回放滚动条出现后的整页覆盖 | applied |
 | 2026-12-23 | CR-20261223-777 | downstream-and-handoff | fixed | 按现场记录复核原生整页与新受理提示 | applied |
 | 2026-12-23 | CR-20261223-462 | downstream-and-handoff | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
@@ -1211,3 +1212,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两种来源的必验整页首次查回及重开评审。保持原图、历史记录和采集逻辑不变。
 - Validation: 8 项尺寸与文档检查和 2 项跨路线复核通过。新增行敏感模式扫描未命中，见 checks/163/extent-ff9cac1/scan.log。
 - Detail record: [CR-20261223-782](../entries/2026/2026-12/CR-20261223-782-p1-scrollbar.md)
+
+### CR-20261223-964 - 单条辅助流量与公告删除只读核验
+
+- Section changed: 封窗记录中的明确传输超时与迟到响应分类
+- Before: 单条未归属候选或尚无受理结论的超时会拦截已批准的删除查回。
+- After: 原生删除绑定本次请求与只读步骤，独立核对提示和全量结果。业务通过时仍可保留接口未知。
+- Why: #162 AC1、AC4 要求分列业务效果与接口受理。
+- Impact: 保留未决写入保护、次数与旧核验路径。迟到拒绝及明确冲突不放行。
+- Validation: 受控双路线、封存原件只读复算与敏感信息检查，见 checks/accept-9c/net162。
+- Detail record: [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-delete-transport.md)

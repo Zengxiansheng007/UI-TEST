@@ -364,6 +364,27 @@ def verify_feedback(row, required, refusal, invoked):
     return bool(verified) and not dialog and all(item[2] == "note" for item in expected)
 
 
+def pending_delete_lookup(row, state, ref):
+    """Only the next same-route, read-only lookup can cross its own pending request."""
+    active = state.get("readback")
+    if not active or active["target"]["effect"] != "delete":
+        return False
+    source = active["source"]
+    actor = source.get("verification_actor")
+    write = source["write"]
+    request = write["pending_readback"]
+    position = len(active["refs"]) - 1
+    if (actor not in ("codex", "midscene") or row.get("native_readback", {}).get("verification_actor") != actor
+            or source["object_ref"] != row["object_ref"] or any(a.get("write") for a in row["actions"])
+            or not 0 <= position < len(request["steps"]) or request["steps"][position] != row["step_id"]
+            or len(write["traffic"]) != 1):
+        return False
+    event, = write["traffic"]
+    return (ref == (source["step_id"], event["index"]) and event["write"] == write["id"]
+            and event["transport"] == "pending" and event.get("receipt_state") == "missing"
+            and "accepted" not in event)
+
+
 def late_responses(row, state):
     pending = state.setdefault("pending_traffic", {})
     signals = row["signals"]
@@ -398,14 +419,20 @@ def late_responses(row, state):
         if source.get("write"):
             confirmed = (item.get("accepted") is True and item["transport"] == "finished"
                          and 200 <= (item["http_status"] or 0) < 300)
+            lookup = pending_delete_lookup(row, state, ref)
+            if lookup:
+                confirmed = ("accepted" not in item and item.get("receipt_state", "missing") in ("missing", "accepted")
+                             and (item["transport"] in ("pending", "finished")
+                                  or item["transport"] == "failed" and item.get("transport_timeout") is True)
+                             and (item["http_status"] is None or 200 <= item["http_status"] < 300))
             require(confirmed or row["stop"], "LATE_RESPONSE")
-            require(all(not a["dispatched"] or confirmed and a["evidence"]["started_at"] >= at
-                        for a in row["actions"]), "LATE_RESPONSE")
+            require(lookup or all(not a["dispatched"] or confirmed and a["evidence"]["started_at"] >= at
+                                  for a in row["actions"]), "LATE_RESPONSE")
         expected.append([*ref, "note" if confirmed else "pending"])
     actual = [[f.get("source_step_id"), f.get("request_index"), f["status"]]
               for f in row["findings"] if f["source"] == "迟到响应"]
     require(same(expected, actual), "LATE_RESPONSE")
-    if any(source.get("write") for source in pending.values()):
+    if any(source.get("write") and not pending_delete_lookup(row, state, ref) for ref, source in pending.items()):
         require(not any(a["dispatched"] for a in row["actions"]), "LATE_RESPONSE")
     for event in signals["traffic"]:
         if event["transport"] == "pending":
@@ -699,14 +726,23 @@ def deletion_evidence(source, request, operation, object_id):
     accepted = False
     if traffic:
         event = traffic[0]
-        require(len(traffic) == 1 and event["transport"] == "finished"
-                and type(event["http_status"]) is int and 200 <= event["http_status"] < 300
-                and epoch_ms(event["started_at"]) >= start, "READBACK")
+        require(len(traffic) == 1 and start <= epoch_ms(event["started_at"]) <= epoch_ms(source["signals"]["ended_at"]),
+                "READBACK")
+        status = event["http_status"]
+        ok = event["transport"] == "finished" and type(status) is int and 200 <= status < 300
         matched = event["write"] == source["write"]["id"]
-        accepted = matched and event.get("accepted") is True and event.get("receipt_state", "accepted") == "accepted"
+        accepted = ok and matched and event.get("accepted") is True and event.get("receipt_state", "accepted") == "accepted"
+        # First check the sealed step, then the projected source at the end of the lookup.
+        actor = source.get("verification_actor") or (source.get("native_readback") or {}).get("verification_actor")
+        candidate = event["write"] is None and event.get("receipt_state") == "unattributed"
+        observed = (actor in ("codex", "midscene") and event["transport"] in ("pending", "failed", "cancelled", "finished")
+                    and (status is None or type(status) is int))
+        stalled = (observed and (status is None or 200 <= status < 300)
+                   and (event["transport"] == "pending"
+                        or event["transport"] == "failed" and event.get("transport_timeout") is True))
         require(accepted or "accepted" not in event and (
-            matched and event.get("receipt_state") == "missing" or
-            event["write"] is None and event.get("receipt_state") == "unattributed"), "READBACK")
+            (ok or stalled) and matched and event.get("receipt_state") == "missing"
+            or candidate and (ok or observed)), "READBACK")
     require(d.get("network") == ("accepted" if accepted else "unattributed"), "READBACK")
     titles = list(dict.fromkeys([source["write"]["subject"], request["title"]]))
     peers = d.get("peers")
