@@ -473,7 +473,10 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     if (!mark || frame.isDetached() || mark.view.current().coverage.gap) return null;
     return {frame_index:records.indexOf(mark.view),timeOrigin:mark.origin};
   }
-  return {mark,guard,finish,traffic,waitReceipt,visibleReceipt,mainDocument,blocked:()=>blocked};
+  function currentFeedback() {
+    return records.map(view=>view.current());
+  }
+  return {mark,guard,finish,traffic,waitReceipt,visibleReceipt,mainDocument,currentFeedback,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.

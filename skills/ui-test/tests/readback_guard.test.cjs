@@ -375,7 +375,7 @@ const candidateFaults=[...candidateCases,
     'prior-candidate','late-candidate','refusal','negative','candidate-with-old-notice','matched-error',
     'candidate-without-query','candidate-wrong-id','second-confirmation'];
 for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']]){
-  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query','stale-node','baseline-only','early','other','wrong-time','duplicate','new-node','wrong-subject','preexisting',
+  for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query','stale-node','baseline-only','early','other','observer-clock','wrong-time','duplicate','new-node','wrong-subject','preexisting',
     'notification','toast','message','unbound','no-monitor','old-cross-frame','wrong-page','other-document',
     'old-no-document','wrong-step','error','dialog','old-status','stale-reference',
     'legacy-status','legacy-child','legacy-unproven','legacy-changed',...candidateFaults]){
@@ -473,7 +473,37 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
           evidence:{run_id:'r',id:'remove',operation_ref:'click',object_id:'4',readonly_steps:['verify'],queries:[query]}})},
         d=>{saved=d;return {file:'proof'};});
       const attempt=async()=>{
-        gate.begin(source,{actions:[action],readonly_steps:['verify']},{actual:'submitted',expected,object_id:'4',
+        if(fault==='observer-clock'){
+        // A separate host read finishes after the browser mutation. Only a
+        // current, matching monitor event may supply its original time.
+        const local={message:'删除成功',at:start+97};
+        source.checks[0].kind='native';
+        const live=structuredClone(frame);
+        delete live.events[0].receipt_origin;
+        const found=gate.notice(source,[live]);
+        assert.deepEqual(found,{message:'删除成功',at:start+90});
+        deletion.notice_ms=found?.message===local.message?found.at:local.at;
+        for (const change of [
+          (r,v)=>v.baseline.push({...notice}),
+          (r,v)=>v.events.unshift({...notice,at_ms:1}),
+          (r,v)=>v.events.push({...notice,node:4}),
+          (r,v)=>v.events[0].source='prior',
+          (r,v)=>v.events[0].in_dialog=true,
+          (r,v)=>v.events[0].wall_ms=start+220,
+          (r,v)=>v.events[0].wall_ms=start-1,
+          (r,v)=>v.frame={title:'child'},
+          (r,v)=>v.step_id='other',
+          (r,v)=>v.document.timeOrigin++,
+          r=>r.native_readback.action_receipt_ref='other',
+          r=>r.checks[0].passed=false,
+          r=>r.checks[0].actor='playwright'
+        ]) {
+          const r=structuredClone(source),v=structuredClone(live);
+          change(r,v);
+          assert.equal(gate.notice(r,[v]),null);
+        }
+      }
+      gate.begin(source,{actions:[action],readonly_steps:['verify']},{actual:'submitted',expected,object_id:'4',
           readonly_steps:['verify']},action,source.write.traffic);
         gate.anchor(source);
         gate.seal(source,{file:'raw'});
@@ -487,7 +517,7 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
           object_ref:'New',binding:source.binding,actions:[{disposition:'dispatched',dispatched:true,
             evidence:{receipt:{ref:'search'},started_at:when(fault==='pre-delete-query'?10:330),ended_at:when(400)}}]});
       };
-      if(['ok','new-node','notification','toast','message','unbound','no-monitor','legacy-status',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
+      if(['ok','observer-clock','new-node','notification','toast','message','unbound','no-monitor','legacy-status',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
       else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
     });
   }

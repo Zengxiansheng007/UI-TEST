@@ -141,6 +141,10 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
         id==='state' && ['enabled','selected','editable','checked'].includes(field.kind) && field.expected===true,'FIELD');
       const count=await field.locator.count();
       const proof={count,source:field.source,ref:field.ref};
+      if (id==='identity' && field.selection!==undefined) {
+        requireFact(poc && serial && !after && scope.effect==='delete' && handoff.stage==='midscene','IDENTITY');
+        proof.selection=structuredClone(field.selection);
+      }
       if (poc) await poc.clean(proof);
       snapshot.fields[id]=proof;
       requireFact(count===1,'AMBIGUOUS');

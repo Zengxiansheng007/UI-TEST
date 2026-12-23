@@ -1534,3 +1534,9 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 同批探索、报告及独立复核。保留不明提示待审及原始监测事实。
 - Validation: 见 checks/164/implementation/r3-final-notices.log、r3-final-qa.log、r3-final-node.log 和 r3-strict.log。
 - Detail record: [CR-20261223-871](../entries/2026/2026-12/CR-20261223-871-notice-scope.md)
+
+- [CR-20261224-281 · 原生核验保留首次列表与独立顺序判定](../entries/2026/2026-12/CR-20261224-281-native-list-order.md)
+
+- [CR-20261224-282 · 删除前串联可见行和本轮稳定标识](../entries/2026/2026-12/CR-20261224-282-visible-identity.md)
+
+- [CR-20261224-283 · 删除成功提示对齐当前监测原件时点](../entries/2026/2026-12/CR-20261224-283-notice-clock.md)

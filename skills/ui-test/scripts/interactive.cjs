@@ -469,7 +469,9 @@ async function runInteractive(host) {
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
         const results=await require('./interactive_native.cjs').readNative({
-          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline
+          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,
+          readOrder:host.readOrder?.bind(host),
+          cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
         });
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) row.native_readback.feedback_document=stable;
@@ -587,7 +589,10 @@ async function runInteractive(host) {
     let proof;
     async function guard(action) {
       await validate(login);
-      if (guarding(action)) proof=await effects.verify(row,step,action,'before');
+      if (guarding(action)) {
+        proof=await effects.verify(row,step,action,'before');
+        if (proof.fields.identity?.selection!==undefined) readback.checkSelection(row,proof);
+      }
       requireFact(!ended && active && equal(active,action) && await host.guard(structuredClone(action))===true,'TARGET_CHANGED');
       if (action.write) {
         const observed=await checks('before');
@@ -767,8 +772,9 @@ async function runInteractive(host) {
         if (claimed) {
           await window.traffic.flush();
           const traffic=window.traffic.writes(claimed.write);
+          const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic),
-            structuredClone(writeAction()));
+            structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           if (proof?.outcome==='pending') {

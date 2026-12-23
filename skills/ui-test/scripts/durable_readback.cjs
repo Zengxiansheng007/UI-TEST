@@ -44,30 +44,54 @@ function deletionDocument(row,index,frame) {
     new Set(images.map(i=>i.point)).size===2 && images.every(i=>i.document_time_origin===origin);
 }
 
-function currentDeletionNotice(row,d) {
+function deletionEvents(row,message,feedback,live=false) {
   // Without matching telemetry the native assertion stands on its own.
   // An observed conflict needs a distinct current event, never a repeated old node.
-  let observed=false, matches=0;
-  for (const [index,frame] of (row.signals.feedback??[]).entries()) {
+  let observed=false;
+  const matches=[];
+  for (const [index,frame] of feedback.entries()) {
     const bound=deletionDocument(row,index,frame);
     const old=new Set();
     for (const item of frame.baseline??[]) {
-      if (item.visible && item.text===d.message) old.add(item.node);
+      if (item.visible && item.text===message) old.add(item.node);
     }
     if (old.size) observed=true;
     const action=frame.actions?.at(-1)?.at_ms;
     for (const event of frame.events) {
-      if (event.text!==d.message || !event.visible) continue;
+      if (event.text!==message || !event.visible) continue;
       observed=true;
       if (Number.isFinite(event.at_ms) && event.at_ms<=action) old.add(event.node);
       if (Number.isSafeInteger(event.node) && !old.has(event.node) &&
           bound && ['success','notification','toast','message'].includes(frame.channels[event.channel].kind) &&
-          ['action','unbound'].includes(event.receipt_origin) && event.in_dialog===false &&
-          event.wall_ms===d.notice_ms && Number.isFinite(action) &&
-          Number.isFinite(event.at_ms) && event.at_ms>action) matches++;
+          (live ? (!event.source || event.source===row.actions.at(-1)?.id) :
+            ['action','unbound'].includes(event.receipt_origin)) && event.in_dialog===false &&
+          Number.isFinite(action) &&
+          Number.isFinite(event.at_ms) && event.at_ms>action) matches.push(event);
     }
   }
-  return !observed || matches===1;
+  return {observed,matches};
+}
+
+function currentDeletionNotice(row,d) {
+  const {observed,matches}=deletionEvents(row,d.message,row.signals.feedback??[]);
+  return !observed || matches.filter(e=>e.wall_ms===d.notice_ms).length===1;
+}
+
+// Provide the monitor's own instant, never the host poll completion time.
+// No page contents other than the already asserted literal leave the monitor.
+function notice(row,feedback) {
+  const native=row.native_readback,action=row.actions.at(-1);
+  if (!native?.feedback_document || !action?.write || !action.dispatched ||
+      !text(action.evidence?.receipt?.ref) || native.action_receipt_ref!==action.evidence.receipt.ref) return null;
+  const checks=row.checks.filter(c=>c.kind==='native' && c.actor===native.verification_actor &&
+    c.phase==='after' && c.passed && /^删除成功[!！。]?$/u.test(c.actual));
+  if (checks.length!==1) return null;
+  const [{actual:message,at}]=checks;
+  const {matches}=deletionEvents(row,message,feedback,true);
+  if (matches.length!==1) return null;
+  const [{wall_ms}]=matches;
+  return Number.isSafeInteger(wall_ms) && Date.parse(action.evidence.started_at)<wall_ms &&
+    wall_ms<=Date.parse(at) ? {message,at:wall_ms} : null;
 }
 
 function deleteProof(proof,row,action,title,traffic) {
@@ -176,6 +200,13 @@ function verifyEvidence(facts,request,source,action,effect,id,reads) {
 
 function durableReadback(plan,scope,host,saveEvidence) {
   const confirmed=new Map(),identities=new Map();
+  const {track,selected}=require('./visible_identity.cjs');
+  const records=new Map(),reads=new Map();
+  function checkSelection(row,guard){
+    const target=scope.write_targets?.[guard.write],fields=guard.fields;
+    check(target?.effect==='delete' && selected(records.get(target.object),row,
+      reads.get(fields.identity.selection?.step_id),fields,identities.get(target.object)));
+  }
   let active;
   function begin(row,step,proof,action,traffic) {
     const ids=step.readonly_steps, target=scope.write_targets?.[action.write];
@@ -196,8 +227,9 @@ function durableReadback(plan,scope,host,saveEvidence) {
     const request={steps:ids,object_id:identity,title,expected:{source,type,published,query_steps:query_steps.slice(),
       ...(target.effect==='delete'?{deletion:deleteProof(proof,row,action,title,traffic)}:{body_sha256}),...(target.effect==='edit' && {form_step})}};
     if (target.effect==='delete' && row.native_readback) {
-      check(identity===before.fields.identity?.actual &&
-        (!identities.has(target.object) || identities.get(target.object)===identity));
+      if (before.fields.identity?.selection!==undefined) checkSelection(row,before);
+      else check(identity===before.fields.identity?.actual);
+      check(!identities.has(target.object) || identities.get(target.object)===identity);
     }
     active={row,action,target,title,ids,checks:[],reads:new Map(),refs:[],identity,request};
     return request;
@@ -267,6 +299,8 @@ function durableReadback(plan,scope,host,saveEvidence) {
       text(id) && (identity===null || id===identity) && host.subject()===source.object_ref &&
       [...identities].every(([key,value])=>(target.object===key)===(id===value)));
     const facts=verifyEvidence(structuredClone(proof.evidence),active.request,source,action,target.effect,id,active.reads);
+    if (source.native_readback && target.effect!=='delete')
+      active.record=track(records.get(target.object),source,target,id,title,facts);
     const evidence_ref=saveEvidence({...facts,source_step_id:source.step_id,action_id:action.id,
       binding:source.binding,plan_sha256:source.plan_sha256,request_sha256:source.request_sha256,
       prior_records:refs.slice(),observed_at:new Date().toISOString()},source.sequence);
@@ -274,10 +308,14 @@ function durableReadback(plan,scope,host,saveEvidence) {
       actual:proof.actual,steps:ids,prior_records:refs.slice()};
   }
   function seal(row,receipt) {
+    if (!active && !row.stop && !row.write && row.native_readback && row.actions?.some(a=>a.dispatched))
+      reads.set(row.step_id,row);
     if (!active || row.stop) return;
     active.refs.push(receipt);
     if (!row.reconciliation) return;
     identities.set(active.target.object,row.reconciliation.object_id);
+    records.set(active.target.object,active.record);
+    reads.clear();
     confirmed.set(active.action.write,{refs:[...active.refs,row.reconciliation.evidence_ref],subject:active.row.object_ref});
     active=undefined;
   }
@@ -286,6 +324,6 @@ function durableReadback(plan,scope,host,saveEvidence) {
     return prior.outcome==='unknown' && item?.subject===prior.subject &&
       item.refs.every(r=>hash(r.file)===r.sha256);
   }
-  return {begin,before,anchor,observe,seal,reconciled,permitsPending};
+  return {begin,before,anchor,observe,seal,reconciled,permitsPending,checkSelection,notice};
 }
 module.exports={durableReadback};
