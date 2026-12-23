@@ -8,6 +8,7 @@ Record changes to scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-864 | scripts-and-validation | fixed | 单项重开、反证与跨批沿用 | applied |
 | 2026-12-23 | CR-20261223-781 | scripts-and-validation | fixed | 在所选套件预检 Chrome 评审提议 | applied |
 | 2026-12-21 | CR-20261221-736 | scripts-and-validation | changed | 复核已由同页查回确认的删除结果 | applied |
 | 2026-12-15 | CR-20261215-532 | scripts-and-validation | changed | P1 原目标只读补查与新增目标集中选择 | applied |
@@ -349,3 +350,13 @@ Record changes to scripts-and-validation.
 - Impact: P1 新提议的预检和既有交接查回。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-781](../entries/2026/2026-12/CR-20261223-781-p1-original-review.md)
+
+### CR-20261223-864 - 单项重开、反证与跨批沿用
+
+- Section changed: SKILL.md, scripts/decisions.py, tests/test_decisions.py
+- Before: 旧答复只能改变异常分类，不能标识可靠反证或明确的跨批范围。
+- After: 重放每次答复，保留选中项和依据。仅同批同一步的可核读值可纠正初判。沿用旧答复时核对明确要求、原始范围与当前有效版本。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-review.log。
+- Detail record: [CR-20261223-864](../entries/2026/2026-12/CR-20261223-864-batch-decisions.md)

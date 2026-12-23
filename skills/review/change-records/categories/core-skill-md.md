@@ -8,6 +8,7 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-864 | core-skill-md | fixed | 单项重开、反证与跨批沿用 | applied |
 | 2026-12-14 | CR-20261214-520 | core-skill-md | changed | 同一运行的日常重建、离线复核与原件查回 | applied |
 
 
@@ -151,3 +152,13 @@ Record changes to core-skill-md.
 - Impact: review 的探索交接
 - Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
 - Detail record: [CR-20261222-813](../entries/2026/2026-12/CR-20261222-813-integration.md)
+
+### CR-20261223-864 - 单项重开、反证与跨批沿用
+
+- Section changed: SKILL.md, scripts/decisions.py, tests/test_decisions.py
+- Before: 旧答复只能改变异常分类，不能标识可靠反证或明确的跨批范围。
+- After: 重放每次答复，保留选中项和依据。仅同批同一步的可核读值可纠正初判。沿用旧答复时核对明确要求、原始范围与当前有效版本。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-review.log。
+- Detail record: [CR-20261223-864](../entries/2026/2026-12/CR-20261223-864-batch-decisions.md)

@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-867 | scripts-and-validation | fixed | 探索交付按实际判定衔接 | applied |
 | 2026-12-23 | CR-20261223-969 | scripts-and-validation | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
 | 2026-12-23 | CR-20261223-972 | scripts-and-validation | fixed | 区分删除响应读取超时与非法正文 | applied |
 | 2026-12-23 | CR-20261223-964 | scripts-and-validation | fixed | 单条辅助流量与公告删除只读核验 | applied |
@@ -1501,3 +1502,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 仅允许原定查回，不把缺失视为受理，保持写入限制。
 - Validation: 受控时序和两路内存复算，见 checks/accept-9c/body162。
 - Detail record: [CR-20261223-972](../entries/2026/2026-12/CR-20261223-972-delete-body.md)
+
+### CR-20261223-867 - 探索交付按实际判定衔接
+
+- Section changed: SKILL.md, scripts/ui_test_core/interactive_flow.py, scripts/ui_test_core/workflow.py, tests/test_chrome_batch.py
+- Before: 计划和交互入口沿用执行阶段旧状态，仅额外待审也会拦截业务已通过的交付。
+- After: 两入口共用本批有效判定，保留原登记状态。额外待审单独交接。写入未知保持停止，不以答复替代授权。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-ui-test.log。
+- Detail record: [CR-20261223-867](../entries/2026/2026-12/CR-20261223-867-batch-decisions.md)

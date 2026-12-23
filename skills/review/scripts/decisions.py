@@ -12,7 +12,7 @@ from ui_test_core.strict_json import load_strict_json
 from .anomaly_review import _original, _label, original_view, indexed_view
 
 
-DECISIONS = {"defect", "unrelated", "defer", "request_evidence"}
+DECISIONS = {"confirm_fail", "reopen", "defect", "unrelated", "defer", "request_evidence"}
 FIELDS = {"run_id", "source_sha256", "revision", "reply_id", "group_id",
           "displayed", "selected", "decision", "revise", "basis"}
 JOURNAL = "anomaly-decisions.json"
@@ -86,7 +86,21 @@ def _progress(cases, effective):
 
 
 def _check_reply(answer, view, index, effective, seen, *, choices=DECISIONS):
-    if (not isinstance(answer, dict) or set(answer) != FIELDS
+    fields = FIELDS
+    if choices is DECISIONS and isinstance(answer, dict) and answer.get("decision") == "confirm_fail":
+        fields = FIELDS | {"counterevidence"}
+        proof = answer.get("counterevidence")
+        if (not isinstance(proof, dict) or set(proof) != {"required_id", "observed_id"}
+                or not all(_label(value) for value in proof.values())):
+            raise ValueError("E_REVIEW_COUNTEREVIDENCE")
+    if choices is DECISIONS and isinstance(answer, dict) and "reuse" in answer:
+        reference = answer["reuse"]
+        if (not isinstance(reference, dict) or answer.get("decision") not in ("defect", "unrelated")
+                or set(reference) != {"request_ref", "source_sha256", "run_id", "occurrence_id", "reply_id"}
+                or not all(_label(value) for value in reference.values())):
+            raise ValueError("E_REVIEW_REUSE")
+        fields = FIELDS | {"reuse"}
+    if (not isinstance(answer, dict) or set(answer) != fields
             or not _label(answer["reply_id"]) or not _label(answer["basis"])
             or not isinstance(answer["decision"], str) or answer["decision"] not in choices
             or type(answer["revise"]) is not bool or type(answer["revision"]) is not int):
@@ -103,7 +117,11 @@ def _check_reply(answer, view, index, effective, seen, *, choices=DECISIONS):
     members = {m["occurrence_id"] for m in group["members"]}
     if not set(selected) <= set(displayed) <= members:
         raise ValueError("E_REVIEW_REPLY_SCOPE")
-    if not answer["revise"] and any(effective.get(key, {}).get("decision") in choices - {"defer", "request_evidence"}
+    if ("reuse" in answer or "counterevidence" in answer) and len(selected) != 1:
+        raise ValueError("E_REVIEW_REPLY_SCOPE")
+    if answer["decision"] == "reopen" and (not answer["revise"] or not set(selected) <= effective.keys()):
+        raise ValueError("E_REVIEW_EXPLICIT_REVISION_REQUIRED")
+    if not answer["revise"] and any(effective.get(key, {}).get("decision") in choices - {"defer", "request_evidence", "reopen"}
                                     for key in selected):
         raise ValueError("E_REVIEW_EXPLICIT_REVISION_REQUIRED")
 
@@ -150,11 +168,18 @@ def _statistics(original, document, effective):
     pending = []
     for group in original:
         members = [m for m in group["members"] if effective.get(m["occurrence_id"], {}).get("decision")
-                   not in {"defect", "unrelated"}]
+                   not in {"defect", "unrelated", "confirm_fail"}]
         if members:
             pending.append(dict(group, count=len(members), representative=members[0], members=members,
                                 case_ids=list(dict.fromkeys(m["case_id"] for m in members))))
-    cases = _progress(document["cases"], effective)
+    attempts = document["cases"]
+    if any(a["decision"] == "confirm_fail" for a in effective.values()):
+        if not all("assessment" in c for c in attempts):
+            raise ValueError("E_REVIEW_COUNTEREVIDENCE")
+        from copy import deepcopy
+        attempts = [dict(c, assessment=deepcopy(c["assessment"])) for c in attempts]
+        selected_suite().load_package("execution-report").apply_counterevidence(attempts, effective)
+    cases = _progress(attempts, effective)
     total = sum(g["count"] for g in pending)
     summary = dict(completed=sum(c["progress"] == "complete" for c in cases),
                    interrupted=sum(c["progress"] == "interrupted" for c in cases),
@@ -162,6 +187,10 @@ def _statistics(original, document, effective):
                    passed=sum(c["final_passed"] for c in cases), pending_groups=len(pending),
                    pending_occurrences=total, confirmed_defects=sum(a["decision"] == "defect" for a in effective.values()),
                    unknown_writes=sum(c["unknown_write"] for c in cases))
+    if cases and all("business" in row for row in cases):
+        reports = selected_suite().load_package("execution-report")
+        counts = reports.assessment_summary(attempts)
+        summary = {**counts, **summary}
     return pending, cases, summary
 
 
@@ -223,6 +252,41 @@ def _check_registration(original, view):
         raise ValueError("E_REVIEW_STAGE_IDENTITY")
 
 
+def _scope(source, view, occurrence):
+    member = next((m for g in view["original_groups"] if g["mergeable"]
+                   for m in g["members"] if m["occurrence_id"] == occurrence), None)
+    if not member or "total" not in view["summary"]:
+        raise ValueError("E_REVIEW_REUSE_SCOPE")
+    batch = load_strict_json(source)
+    _, _, i, _, j = member["step_pointer"].split("/")
+    case = batch["cases"][int(i)]
+    step = case["steps"][int(j)]
+    if not (step.get("object_id") or step.get("object_ref")):
+        raise ValueError("E_REVIEW_REUSE_SCOPE")
+    fields = ("step_id", "object_id", "object_ref", "operation", "action", "business_data", "action_target")
+    return _digest([case["case_id"], case["branch_id"], case["original_requirements"],
+                    member["labels"], {k: step.get(k) for k in fields}])
+
+
+def _verify_reuse(original, view, answer):
+    """Bind one fresh answer to an explicit request and a still-effective, same-project decision."""
+    from ui_test_core.artifact_layout import ProjectLayout
+
+    ref = answer["reuse"]
+    if ref["run_id"] == view["run_id"]:
+        raise ValueError("E_REVIEW_REUSE")
+    prior = ProjectLayout(original.parents[2]).run_dir(view["stage"], ref["run_id"]) / "stage.json"
+    if not prior.is_file():
+        raise ValueError("E_REVIEW_REUSE")
+    old = catalog_review(prior)
+    decision = (old or {}).get("effective", {}).get(ref["occurrence_id"], {})
+    if (not old or old["unsynced"] or old["run_id"] != ref["run_id"] or old["source_sha256"] != ref["source_sha256"]
+            or decision.get("reply_id") != ref["reply_id"] or decision.get("decision") != answer["decision"]
+            or _scope(prior.with_name("observations.json"), old, ref["occurrence_id"])
+            != _scope(original, view, answer["selected"][0])):
+        raise ValueError("E_REVIEW_REUSE_SCOPE")
+
+
 def _sync(source, answer):
     from ui_test_core.codex_dispatch_state import publish
 
@@ -245,6 +309,8 @@ def _sync(source, answer):
                 raise ValueError("E_REVIEW_SYNC_REQUIRED")
             report_path(folder, view["stage"], run)
             view = _view(original, [*view["history"], answer])
+            if "reuse" in answer:
+                _verify_reuse(original, view, answer)
             publish(folder / JOURNAL, view["history"])
         elif not view["history"] or answer is not None and not view.get("sync_required"):
             return view

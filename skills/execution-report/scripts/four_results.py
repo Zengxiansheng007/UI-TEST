@@ -108,6 +108,9 @@ def _attempt(case, stage, trusted, index, project=None):
         business = ("failed" if step_failed else "undetermined" if len(gaps) > prior_gaps else
                     "passed" if any(c["kind"] == "business" for c in checks) else None)
         steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"), business=business,
+                          missing_auxiliary_images=(0 if any(s.get("evidence_required") == "original-page"
+                                                             for s in (req, step)) else
+                                                    sum(bool(img.get("missing_reason")) for img in step.get("images", []))),
                           **({"write_effect": effect} if effect else {}),
                           disposition="referenced" if step.get("reference_only") else
                           "observed" if read and (qualified or native) else "executed" if action and not read else "not-run",
@@ -132,9 +135,11 @@ def _attempt(case, stage, trusted, index, project=None):
                 "undetermined" if gaps or progress != "complete" else "passed")
     missing = [s["step_id"] for s in case["steps"]
                if any(img.get("missing_reason") for img in s.get("images", []))]
+    auxiliary = sum(s["missing_auxiliary_images"] for s in steps)
     return dict(version=original["version"], source=original["source"], progress=progress, business=business,
                 review=dict(findings=[f["status"] for s in case["steps"] for f in s.get("findings", [])]),
-                evidence=dict(gaps=gaps, technical=technical, missing_images=missing, projection_verified=trusted), steps=steps)
+                evidence=dict(gaps=gaps, technical=technical, missing_images=missing, missing_auxiliary_images=auxiliary,
+                              projection_verified=trusted), steps=steps)
 
 
 def assess_batch(batch, folder):
@@ -162,8 +167,65 @@ def assess_batch(batch, folder):
     return cases
 
 
+def _countercheck(step, req, conclusion, answer):
+    # Both comparisons must already be verified against this very action.
+    # The user selects evidence, never supplies a replacement business value.
+    from ui_test_core.case_results import same_value
+    proof = answer["counterevidence"]
+    original = {s["id"]: s for s in req.get("result_checks", [])}
+    facts = {c["id"]: c for c in conclusion["checks"]}
+    required = facts.get(proof["required_id"], {})
+    observed = facts.get(proof["observed_id"], {})
+    left = original.get(proof["required_id"], {})
+    right = original.get(proof["observed_id"], {})
+    keys = ("target", "label", "selector", "area", "role", "row", "dialog", "attribute",
+            "expected", "compare", "write_level", "wait", "require_change")
+    if (required.get("kind") != "business" or required.get("status") != "passed"
+            or observed.get("kind") != "diagnostic" or observed.get("status") != "mismatch"
+            or not observed.get("evidence") or observed["evidence"] == required.get("evidence")
+            or not (step.get("object_id") or step.get("object_ref"))
+            or not (left.get("selector") or left.get("area") and (left.get("target") or left.get("label")))
+            or not all(same_value(left.get(k), right.get(k)) for k in keys)):
+        raise ValueError("E_REVIEW_COUNTEREVIDENCE")
+    return dict(proof, evidence=observed["evidence"], actual=observed["actual"], reply_id=answer["reply_id"])
+
+
+def apply_counterevidence(cases, effective):
+    """Replay scoped adverse evidence only on fresh, independently assessed display rows."""
+    unresolved = {k for k, answer in effective.items() if answer["decision"] == "confirm_fail"}
+    if not unresolved:
+        return
+    affected = set()
+    for case in cases:
+        row = case["assessment"]
+        original = {s["step_id"]: s for s in case["original_requirements"]["steps"]}
+        conclusions = {s["step_id"]: s for s in row["steps"]}
+        for step in case["steps"]:
+            ids = {f.get("occurrence_id") for f in step.get("findings", [])} & unresolved
+            for key in sorted(ids):
+                sid = step["step_id"]
+                if sid not in original or sid not in conclusions:
+                    raise ValueError("E_REVIEW_COUNTEREVIDENCE")
+                current = conclusions[sid]
+                proof = _countercheck(step, original[sid], current, effective[key])
+                current.setdefault("counterevidence", []).append(dict(proof, occurrence_id=key))
+                for item in (current, row):
+                    item.setdefault("original_business", item["business"])
+                    item["business"] = "failed"
+                affected.add((case["case_id"], case["branch_id"]))
+                unresolved.remove(key)
+    if unresolved:
+        raise ValueError("E_REVIEW_COUNTEREVIDENCE")
+    for case in cases:
+        if (case["case_id"], case["branch_id"]) in affected:
+            row = case["assessment"]
+            row.update(original_case_business=row["case_business"], case_business="failed")
+            case["final_passed"] = False
+
+
 def review_details(cases, view):
     """Attach effective decisions only to their matching occurrence, retaining first judgments."""
+    apply_counterevidence(cases, view["effective"])
     for case in cases:
         if "assessment" not in case:
             continue
@@ -171,6 +233,8 @@ def review_details(cases, view):
         occurrences = {f["occurrence_id"] for s in case["steps"] for f in s.get("findings", [])
                        if f.get("occurrence_id")}
         pending = [sum(m["occurrence_id"] in occurrences for m in g["members"]) for g in view["groups"]]
+        if "total" in view["summary"]:
+            review["pending_group_ids"] = [group["group_id"] for group, count in zip(view["groups"], pending) if count]
         review.update(revision=view["revision"], pending_groups=sum(bool(n) for n in pending),
                       pending_occurrences=sum(pending),
                       decisions={k: v["decision"] for k, v in view["effective"].items() if k in occurrences})
@@ -181,7 +245,16 @@ def assessment_summary(cases):
     if not rows:
         return None
     details = [c["assessment"] for c in cases if "assessment" in c]
-    return dict(completed=sum(c["progress"] == "complete" for c in rows.values()),
+    from ui_test_core.suite import selected_suite
+    review = selected_suite().load_package("review")
+    risks = {(c["case_id"], c["branch_id"]) for c in cases if "assessment" in c
+             and any(review.write_outcome_unknown(s) for s in c["steps"])}
+    groups = {g for r in details for g in r["review"].get("pending_group_ids", [])}
+    defects = {k for r in details for k, v in r["review"].get("decisions", {}).items() if v == "defect"}
+    return dict(total=len(rows), unknown_writes=len(risks), confirmed_defects=len(defects),
+                pending_groups=len(groups),
+                missing_auxiliary_images=sum(r["evidence"]["missing_auxiliary_images"] for r in details),
+                completed=sum(c["progress"] == "complete" for c in rows.values()),
                 business_gaps=sum(len(r["evidence"]["gaps"]) for r in details),
                 technical_gaps=sum(len(r["evidence"]["technical"]) for r in details),
                 pending_occurrences=sum(r["review"].get("pending_occurrences", 0) for r in details),
@@ -205,6 +278,10 @@ def business_checks(step):
             for check in step["checks"] if check["kind"] == "business"]
     if not rows and step.get("business") == "undetermined":
         rows.append("<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>")
+    for proof in step.get("counterevidence", []):
+        rows.append(f'<dt>可靠反证 · {_label(proof["required_id"])} · 初判通过，改判失败</dt>'
+                    f'<dd>{_label(proof["observed_id"])} · 实际 {_label(proof["actual"])} · '
+                    f'依据 {_label(proof["evidence"])} · 答复 {_label(proof["reply_id"])}</dd>')
     return "".join(rows) + effect_details(step)
 
 

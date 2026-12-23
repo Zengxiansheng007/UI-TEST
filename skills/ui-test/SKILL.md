@@ -7,6 +7,8 @@ description: Plan, execute, review, repair, and stabilize Agent-driven Web UI te
 
 本轮遇到[动态目标、交互式选择或关联用例](references/selected-workflow.md#special-exploration-paths)，先按该说明核对适用能力和停点。
 
+两路探索的计划或交互交付均以本次 v1.3 原稿和有效判定核对实际前提。对照 summary、assessment_summary 与原件登记 recorded_status。仅额外待审、额外缺陷或辅助图缺失不拦截已核实的安全接续。只要求探索时交付即止，结果未知的写入暂停依赖项且不得重提，异常答复不代替授权。
+
 普通用例沿用主 Packet。遇到同版功能用例与 Agent JSON，按[执行计划、逐项实测和自动回查](references/case-result-delivery.md)启用适配层，核对版本、选区、动态值和逐项预期。主入口继续统一编排执行、接续、防重与交付，适配层只解析和回流证据。
 
 真实页面执行遵循[页面网络与操作边界](references/browser-traffic.md)。探索、正式执行、回归、临时与复用脚本都保留浏览器原生流量，只被动监听。

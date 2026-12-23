@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-865 | scripts-and-validation | fixed | 按实际影响汇总四项判定 | applied |
 | 2026-12-23 | CR-20261223-991 | scripts-and-validation | fixed | 保留带图步骤的原稿来源并说明截图待补的统计范围 | applied |
 | 2026-12-23 | CR-20261223-990 | scripts-and-validation | fixed | 分列本步业务必验与原始执行回执 | applied |
 | 2026-12-23 | CR-20261223-989 | scripts-and-validation | fixed | 原步骤单列定位视口缺口，保留原件隔离 | applied |
@@ -780,3 +781,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: Chrome 探索日常版和沿用正文的便携版，业务结论和监测不变。
 - Validation: 离线交付和关联检查见 checks/accept-9c/fix165missing。
 - Detail record: [CR-20261223-989](../entries/2026/2026-12/CR-20261223-989-viewport-gaps.md)
+
+### CR-20261223-865 - 按实际影响汇总四项判定
+
+- Section changed: SKILL.md, scripts/__init__.py, scripts/acceptance.py, scripts/four_results.py, scripts/review_report.py, scripts/stage_report.py
+- Before: 辅助图缺失只统计到步骤，历史通过用语与业务判定混用。
+- After: 按原例和分支统计完成及业务结果，另列待审组、发生次数、额外缺陷、辅助图和写入风险。保留初判并为每次裁决链接原步骤。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-execution-report.log。
+- Detail record: [CR-20261223-865](../entries/2026/2026-12/CR-20261223-865-batch-decisions.md)

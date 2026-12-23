@@ -51,10 +51,13 @@ def insert_review(db, root, stage):
         view = dict(revision=None, source_sha256=None, unsynced=[code], cases=[])
         modules, entries, state = [], [], "unavailable"
         counts = dict.fromkeys(COUNTS)
+    outcomes = view["cases"]
+    if "total" in counts:
+        outcomes = dict(cases=outcomes, additional={k: v for k, v in counts.items() if k not in COUNTS})
     db.execute("INSERT INTO stage_reviews VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (stage["stage_id"], state, view["revision"], view["source_sha256"],
                 *(counts[k] for k in COUNTS), json.dumps(view["unsynced"]), json.dumps(modules),
-                json.dumps(entries), json.dumps(view["cases"])))
+                json.dumps(entries), json.dumps(outcomes)))
 
 
 def review_rows(db):
@@ -63,11 +66,16 @@ def review_rows(db):
     result = {}
     for row in db.execute("SELECT * FROM stage_reviews"):
         unsynced = json.loads(row["unsynced"])
+        outcomes = json.loads(row["outcomes"])
+        summary = {k: row[k] for k in COUNTS} if row["revision"] is not None else None
+        if isinstance(outcomes, dict):
+            summary.update(outcomes["additional"])
+            outcomes = outcomes["cases"]
         result[row["stage_id"]] = dict(
             state=row["review_state"], revision=row["revision"], source_sha256=row["source_sha256"],
-            summary={k: row[k] for k in COUNTS} if row["revision"] is not None else None,
+            summary=summary,
             modules=json.loads(row["modules"]),
-            entry_refs=json.loads(row["entries"]), cases=json.loads(row["outcomes"]),
+            entry_refs=json.loads(row["entries"]), cases=outcomes,
             sync_required=bool(unsynced), unsynced=unsynced)
     return result
 

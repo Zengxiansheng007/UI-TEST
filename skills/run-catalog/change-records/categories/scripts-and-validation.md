@@ -8,6 +8,7 @@ Track changes to the published run catalog and query behavior.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-866 | scripts-and-validation | fixed | 登记与报告使用同一组统计 | applied |
 | 2026-12-13 | CR-20261213-509 | scripts-and-validation | changed | 两条探索路线按批复核与限定引用 | applied |
 
 
@@ -113,3 +114,13 @@ Track changes to the published run catalog and query behavior.
 - Impact: run-catalog 的探索交接
 - Validation: pytest skills/execution-report/tests/test_four_results.py 及本包变更记录校验
 - Detail record: [CR-20261222-812](../entries/2026/2026-12/CR-20261222-812-integration.md)
+
+### CR-20261223-866 - 登记与报告使用同一组统计
+
+- Section changed: SKILL.md, scripts/catalog_html.py, scripts/review_catalog.py
+- Before: 运行登记只查询旧版八项计数，缺少业务失败、未判定、待补张数。
+- After: 在可重建索引中保存新增计数，按原件恢复业务判断。旧版列表仍可查，不把原件业务值写入索引。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-run-catalog.log。
+- Detail record: [CR-20261223-866](../entries/2026/2026-12/CR-20261223-866-batch-decisions.md)

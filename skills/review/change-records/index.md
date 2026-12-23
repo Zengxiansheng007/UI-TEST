@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-864 · 单项重开、反证与跨批沿用](entries/2026/2026-12/CR-20261223-864-batch-decisions.md)
+
 - [CR-20261223-781 · 在所选套件预检 Chrome 评审提议](entries/2026/2026-12/CR-20261223-781-p1-original-review.md)
 
 - [CR-20261223-776 · 首次评审和重开均复核原生输入及原件](entries/2026/2026-12/CR-20261223-776-p1-source-review.md)

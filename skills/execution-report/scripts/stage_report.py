@@ -534,11 +534,11 @@ def attempt_label_for(case, review=None):
         effective = review["effective"] if review else {}
         states = {effective.get(f.get("occurrence_id"), {}).get("decision", f["status"])
                   for step in case["steps"] for f in step.get("findings", [])}
-        if "failed" in states or any(step["status"] == "failed" for step in case["steps"]):
+        if states.intersection({"failed", "confirm_fail"}) or any(step["status"] == "failed" for step in case["steps"]):
             return "执行完整，存在失败"
         if "defect" in states:
             return "执行完整，已确认额外缺陷"
-        if states.intersection({"pending", "defer", "request_evidence"}):
+        if states.intersection({"reopen", "pending", "defer", "request_evidence"}):
             return "执行完整，存在待确认异常"
         return "执行完整，证据不足" if "insufficient" in states else "执行完整"
     return status_label(case["status"])
@@ -647,7 +647,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     if summary:
         if any(not step.get("monitoring") and recorded_action(step) for c in cases for step in c["steps"]):
             count_label = "原件判定 · " + count_label
-        count_label += f' · 执行完整 {summary["completed"]} · 最终通过 {summary["passed"]}'
+        verdict = "业务通过" if all("assessment" in c for c in cases) else "最终通过"
+        count_label += f' · 执行完整 {summary["completed"]} · {verdict} {summary["passed"]}'
     from .coverage_view import coverage_overview
     missing_cases = sum(bool(steps) for steps in gaps.values())
     missing_steps = sum(map(len, gaps.values()))

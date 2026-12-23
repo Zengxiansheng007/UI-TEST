@@ -283,3 +283,153 @@ def test_review_one_case_many_issues_with_versioned_history(suite, tmp_path, rou
     assert "最终通过 1" in Path(rebuilt["report_html"]).read_text("utf8")
     assert "人工复核 · 第 4 版" in Path(rebuilt["report_html"]).read_text("utf8")
     assert review.review_anomalies(report) == corrected
+
+
+def mixed_v13(suite, project, stage, *, strict=False, cases=None, run_id="B1"):
+    """Controlled observations only. Neither route opens a page."""
+    from hashlib import sha256
+    from ui_test_core.artifact_layout import ProjectLayout
+    folder = ProjectLayout(project).reserve_run(stage, run_id, exclusive=True)
+    cases = cases or [sample(1, verdict="failed"), sample(2), sample(3, verdict=None),
+                      sample(4, verdict=None, unknown=True)]
+    for case in cases:
+        case["run_id"] = run_id
+        step = case["steps"][0]
+        actor = "chrome-devtools-mcp" if stage == "explore-chrome" else "midscene"
+        operation = "click" if stage == "explore-chrome" else "aiTap"
+        step.update(operation=operation, action_actor=actor, verification_actor="playwright",
+                    action_receipt_ref="receipt-" + case["case_id"])
+        check = dict(id="page_result", expected="Submitted")
+        req = dict(step_id="Q1", action=step["action"], operation=operation, expected_result="Submitted",
+                   result_checks=[check])
+        case["original_requirements"] = dict(version="1.3", source="approved.md", case_id=case["case_id"],
+                                             steps=[req])
+        if case["case_id"] == "C1":
+            step["page_result"].update(status="failed", actual="Wrong title")
+        elif step["status"] == "passed":
+            step["page_result"]["actual"] = "Submitted"
+        if step.get("results"):
+            check.update(selector="#status", write_level="effective")
+            req["result_checks"].append(dict(check, id="verified", kind="diagnostic"))
+        if strict and case["case_id"] == "C2":
+            req["expected_result"] = "全程无报错"
+            step["findings"][0].update(status="failed", event_index=0)
+        if case["case_id"] == "C3":
+            step["images"] = [dict(stage=stage, run_id=run_id, case_id="C3", branch_id="main",
+                                   step_id="Q1", attempt_ref="1", point="result", full_page=True,
+                                   missing_reason="disk full")]
+    batch = dict(stage=stage, run_id=run_id, cases=cases)
+    mark = ".chrome-projection.sha256" if stage == "explore-chrome" else ".midscene-projection.sha256"
+    (folder / mark).write_text(sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest(), "ascii")
+    return suite.load_package("execution-report").deliver_observations(suite, batch, folder)
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_mixed_v13_report_review_and_reregistration(suite, tmp_path, stage):
+    from importlib import import_module
+
+    delivery = mixed_v13(suite, tmp_path, stage)
+    report = Path(delivery["report_html"])
+    source = Path(delivery["observations"])
+    original = source.read_bytes()
+    review = suite.load_package("review")
+    catalog = import_module(suite.load_package("run-catalog").__name__ + ".lookup")
+    view = review.review_anomalies(report)
+    expected = dict(total=4, completed=3, interrupted=1, not_started=0, passed=2, failed=1, undetermined=1,
+                    pending_groups=1, pending_occurrences=1, confirmed_defects=0, unknown_writes=1,
+                    missing_auxiliary_images=1)
+    assert {k: view["summary"][k] for k in expected} == expected
+    answer = reply(view)
+    for action, edit in [(answer, dict(pending_groups=0, pending_occurrences=0, confirmed_defects=1)),
+                         (None, dict(pending_groups=1, pending_occurrences=1, confirmed_defects=0))]:
+        if not action:
+            action = reply(view, "reopen", revise=True, ref="again")
+        view = review.decide_anomalies(report, action)
+        assert review.decide_anomalies(report, answer) == review.review_anomalies(report) == view
+        saved = json.loads(Path(delivery["execution_summary"]).read_bytes())
+        expected.update(edit)
+        assert {k: view["summary"][k] for k in expected} == expected
+        assert saved["assessment_summary"] == saved["summary"] == view["summary"]
+        html = report.read_text("utf8")
+        assert "辅助图待补 1 张" in html
+        assert '辅助图待补 · <a href="#case-3-step-1">' in html
+        assert "执行完成 3/4" in html and "业务通过 2" in html
+        assert "最终通过" not in html.split('id="acceptance">')[1].split("</section>")[0]
+        assert 'href="#case-2-step-1"' in report.read_text("utf8")
+        suite.load_package("run-catalog").refresh_catalog(tmp_path)
+        match, = catalog.lookup(tmp_path, stage="B1", read_only=True)["matches"]
+        assert match["assessment_summary"] == match["review"]["summary"] == view["summary"]
+        assert not match["review"]["unsynced"]
+        assert source.read_bytes() == original
+    other = mixed_v13(suite, tmp_path, stage, strict=True, run_id="B2")
+    strict = review.review_anomalies(other["report_html"])["summary"]
+    assert [strict[k] for k in ("completed", "passed", "failed", "undetermined")] == [3, 1, 2, 1]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_review_adverse_proof_is_scoped_to_original_check(suite, tmp_path, stage):
+    case = sample(2)
+    step = case["steps"][0]
+    step.update(object_id="B", results=[
+        dict(result_id="page_result", expected="Submitted", actual="Submitted", selector="#status",
+             status="passed", evidence="banner"),
+        dict(result_id="verified", expected="Submitted", actual="Rolled back", selector="#status",
+             status="mismatch", evidence="readonly-status")])
+    step["findings"].extend(sample(5)["steps"][0]["findings"])
+    delivery = mixed_v13(suite, tmp_path, stage, cases=[case])
+    source = Path(delivery["report_html"])
+    review = suite.load_package("review")
+    initial = review.review_anomalies(source)
+    assert initial["summary"]["passed"] == 1
+    answer = reply(initial, "confirm_fail", members=["E2"])
+    with pytest.raises(ValueError):
+        review.decide_anomalies(source, answer)
+    answer["counterevidence"] = dict(required_id="page_result", observed_id="verified")
+    for bad in [dict(selected=["E2", "E5"]), dict(counterevidence=dict(required_id="page_result", observed_id="bad")),
+                dict(decision="unrelated"), dict(authorize_write=True)]:
+        with pytest.raises(ValueError):
+            review.decide_anomalies(source, dict(answer, **bad))
+    fixed = review.decide_anomalies(source, answer)
+    assert [s["passed"] for s in fixed["summary_history"]] == [1, 0]
+    assert fixed["summary"]["failed"] == 1 and fixed["summary"]["pending_occurrences"] == 1
+    assert fixed["original_cases"][0]["business"] == "passed" and fixed["cases"][0]["business"] == "failed"
+    saved = json.loads(Path(delivery["execution_summary"]).read_bytes())
+    assert saved["assessment_summary"] == fixed["summary"]
+    row = saved["cases"][0]["assessment"]
+    assert row["original_business"] == "passed" and row["business"] == "failed"
+    assert row["steps"][0]["counterevidence"][0]["evidence"] == "readonly-status"
+    assert "可靠反证" in source.read_text("utf8")
+    restored = review.decide_anomalies(source, reply(fixed, "reopen", members=["E2"], revise=True, ref="A2"))
+    assert restored["summary"] == initial["summary"]
+    assert restored["history"] == [answer, restored["effective"]["E2"]]
+
+
+def test_v13_reuse_needs_explicit_request_and_same_original_scope(suite, tmp_path):
+    review = suite.load_package("review")
+    stage = "explore-chrome"
+
+    def report(run_id, effect="refresh"):
+        row = sample(2, impact=effect)
+        row["steps"][0]["object_id"] = "panel-B"
+        return mixed_v13(suite, tmp_path, stage, run_id=run_id, cases=[row])["report_html"]
+
+    previous = report("Prior")
+    first = review.review_anomalies(previous)
+    resolved = review.decide_anomalies(previous, reply(first))
+    newer = report("New")
+    scope = review.review_anomalies(newer)
+    assert scope["summary"]["pending_groups"] == 1 and scope["history"] == []
+    reference = dict(run_id="Prior", source_sha256=resolved["source_sha256"], reply_id="A1",
+                     occurrence_id="E2", request_ref="User selected the earlier reply for panel B")
+    request = dict(reply(scope, ref="Carry"), reuse=reference)
+    for change in [dict(reuse=dict(reference, request_ref="")), dict(reuse=dict(reference, reply_id="bad")),
+                   dict(decision="unrelated"), dict(reuse=dict(reference, source_sha256="f"*64))]:
+        with pytest.raises(ValueError):
+            review.decide_anomalies(newer, dict(request, **change))
+    other = report("Other", "unrelated effect")
+    with pytest.raises(ValueError):
+        review.decide_anomalies(other, dict(reply(review.review_anomalies(other)), reuse=reference))
+    result = review.decide_anomalies(newer, request)
+    assert result["summary"] == resolved["summary"]
+    assert review.review_anomalies(newer)["history"] == [request]
+    assert review.review_anomalies(previous) == resolved

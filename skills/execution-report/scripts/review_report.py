@@ -12,7 +12,7 @@ from .observations import observation_cases
 from .stage_report import atomic_text, render_stage_html
 
 
-LABELS = {"unrelated": "确认无关", "defect": "确认缺陷", "defer": "暂缓", "request_evidence": "请求补证"}
+LABELS = {"confirm_fail": "可靠反证改判失败", "reopen": "重开待审", "unrelated": "确认无关", "defect": "确认缺陷", "defer": "暂缓", "request_evidence": "请求补证"}
 
 
 def review_section(view, cases):
@@ -24,6 +24,7 @@ def review_section(view, cases):
     steps = {}
     issues = {}
     for i, case in enumerate(cases, 1):
+        assessed = {s["step_id"]: s for s in case.get("assessment", {}).get("steps", [])}
         for j, step in enumerate(case["steps"], 1):
             if step.get("recorded") is False:
                 continue
@@ -35,7 +36,14 @@ def review_section(view, cases):
             if any(view["effective"].get(f.get("occurrence_id"), {}).get("decision") == "defect"
                    for f in step.get("findings", [])):
                 issues.setdefault("已确认额外缺陷", []).append(link)
-            if "failed" in statuses or step["status"] == "failed":
+            result = assessed.get(step["step_id"], {})
+            if result.get("missing_auxiliary_images"):
+                issues.setdefault("辅助图待补", []).append(link)
+            if result.get("business") == "undetermined":
+                issues.setdefault("业务未判定", []).append(link)
+            if (result.get("business") == "failed" or step["status"] == "failed" or "failed" in statuses
+                    or any(view["effective"].get(f.get("occurrence_id"), {}).get("decision") == "confirm_fail"
+                           for f in step.get("findings", []))):
                 issues.setdefault("明确失败", []).append(link)
             if "insufficient" in statuses:
                 issues.setdefault("必验证据不足", []).append(link)
@@ -56,14 +64,20 @@ def review_section(view, cases):
     route = ("请用 $review 按本批报告复核待审组。" if view["groups"] else "本批无待审组。")
     heading = f'人工复核 · 第 {view["revision"]} 版' if view["history"] else "批次初判"
     rows = []
+    verdict = "业务通过" if "total" in summary else "最终通过"
+    anchors = {m["occurrence_id"]: steps[m["case_id"], m["branch_id"], m["attempt_ref"], m["step_id"]]
+               for g in view["original_groups"] for m in g["members"]}
     for number, answer in enumerate(view["history"], 1):
-        selected = "、".join(answer["selected"])
+        selected = "、".join(f"{anchors[k]} · {escape(k)}" for k in answer["selected"])
+        reuse = answer.get("reuse")
+        prior = (f' · 沿用 {escape(reuse["run_id"])} / {escape(reuse["reply_id"])} · '
+                 f'{escape(reuse["request_ref"])}' if reuse else "")
         displayed = "、".join(answer["displayed"])
         before, after = view["summary_history"][number - 1:number + 1]
         rows.append(f'<li>第 {number} 次 · {LABELS[answer["decision"]]} · {escape(answer["basis"])}'
-                    f'<br>最终通过 {before["passed"]} → {after["passed"]} · 待确认次数 '
+                    f'<br>{verdict} {before["passed"]} → {after["passed"]} · 待确认次数 '
                     f'{before["pending_occurrences"]} → {after["pending_occurrences"]}'
-                    f'<br>本次答复 {escape(selected)} · 当时展示 {escape(displayed)}</li>')
+                    f'<br>本次答复 {escape(answer["reply_id"])}{prior} · {selected} · 当时展示 {escape(displayed)}</li>')
     history = (f'<details><summary>历次答复与当时范围</summary><ol>{"".join(rows)}</ol></details>' if rows else "")
     return (f'<section id="anomaly-review"><h2>{heading}</h2>'
             f'<p>中断 {summary["interrupted"]} · 未启动 {summary["not_started"]}'

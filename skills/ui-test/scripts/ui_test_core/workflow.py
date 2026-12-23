@@ -74,6 +74,38 @@ def load_exploration(layout, run_id, stage="midscene"):
     return dict(delivery, observations_sha256=digest(raw), status=record["status"]), obs
 
 
+def project_exploration(suite, delivery, obs):
+    """Keep the sealed attempt status separate from the effective v1.3 handoff."""
+    view = None
+    if all("attempt_progress" in case for case in obs["cases"]):
+        view = suite.load_package("review").review_anomalies(delivery["observations"])
+        if view.get("sync_required"):
+            raise ValueError("E_REVIEW_SYNC_REQUIRED")
+        delivery["summary"] = view["summary"]
+        if view["groups"]:
+            delivery["review_handoff"] = dict(skill="review", report=delivery["report"],
+                                              revision=view["revision"])
+    if view and "total" in view["summary"]:
+        counts = view["summary"]
+        delivery["assessment_summary"] = counts
+        delivery["recorded_status"] = delivery["status"]
+        # Extra feedback alone cannot turn a verified case into a stop. A missing
+        # prerequisite or an unconfirmed side effect still blocks dependent work.
+        safe = (counts["total"] == counts["completed"] == counts["passed"]
+                and not counts["unknown_writes"] and not counts["technical_gaps"]
+                and not any(s.get("status") == "unknown" or s.get("stop")
+                            for c in obs["cases"] for s in c["steps"]))
+        delivery["status"] = "observed" if safe else "blocked"
+    elif any("original_requirements" in case for case in obs["cases"]):
+        reports = suite.load_package("execution-report")
+        rows = reports.assess_batch(obs, Path(delivery["observations"]).parent)
+        if view:
+            reports.project_review(rows, view)
+        if counts := reports.assessment_summary(rows):
+            delivery["assessment_summary"] = counts
+    return view
+
+
 def verify_checks(suite, observations, checks):
     review = owned(suite, "verify", "review_action").review_recorded_step
     return [review(observations, check) for check in checks]
@@ -455,28 +487,19 @@ def workflow(suite, request_path, approved_sha256):
                 evidence.chrome_case_attempted(case, f"/cases/{index}/steps")
         result["deliveries"]["explore"] = delivery
         delivery["execution_method"] = method
-        view = None
-        if all("attempt_progress" in case for case in obs["cases"]):
-            view = suite.load_package("review").review_anomalies(delivery["observations"])
-            if view.get("sync_required"):
-                raise ValueError("E_REVIEW_SYNC_REQUIRED")
-            delivery["summary"] = view["summary"]
-            if view["groups"]:
-                delivery["review_handoff"] = dict(skill="review", report=delivery["report"],
-                                                  revision=view["revision"])
-        if any("original_requirements" in case for case in obs["cases"]):
-            reports = suite.load_package("execution-report")
-            rows = reports.assess_batch(obs, Path(delivery["observations"]).parent)
-            if view is not None:
-                reports.project_review(rows, view)
-            summary = owned(suite, "execution-report", "four_results").assessment_summary(rows)
-            if summary is not None:
-                delivery["assessment_summary"] = summary
+        view = project_exploration(suite, delivery, obs)
+        if view and view["summary"]["unknown_writes"]:
+            raise ValueError("E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN")
         if not chrome_plan and json.loads((trace / "explore-exit.json").read_bytes())["exit"]:
             raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
         if any(step.get("write_state") in {"unknown", "write_unconfirmed", "write_unknown", "write_outcome_unknown"}
                or step.get("status") == "unknown" for case in obs["cases"] for step in case["steps"]):
             raise ValueError("E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN")
+        if "recorded_status" in delivery:
+            if delivery["status"] != "observed":
+                raise ValueError("E_WORKFLOW_EXPLORATION_REVIEW")
+            if not request.get("build") and not request.get("formal"):
+                return dict(result, status="completed", reason="E_WORKFLOW_EXPLORATION_ONLY")
         if delivery["status"] != "observed":
             blocked = [{key: case.get(key) for key in ("case_id", "branch_id", "attempt_ref", "reason")}
                        for case in obs["cases"] if case["status"] == "blocked" or
