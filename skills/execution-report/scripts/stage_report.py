@@ -440,6 +440,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
                                                        and step["page_result"]["actual"]):
             explanations += f"<dt>页面回读</dt><dd>{escaped(actual)}</dd>"
     if exploration:
+        if source is not None and step.get("recorded", True) and step.get("status"):
+            explanations += f'<dt>原始执行回执</dt><dd>{escaped(status_label(step["status"]))}</dd>'
         if assessment is not None:
             from .four_results import check_details
             explanations += check_details(assessment, source)
@@ -488,9 +490,18 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
     if exploration:
         from .business_step import business_step
         state = escaped(step.get("status", ""))
-        if assessment is not None:
-            if not notice:
-                status = "步骤原判 · " + status
+        if source is not None:
+            from .four_results import BUSINESS
+            if step.get("reference_only") or state == "referenced":
+                state, status = "referenced", "仅引用"
+            elif state in {"not_executed", "not-executed", "skipped"}:
+                state, status = "not_executed", "未执行"
+            elif assessment is None or assessment["business"] is None:
+                state, status = "neutral", "本步无业务必验"
+            else:
+                verdict = assessment["business"]
+                state = "unknown" if verdict == "undetermined" else verdict
+                status = "本步业务必验 · " + BUSINESS[verdict]
         elif state == "passed":
             status += " · 符合预期"
         grid = business_step(step, pictures, page_readback(step), assessment=assessment)

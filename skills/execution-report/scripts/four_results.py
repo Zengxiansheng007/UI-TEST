@@ -56,6 +56,8 @@ def _attempt(case, stage, trusted, index, project=None):
     failed = False
     for req in original["steps"]:
         sid = req["step_id"]
+        prior_gaps = len(gaps)
+        step_failed = False
         i, step = facts.get(sid, (None, {}))
         pointer = f"observations.json#/cases/{index}/steps/{i}" if step else None
         read = req.get("operation") in {"read", "aiQuery"}
@@ -98,10 +100,14 @@ def _attempt(case, stage, trusted, index, project=None):
             if row["kind"] == "technical":
                 technical.append(sid + " / " + row["id"])
             elif row["status"] == "mismatch":
-                failed = True
+                step_failed = True
             else:
                 gaps.append(sid + " / " + row["id"])
-        steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"),
+        # Keep this step's verdict alongside its checks, before folding attempts together.
+        failed |= step_failed
+        business = ("failed" if step_failed else "undetermined" if len(gaps) > prior_gaps else
+                    "passed" if any(c["kind"] == "business" for c in checks) else None)
+        steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"), business=business,
                           **({"write_effect": effect} if effect else {}),
                           disposition="referenced" if step.get("reference_only") else
                           "observed" if read and (qualified or native) else "executed" if action and not read else "not-run",
@@ -197,7 +203,9 @@ def check_text(check):
 def business_checks(step):
     rows = [f'<dt>业务必验 · {_label(check["id"])}</dt><dd>{check_text(check)}</dd>'
             for check in step["checks"] if check["kind"] == "business"]
-    return ("".join(rows) or "<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>") + effect_details(step)
+    if not rows and step.get("business") == "undetermined":
+        rows.append("<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>")
+    return "".join(rows) + effect_details(step)
 
 
 def check_details(step, source):

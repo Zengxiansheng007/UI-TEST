@@ -41,6 +41,7 @@ def test_approved_assertions_and_real_reads(tmp_path):
     assert assessment["progress"] == "complete"
     assert assessment["business"] == "passed"
     assert summary["assessment_summary"]["passed"] == 1
+    assert html.count("本步业务必验 · 通过") == 3
     assert "approved.md#C1" in html and "业务结果 · 通过" in html
     assert assessment["steps"][0]["checks"][0]["actual"] == "Expected title"
 
@@ -87,6 +88,7 @@ def test_end_with_missing_result_and_untrusted_import(tmp_path):
 def test_old_original_rebuild_preserves_judgment(tmp_path):
     folder, batch, case = fixture(tmp_path, versioned=False)
     summary, html = deliver(folder, batch)
+    assert "passed · 符合预期" in html and "本步业务必验" not in html
     before = (folder / "observations.json").read_bytes()
     rebuilt = selected_suite().load_package("execution-report").rebuild(folder / "observations.json", None, tmp_path / "copy")
     after = json.loads(Path(rebuilt["execution_summary"]).read_bytes())
@@ -200,6 +202,8 @@ def test_versioned_business_checks_are_next_to_their_own_inputs_and_pictures(tmp
         actual["business_data"] = {"产品": f"sku-{i}"}
         approved["result_checks"] = [dict(id=f"stock-{i}", expected=10),
                                      dict(id=f"latency-{i}", expected=3, kind="technical")]
+        if i == 1:
+            approved["result_checks"].append(dict(id="also-missing", expected=True))
         actual["results"] = [] if i == 2 else [
             dict(result_id=f"stock-{i}", actual=10-i, expected=10, status="mismatch" if i else "passed",
                  evidence=f"measure-{i}")]
@@ -208,6 +212,8 @@ def test_versioned_business_checks_are_next_to_their_own_inputs_and_pictures(tmp
     for i, verdict in enumerate(("实际 10 · 符合", "实际 9 · 不符", "实际 未取得读值 · 未判定")):
         step = html.split(f'<li id="case-1-step-{i+1}">', 1)[1].split("</li>", 1)[0]
         grid, details = step.split('<details class="step-technical">', 1)
+        verdict_label = ("通过", "失败", "未判定")[i]
+        assert f"本步业务必验 · {verdict_label}" in grid
         assert f"sku-{i}" in grid and "业务截图" in grid
         assert f"stock-{i}" in grid and "预期 10" in grid and verdict in grid
         assert html.count(f"stock-{i}") == 1
@@ -226,3 +232,15 @@ def test_visual_obligation_needs_its_own_original_even_if_text_passes(tmp_path):
     assert assessment["steps"][0]["checks"][0]["status"] == "passed"
     assert assessment["business"] == "undetermined"
     assert "缺少唯一必验整页" in html
+    assert "本步业务必验 · 未判定" in html.split('id="case-1-step-1">')[1].split("</li>")[0]
+
+
+def test_no_check_does_not_manufacture_a_verdict_or_gap(tmp_path):
+    folder, batch, case = fixture(tmp_path)
+    for step, actual in zip(case["original_requirements"]["steps"], case["steps"], strict=True):
+        step.update(operation="click", expected_result="", result_checks=[])
+        actual.update(operation="click", expected_result="")
+    summary, html = deliver(folder, batch)
+    assert summary["assessment_summary"]["undetermined"] == 1
+    assert "本步业务必验 · 通过" not in html and "本步无业务必验" in html
+    assert "原预期无对应业务断言" not in html
