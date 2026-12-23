@@ -25,6 +25,22 @@ def environment():
     return env
 
 
+def candidate_identity():
+    """A copied test folder or an archive has no checkout identity of its own."""
+    if not (ROOT / ".git").exists():
+        return None
+
+    def git(*args):
+        return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=ROOT,
+                                       stderr=subprocess.DEVNULL, timeout=30)
+
+    try:
+        commit, tree = git("rev-parse", "HEAD", "HEAD^{tree}").decode("ascii").split()
+        return dict(commit=commit, tree=tree, clean=not git("status", "--porcelain=v1", "-uall"))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
 def run(group, file, destination=None):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -87,6 +103,7 @@ def main():
         except (OSError, ValueError, RuntimeError):
             print("Use a new local failure directory outside the checkout.", file=sys.stderr)
             return 2
+    candidate = candidate_identity()
     rows = []
     for group, files in manifest.items():
         for file in files:
@@ -95,14 +112,17 @@ def main():
     passed = sum(row["passed"] for row in rows)
     failed = sum(len(row["failures"]) + int("error" in row) for row in rows)
     skipped = sum(len(row["skipped"]) for row in rows)
-    summary = dict(scope="isolated", manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
+    after = candidate_identity()
+    status = int(bool(failed or skipped or not passed or candidate != after))
+    summary = dict(scope="isolated", candidate=candidate, candidate_after=after, exit=status,
+                   manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
                    results=rows, passed=passed, failed=failed, skipped=skipped,
                    not_run=["tests outside isolated.json", "live Midscene and Chrome MCP",
                             "customer workflows", "independent report review",
                             "fresh desktop conversations and physical device changes",
                             "browser pixel comparisons and live provider traffic"])
     print(json.dumps(summary, indent=2))
-    return int(bool(failed or skipped or not passed))
+    return status
 
 
 if __name__ == "__main__":
