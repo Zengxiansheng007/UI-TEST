@@ -29,182 +29,152 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-719 | scripts-and-validation | changed | 在模型切换被拒后保留首个撤销停点 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-717 | scripts-and-validation | changed | 收证前复查当步许可并保留撤销停点 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-716 | scripts-and-validation | changed | 撤销后停止页面提示与回读请求 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-715 | scripts-and-validation | changed | 导航落地核验期间暂停网页提示取值 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-714 | scripts-and-validation | changed | 核实导航落点、当例前提和标准恢复证据 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-713 | scripts-and-validation | changed | 区分独立例停点、实际派发和对账缺证 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-712 | scripts-and-validation | changed | 独立窗口按有效许可导航，按逐步原件只读对账 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-711 | scripts-and-validation | changed | 按原授权、两份预留和调用顺序只读对账 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-523 | scripts-and-validation | changed | 核对关联受理的合并原文与焦点按键的独立本地取图 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-710 | scripts-and-validation | changed | 复查任务授权、接收范围与现场提示 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-531 | scripts-and-validation | changed | 发送断线后只读对账与独立新数据 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-528 | scripts-and-validation | changed | Midscene 分项授权、撤销和派发前复查 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-532 | scripts-and-validation | changed | P1 原目标只读补查与新增目标集中选择 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-527 | scripts-and-validation | changed | 跨对话复用同一项目的 Midscene 许可 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-536 | scripts-and-validation | changed | 核对本次获准的模型视口和唯一操作对象 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-530 | scripts-and-validation | changed | 按同一任务核对送审、审批和发送 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-534 | scripts-and-validation | changed | 按任务在模型发送前核对请求和费用上限 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-537 | scripts-and-validation | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-529 | scripts-and-validation | changed | 按实际运行包复核并绑定 Midscene 每次派发 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-533 | scripts-and-validation | changed | 逐次核对模型接收组合与恢复尝试 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-526 | scripts-and-validation | changed | Midscene 首次业务许可集中核对 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-523 | scripts-and-validation | changed | 真实页面绑定的单动作执行与定位摘要 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-515 | scripts-and-validation | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-510 | scripts-and-validation | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-514 | scripts-and-validation | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-508 | scripts-and-validation | changed | Midscene 关联审核、原对象重核和中断接续 | applied |
 | 2026-12-13 | CR-20261213-513 | scripts-and-validation | changed | 两条探索路线按原步骤留存整页 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-607 | scripts-and-validation | fixed | 在原步骤内连续观察获准接手及其回读 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-507 | scripts-and-validation | changed | 两条探索路线共用反馈与技术异常判定 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-504 | scripts-and-validation | changed | 核对行内操作、拒绝提示、可读性与迟到响应 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-418 | scripts-and-validation | fixed | 跨路线核对原用例版本 | validated |
 
 
@@ -222,7 +192,6 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-12 | CR-20261212-097 | scripts-and-validation | fixed | Step-scoped passive observation | applied |
 
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
@@ -236,57 +205,48 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-818 | scripts-and-validation | changed | 绑定原始要求和宿主预检 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-823 | scripts-and-validation | changed | 独立探索共用套件内的观察器 | applied |
 | 2026-12-22 | CR-20261222-824 | scripts-and-validation | changed | 按原稿执行并保留同页原生观察与断言 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-833 | scripts-and-validation | changed | 沿用原观察和续窗入口 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-872 | scripts-and-validation | changed | 按必验事实保护 Midscene 当前页面 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-877 | scripts-and-validation | changed | 按本次原生操作展示实际输入与无输入状态 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-903 | scripts-and-validation | changed | 未观察到指定行时不借用别行数据 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-892 | scripts-and-validation | changed | 原生断言按同一类型和列表判据复核 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-916 | scripts-and-validation | changed | 原稿要求字段变化时采集同一对象操作前后原生读值 | applied |
 | 2026-12-22 | CR-20261222-925 | scripts-and-validation | changed | 区分浏览器首次定位延迟和超时后的读值 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
-| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-23 | CR-20261223-169 | scripts-and-validation | security | 原生读值与断言复核当前业务视口 | applied |
 | 2026-12-23 | CR-20261223-964 | scripts-and-validation | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
