@@ -984,3 +984,139 @@ test('G005 an explicit edit decision never supplies the count for deletion',t=>{
   assert.equal(query('budget',remove,onlyAction,reply(budget,edit)).allowed,false);
   assert.equal(query('later',remove).allowed,false);
 });
+
+for (const [cap,override] of [[10,0],[10,3],[1,10]]) test('G005 direct replacement under '+cap+' and task limit '+override,t=>{
+  const {id,edit,query,manage}=actionChange(t);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  manage({id,action:'limit',model_calls:cap});
+  manage({id,action:'limit',ref:'change-limit-once',duration:'task',model_calls:override});
+  const previous=query('next',edit);
+  const recipients='south', replacement={...edit,recipients};
+  const {grants}=manage({id,action:'replace',replace:{recipients}});
+  assert.equal(grants.length,1);
+  assert.notEqual(grants[0].id,id);
+  assert.equal(grants[0].model_calls,Math.min(cap,override));
+  assert.equal(grants[0].sources.role,'turn-seed');
+  assert.throws(()=>assertCurrent(previous,'change'),/REVOKED/);
+  const current=query('next',replacement);
+  assert.equal(assertCurrent(current,'change').model_calls,Math.min(cap,override));
+  assert.equal(assertCurrent(query('future',replacement),'change').model_calls,cap);
+  manage({id:grants[0].id,action:'revoke'});
+  assert.throws(()=>assertCurrent(current,'change'),/REVOKED/);
+  assert.equal(query('next',replacement).allowed,false);
+});
+
+for (const outcome of ['pending','deny','defer','timeout','field-deny','field-defer','partial']) {
+  test('N30 a later matching grant cannot answer the original question: '+outcome,t=>{
+    const {query,reply,remove}=actionChange(t);
+    const q=query('next',remove).question;
+    const delta=q.items[0].scope;
+    const elsewhere=query('other',remove,remove);
+    assert.ok(elsewhere.allowed);
+    const response=reply(q,outcome==='partial'?{effect:'delete'}:delta);
+    if(outcome.startsWith('field-')) response.choices.change={effect:outcome.slice(6)};
+    else if(outcome==='timeout') Object.assign(response,{source:'system',status:'timeout'});
+    else if(outcome!=='partial') response.status=outcome;
+    const now=query('next',remove,undefined,outcome==='pending'?undefined:response);
+    for (const check of [now,query('next',remove)]) {
+      assert.equal(check.allowed,false);
+      assert.equal(check.question,null);
+      assert.equal(check.counts.business,1);
+      assert.deepEqual(check.stopped_before,['change']);
+      const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+      assert.throws(()=>assertCurrent(check,'change'),/REVOKED/);
+      assert.equal(check.decisions[0].status,outcome.startsWith('field-')?'partial':outcome);
+      assert.deepEqual(check.decisions[0].missing,now.decisions[0].missing);
+    }
+    const fresh=query('future',remove);
+    assert.equal(fresh.counts.business,0);
+    assert.equal(fresh.decisions[0].project_ref,elsewhere.decisions[0].project_ref);
+  });
+}
+
+test('N30 denial survives reopening a first question with no comparison and no reply',t=>{
+  const {query,reply,remove}=actionChange(t);
+  const other={...remove,object:'new'};
+  const q=query('next',other).question;
+  assert.equal(q.items[0].base_ref,undefined);
+  const denied=query('next',other,undefined,{...reply(q),status:'deny'});
+  assert.equal(denied.decisions[0].status,'deny');
+  assert.equal(query('next',other).decisions[0].status,'deny');
+  assert.ok(query('other',other,other).allowed);
+  assert.equal(query('next',other).decisions[0].status,'deny');
+  assert.equal(query('new',other).counts.business,0);
+});
+
+test('N30 an exact grant cannot replace a withdrawn comparison before the original answer',t=>{
+  const {query,reply,remove,manage,id}=actionChange(t);
+  const q=query('next',remove).question;
+  assert.ok(query('other',remove,remove).allowed);
+  manage({id,action:'revoke'});
+  assert.equal(query('next',remove,undefined,reply(q,q.items[0].scope)).decisions[0].status,'revoked');
+  assert.ok(query('future',remove).allowed);
+});
+
+test('N30 an explicit answer with a matching grant keeps the comparison limit only on this task',t=>{
+  const {query,reply,remove,manage,id}=actionChange(t);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  manage({id,action:'limit',model_calls:10});
+  manage({id,action:'limit',ref:'hold',duration:'task',model_calls:0});
+  const q=query('next',remove).question;
+  const other=query('other',remove,remove);
+  const result=query('next',remove,undefined,reply(q,q.items[0].scope));
+  assert.equal(result.decisions[0].sources.effect,'reply');
+  manage({id,action:'revoke'});
+  for (const check of [result,query('next',remove)]) {
+    assert.equal(check.counts.business,1);
+    assert.equal(check.decisions[0].project_ref,other.decisions[0].project_ref);
+    assert.equal(assertCurrent(check,'change').model_calls,0);
+  }
+  assert.equal(assertCurrent(query('future',remove),'change').model_calls,10);
+});
+
+test('N30 a completed answer cannot revive its revoked ID through a later identical grant',t=>{
+  const {query,reply,remove,manage}=actionChange(t);
+  const q=query('next',remove).question;
+  const answer=reply(q,q.items[0].scope);
+  const done=query('next',remove,undefined,answer);
+  const id=done.decisions[0].project_ref;
+  manage({id,action:'revoke'});
+  const other=query('other',remove,remove);
+  assert.ok(other.allowed);
+  assert.notEqual(other.decisions[0].project_ref,id);
+  for (const check of [query('next',remove,undefined,answer),query('next',remove)]) {
+    assert.equal(check.decisions[0].status,'revoked');
+    assert.equal(check.allowed,false);
+    assert.equal(check.counts.business,1);
+  }
+  assert.ok(query('new',remove).allowed);
+});
+
+for(const choice of ['deny','defer','unanswered','partial']) test('N30 P1 keeps the offered question after a matching grant: '+choice, async t=>{
+  const {run,answer,grantOther,changed,effects}=changedRead(t);
+  const asked=await run();
+  grantOther(changed);
+  assert.equal((await run()).question,null);
+  const data=answer(asked);
+  if(choice==='partial') data.p1_answer.choices={value:{account:'deny'}};
+  else data.p1_answer.decisions=choice==='unanswered'?{}:{value:choice};
+  const stopped=await run(data);
+  assert.deepEqual(read(stopped.p1_handoff).approval.step_ids,[]);
+  assert.equal((await run()).p1_handoff,stopped.p1_handoff);
+  assert.deepEqual(effects(),none);
+});
+
+test('N30 P1 approval retains the displayed sources when another task grants the exact scope',async t=>{
+  const {run,answer,grantOther,changed,effects,id}=changedRead(t);
+  const asked=await run();
+  assert.equal(asked.question.items[0].permissions[0].base_ref,id);
+  grantOther(changed);
+  const result=await run(answer(asked));
+  const [decision]=result.consent.decisions;
+  assert.equal(decision.sources.account,'delta-reply');
+  assert.equal(decision.sources.object,'original-request');
+  assert.equal(result.consent.counts.business,1);
+  assert.equal(effects().attempts,1);
+  assert.equal((await run()).p1_handoff,result.p1_handoff);
+  assert.equal(effects().attempts,1);
+});

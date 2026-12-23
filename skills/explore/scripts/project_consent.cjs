@@ -57,6 +57,21 @@ function projectConsent(outputRoot, task) {
       item.duration==='project' && item.after?.id===row.id);
     return original?.after ?? original;
   }
+  // A replacement and a newly approved combination have the same rule:
+  // keep a stricter task limit as a separate overlay, never a temporary raise.
+  function saveCombination(entry,row,base,task_id) {
+    const original=permanent(base);
+    const limit=base?.model_calls < (original?.model_calls ?? Infinity) ? base : original;
+    const entries=entry ? [entry] : [];
+    if (limit?.model_calls < (row.model_calls ?? Infinity)) {
+      const after={...row,model_calls:limit.model_calls,limit_duration:'task',limit_ref:limit.limit_ref};
+      append(...entries,{subject,ref:limit.limit_ref,action:'limit',at:entry?.at ?? new Date().toISOString(),
+        before:row,after,duration:'task',task_id});
+      return after;
+    }
+    if (entry) append(entry);
+    return row;
+  }
   function change(instruction) {
     const {id,ref,action}=instruction;
     const before=active.get(id);
@@ -85,7 +100,9 @@ function projectConsent(outputRoot, task) {
       after.id=digest(JSON.stringify([subject,id,ref,after.scope]));
       after.at=at;
     } else if (action!=='revoke' || duration!=='project') invalid();
-    append({subject,ref,action,at,before,after,duration,task_id:task});
+    const entry={subject,ref,action,at,before,after,duration,task_id:task};
+    if (action==='replace') saveCombination(entry,after,before,task);
+    else append(entry);
   }
   function withdrawn(scope) {
     if (find(scope)) return;
@@ -112,23 +129,22 @@ function projectConsent(outputRoot, task) {
   function grant(decision, task_id, run_id, duration, base) {
     const {scope,sources,step_id} = decision;
     const prior = find(scope);
-    if (prior && (prior.duration!=='task' || duration==='task')) return prior;
+    if (prior && (prior.duration!=='task' || duration==='task')) {
+      // An exact grant created while the question was open stays intact
+      // for other tasks. Apply the pinned cap only to this approved step.
+      if (!decision.allowed || !base || prior.id===base.id) return prior;
+      const saved=saveCombination(null,prior,base,task_id);
+      rows[rows.indexOf(prior)]=saved;
+      return saved;
+    }
     const id = digest(JSON.stringify([subject,task_id,step_id,scope,sources,duration]));
     const row = {id,subject,scope,sources,task_id,run_id,step_id,duration,at:new Date().toISOString(),expires_at:null};
     const inherited=permanent(base);
     if (inherited?.model_calls!==undefined)
       Object.assign(row,{model_calls:inherited.model_calls,limit_ref:inherited.limit_ref,limit_duration:inherited.limit_duration});
-    // Approving a delta never relaxes a tighter task cap, even when only
-    // the recipient changes. Never transfer a temporary increase.
-    if (base?.limit_duration==='task' && base.model_calls < (row.model_calls ?? Infinity)) {
-      const after={...row,model_calls:base.model_calls,limit_duration:'task',limit_ref:base.limit_ref};
-      append(row,{subject,ref:base.limit_ref,action:'limit',at:row.at,before:row,after,duration:'task',task_id});
-      rows.push(after);
-      return after;
-    }
-    append(row);
-    rows.push(row);
-    return row;
+    const saved=saveCombination(row,row,base,task_id);
+    rows.push(saved);
+    return saved;
   }
   // Apply per-field answers to a single approved combination. A refusal
   // leaves the original field intact. A task projection never becomes a

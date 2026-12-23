@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-677 | references-and-assets | fixed | 优先执行本次限制并保留原问题的答复 | validated |
 | 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-23 | CR-20261223-675 | references-and-assets | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
 | 2026-12-23 | CR-20261223-674 | references-and-assets | fixed | 变更业务效果时单独确认新动作与写入次数 | validated |
@@ -767,3 +768,13 @@ Track references-and-assets decisions for exploration.
 - Impact: 仅从对照许可派生的组合，原动作的明确提额仍有效。
 - Validation: 改组、到期、跨动作和提额回归见 checks/169/binding/补充.md。
 - Detail record: [CR-20261223-676](../entries/2026/2026-12/CR-20261223-676-recipient-cap.md)
+
+### CR-20261223-677 - 优先执行本次限制并保留原问题的答复
+
+- Section changed: references-and-assets，Midscene 项目许可和原题重开。
+- Before: 直接替换会丢失本次收紧的上限，其他任务可抢先覆盖未完成的决定。
+- After: 共用更严的上限并核对原题和已准编号，保留拒绝和部分答复。
+- Why: #169 要求按当前决定派发，撤销后旧答复不能恢复权限。
+- Impact: 首次和 P1 入口、允许独立新任务复用当前许可。
+- Validation: 离线对照、回归及增量检查见 checks/169/priority。
+- Detail record: [CR-20261223-677](../entries/2026/2026-12/CR-20261223-677-decision-priority.md)

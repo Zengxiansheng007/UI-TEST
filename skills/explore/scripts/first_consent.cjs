@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
+const {isDeepStrictEqual} = require('node:util');
 const hash = text => createHash('sha256').update(text).digest('hex');
 const present = x => typeof x === 'string' && !!x.trim();
 const common = ['project','environment','entry','account','role','module','effect','count','object'];
@@ -171,6 +172,13 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   // A second grant cannot stand in for a withdrawn base on re-entry.
   const planRef=project && hash(JSON.stringify([task_id,instruction.ref,items]));
   const offered=planRef && log.history.find(row=>row.event?.ref===planRef)?.event.items;
+  // Reentry belongs to this question and step. An identical project grant
+  // can be accepted elsewhere while the original user is still deciding.
+  const previous=offered && log.history.findLast(row=>!row.held && row.decisions &&
+    (row.plan_ref===planRef || (!row.plan_ref && row.answer_ref &&
+      row.instruction_ref===instruction.ref && row.decisions.length===items.length &&
+      items.every(({step_id,scope},i)=>row.decisions[i].step_id===step_id &&
+        isDeepStrictEqual(row.decisions[i].scope,scope)))))?.decisions;
   const bases=new Map();
   for (const {step_id,scope,materials:absent,purpose,business_object} of items) {
     if (absent.length) materials.push({step_id,missing:absent});
@@ -183,13 +191,15 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
       decisions.push({step_id,scope,sources,missing:[],absent,excluded:true});
       continue;
     }
-    const item=consent[p1Sources]?.bases?.[step_id] ?? offered?.find(item=>item.step_id===step_id);
-    const baseRef=item?.base_ref;
     const current=project?.find(scope);
-    const prior=current ?? project?.baseline(scope,item);
-    if (baseRef && !prior) {
-      const change=project.changes.findLast(row=>row.action!=='limit' && row.before.id===baseRef);
-      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:change?.ref ?? baseRef});
+    const last=previous?.find(d=>d.step_id===step_id);
+    const completedId=last?.allowed && last.project_ref;
+    const item=!completedId && (consent[p1Sources]?.bases?.[step_id] ?? offered?.find(item=>item.step_id===step_id));
+    const prior=item ? project?.baseline(scope,item) : current ?? project?.baseline(scope);
+    const lostId=completedId ? (current?.id!==completedId && completedId) : !prior && item?.base_ref;
+    if (last?.revoked_by || lostId) {
+      const change=project.changes.findLast(row=>row.action!=='limit' && row.before.id===lostId);
+      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:last?.revoked_by ?? change?.ref ?? lostId});
       continue;
     }
     const revoked=project?.withdrawn(scope);
@@ -206,7 +216,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     for (const key of Object.keys(scope)) {
       if (absent.includes(key)) continue;
       const ref=fieldSource(given,key,scope,consent[p1Sources]?.sources[step_id]?.[key] ?? instruction.ref,prior);
-      if (ref) sources[key]=ref;
+      if (ref && !item?.missing?.includes(key)) sources[key]=ref;
       else missing.push(key);
     }
     if (missing.length) {
@@ -215,7 +225,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
         ...(prior && {base_ref:prior.id}),
         duration:project && prior?.duration!=='task' && instruction.duration!=='task' ? 'project' : task_id});
     }
-    decisions.push({step_id,scope,sources,missing,absent,project_ref:current?.id,
+    decisions.push({step_id,scope,sources,missing,absent,project_ref:!missing.length && current===prior ? current?.id : undefined,
       ...(nativeSteps.has(step_id) && {native_verification:true}),
       ...(business_object && {business_object})});
   }
@@ -229,10 +239,23 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const held = log.waiting.size > 0;
   const stopped_before = [];
   for (const d of decisions) {
-    const denied = d.missing.length && reply && answer.status==='deny';
+    const refused=d.missing.length && reply && ['deny','defer','timeout'].includes(answer.status);
+    const last=previous?.find(item=>item.step_id===d.step_id);
+    // Preserve the recorded stop and unresolved fields without reapplying
+    // projections or turning an old journal entry into a permission.
+    const resumeStop=d.missing.length && !held && !reply && !timedOut &&
+      ['deny','defer','partial','timeout'].includes(last?.status);
+    if (resumeStop) {
+      d.status=last.status;
+      d.missing=last.missing;
+      d.sources=last.sources;
+      d.allowed=false;
+      stopped_before.push(d.step_id);
+      continue;
+    }
     const temporary=new Set(consent[p1Sources]?.temporary[d.step_id]);
     const timeout = d.missing.length && timedOut;
-    if (reply && !denied) {
+    if (reply && !refused) {
       d.missing = d.missing.filter(key=>{
         const choice=fieldDuration(answer,d.step_id,key);
         if (!choice || !fieldSource(answer.decisions?.[d.step_id],key,d.scope,answer.ref)) return true;
@@ -241,7 +264,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
         return false;
       });
     }
-    d.status = d.revoked_by ? 'revoked' : d.excluded ? 'outside-task' : held ? 'interrupted' : d.absent.length ? 'materials' : denied ? 'deny' : timeout ? 'timeout'
+    d.status = d.revoked_by ? 'revoked' : d.excluded ? 'outside-task' : held ? 'interrupted' : d.absent.length ? 'materials' : refused ? answer.status : timeout ? 'timeout'
       : d.missing.length ? (reply ? 'partial' : 'pending') : 'approved';
     d.allowed = d.status==='approved';
     if (!d.allowed) stopped_before.push(d.step_id);
@@ -266,7 +289,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     waiting_for:[...log.waiting],
     interruptions:log.interruptions,journal:log.file,blocked_cases,allowed:eligible_cases.length>0};
   if (model_calls!==undefined) result.model_calls=model_calls;
-  log.append({model_calls,instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
+  log.append({model_calls,plan_ref:planRef || undefined,instruction_ref:instruction?.ref,answer_ref:reply || timedOut ? answer.ref : undefined,
     requested:instruction.requested,choices:reply?answer.choices:undefined,decisions,materials,stopped_before,held});
   return result;
 }
@@ -277,7 +300,7 @@ function assertCurrent(decision,step_id,phase='action') {
   if (!decision) return;
   const d=decision.decisions.find(item=>item.step_id===step_id);
   if (decision.journal && !fs.existsSync(decision.journal)) throw Error('E_CONSENT_JOURNAL');
-  if (d && !d.project_ref && !d.revoked_by) return;
+  if (d && !d.project_ref && !d.revoked_by && d.allowed!==false) return;
   if (!d?.allowed) throw Error('E_CONSENT_REVOKED');
   const {journal,task_id,run_id}=decision;
   const root=path.resolve(path.dirname(journal),'../../..');
