@@ -1209,3 +1209,141 @@ test('N30 mixed question cannot answer a field outside the original request',t=>
   assert.equal(stopped.counts.business,1);
   assert.equal(stopped.question,null);
 });
+
+// Same instruction and business target, across concrete plan revisions.
+function revisedPlan(t) {
+  const sample=actionChange(t);
+  const {outputRoot,edit,query}=sample;
+  const {checkConsent,assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  const other={...edit,object:'R4'};
+  assert.ok(query('setup',other,other).allowed);
+  function run(target,{change,reply,ref='user-1',task_id='work',pause,given}={}) {
+    const id=change==='rename'?'renamed':'primary';
+    const requested={[id]:target,other};
+    const steps=Object.entries(requested).map(([step_id,permission])=>({
+      step_id,permission,operation:'aiTap',business_object:permission.business_object??permission.object,
+      action:step_id==='other'&&change==='describe'?'Reworded':permission.effect}));
+    if(change==='reverse') steps.reverse();
+    if(change==='subset') steps.pop();
+    const events=pause===undefined?[]:[{kind:'host',ref:'hold',reason:'Host check',pending:pause}];
+    return checkConsent({outputRoot,runId:change??'first',cases:[{id:'A',steps}],consent:{task_id,
+      instruction:{mode:'explore',source:'user',ref,text:'Local sample',requested,decisions:{[id]:given}},
+      answer:reply,events}});
+  }
+  return {...sample,other,run,assertCurrent};
+}
+
+for (const hold of [false,true]) test('N27 revised plan keeps original grant on revocation, initial hold '+hold,t=>{
+  const {run,id,edit,manage,query,assertCurrent}=revisedPlan(t);
+  const first=run(edit,{pause:hold||undefined});
+  assert.equal(first.decisions[0].project_ref,id);
+  assert.equal(first.allowed,!hold);
+  manage({id,action:'revoke'});
+  const fresh=query('renewal',edit,edit).decisions[0].project_ref;
+  assert.notEqual(fresh,id);
+  for(const change of ['describe','reverse','subset','rename']){
+    const check=run(edit,{change,pause:hold?false:undefined});
+    const target=check.decisions.find(d=>d.step_id!=='other');
+    assert.equal(target.status,'revoked');
+    assert.throws(()=>assertCurrent(check,target.step_id),/REVOKED/);
+    assert.equal(check.counts.business,0);
+    assert.equal(check.allowed,false);
+    if(change!=='subset') assert.ok(assertCurrent(check,'other'));
+  }
+  for (const options of [{ref:'next-turn'},{task_id:'separate'}]) {
+    const next=run(edit,{change:'describe',...options});
+    assert.equal(assertCurrent(next,'primary').id,fresh);
+    assert.equal(next.counts.business,0);
+  }
+});
+
+for(const status of ['deny','defer','pending','partial','timeout']) {
+  test('N27 revised plan cannot use another grant after '+status,t=>{
+    const {run,remove,query,assertCurrent}=revisedPlan(t);
+    const q=run(remove).question;
+    const yes={source:'user',ref:'answer',text:'Approve',question_ref:q.ref,
+      decisions:{primary:q.items[0].scope}};
+    if(status!=='pending') {
+      const response={...yes,ref:'stop',status,source:status==='timeout'?'system':'user',
+        decisions:status==='partial'?{primary:{effect:'delete'}}:{}};
+      assert.equal(run(remove,{reply:response}).decisions[0].status,status);
+    }
+    assert.ok(query('other',remove,remove).allowed);
+    for (const change of ['describe','subset','rename']) {
+      const result=run(remove,{change,reply:yes});
+      assert.equal(result.allowed,false);
+      assert.equal(result.decisions[0].status,status);
+      assert.equal(result.counts.business,1);
+      assert.equal(result.question,null);
+      assert.throws(()=>assertCurrent(result,result.decisions[0].step_id),/REVOKED/);
+    }
+    const next=run(remove,{change:'describe',ref:'new-turn'});
+    assert.ok(next.allowed);
+    assert.equal(next.counts.business,1);
+  });
+}
+
+test('N27 revised plan still reads active limits and treats a new object independently',t=>{
+  const {run,id,edit,manage,other,assertCurrent}=revisedPlan(t);
+  assert.ok(run(edit).allowed);
+  manage({id,action:'limit',model_calls:0,duration:'task'},'work');
+  const revised=run(edit,{change:'describe'});
+  assert.equal(assertCurrent(revised,'primary').model_calls,0);
+  assert.equal(revised.counts.business,0);
+  manage({id,action:'revoke'});
+  assert.ok(run(other,{change:'subset'}).allowed);
+});
+
+test('N27 revised plan cannot transfer old answers and releases its stop after the original question is resolved',t=>{
+  const {run,remove,assertCurrent}=revisedPlan(t);
+  const q=run(remove).question;
+  const reply={source:'user',ref:'yes',text:'Approve this delta',question_ref:q.ref,decisions:{primary:q.items[0].scope}};
+  const changed=run(remove,{change:'describe',reply});
+  assert.equal(changed.allowed,false);
+  assert.equal(changed.counts.business,1);
+  const approved=run(remove,{reply});
+  assert.ok(approved.allowed);
+  const after=run(remove,{change:'describe'});
+  assert.equal(assertCurrent(after,'primary').id,approved.decisions[0].project_ref);
+  assert.equal(after.counts.business,1);
+});
+
+for(const choice of ['deny','defer','unanswered']) test('N27 revised plan separates identical read scopes: '+choice,t=>{
+  const {remove,batch,reply}=actionChange(t);
+  const read={...remove,effect:'read'};
+  delete read.count;
+  const both={a:read,b:read};
+  const q=batch('task',both).question;
+  const answer={...reply(q),decisions:{a:q.items[0].scope}};
+  if(choice!=='unanswered') {
+    answer.decisions.b=q.items[1].scope;
+    answer.choices={b:{effect:choice}};
+  }
+  const original=batch('task',both,undefined,answer);
+  for(const check of [original,batch('task',both),batch('task',{b:read,a:read}),batch('task',both)]){
+    const a=check.decisions.find(d=>d.step_id==='a');
+    const b=check.decisions.find(d=>d.step_id==='b');
+    assert.equal(a.allowed,true);
+    assert.equal(b.status,'partial');
+    assert.equal(b.allowed,false);
+    assert.equal(check.counts.business,1);
+    assert.equal(check.question,null);
+  }
+  assert.ok(batch('task',{a:read}).allowed);
+  assert.equal(batch('task',{b:read}).allowed,false);
+});
+
+test('N27 revised plan treats members of a finite object set independently',t=>{
+  const {run,edit,manage,assertCurrent}=revisedPlan(t);
+  const first={...edit,object:'set:["R1","R2"]',business_object:'R1'};
+  const second={...first,business_object:'R2'};
+  const seed=run(first,{task_id:'seed-set',given:first});
+  const id=assertCurrent(seed,'primary').id;
+  assert.ok(run(first).allowed);
+  manage({id,action:'revoke'});
+  const renewed=run(first,{task_id:'renew-set',ref:'new',given:first});
+  const replacement=assertCurrent(renewed,'primary').id;
+  assert.notEqual(replacement,id);
+  assert.equal(run(first,{change:'describe'}).allowed,false);
+  assert.equal(assertCurrent(run(second,{change:'describe'}),'primary').id,replacement);
+});

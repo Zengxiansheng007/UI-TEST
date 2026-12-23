@@ -138,13 +138,36 @@ function requestBudget(history,...limits) {
   return {model_calls,used};
 }
 
+// The scope comes from requirements() in a fixed field order. A finite
+// set also needs the concrete business object selected for this action.
+const scopeKey=({scope,business_object})=>JSON.stringify([scope,business_object]);
+
+// Only carry stop conditions between plans. A grant ID can invalidate
+// a later match, but cannot answer a question or supply a field value.
+function rememberRestriction(rules,row,d,planRef) {
+  const key=scopeKey(d);
+  if (!rules.has(key)) rules.set(key,{stops:new Map(),approved:new Set()});
+  const rule=rules.get(key);
+  if (d.allowed || d.status==='interrupted' && !d.missing.length) rule.bound??=d.project_ref;
+  rule.revoked??=d.revoked_by;
+  if (d.allowed && d.project_ref) rule.approved.add(d.step_id);
+  if (!row.plan_ref || row.plan_ref===planRef) return;
+  if (d.allowed) rule.stops.delete(d.step_id);
+  else if (['deny','defer','pending','partial','timeout'].includes(d.status))
+    rule.stops.set(d.step_id,{blocked_by_plan:row.plan_ref,status:d.status,missing:d.missing});
+  else if (row.held && d.missing.length && !rule.stops.has(d.step_id))
+    rule.stops.set(d.step_id,{blocked_by_plan:row.plan_ref,status:'pending',missing:d.missing});
+}
+
 // A task can have an effective decision without any question. Keep its
 // binding through a pause, but never use a journal entry to grant access.
 function planDecisions(history,planRef,instruction,items) {
-  const previous=new Map();
-  if (!planRef) return previous;
+  const previous=new Map(), restrictions=new Map();
+  if (!planRef) return {previous,restrictions};
   for (const row of history) {
     if (!row.decisions || row.instruction_ref!==instruction.ref) continue;
+    for (const d of row.decisions)
+      if (!d.excluded && !d.blocked_by_plan) rememberRestriction(restrictions,row,d,planRef);
     if (row.plan_ref) {
       if (row.plan_ref!==planRef) continue;
     } else {
@@ -156,14 +179,14 @@ function planDecisions(history,planRef,instruction,items) {
             row.decisions[i].business_object===business_object && isDeepStrictEqual(row.decisions[i].scope,scope))) continue;
     }
     for (const d of row.decisions) {
-      if (d.excluded) continue;
+      if (d.excluded || d.blocked_by_plan) continue;
       // A hold does not overwrite an answer. A hold on first entry may
       // already be bound to a live project grant that can later be revoked.
       if (row.held && !d.revoked_by && (!d.project_ref || previous.has(d.step_id))) continue;
       previous.set(d.step_id,d);
     }
   }
-  return previous;
+  return {previous,restrictions};
 }
 
 function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
@@ -202,7 +225,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const original=planRef && log.history.find(row=>row.event?.ref===planRef &&
     row.event.kind==='business' && Array.isArray(row.event.items))?.event;
   const offered=original?.items;
-  const previous=planDecisions(log.history,planRef,instruction,items);
+  const {previous,restrictions}=planDecisions(log.history,planRef,instruction,items);
   const bases=new Map();
   for (const {step_id,scope,materials:absent,purpose,business_object} of items) {
     if (absent.length) materials.push({step_id,missing:absent});
@@ -217,20 +240,30 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     }
     const current=project?.find(scope);
     const last=previous.get(step_id);
+    const rule=restrictions.get(scopeKey({scope,business_object}));
     const completedId=(last?.allowed || last?.status==='interrupted' && !last.missing.length) && last.project_ref;
     const item=!completedId && (consent[p1Sources]?.bases?.[step_id] ?? offered?.find(item=>item.step_id===step_id));
     const prior=item ? project?.baseline(scope,item) : current ?? project?.baseline(scope);
-    const lostId=completedId ? (current?.id!==completedId && completedId) : !prior && item?.base_ref;
-    if (last?.revoked_by || lostId) {
+    const lostId=(rule?.bound && current?.id!==rule.bound && rule.bound) ||
+      (completedId && current?.id!==completedId && completedId) || (!prior && item?.base_ref);
+    if (rule?.revoked || lostId) {
       const change=project.changes.findLast(row=>row.action!=='limit' && row.before.id===lostId);
-      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:last?.revoked_by ?? change?.ref ?? lostId});
+      decisions.push({step_id,scope,sources,missing:[],absent,business_object,revoked_by:rule?.revoked ?? change?.ref ?? lostId});
+      continue;
+    }
+    // Two steps may request the same scope and receive different answers.
+    // Preserve their identities. Renaming cannot discard an unresolved stop.
+    const stop=rule?.stops.get(step_id) ??
+      (!rule?.approved.has(step_id) && rule?.stops.values().next().value);
+    if (stop) {
+      decisions.push({step_id,scope,sources,absent,business_object,...stop,allowed:false});
       continue;
     }
     const revoked=project?.withdrawn(scope);
     if (revoked && (!Object.entries(scope).every(([key,value])=>given?.[key]===value) ||
         Object.values(revoked.before.sources).includes(instruction.ref) ||
         log.history.some(item=>item.instruction_ref===instruction.ref))) {
-      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:revoked.ref});
+      decisions.push({step_id,scope,sources,missing:[],absent,business_object,revoked_by:revoked.ref});
       continue;
     }
     // A completed grant stands on its own on reentry. Until then, carry
@@ -267,6 +300,10 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const held = log.waiting.size > 0;
   const stopped_before = [];
   for (const d of decisions) {
+    if (d.blocked_by_plan) {
+      stopped_before.push(d.step_id);
+      continue;
+    }
     const refused=d.missing.length && reply && ['deny','defer','timeout'].includes(answer.status);
     const last=previous.get(d.step_id);
     // Preserve the recorded stop and unresolved fields without reapplying
