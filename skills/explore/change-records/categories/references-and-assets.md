@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-23 | CR-20261223-675 | references-and-assets | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
 | 2026-12-23 | CR-20261223-674 | references-and-assets | fixed | 变更业务效果时单独确认新动作与写入次数 | validated |
 | 2026-12-23 | CR-20261223-673 | references-and-assets | fixed | 首次增加接收人和模型字段时只问许可差异 | validated |
@@ -23,148 +24,177 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-719 | references-and-assets | changed | 在模型切换被拒后保留首个撤销停点 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-717 | references-and-assets | changed | 收证前复查当步许可并保留撤销停点 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-716 | references-and-assets | changed | 撤销后停止页面提示与回读请求 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-715 | references-and-assets | changed | 导航落地核验期间暂停网页提示取值 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-714 | references-and-assets | changed | 核实导航落点、当例前提和标准恢复证据 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-713 | references-and-assets | changed | 区分独立例停点、实际派发和对账缺证 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-712 | references-and-assets | changed | 独立窗口按有效许可导航，按逐步原件只读对账 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-711 | references-and-assets | changed | 按原授权、两份预留和调用顺序只读对账 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-523 | references-and-assets | changed | 核对关联受理的合并原文与焦点按键的独立本地取图 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-710 | references-and-assets | changed | 复查任务授权、接收范围与现场提示 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-531 | references-and-assets | changed | 发送断线后只读对账与独立新数据 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-528 | references-and-assets | changed | Midscene 分项授权、撤销和派发前复查 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-15 | CR-20261215-532 | references-and-assets | changed | P1 原目标只读补查与新增目标集中选择 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-527 | references-and-assets | changed | 跨对话复用同一项目的 Midscene 许可 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-536 | references-and-assets | changed | 核对本次获准的模型视口和唯一操作对象 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-530 | references-and-assets | changed | 按同一任务核对送审、审批和发送 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-534 | references-and-assets | changed | 按任务在模型发送前核对请求和费用上限 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-537 | references-and-assets | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-529 | references-and-assets | changed | 按实际运行包复核并绑定 Midscene 每次派发 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-533 | references-and-assets | changed | 逐次核对模型接收组合与恢复尝试 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-526 | references-and-assets | changed | Midscene 首次业务许可集中核对 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-523 | references-and-assets | changed | 真实页面绑定的单动作执行与定位摘要 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-14 | CR-20261214-521 | references-and-assets | changed | 补充所选包的真实导入与关联身份绑定边界 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-521 | references-and-assets | changed | 从三个入口核对动态目标、交互选择与关联用例的适用能力 | applied |
 | 2026-12-13 | CR-20261213-515 | references-and-assets | changed | 在执行方只读重访稳定结果并独立统计整页缺口 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-510 | references-and-assets | changed | 按原始事实引用双路线 P0 并限定 P1 补探 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-514 | references-and-assets | changed | 保留采集故障并在离开唯一现场前复查整页 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-508 | references-and-assets | changed | Midscene 关联审核、原对象重核和中断接续 | applied |
 | 2026-12-13 | CR-20261213-513 | references-and-assets | changed | 两条探索路线按原步骤留存整页 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-607 | references-and-assets | fixed | 在原步骤内连续观察获准接手及其回读 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-13 | CR-20261213-507 | references-and-assets | changed | 两条探索路线共用反馈与技术异常判定 | applied |
 
 
@@ -174,6 +204,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-12 | CR-20261212-097 | references-and-assets | fixed | Step-scoped passive observation | applied |
 
 - 2026-12-12 · CR-20261212-202 · Scoped P1 evidence · applied
@@ -188,16 +219,19 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-872 | references-and-assets | changed | 按必验事实保护 Midscene 当前页面 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-22 | CR-20261222-916 | references-and-assets | changed | 原稿要求字段变化时采集同一对象操作前后原生读值 | applied |
 
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-23 | CR-20261223-169 | references-and-assets | security | 原生读值与断言复核当前业务视口 | applied |
 | 2026-12-23 | CR-20261223-964 | references-and-assets | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
@@ -756,3 +790,13 @@ Track references-and-assets decisions for exploration.
 - Impact: Midscene P1 和首次许可入口共用本地判定，不影响 Chrome 或正式执行。
 - Validation: 离线定向 9 项通过。记录与扫描见 checks/169/fields/索引.md。
 - Detail record: [CR-20261223-673](../entries/2026/2026-12/CR-20261223-673-scope-fields.md)
+
+### CR-20261223-676 - 仅变更接收人时保留更严的本次请求上限
+
+- Section changed: references-and-assets，项目许可登记和接收人变化。
+- Before: 长期许可仅改接收人会恢复较宽的项目上限。
+- After: 同任务继续取较严上限，长期组合在下一任务恢复。
+- Why: #169 同任务内未批准改变费用范围。
+- Impact: 仅从对照许可派生的组合，原动作的明确提额仍有效。
+- Validation: 改组、到期、跨动作和提额回归见 checks/169/binding/补充.md。
+- Detail record: [CR-20261223-676](../entries/2026/2026-12/CR-20261223-676-recipient-cap.md)

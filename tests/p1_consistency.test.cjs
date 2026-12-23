@@ -856,15 +856,19 @@ test('G005 task-only grants cannot lend a temporary increase to a different effe
   assert.equal(query('future',remove).allowed,false);
 });
 
-test('G005 task-only grants keep a tighter cap when only the recipient changes',t=>{
-  const {id,query,manage,reply,edit}=actionChange(t,{},'task');
+for (const term of ['project','task']) test('G005 '+term+' grants keep a tighter cap when only the recipient changes',t=>{
+  const {id,query,manage,reply,edit}=actionChange(t,{},term);
   const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
   manage({id,action:'limit',model_calls:10},'seed');
   manage({id,action:'limit',ref:'hold',duration:'task',model_calls:0},'seed');
   const other={...edit,recipients:'south'};
   const q=query('seed',other).question;
+  assert.deepEqual(q.items[0].scope,{recipients:'south'});
   const result=query('seed',other,undefined,reply(q,q.items[0].scope));
   assert.equal(assertCurrent(result,'change').model_calls,0);
+  const next=query('later',other);
+  if (term==='project') assert.equal(assertCurrent(next,'change').model_calls,10);
+  else assert.equal(next.allowed,false);
 });
 
 test('G005 a first request with no comparison cannot borrow a later grant',t=>{

@@ -118,10 +118,9 @@ function projectConsent(outputRoot, task) {
     const inherited=permanent(base);
     if (inherited?.model_calls!==undefined)
       Object.assign(row,{model_calls:inherited.model_calls,limit_ref:inherited.limit_ref,limit_duration:inherited.limit_duration});
-    // Preserve tighter task restrictions for a new effect or a decision
-    // derived from a task-only grant. Never transfer a temporary increase.
-    if (base?.limit_duration==='task' && (base.duration==='task' || base.scope.effect!==scope.effect) &&
-        base.model_calls < (row.model_calls ?? Infinity)) {
+    // Approving a delta never relaxes a tighter task cap, even when only
+    // the recipient changes. Never transfer a temporary increase.
+    if (base?.limit_duration==='task' && base.model_calls < (row.model_calls ?? Infinity)) {
       const after={...row,model_calls:base.model_calls,limit_duration:'task',limit_ref:base.limit_ref};
       append(row,{subject,ref:base.limit_ref,action:'limit',at:row.at,before:row,after,duration:'task',task_id});
       rows.push(after);
