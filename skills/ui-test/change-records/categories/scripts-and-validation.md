@@ -338,6 +338,11 @@ See the linked change records.
 | 2026-12-23 | CR-20261223-262 | scripts-and-validation | fixed | 独立查回后只将本次删除成功提示记为附注 | applied |
 | 2026-12-23 | CR-20261223-773 | 读取器与离线反例 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-292 | scripts-and-validation | changed | 保留交互式写入的原生回执和已核同名对照 | applied |
+
 ## Detailed Records
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
@@ -1540,3 +1545,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - [CR-20261224-282 · 删除前串联可见行和本轮稳定标识](../entries/2026/2026-12/CR-20261224-282-visible-identity.md)
 
 - [CR-20261224-283 · 删除成功提示对齐当前监测原件时点](../entries/2026/2026-12/CR-20261224-283-notice-clock.md)
+
+### CR-20261224-292 - 保留交互式写入的原生回执和已核同名对照
+
+- Section changed: scripts/interactive.cjs、scripts/interactive_native.cjs、scripts/ui_test_core/interactive_projection.py、scripts/*peers*、tests/test_snapshot_publication.py
+- Before: 909f9d37
+- After: 即时回执在同一写入窗口内只读捕获。仅有写前检查时不报告后态通过。按稳定标识核对同名行并拒绝身份不明、改值与缺项。
+- Why: #117 与 #171 使用同一交付入口
+- Impact: ui-test 的探索交接
+- Validation: pytest tests/test_snapshot_publication.py tests/test_native_interactive.py tests/test_original_peers.py
+- Detail record: [CR-20261224-292](../entries/2026/2026-12/CR-20261224-292-interactive.md)

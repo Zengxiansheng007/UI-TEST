@@ -728,7 +728,12 @@ async function runInteractive(host) {
         try {
           const signal=await window.waitReceipt(action.id,invoked,4000,supplement);
           requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
-          await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+          if (chrome && !login && step.result_checks?.some(c=>c.wait==='receipt' && c.source==='codex-snapshot')) {
+            const spec=require('./interactive_native.cjs').nativeSpec({step,row,attempt_ref,subject,chrome});
+            // Keep the original image even if the independent read fails.
+            try {await actor.captureReceipt(spec);}
+            finally {await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);}
+          } else await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
         } finally {
           release();
           const error=await extra;

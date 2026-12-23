@@ -17,7 +17,7 @@ def track(previous, row, target, stable, title, queries):
     context = _context(row)
     if (not all(_text(x) for x in (stable, title, context['run_id'], context['request_sha256'],
                                    context['plan_sha256'], context['object_ref']))
-            or not context['binding'] or context['stage'] != 'midscene' or type(row.get('sequence')) is not int):
+            or not context['binding'] or context['stage'] not in ('midscene', 'explore-chrome') or type(row.get('sequence')) is not int):
         return None
     hits = [q for q in queries if q['title'] == title]
     if not hits or any(q['ids'] != [stable] or len(q['rows']) != 1 for q in hits):
@@ -42,23 +42,33 @@ def track(previous, row, target, stable, title, queries):
     return dict(id=stable, scope=context, record=record, sequence=row['sequence'])
 
 
-def selected(prior, current, query, fields, stable):
-    identity = fields.get('identity') or {}
-    proof = identity.get('selection')
+def linked(prior, current, query, proof, stable):
+    chrome = current['stage'] == 'explore-chrome'
+    actor = 'codex' if chrome else 'midscene'
+    operation = 'chrome-devtools-mcp' if chrome else 'midscene'
     if (not prior or not query or not isinstance(proof, dict) or prior['id'] != stable
-            or proof.get('run_id') != current['run_id'] or not prior['scope'] == _context(current) == _context(query)
+            or not prior['scope'] == _context(current) == _context(query)
             or not prior['sequence'] < query['sequence'] < current['sequence'] or query.get('stop') or query.get('write')
             or not _text(proof.get('step_id')) or proof['step_id'] != query['step_id']
-            or query.get('native_readback', {}).get('verification_actor') != 'midscene'
+            or query.get('native_readback', {}).get('verification_actor') != actor
             or not _text(proof.get('operation_ref'))):
         return False
     title = prior['record']['title']
-    if not any(a.get('dispatched') is True and a['evidence']['actor'] == 'midscene'
+    if not any(a.get('dispatched') is True and a['evidence']['actor'] == operation
                and a['evidence']['receipt']['ref'] == proof['operation_ref'] for a in query['actions']):
         return False
-    if not any(c['phase'] == 'after' and c['actor'] == 'midscene' and c['passed'] is True
-               and c['actual'] == c['expected'] == title for c in query['checks']):
+    if not any(c['phase'] == 'after' and c['actor'] == actor and c['passed'] is True
+               and c['actual'] == title and (c.get('kind') == 'native' if chrome else c['expected'] == title) for c in query['checks']):
         return False
+    return True
+
+
+def selected(prior, current, query, fields, stable):
+    identity = fields.get('identity') or {}
+    proof = identity.get('selection')
+    if not linked(prior, current, query, proof, stable) or proof.get('run_id') != current['run_id']:
+        return False
+    title = prior['record']['title']
     ids, rows = proof.get('ids'), proof.get('rows')
     if (fields['object']['actual'] != title or not _text(identity.get('actual'))
             or ' '.join(identity['actual'].split()) != prior['record']['published']

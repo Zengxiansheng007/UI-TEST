@@ -204,6 +204,24 @@ def _capture_stop(case, step):
             and event.get("reason") == image["missing_reason"])
 
 
+def _interactive_snapshot(step, binding):
+    """An interrupted read can still have a bound snapshot, even if its image is missing."""
+    trace = step.get("native_trace")
+    if (step.get("operation") != "read" or step.get("observation_actor") != "chrome-devtools-mcp"
+            or step.get("verification_actor") != "codex" or step.get("subactions") != []
+            or step.get("dispatch_count") != 0 or not isinstance(trace, dict)):
+        return False
+    ref = trace.get("execution_ref")
+    digest = trace.get("snapshot_sha256")
+    source = step.get("source_record")
+    return (isinstance(source, dict) and isinstance(source.get("file"), str)
+            and isinstance(source.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", source["sha256"])
+            and trace.get("native_version") == 2 and trace.get("tool") == "take_snapshot"
+            and type(trace.get("pageId")) is int and trace["pageId"] == binding["pageId"]
+            and isinstance(ref, str) and bool(ref.strip()) and ref == trace.get("action_receipt_ref")
+            and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None)
+
+
 def chrome_case_attempted(case, prefix):
     """An approved attempt reference alone is a reservation, never proof of execution."""
     gap = ValueError("E_STEP_MATERIAL_REQUIRED: " + prefix)
@@ -289,6 +307,7 @@ def chrome_case_attempted(case, prefix):
                     or step.get("selection_evidence", {}).get("candidates") is not None
                     or step.get("target_evidence", {}).get("attempts") or step.get("visual_evidence", {}).get("host")
                     or step.get("subactions") or step.get("missing_capability") in ("take_snapshot", "take_screenshot", "click_at", "click", "fill")
+                    or _interactive_snapshot(step, binding)
                     or (step.get("verification_actor") == "playwright" and step.get("actual_result"))
                     or any(image.get("capture_id") for image in step.get("images", []))):
                 raise gap

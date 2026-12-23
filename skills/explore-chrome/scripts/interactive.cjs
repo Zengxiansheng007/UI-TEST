@@ -59,7 +59,7 @@ function targetIdentity(snapshot,uid,tool) {
 
 // The workflow owns the live Playwright page, authorization, monitors and
 // durable effect budget. This adapter never opens, navigates or closes a tab.
-function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,beforeDispatch,resolveInput,
+function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,beforeDispatch,resolveInput,reviewSnapshot,
     beforeVerify,host,project,output}) {
   const {assertions,resolveTarget,checkHit}=require('./semantic.cjs');
   let last;
@@ -170,6 +170,19 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       throw new InteractionError('BLOCKED');
     } finally {busy=false;}
   }
+  async function captureReceipt(spec) {
+    requireFact(ready && !closed && !busy && last && !last.receipt &&
+      spec.action_receipt_ref===last.actionRef && typeof reviewSnapshot==='function' &&
+      spec.result_checks?.length && spec.result_checks.every(c=>c.wait==='receipt' && c.source==='codex-snapshot'),'SCOPE');
+    busy=true;
+    try {
+      requireFact(await beforeVerify(structuredClone(spec))===true && !closed,'DENIED');
+      await current(last.original);
+      const snapshot=await inspect('take_snapshot',{verbose:true});
+      await current(last.original);
+      last.receipt={snapshot,spec:structuredClone(spec)};
+    } finally {busy=false;}
+  }
   async function verify(spec) {
     requireFact(ready && !closed && !busy && typeof beforeVerify==='function','INACTIVE');
     busy=true;
@@ -182,18 +195,27 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
         (read?!action_receipt_ref:last && action_receipt_ref===last.actionRef),'ASSERTION');
       const expected=await current(read?null:last.original);
       requireFact(await beforeVerify(structuredClone(step))===true && !closed,'DENIED');
-      const after=await inspect('take_snapshot',{verbose:true});
+      const receipt=!read && last.receipt;
+      const immediate=step.result_checks.some(c=>c.wait==='receipt' && c.source==='codex-snapshot');
+      requireFact(immediate?receipt && equal(receipt.spec,step):!receipt,'SCOPE');
+      const after=immediate?receipt.snapshot:await inspect('take_snapshot',{verbose:true});
       await current(expected);
       requireFact(read || after.ref!==last.selection_ref,'ASSERTION');
       const before=read?null:last.before;
       last=null;
       return await assertions({step,before,after,binding:{...expected,pageId},identity:{run_id:runId,case_id,branch_id,attempt_id},
-        actionRef:action_receipt_ref??after.ref,project,output,host});
+        actionRef:action_receipt_ref??after.ref,project,output,host,
+        reviewSnapshot:reviewSnapshot && (async input=>{
+          const answer=await reviewSnapshot(input);
+          requireFact(await beforeVerify(structuredClone(step))===true && !closed,'DENIED');
+          await current(expected);
+          return answer;
+        })});
     } catch (error) {
       if (error instanceof InteractionError) throw error;
       throw new InteractionError('ASSERTION');
     } finally {busy=false;}
   }
-  return {executor:'explore-chrome',ready:initialize,act,verify,close(){closed=true;last=null;}};
+  return {executor:'explore-chrome',ready:initialize,act,verify,captureReceipt,close(){closed=true;last=null;}};
 }
 module.exports={createInteractiveActor};

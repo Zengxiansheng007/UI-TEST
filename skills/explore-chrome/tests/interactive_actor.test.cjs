@@ -338,3 +338,28 @@ for(const mode of ['changed','moved','disabled','ambiguous','fill'])
     assert.deepEqual(commands,[]);
     assert.match(result.message,/E_CHROME_INTERACTIVE_TARGET/);
   });
+
+test('capture one short-lived receipt on the same action and verify it even after it disappears',async()=>{
+  const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+  const project=fs.mkdtempSync(path.join(os.tmpdir(),'receipt-'));
+  let visible=false;
+  const {actor,events}=host({project,output:project,host:{source:'chrome-devtools-mcp',version:'fixture'},
+    beforeVerify:async()=>true,
+    async call(tool,args){
+      if(tool==='evaluate_script'&&args.args)return {ref:'hit',text:JSON.stringify({url:'https://example.invalid/list',timeOrigin:1234,clear:true})};
+      if(tool==='take_snapshot'&&visible)return {ref:'receipt-snapshot',text:'uid=2_1 status "Removed"'};
+    },
+    reviewSnapshot:async({snapshot})=>({snapshot:snapshot.ref,pageId:10,step:'s',id:'notice',uids:['2_1'],
+      basis:'unique status for this action',observed:'Removed',verdict:'confirmed'})});
+  await actor.ready();
+  const action=await actor.act(task);
+  const spec={action_receipt_ref:action.receipt.ref,case_id:'c',step_id:'s',attempt_id:'once',branch_id:'main',
+    operation:'delete',result_checks:[{id:'notice',area:'Result',target:'Status',wait:'receipt',source:'codex-snapshot',expected:'Removed'}]};
+  visible=true;
+  await actor.captureReceipt(spec);
+  visible=false;
+  const read=await actor.verify(spec);
+  assert.equal(read.results[0].actual,'Removed');
+  assert.equal(read.native_trace.execution_ref,'receipt-snapshot');
+  assert.equal(events.filter(e=>e==='click').length,1);
+});

@@ -39,3 +39,5 @@ Live public-page acceptance is tracked by #73.
 - [CR-20261222-919 · 区分计划快照调用与历史零计数](entries/2026/2026-12/CR-20261222-919-integration.md)
 
 - [CR-20261222-924 · 明确只读原件兼容性的注释](entries/2026/2026-12/CR-20261222-924-integration.md)
+
+- [CR-20261224-293 · 识别交互式同页只读快照的执行材料](entries/2026/2026-12/CR-20261224-293-interactive.md)

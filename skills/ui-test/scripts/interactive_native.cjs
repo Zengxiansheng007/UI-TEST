@@ -57,4 +57,4 @@ async function readNative(input) {
   return checks;
 }
 
-module.exports={readNative,startNative};
+module.exports={readNative,startNative,nativeSpec};

@@ -125,7 +125,34 @@ function observe(nodes,rule) {
     ...(rule.attribute && {attribute:rule.attribute}),
     excerpt:[...new Set([...n.parents,...(rule.row && row?rowCells(row):[]),n,...selected,...values])].map(p=>p.line)};
 }
-async function assertions({step,before,after,binding,identity,actionRef,project,output,host}) {
+// A host can select the evidence, never override a pinned comparison. Only
+// explicitly approved interactive checks accept host-selected snapshot data.
+async function reviewed(nodes,check,step,snapshot,pageId,reviewSnapshot) {
+  requireState(typeof reviewSnapshot==='function' && named(check.area) && named(check.target) &&
+    !check.row && !check.dialog && !check.require_change && !check.selector);
+  const answer=await reviewSnapshot({snapshot:structuredClone(snapshot),pageId,
+    step:step.step_id,check:structuredClone(check)});
+  requireState(answer?.snapshot===snapshot.ref && answer.pageId===pageId &&
+    answer.step===step.step_id && answer.id===check.id && named(answer.basis) &&
+    ['insufficient','mismatch','confirmed'].includes(answer.verdict));
+  if (answer.verdict==='insufficient') return {gap:answer.basis};
+  const ids=answer.uids;
+  requireState(Array.isArray(ids) && ids.length && ids.length===new Set(ids).size);
+  const selected=ids.map(id=>nodes.find(n=>n.uid===id));
+  requireState(selected.every(n=>n && ![n,...n.parents].some(p=>p.flags.includes('hidden'))));
+  const judgment=check.attribute==='judgment';
+  requireState(!check.attribute || judgment);
+  const [primary]=selected;
+  const quoted=/\svalue=("(?:[^"\\]|\\.)*")/.exec(primary.line.replace(/^uid=\S+ \S+ "(?:[^"\\]|\\.)*"/,''));
+  const value=judgment?answer.verdict==='confirmed':quoted?JSON.parse(quoted[1]):primary.name;
+  requireState(named(answer.observed) && (judgment?check.expected===true:
+    value===answer.observed && compareResult(value,check.expected,check.compare)===(answer.verdict==='confirmed')));
+  requireState(!check.role || primary.role===check.role);
+  return {value,label:check.target,area:check.area,controls:1,role:primary.role,
+    ...(judgment && {attribute:'judgment'}),excerpt:selected.map(n=>n.line),
+    review:{uids:ids,basis:answer.basis,observed:answer.observed}};
+}
+async function assertions({step,before,after,binding,identity,actionRef,project,output,host,reviewSnapshot}) {
   const nodes=tree(after,step.verify?.frame);
   requireState(!before || after.ref!==before.ref && after.ref!==actionRef,'缺操作后的独立快照');
   const facts=[],results=[];
@@ -137,7 +164,17 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
     const {id:result_id,expected,source,wait}=check;
     const result={result_id,expected,source,wait,verification_actor:'codex'};
     results.push(result);
-    const actual=observe(nodes,check);
+    const actual=check.source==='codex-snapshot'?
+      await reviewed(nodes,check,step,after,binding.pageId,reviewSnapshot):observe(nodes,check);
+    if (actual?.gap) {
+      Object.assign(result,{status:'unreadable',reason:actual.gap});
+      continue;
+    }
+    if (check.source==='codex-snapshot' && check.wait==='receipt' &&
+        (!prior || prior.some(n=>n.name===actual?.value))) {
+      Object.assign(result,{status:'unreadable',reason:'无法排除操作前的同文提示'});
+      continue;
+    }
     const old=prior && observe(prior,check);
     const feedback=['status','alert','log'].includes(actual?.role);
     if (prior && feedback && !old && fields(prior,check).length) {
@@ -154,7 +191,7 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
       Object.assign(result,{status:'unreadable',reason:'值无法按原判据比较'});
       continue;
     }
-    const assertion={...native_trace,role:actual.role,passed,before:old?.value,excerpt:actual.excerpt};
+    const assertion={...native_trace,role:actual.role,passed,before:old?.value,excerpt:actual.excerpt,...actual.review};
     const fact={...identity,id:result_id,step_id:step.step_id,object_id,...actual,
       case_plan_sha256:step.case_plan_sha256,source_branch_id:step.case_binding?.branch_id,
       strategy:'explore-chrome',ready:true,verification_actor:'codex',assertion};
@@ -181,12 +218,23 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
 // Read-only hit testing. Never click, focus, scroll or change the DOM here.
 function hit(node) {
   const doc=node.ownerDocument;
-  const r=node.getBoundingClientRect();
+  const identity={url:location.href,timeOrigin:performance.timeOrigin};
+  let element=node,r;
+  if (node.nodeType===3) {
+    element=node.parentElement;
+    if (!node.isConnected || !element || !node.textContent.trim() ||
+        Array.from(element.childNodes).some(n=>n!==node && n.textContent?.trim()))
+      return {...identity,clear:false};
+    const range=doc.createRange();
+    range.selectNodeContents(node);
+    const rects=Array.from(range.getClientRects()).filter(b=>b.width>0 && b.height>0);
+    if (rects.length!==1) return {...identity,clear:false};
+    [r]=rects;
+  } else r=node.getBoundingClientRect();
   const top=doc.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
-  return {url:location.href,timeOrigin:performance.timeOrigin,
-    clear:node.isConnected && node.checkVisibility({opacityProperty:true,visibilityProperty:true})
-      && !node.closest('[inert],[hidden],[aria-hidden="true"],[aria-disabled="true"]') &&
-      !node.matches(':disabled') && (node===top || node.contains(top))};
+  return {...identity,clear:element.isConnected && element.checkVisibility({opacityProperty:true,visibilityProperty:true})
+    && !element.closest('[inert],[hidden],[aria-hidden="true"],[aria-disabled="true"],:disabled')
+    && !element.matches(':disabled') && (element===top || (element===node && element.contains(top)))};
 }
 async function checkHit(call,binding,uid) {
   const result=await call('evaluate_script',{pageId:binding.pageId,function:hit.toString(),args:[uid]});

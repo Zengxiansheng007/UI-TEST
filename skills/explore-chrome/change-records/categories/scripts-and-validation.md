@@ -252,6 +252,11 @@ Track scripts and validation changes in `explore-chrome`.
 | 2026-12-23 | CR-20261223-965 | scripts-and-validation | changed | Chrome 按本轮逐项选择生成原生缺项计划 | applied |
 | 2026-12-23 | CR-20261223-775 | 读取器与离线反例 | fixed | 在 Chrome 按所选套件复核页面与技术证据 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-291 | scripts-and-validation | changed | 按真实文字范围校验命中并封存本次宿主快照判定 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -985,3 +990,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: Chrome P1 准备、离线评审和发布器核对。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-779](../entries/2026/2026-12/CR-20261223-779-p1-original-review.md)
+
+### CR-20261224-291 - 按真实文字范围校验命中并封存本次宿主快照判定
+
+- Section changed: scripts/semantic.cjs、scripts/interactive.cjs、tests/semantic_*.test.cjs、tests/interactive_actor.test.cjs
+- Before: 909f9d37
+- After: 文字节点仅接受唯一可见行框，保留禁用、遮挡检查。经批准的宿主选取绑定当前快照和唯一 UID，字面值按原判据重算，复合判定保留观察、依据和摘录。即时回执与原操作及同页绑定。
+- Why: #117 与 #171 使用同一交付入口
+- Impact: explore-chrome 的探索交接
+- Validation: node --test tests/semantic_review.test.cjs tests/semantic_text.test.cjs tests/interactive_actor.test.cjs
+- Detail record: [CR-20261224-291](../entries/2026/2026-12/CR-20261224-291-interactive.md)

@@ -50,6 +50,11 @@ CR-20261127-069 · Standalone exploration
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-924 | scripts-and-validation | changed | 明确只读原件兼容性的注释 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-293 | scripts-and-validation | changed | 识别交互式同页只读快照的执行材料 | applied |
+
 ## Detailed Records
 
 ### CR-20261214-537 - 两条探索路线逐时点保留已确认 POC 的业务原件
@@ -161,3 +166,13 @@ CR-20261127-069 · Standalone exploration
 - Impact: evidence 的探索交接
 - Validation: 证据入口跨版本正反例通过。
 - Detail record: [CR-20261222-924](../entries/2026/2026-12/CR-20261222-924-integration.md)
+
+### CR-20261224-293 - 识别交互式同页只读快照的执行材料
+
+- Section changed: scripts/__init__.py、../ui-test/tests/test_snapshot_publication.py
+- Before: 909f9d37
+- After: 缺图不抹除可验证的原生读取。仅识别固定浏览器页面、同一次原生快照、回执引用、摘要及零业务动作的交互式只读记录。沿用原有完整性校验。
+- Why: #117 与 #171 使用同一交付入口
+- Impact: evidence 的探索交接
+- Validation: pytest ../ui-test/tests/test_snapshot_publication.py
+- Detail record: [CR-20261224-293](../entries/2026/2026-12/CR-20261224-293-interactive.md)
