@@ -338,3 +338,19 @@ def test_same_pixels_do_not_reassign_receipt_and_final_evidence(tmp_path, stage)
     for r in rows:
         assert html.count(f'id="{r["anchor"]}"') == 1
         assert sha256((tmp_path / unquote(r["href"])).read_bytes()).hexdigest() == r["sha256"]
+
+
+def test_chrome_preserves_viewport_gaps_without_publishing_locator_originals(tmp_path):
+    raw = image(tmp_path, "local-only", point="before", full_page=False, locator_only=True)
+    missing = dict(point="after", full_page=False, locator_only=True, missing_reason="host <unavailable>")
+    steps = [dict(step_id="S1", status="passed", images=[raw, missing]),
+             dict(step_id="S2", status="passed", viewport_gap="legacy reason", images=[raw]),
+             dict(step_id="S3", status="passed", viewport_gap="same", images=[dict(missing, missing_reason="same")]),
+             dict(step_id="AUTH", status="passed", images=[dict(missing, missing_reason="private gap")])]
+    _, out = deliver(tmp_path, "explore-chrome", steps)
+    page = Path(out["report_html"]).read_text("utf8")
+    first, second, third, auth = page.split('<li id="case-1-step-')[1:]
+    assert "视口图缺口" in first and "host &lt;unavailable&gt;" in first
+    assert "legacy reason" in second and third.count("<dd>same</dd>") == 1
+    assert "private gap" not in auth and "local-only" not in page
+    assert not json.loads(Path(out["evidence_index"]).read_bytes())["images"]

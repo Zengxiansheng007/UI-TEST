@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-989 | scripts-and-validation | fixed | 原步骤单列定位视口缺口，保留原件隔离 | applied |
 | 2026-12-23 | CR-20261223-987 | scripts-and-validation | fixed | 在折叠区内优先排列直接业务整页，单张图不再自动移到正文 | applied |
 | 2026-12-23 | CR-20261223-780 | scripts-and-validation | fixed | 校验整页及补拍的现场复核依据 | applied |
 | 2026-12-23 | CR-20261223-986 | scripts-and-validation | fixed | 补拍和选图核对同一状态依据 | applied |
@@ -747,3 +748,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 两路探索的步骤展示，正式 V5 和原图归属保持原样。
 - Validation: 双路线受控验证见 checks/165/fold/验收映射.md。
 - Detail record: [CR-20261223-987](../entries/2026/2026-12/CR-20261223-987-fold-ordinary.md)
+
+### CR-20261223-989 - 在原步骤保留定位视口缺口
+
+- Section changed: scripts/stage_report.py 与 tests/test_report_step_facts.py
+- Before: 缺图原因仅存在于隔离的定位记录时，步骤详情没有展示。
+- After: 读取两种封存位置，按步骤去重并转义，原始定位图继续隔离。
+- Why: #165、#161 区分缺图与监测缺口，按原步骤追溯。
+- Impact: Chrome 探索日常版和沿用正文的便携版，业务结论和监测不变。
+- Validation: 离线交付和关联检查见 checks/accept-9c/fix165missing。
+- Detail record: [CR-20261223-989](../entries/2026/2026-12/CR-20261223-989-viewport-gaps.md)

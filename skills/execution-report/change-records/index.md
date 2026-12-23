@@ -157,3 +157,4 @@ See the current detail record for the scope of installation testing.
 - [CR-20261223-965 · 核实关键图来源并隔离登录及恢复画面](entries/2026/2026-12/CR-20261223-965-picture-selection.md)
 
 - [CR-20261223-162 · 按同一对象分列写入结果](entries/2026/2026-12/CR-20261223-162-integration.md)
+- [CR-20261223-989 · 在原步骤保留定位视口缺口](entries/2026/2026-12/CR-20261223-989-viewport-gaps.md)
