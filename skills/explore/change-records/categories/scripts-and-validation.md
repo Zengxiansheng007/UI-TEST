@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-680 | scripts-and-validation | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
 | 2026-12-23 | CR-20261223-679 | scripts-and-validation | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
 | 2026-12-23 | CR-20261223-678 | scripts-and-validation | fixed | 按任务复核原许可并沿用首题记录 | validated |
 | 2026-12-23 | CR-20261223-677 | scripts-and-validation | fixed | 优先执行本次限制并保留原问题的答复 | validated |
@@ -1017,3 +1018,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 已授权的独立步骤、不同对象、新任务与新指令仍按各自范围核实。
 - Validation: 离线回归和三组独立检查见 checks/169/scope-resume。
 - Detail record: [CR-20261223-679](../entries/2026/2026-12/CR-20261223-679-scope-resume.md)
+
+### CR-20261223-680 - 恢复首次暂停时已获完整指令的原步骤
+
+- Section changed: scripts-and-validation，首次暂停后的分项复核。
+- Before: 恢复步骤子集或调整顺序时，原指令完整的步骤可能继承另一项的待答状态。
+- After: 识别同范围的原编号，重核当前完整指令、材料和撤销，未答项继续等待。
+- Why: #169 仅外部暂停的步骤无需再答同一业务问题。
+- Impact: 保留本步限制、原题补答与未知编号保护。
+- Validation: 本地离线正反例和回归见 checks/169/held-resume。
+- Detail record: [CR-20261223-680](../entries/2026/2026-12/CR-20261223-680-held-resume.md)

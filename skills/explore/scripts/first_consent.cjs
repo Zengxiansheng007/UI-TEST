@@ -146,11 +146,16 @@ const scopeKey=({scope,business_object})=>JSON.stringify([scope,business_object]
 // a later match, but cannot answer a question or supply a field value.
 function rememberRestriction(rules,row,d,planRef) {
   const key=scopeKey(d);
-  if (!rules.has(key)) rules.set(key,{stops:new Map(),approved:new Set()});
+  if (!rules.has(key)) rules.set(key,{stops:new Map(),approved:new Set(),held:new Set()});
   const rule=rules.get(key);
   if (d.allowed || d.status==='interrupted' && !d.missing.length) rule.bound??=d.project_ref;
   rule.revoked??=d.revoked_by;
   if (d.allowed && d.project_ref) rule.approved.add(d.step_id);
+  // A complete instruction can be paused before the first project record.
+  // Remember only the step identity, never an answer supplied during a hold.
+  if (row.held && d.status==='interrupted' && !d.missing.length && d.absent?.length===0 &&
+      Object.keys(d.scope).every(key=>d.sources?.[key]===row.instruction_ref))
+    rule.held.add(d.step_id);
   if (!row.plan_ref || row.plan_ref===planRef) return;
   if (d.allowed) rule.stops.delete(d.step_id);
   else if (['deny','defer','pending','partial','timeout'].includes(d.status))
@@ -253,14 +258,16 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     }
     // Two steps may request the same scope and receive different answers.
     // Preserve their identities. Renaming cannot discard an unresolved stop.
+    const explicit=Object.entries(scope).every(([key,value])=>given?.[key]===value);
+    const resumed=explicit && !absent.length && rule?.held.has(step_id);
     const stop=rule?.stops.get(step_id) ??
-      (!rule?.approved.has(step_id) && rule?.stops.values().next().value);
+      (!resumed && !rule?.approved.has(step_id) && rule?.stops.values().next().value);
     if (stop) {
       decisions.push({step_id,scope,sources,absent,business_object,...stop,allowed:false});
       continue;
     }
     const revoked=project?.withdrawn(scope);
-    if (revoked && (!Object.entries(scope).every(([key,value])=>given?.[key]===value) ||
+    if (revoked && (!explicit ||
         Object.values(revoked.before.sources).includes(instruction.ref) ||
         log.history.some(item=>item.instruction_ref===instruction.ref))) {
       decisions.push({step_id,scope,sources,missing:[],absent,business_object,revoked_by:revoked.ref});
