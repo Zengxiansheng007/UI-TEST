@@ -134,3 +134,46 @@ def test_detached_reissue_links_original_plan_without_dispatch(tmp_path):
     assert html.count('chrome-plan.json">执行时入口') == 2
     assert html.count('step-evidence.json">本轮步骤证据') == 2
     assert original == {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_midscene_first_delivery_indexes_invocation_order_without_retroactive_binding(tmp_path):
+    suite = selected_suite()
+    catalog = suite.load_package("run-catalog")
+    folder = ProjectLayout(tmp_path).reserve_run("midscene", "multi")
+    owners = [dict(case_id=c, branch_id="main", attempt_ref=a)
+              for c, a in (("Z", "first"), ("A", "other"), ("Z", "retry"))]
+    plan = folder / "midscene-plan.json"
+    plan.write_bytes(json.dumps(dict(run_id="multi", executor="midscene", cases=owners)).encode())
+    digest = hashlib.sha256(plan.read_bytes()).hexdigest()
+    cases = [dict(owner, run_id="multi", status="observed",
+                  steps=[dict(step_id="read", action="读取", status="passed", actual_result="同意")])
+             for owner in owners]
+    batch = dict(stage="midscene", run_id="multi", plan_sha256=digest, cases=cases)
+    database = tmp_path / "runs.sqlite3"
+    database.mkdir()
+    delivery = suite.load_package("execution-report").deliver_observations(suite, batch, folder)
+    assert delivery["catalog_error"] == "OperationalError"
+    stage = Path(delivery["stage_record"])
+    document = unquote(Path(delivery["report_html"]).read_text("utf8"))
+    assert document.count('midscene-plan.json">执行时入口') == 3
+    assert document.count("sha256:" + digest) == 3
+    database.rename(tmp_path / "offline")
+    for _ in range(2):
+        catalog.refresh_catalog(tmp_path)
+        found = query(tmp_path, stage="multi")
+        assert found["status"] == "found"
+        row, = found["matches"]
+        assert len(row["cases"]) == 2
+        assert [a["attempt_ref"] for a in row["attempts"]] == ["first", "other", "retry"]
+        assert all(a["plan_sha256"] == digest and tmp_path / a["entry"] == plan for a in row["attempts"])
+        assert [a["source_pointer"] for a in row["attempts"]] == ["/cases/0", "/cases/1", "/cases/2"]
+        assert len(list((tmp_path / "report").rglob("*.html"))) == 1
+    filtered, = query(tmp_path, case="Z", attempt="retry")["matches"]
+    assert filtered["attempts"] == row["attempts"][2:]
+    legacy = json.loads(stage.read_bytes())
+    attempt = legacy["cases"][0]["attempts"][0]
+    attempt.update(version=None, binding=None)
+    stage.write_bytes(json.dumps(legacy).encode())
+    found = query(tmp_path, stage="multi")
+    assert found["status"] == "missing"
+    assert "multi/Z/main/first: version binding" in found["missing"]

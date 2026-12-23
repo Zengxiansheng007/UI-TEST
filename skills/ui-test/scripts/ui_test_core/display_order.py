@@ -101,7 +101,15 @@ def compare(row, p, facts):
     heading = next((c for c in row.get("checks", []) if c["phase"] == "after" and c["id"] == p["heading"]), None)
     if not heading or not text(heading.get("actual")):
         return checks
-    require(heading["kind"] == "text" and heading["private"] is False)
+    require(heading["private"] is False)
+    if heading["kind"] == "native":
+        native = row.get("native_readback") or {}
+        actor = {"midscene": "midscene", "explore-chrome": "codex"}.get(row.get("stage"))
+        require(actor and heading.get("actor") == actor == native.get("verification_actor"))
+        matches = [r for r in native.get("results", []) if r.get("result_id") == p["heading"]]
+        require(len(matches) == 1 and matches[0].get("actual") == heading["actual"])
+    else:
+        require(heading["kind"] == "text" and "native_readback" not in row)
     prior, server, notice = (facts.get(k) for k in ("original_time", "server", "notice"))
     require((prior is None or isinstance(prior, str)) and (server is None or type(server) is int)
             and (notice is None or type(notice) is bool))
@@ -191,9 +199,15 @@ def project_order(row, step, result, pending=None):
     policy, facts = step["display_order"], row.get("display_order")
     page = result.get("page_result")
     has_page = isinstance(page, dict) and text(page.get("actual"))
-    checks = compare(row, policy, facts if has_page else None)
+    # Native projection keeps its own original results. Do not invent a Playwright page_result.
+    native = row.get("native_readback")
+    has_native = (isinstance(native, dict) and result.get("verification_actor") in ("midscene", "codex")
+                  and result["verification_actor"] == native.get("verification_actor")
+                  and result.get("results") == native.get("results") and bool(native.get("results")))
+    observed = has_native if native is not None else has_page
+    checks = compare(row, policy, facts if observed else None)
     timing = None
-    if has_page and policy.get("local_clock") and facts and facts.get("server") is None:
+    if observed and policy.get("local_clock") and facts and facts.get("server") is None:
         timing = local_timing(row, policy, facts, pending)
         if timing:
             checks["时间"] = max(timing["deltas_ms"]) <= policy["tolerance_ms"]
@@ -201,10 +215,11 @@ def project_order(row, step, result, pending=None):
     unknown = [k for k, v in checks.items() if v is None]
     status = "failed" if failed else "blocked" if unknown else "passed"
     result["order_comparison"] = dict(status=status, assertions=checks, observed=facts)
+    if timing:
+        result["order_comparison"]["local_clock"] = timing
     if has_page:
         page["actual"] += "\n" + display_values(policy, facts)
         if timing:
-            result["order_comparison"]["local_clock"] = timing
             page["actual"] += f'\n本机时钟（毫秒）　本机提交 {timing["submit_ms"]}　首次返回 {timing["return_ms"]}'
     labels = (["失败 " + "、".join(failed)] if failed else []) + (
         ["证据不足 " + "、".join(unknown)] if unknown else [])

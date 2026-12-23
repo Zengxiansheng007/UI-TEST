@@ -93,7 +93,9 @@ def portable_document(document, report, folder, rows, losses=None):
         verify_identity(row, json.loads(html.unescape(match["meta"])))
         if row.get("href") or row.get("missing_reason") != html.unescape(match["reason"]):
             raise ValueError("E_STAGE_PORTABLE_INDEX")
-        gap(row, "执行时缺图 · " + (row.get("missing_reason") or "未记录取图结果"))
+        reason = row.get("missing_reason") or "未记录取图结果"
+        archived = row.get("source_ref") and reason == "image-unavailable"
+        gap(row, ("归档原图遗失或无法读取 · " if archived else "执行时缺图 · ") + reason)
     if entries or document.count('class="ui-image-missing"') != len(gaps) or re.search(r'<img [^>]*src="(?!data:image/)', document):
         raise ValueError("E_STAGE_PORTABLE_INDEX")
     document = document.replace(daily, daily.replace("daily", "portable"))

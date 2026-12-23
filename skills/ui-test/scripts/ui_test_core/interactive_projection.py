@@ -1016,6 +1016,9 @@ def reconcile_readback(row, step, item, scope, state, read):
     if not pending:
         require("reconciliation" not in row, "READBACK")
         if not write or "pending_readback" not in write:
+            if (not write and not row.get("stop") and row.get("native_readback")
+                    and any(a.get("dispatched") for a in row.get("actions", []))):
+                state.setdefault("selection_reads", {})[row["step_id"]] = row
             return
         request = write["pending_readback"]
         require(isinstance(request, dict) and request.get("steps") == step.get("readonly_steps")
@@ -1055,9 +1058,16 @@ def reconcile_readback(row, step, item, scope, state, read):
         fields = dict(object=title, account=account, state=step["effect_guard"]["state"])
         if target["effect"] == "delete":
             if "native_readback" in row:
-                require(request["object_id"] == before["identity"]["actual"]
-                        and state.get("readback_ids", {}).get(target["object"], request["object_id"]) == request["object_id"],
-                        "READBACK")
+                stable = request["object_id"]
+                require(state.get("readback_ids", {}).get(target["object"], stable) == stable, "READBACK")
+                if "selection" in before["identity"]:
+                    from .visible_identity import selected
+                    link = before["identity"]["selection"]
+                    require(isinstance(link, dict) and selected(
+                        state.get("selection_records", {}).get(target["object"]), row,
+                        state.get("selection_reads", {}).get(link.get("step_id")), before, stable), "READBACK")
+                else:
+                    require(stable == before["identity"]["actual"], "READBACK")
             fields["identity"] = state.get("readback_visible", {}).get(target["object"],
                                                                        before["identity"]["actual"])
         guard_fields(row, step, guards[0], "before", scope["writes"][number-1:], fields,
@@ -1068,6 +1078,7 @@ def reconcile_readback(row, step, item, scope, state, read):
                          entry["evidence"]["ended_at"], row["ended_at"])
             state.setdefault("readback_visible", {})[target["object"]] = identity
         state["readback"] = dict(source=item, target=target, refs=[item["source_record"]], matched=False,
+                                 origin=row,
                                  clock=state.pop("first_return", None),
                                  operation_ref=entry["evidence"]["receipt"]["ref"])
         native = row.get("native_readback", {})
@@ -1116,6 +1127,12 @@ def reconcile_readback(row, step, item, scope, state, read):
             source["decision_reason"] += " · 无法唯一确认本次删除成功提示，结果未知，禁止重删"
             del state["readback"]
             return
+    if not deletion and pending.get("origin", {}).get("native_readback"):
+        from .visible_identity import track
+        records = state.setdefault("selection_records", {})
+        records[target["object"]] = track(records.get(target["object"]), pending["origin"], target, stable,
+                                           request["title"], pending["queries"])
+    state.pop("selection_reads", None)
     identities[target["object"]] = stable
     state["subjects"][target["object"]] = original["subject"]
     source["reconciliation"] = dict(closure, final_record=item["source_record"])

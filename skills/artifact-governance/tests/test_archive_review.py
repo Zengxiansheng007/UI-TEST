@@ -18,7 +18,8 @@ def answer(view, decision):
 
 
 @pytest.fixture
-def sample(tmp_path, monkeypatch):
+def sample(tmp_path, monkeypatch, request):
+    route = getattr(request, "param", "explore-chrome")
     suite_path = Path(__file__).resolve().parents[2] / "ui-test"
     monkeypatch.setenv("UI_TEST_SUITE", str(suite_path))
     monkeypatch.syspath_prepend(str(suite_path / "scripts"))
@@ -30,7 +31,7 @@ def sample(tmp_path, monkeypatch):
     root.mkdir()
     write(root / "governance-settings.json", dict(retention_days=0, recent_per_branch=0,
                                                   archive_destination=str(tmp_path / "media")))
-    folder = ProjectLayout(root).reserve_run("explore-chrome", "B1")
+    folder = ProjectLayout(root).reserve_run(route, "B1")
     cases = []
     for name, module in (("A", "录入"), ("B", "查询")):
         findings = [dict(occurrence_id="E1", status="pending", source="sidebar",
@@ -41,10 +42,10 @@ def sample(tmp_path, monkeypatch):
                           browser_binding=dict(pageId=1, targetId="controlled"), dispatch_count=1,
                           start_module=module, attempt_progress="complete", progress="complete",
                           final_passed=not findings, status="blocked" if findings else "observed", steps=[step]))
-    plan = folder / "chrome-plan.json"
+    plan = folder / ("chrome-plan.json" if route == "explore-chrome" else "midscene-plan.json")
     write(plan, dict(run_id="B1", cases=cases))
     stamp = "2020-01-01T00:00:00Z"
-    batch = dict(stage="explore-chrome", run_id="B1", cases=cases, started_at=stamp, ended_at=stamp,
+    batch = dict(stage=route, run_id="B1", cases=cases, started_at=stamp, ended_at=stamp,
                  plan_sha256=hashlib.sha256(plan.read_bytes()).hexdigest())
     suite.load_package("execution-report").deliver_observations(suite, batch, folder)
     review = suite.load_package("review")
@@ -68,6 +69,7 @@ def test_inventory_requires_review_originals(sample):
                and "答复" in reason["reason"] for reason in blocked["reasons"])
 
 
+@pytest.mark.parametrize("sample", ["explore-chrome", "midscene"], indirect=True)
 def test_isolated_restore_keeps_historical_verdict(sample, tmp_path):
     from ui_test_core.retention_preview import publish_preview
     from ui_test_core.stage_archive import approve, archive, verify_archive
@@ -150,3 +152,19 @@ def test_edited_material_cannot_replace_review_evidence(sample, name):
         row = json.loads(archive(root, aid).read_bytes())["stages"]["B1"]
         assert row["status"] == "blocked" and not row["release_paths"]
         assert "B1" in str(row["reasons"])
+
+
+@pytest.mark.parametrize("sample", ["midscene"], indirect=True)
+def test_midscene_review_retains_exact_observation_plan(sample):
+    from ui_test_core.retention_preview import build_preview
+
+    root, folder, _, _ = sample
+    stage = build_preview(root)["stages"]["B1"]
+    assert stage["decision"] == "candidate", stage["reasons"]
+    plan = folder / "midscene-plan.json"
+    assert plan.relative_to(root).as_posix() in stage["files"]
+    plan.rename(folder / "unbound.json")
+    blocked = build_preview(root)["stages"]["B1"]
+    assert blocked["decision"] == "review"
+    assert any(r.get("path", "").endswith(plan.name) and "无法核实当时计划" in r["reason"]
+               for r in blocked["reasons"])

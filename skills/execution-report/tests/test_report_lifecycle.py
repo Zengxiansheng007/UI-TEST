@@ -171,3 +171,31 @@ def test_relocated_daily_rebuild_never_uses_the_old_absolute_source(tmp_path):
     assert "old-product" not in Path(fresh["report_html"]).read_text("utf8")
     engine.export_portable(stage, tmp_path / "packed.html")
     assert "restored-product" not in (tmp_path / "packed.html").read_text("utf8")
+
+
+def test_export_retains_same_version_business_despite_original_auxiliary_gap(tmp_path):
+    from test_business_review import opinion, publish
+
+    engine, delivery = publish(tmp_path, images=[dict(point="locator", role="ordinary",
+                                                      support="context", missing_reason="capture-timeout")])
+    stage = Path(delivery["stage_record"])
+    engine.request_review(stage, ["business"])
+    folder = tmp_path / "business"
+    version = engine.prepare_business_review(delivery, folder)["version"]
+    verdict = opinion(version)
+    for row in verdict["cases"] + verdict["steps"]:
+        row["verdict"] = "passed"
+    seal = engine.seal_business_review(delivery, folder, verdict, reviewer="reader")
+    comparison = opinion(version, seal=seal["seal"])
+    for row in comparison["cases"] + comparison["steps"]:
+        row["difference"] = "agree"
+    accepted = engine.receive_review(stage, "business", folder, comparison, context="reader", dispatch="host-B")
+    assert accepted["states"]["business"] == "checked"
+    before = Path(delivery["report_html"]).read_bytes()
+    result = engine.export_portable(stage, tmp_path / "gap.html")
+    assert result["business_reused"] and result["missing"] == 1
+    data = engine.inspect_portable(result["report_html"])
+    assert data["daily_version"] == data["business"]["version"] == version
+    assert data["images"][0]["export_issue"] == "执行时缺图 · capture-timeout"
+    assert "便携格式待校验" in Path(result["report_html"]).read_text("utf8")
+    assert Path(delivery["report_html"]).read_bytes() == before
