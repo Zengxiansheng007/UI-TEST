@@ -8,6 +8,8 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-676 | scripts-and-validation | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
+| 2026-12-23 | CR-20261223-675 | scripts-and-validation | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
 | 2026-12-23 | CR-20261223-674 | scripts-and-validation | fixed | 变更业务效果时单独确认新动作与写入次数 | validated |
 | 2026-12-23 | CR-20261223-673 | scripts-and-validation | fixed | 首次增加接收人和模型字段时只问许可差异 | validated |
 | 2026-12-23 | CR-20261223-672 | scripts-and-validation | fixed | Midscene P1 仅询问单一有效许可之外的变化 | validated |
@@ -259,6 +261,16 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 独立及主入口共用许可，P1 目标选择不授予新动作。
 - Validation: 离线定向测试与包检查见 checks/169/effect-delta/。
 - Detail record: [CR-20261223-674](../entries/2026/2026-12/CR-20261223-674-effect-delta.md)
+
+### CR-20261223-675 - 沿用提问时的许可并复核最新请求上限
+
+- Section changed: 首次授权、P1、项目登记及离线回归
+- Before: 答复和登记时可能改选其他许可，任务许可也可能把临时提额带到新动作。
+- After: 每步沿用原对照并核验最新上限。跨动作保留更严的临时限制。
+- Why: #169 AC1、AC2 与 N24、N29、N30 要求一次确认且不借用其他组合。
+- Impact: Midscene 首次授权及 P1 的主入口和独立入口。Chrome 和正式执行不变。
+- Validation: 三组离线额度复现及入口回归见 checks/169/binding/索引.md。
+- Detail record: [CR-20261223-675](../entries/2026/2026-12/CR-20261223-675-pinned-grant.md)
 
 ### CR-20261221-141 - linked-recovery-window
 
@@ -962,3 +974,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: Midscene P1 和首次许可入口共用本地判定，不影响 Chrome 或正式执行。
 - Validation: 离线定向 9 项通过。记录与扫描见 checks/169/fields/索引.md。
 - Detail record: [CR-20261223-673](../entries/2026/2026-12/CR-20261223-673-scope-fields.md)
+
+### CR-20261223-676 - 仅变更接收人时保留更严的本次请求上限
+
+- Section changed: scripts-and-validation，项目许可登记和接收人变化。
+- Before: 长期许可仅改接收人会恢复较宽的项目上限。
+- After: 同任务继续取较严上限，长期组合在下一任务恢复。
+- Why: #169 同任务内未批准改变费用范围。
+- Impact: 仅从对照许可派生的组合，原动作的明确提额仍有效。
+- Validation: 改组、到期、跨动作和提额回归见 checks/169/binding/补充.md。
+- Detail record: [CR-20261223-676](../entries/2026/2026-12/CR-20261223-676-recipient-cap.md)

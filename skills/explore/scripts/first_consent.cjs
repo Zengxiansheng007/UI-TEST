@@ -171,6 +171,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   // A second grant cannot stand in for a withdrawn base on re-entry.
   const planRef=project && hash(JSON.stringify([task_id,instruction.ref,items]));
   const offered=planRef && log.history.find(row=>row.event?.ref===planRef)?.event.items;
+  const bases=new Map();
   for (const {step_id,scope,materials:absent,purpose,business_object} of items) {
     if (absent.length) materials.push({step_id,missing:absent});
     const sources = {};
@@ -178,15 +179,17 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     const requested = instruction.requested?.[step_id];
     const inTask = (!business_object || requested?.business_object===business_object) &&
       (!project || Object.entries(scope).every(([key,value]) => requested?.[key] === value));
-    const prior = inTask && project?.baseline(scope);
     if (!inTask) {
       decisions.push({step_id,scope,sources,missing:[],absent,excluded:true});
       continue;
     }
-    const baseRef=offered?.find(item=>item.step_id===step_id)?.base_ref;
-    const withdrawnBase=baseRef && project.changes.findLast(row=>row.action!=='limit' && row.before.id===baseRef);
-    if (withdrawnBase && !project.find(scope)) {
-      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:withdrawnBase.ref});
+    const item=consent[p1Sources]?.bases?.[step_id] ?? offered?.find(item=>item.step_id===step_id);
+    const baseRef=item?.base_ref;
+    const current=project?.find(scope);
+    const prior=current ?? project?.baseline(scope,item);
+    if (baseRef && !prior) {
+      const change=project.changes.findLast(row=>row.action!=='limit' && row.before.id===baseRef);
+      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:change?.ref ?? baseRef});
       continue;
     }
     const revoked=project?.withdrawn(scope);
@@ -196,6 +199,9 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
       decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:revoked.ref});
       continue;
     }
+    // A completed grant stands on its own on reentry. Until then, carry
+    // the displayed comparison through field checks and the whole batch.
+    bases.set(step_id,prior);
     const missing = [];
     for (const key of Object.keys(scope)) {
       if (absent.includes(key)) continue;
@@ -209,7 +215,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
         ...(prior && {base_ref:prior.id}),
         duration:project && prior?.duration!=='task' && instruction.duration!=='task' ? 'project' : task_id});
     }
-    decisions.push({step_id,scope,sources,missing,absent,project_ref:project?.find(scope)?.id,
+    decisions.push({step_id,scope,sources,missing,absent,project_ref:current?.id,
       ...(nativeSteps.has(step_id) && {native_verification:true}),
       ...(business_object && {business_object})});
   }
@@ -240,7 +246,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     d.allowed = d.status==='approved';
     if (!d.allowed) stopped_before.push(d.step_id);
     if (project && !d.revoked_by && !d.project_ref && !held && !d.excluded && !d.absent.length)
-      project.record(d,task_id,runId,instruction.duration,temporary);
+      project.record(d,task_id,runId,instruction.duration,temporary,bases.get(d.step_id));
   }
   // An unanswered combination only pauses its own case and dependent ones.
   // Linked pairs cannot be split. A later case must explicitly declare independence.

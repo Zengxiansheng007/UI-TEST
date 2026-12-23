@@ -492,7 +492,13 @@ function changedRead(t,delta={account:'second'},base={},duration='project'){
   Object.assign(instruction,{ref:'later-stage',decisions:{},requested:{seen:changed},duration:'project'});
   const answer=(asked,permissions=delta,options={})=>({p1_answer:{source:'user',ref:'delta-reply',text:'Check only these changes',
     question_ref:asked.question.ref,decisions:{value:'approve'},permissions:{value:permissions},...options}});
-  return {...sample,answer,original,changed,id};
+  function grantOther(permission) {
+    const other=checkConsent({outputRoot:root,runId:'another',cases:[{id:'C',steps:[{...original,permission}]}],
+      consent:{task_id:'seed',instruction:{source:'user',mode:'explore',ref:'other',text:'Second pair only',
+        requested:{seen:permission},decisions:{seen:permission}}}});
+    assert.ok(other.allowed);
+  }
+  return {...sample,answer,original,changed,id,grantOther};
 }
 
 test('P1 delta asks only for the changed account and dispatches once with the original field sources',async t=>{
@@ -518,6 +524,33 @@ test('P1 delta asks only for the changed account and dispatches once with the or
 });
 
 
+test('P1 delta retains its displayed base when a closer grant appears before the answer',async t=>{
+  const {id,run,answer,grantOther,changed,instruction,effects}=changedRead(t,
+    {account:'third',recipients:'south'},{recipients:'north'});
+  const consent={task_id:'task-status',instruction,events:[{kind:'host',ref:'hold',reason:'Offline review',pending:true}]};
+  const asked=await run({consent});
+  assert.equal(asked.question.items[0].permissions[0].base_ref,id);
+  grantOther({...changed,account:'second'});
+  const result=await run({consent,...answer(asked)});
+  const [decision]=result.consent.decisions;
+  assert.equal(decision.sources.object,'original-request');
+  assert.equal(decision.sources.recipients,'delta-reply');
+  assert.equal(decision.status,'interrupted');
+  assert.equal(result.consent.counts.business,1);
+  assert.equal((await run({consent})).p1_handoff,result.p1_handoff);
+  assert.deepEqual(effects(),none);
+});
+
+test('P1 delta with no displayed comparison still needs the full answer after a later grant',async t=>{
+  const {run,answer,grantOther,changed,effects}=changedRead(t,{project:'elsewhere',account:'third'});
+  const asked=await run();
+  assert.deepEqual(asked.question.items[0].scope,changed);
+  grantOther({...changed,account:'second'});
+  const result=await run(answer(asked,{account:'third'}));
+  assert.deepEqual(read(result.p1_handoff).approval.step_ids,[]);
+  assert.deepEqual(effects(),none);
+});
+
 test('P1 delta groups fields and keeps task choices isolated from future tasks',async t=>{
   const {run,answer,root,changed,original}=changedRead(t,{account:'second',recipients:'groupB'},{recipients:'groupA'});
   const asked=await run();
@@ -534,13 +567,8 @@ test('P1 delta groups fields and keeps task choices isolated from future tasks',
 });
 
 test('P1 delta never combines two approved pairs or carries an expired task grant',async t=>{
-  const {run,root,original,changed,id}=changedRead(t,{account:'second'},{recipients:'groupA'});
-  const permission={...changed,recipients:'groupC'};
-  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
-  const second=checkConsent({outputRoot:root,runId:'another',cases:[{id:'C',steps:[{...original,permission}]}],
-    consent:{task_id:'seed',instruction:{source:'user',mode:'explore',ref:'other',text:'Second pair only',
-      requested:{seen:permission},decisions:{seen:permission}}}});
-  assert.ok(second.allowed);
+  const {run,grantOther,changed,id}=changedRead(t,{account:'second'},{recipients:'groupA'});
+  grantOther({...changed,recipients:'groupC'});
   const asked=await run();
   assert.deepEqual(asked.question.items[0].missing,['account']);
   assert.equal(asked.question.items[0].permissions[0].base_ref,id);
@@ -738,18 +766,19 @@ function actionChange(t,base={},duration='project'){
     provider:'fixture',model:'offline',proxy:'direct',destination:'offline',recovery:'retry',delivery:'local',
     cost:'zero',fallback:'none',viewport:'summary',data:'fixture',...base};
   const remove={...edit,effect:'delete'};
-  const manage=change=>checkConsent({outputRoot,consent:{task_id:'next',instruction:{source:'user',
+  const manage=(change,task_id='next')=>checkConsent({outputRoot,consent:{task_id,instruction:{source:'user',
     mode:'change',ref:'change-'+change.action,text:'Adjust fixture grant',...change}}});
-  const query=(task_id,permission,decisions,answer)=>checkConsent({outputRoot,runId:task_id,
-    cases:[{id:'A',original_case:{version:'1.3'},steps:[{step_id:'change',operation:'aiTap',
-      action:permission.effect+' R3',permission,business_object:permission.object}]}],
+  const batch=(task_id,requested,decisions,answer,term='project')=>checkConsent({outputRoot,runId:task_id,
+    cases:[{id:'A',original_case:{version:'1.3'},steps:Object.entries(requested).map(([step_id,permission])=>
+      ({step_id,operation:'aiTap',action:permission.effect+' R3',permission,business_object:permission.object}))}],
     consent:{task_id,instruction:{mode:'explore',source:'user',ref:'turn-'+task_id,text:'Check R3',
-      duration:task_id==='seed'?duration:'project',requested:{change:permission},decisions:{change:decisions}},answer}});
+      duration:term,requested,decisions},answer}});
+  const query=(task_id,permission,decisions,answer)=>batch(task_id,{change:permission},{change:decisions},answer);
   const reply=(q,fields,choices)=>({source:'user',ref:'reply',text:'Only this change',question_ref:q.ref,
     decisions:{change:fields},choices:{change:choices}});
-  const id=query('seed',edit,edit).decisions[0].project_ref;
+  const id=batch('seed',{change:edit},{change:edit},undefined,duration).decisions[0].project_ref;
   assert.ok(id);
-  return {id,edit,remove,query,manage,reply,outputRoot};
+  return {id,edit,remove,query,batch,manage,reply,outputRoot};
 }
 
 test('G005 independent entry asks once for the new effect and its own write budget only',t=>{
@@ -776,6 +805,85 @@ test('G005 independent entry asks once for the new effect and its own write budg
   assert.equal(query('later-edit',edit).decisions[0].project_ref,id);
 });
 
+
+test('G005 limit changes keep the displayed base through answer and reentry',t=>{
+  const {id,query,manage,reply,edit,remove}=actionChange(t);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  const send={...edit,effect:'send'};
+  assert.ok(query('other',send,send).allowed);
+  const q=query('next',remove).question;
+  assert.equal(q.items[0].base_ref,id);
+  manage({id,action:'limit',duration:'task',model_calls:0});
+  const answer=query('next',remove,undefined,reply(q,q.items[0].scope));
+  for (const result of [answer,query('next',remove)]) {
+    assert.ok(result.allowed);
+    assert.equal(result.counts.business,1);
+    assert.equal(result.decisions[0].sources.account,'turn-seed');
+    assert.equal(assertCurrent(result,'change').model_calls,0);
+  }
+});
+
+test('G005 both recipients in a batch use the displayed cap even after the first grant',t=>{
+  const {id,batch,manage,reply,remove}=actionChange(t);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  manage({id,action:'limit',model_calls:10});
+  manage({id,action:'limit',ref:'hold',duration:'task',model_calls:0});
+  const plan={a:remove,b:{...remove,recipients:'south'}};
+  const q=batch('next',plan).question;
+  assert.deepEqual(q.items.map(i=>i.base_ref),[id,id]);
+  const answer={...reply(q),decisions:{a:q.items[0].scope,b:q.items[1].scope}};
+  const result=batch('next',plan,undefined,answer);
+  for(const check of [result,batch('next',plan),batch('future',plan)]) {
+    assert.ok(check.allowed);
+    const future=check.task_id==='future';
+    assert.equal(check.counts.business,future?0:1);
+    for (const step of ['a','b']) assert.equal(assertCurrent(check,step).model_calls,future?10:0);
+  }
+});
+
+test('G005 task-only grants cannot lend a temporary increase to a different effect',t=>{
+  const {id,query,manage,reply,edit,remove}=actionChange(t,{},'task');
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  manage({id,action:'limit',model_calls:1},'seed');
+  manage({id,action:'limit',ref:'raise',duration:'task',model_calls:10},'seed');
+  assert.equal(assertCurrent(query('seed',edit),'change').model_calls,10);
+  const q=query('seed',remove).question;
+  assert.equal(q.items[0].base_ref,id);
+  const decision=query('seed',remove,undefined,reply(q,q.items[0].scope));
+  assert.ok(decision.allowed);
+  assert.equal(assertCurrent(decision,'change').model_calls,1);
+  assert.equal(assertCurrent(query('seed',remove),'change').duration,'task');
+  assert.equal(query('future',remove).allowed,false);
+});
+
+for (const term of ['project','task']) test('G005 '+term+' grants keep a tighter cap when only the recipient changes',t=>{
+  const {id,query,manage,reply,edit}=actionChange(t,{},term);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  manage({id,action:'limit',model_calls:10},'seed');
+  manage({id,action:'limit',ref:'hold',duration:'task',model_calls:0},'seed');
+  const other={...edit,recipients:'south'};
+  const q=query('seed',other).question;
+  assert.deepEqual(q.items[0].scope,{recipients:'south'});
+  const result=query('seed',other,undefined,reply(q,q.items[0].scope));
+  assert.equal(assertCurrent(result,'change').model_calls,0);
+  const next=query('later',other);
+  if (term==='project') assert.equal(assertCurrent(next,'change').model_calls,10);
+  else assert.equal(next.allowed,false);
+});
+
+test('G005 a first request with no comparison cannot borrow a later grant',t=>{
+  const {query,reply,remove}=actionChange(t);
+  const requested={...remove,object:'R4'};
+  const q=query('next',requested).question;
+  assert.equal(q.items[0].base_ref,undefined);
+  const other={...requested,effect:'edit'};
+  assert.ok(query('other',other,other).allowed);
+  const result=query('next',requested,undefined,reply(q,{effect:'delete',count:1}));
+  assert.equal(result.allowed,false);
+  assert.ok(result.decisions[0].missing.includes('account'));
+  assert.equal(result.counts.business,1);
+  assert.equal(result.question,null);
+});
 
 test('G005 cannot use a different comparison after revocation, even with another active effect',t=>{
   const {id,query,manage,reply,edit,remove}=actionChange(t);

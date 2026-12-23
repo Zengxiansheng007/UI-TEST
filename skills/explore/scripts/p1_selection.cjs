@@ -49,11 +49,12 @@ function recordedAnswer(consent,outputRoot,runId) {
     r.answer_ref===answer.ref && r.decisions)?.decisions??[];
 }
 
-function grantFor(required,instruction,answer,recorded,old,project) {
+function grantFor(required,instruction,answer,recorded,old,project,offered) {
   const id=Object.hasOwn(instruction.decisions??{},required.step_id) ? required.step_id : old??required.step_id;
   const prior=recorded.find(d=>d.step_id===id && d.allowed);
   // Compare one live combination. Never borrow individual fields from other grants.
-  const baseline=project?.baseline(required.scope);
+  const baseline=project?.baseline(required.scope,offered);
+  if(offered?.base_ref && !baseline) throw Error('P1 question changed');
   const inherited=new Set();
   const given=instruction.decisions?.[id];
   const sources=Object.create(null),missing=[];
@@ -85,8 +86,8 @@ function applyReply(plan,reply,project,task,runId,instruction,sources) {
     if(term==='task') temporary.add(key);
   }
   if(missing.length && missing.length<plan.missing.length && plan.baseline &&
-      !project.withdrawn(scope) && project.baseline(scope)?.id===plan.baseline.id) {
-    project.record({step_id,scope,sources,missing,allowed:false},task,runId,instruction.duration,temporary);
+      !project.withdrawn(scope)) {
+    project.record({step_id,scope,sources,missing,allowed:false},task,runId,instruction.duration,temporary,plan.baseline);
   }
   return {complete:!missing.length,temporary:[...temporary]};
 }
@@ -104,12 +105,21 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
   const requested=Object.create(null);
   const scope=authorized?requirements([{steps,original_case:require('./p1_facts.cjs').sourceCase(draft,steps)}]):[];
   const recorded=authorized?recordedAnswer(consent,outputRoot,runId):[];
+  const request={draft,p0,task_id,instruction,answer:consent?.answer?.ref,runId,source:context.observations_sha256};
+  const requestRef=digest(request);
+  // Pin by the full request, independently of changes in the ranking of
+  // live grants. An empty binding means that no comparison was offered.
+  const log=authorized && audit(outputRoot,task_id,runId);
+  const offered=project && !fs.existsSync(directory) &&
+    log.history.find(r=>r.event?.p1_request===requestRef)?.event.bases;
+  const bases=Object.create(null);
   const fieldSources=Object.create(null),temporary=Object.create(null);
   const predecessors=new Set(steps.flatMap(s=>s.requires??[]));
   for(const [i,step] of steps.entries()){
     const id=step.step_id,entry=entries[i];
     const old=original(step,entry,context);
-    const {missing,sources,baseline,inherited}=authorized?grantFor(scope[i],instruction,consent.answer,recorded,old,project):{missing:[]};
+    const {missing,sources,baseline,inherited}=authorized?grantFor(scope[i],instruction,consent.answer,recorded,old,project,offered?.[id]):{missing:[]};
+    bases[id]=baseline ? {base_ref:baseline.id} : {};
     const target=instruction?.requested?.[id] ?? (old && instruction?.requested?.[old]);
     const inTask=(!scope[i]?.business_object || target?.business_object===scope[i].business_object) &&
       (!project || Object.entries(scope[i].scope).every(([key,value])=>target?.[key]===value));
@@ -145,7 +155,6 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
       reason:old?'authorization-or-action-change':'new-goal'});
     goals.push({step,entry,group,automatic});
   }
-  const request={draft,p0,task_id,instruction,answer:consent?.answer?.ref,runId,source:context.observations_sha256};
   const ref=digest({...request,items});
   const handoff=path.join(directory,'p1-handoff.json');
   if (fs.existsSync(directory)) {
@@ -154,23 +163,22 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
     const prior=JSON.parse(fs.readFileSync(handoff));
     // The accepted delta itself changes the live baseline. Reopen only the
     // same sealed request and answer, without selecting or dispatching again.
-    const same=prior.approval?.request_ref ? prior.approval.request_ref===digest(request) : prior.approval?.selection_ref===ref;
+    const same=prior.approval?.request_ref ? prior.approval.request_ref===requestRef : prior.approval?.selection_ref===ref;
     if(!same || reply && prior.approval.answer_sha256!==digest(reply))
       throw Error('P1 request changed');
     return {pending:{p1_handoff:handoff,next_action:'review'}};
   }
   approval.selection_ref=ref;
-  approval.request_ref=digest(request);
+  approval.request_ref=requestRef;
   if(!items.length && fs.existsSync(directory+'.question.json')) throw Error('P1 question changed');
   if(items.length){
-    const log=audit(outputRoot,task_id,runId);
     const question={ref,kind:'business',reason:'P1 新增目标与许可差异',items};
     const file=directory+'.question.json';
     const first=!fs.existsSync(file);
     if(first){
       if(reply) throw Error('Present the P1 question before answering');
       fs.writeFileSync(file,JSON.stringify(question),{flag:'wx'});
-      log.record({ref,kind:question.kind,reason:question.reason});
+      log.record({ref,kind:question.kind,reason:question.reason,p1_request:requestRef,bases});
     }else if(fs.realpathSync(file)!==file || !equal(JSON.parse(fs.readFileSync(file)),question)){
       throw Error('P1 question changed');
     }
@@ -212,7 +220,7 @@ function planSelection({stage,draft,entries,context,unsafeStep,outputRoot,runId,
   }
   approval.step_ids=steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id);
   const reviewKey=digest([p0.run_id,p0.id,p0.branch_id,p0.attempt_ref,draft.id,draft.version]);
-  return {selected,approval,stop,reviewKey,consent:{...consent,[p1Sources]:{sources:fieldSources,temporary},instruction:{...instruction,decisions,...(project && {requested})}}};
+  return {selected,approval,stop,reviewKey,consent:{...consent,[p1Sources]:{sources:fieldSources,temporary,bases},instruction:{...instruction,decisions,...(project && {requested})}}};
 }
 // This internal phase marker cannot be set by a JSON case or a repair packet.
 module.exports={planSelection,reviewKey:Symbol('P1 review')};
