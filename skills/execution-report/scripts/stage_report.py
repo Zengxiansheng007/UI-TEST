@@ -327,6 +327,16 @@ def ordinary_priority(image):
     return 1  # Legacy image without full-page metadata.
 
 
+def viewport_gaps(step):
+    """Chrome can seal the reason on the step or on a local-only MCP capture."""
+    from .business_step import authentication
+    if authentication(step):
+        return ()
+    reasons = [step.get("viewport_gap")]
+    reasons.extend(image.get("missing_reason") for image in step_images(step) if image.get("locator_only"))
+    return dict.fromkeys(reason for reason in reasons if isinstance(reason, str) and reason.strip())
+
+
 def render_step(step, anchor, entries, winners, *, chrome=False, review=None, exploration=False, proof="",
                 assessment=None, source=None):
     action = step.get("action") or step.get("step_id") or "步骤"
@@ -418,8 +428,9 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
                 if result and result.get("status") not in {None, "not-required"}:
                     fields.append((label, status_label(result["status"])))
         explanations += "".join(f"<dt>{label}</dt><dd>{escaped(value)}</dd>" for label, value in fields if value)
-    if chrome and step.get("viewport_gap"):
-        explanations += f'<dt>视口图缺口</dt><dd>{escaped(step["viewport_gap"])}</dd>'
+    if chrome:
+        for gap in viewport_gaps(step):
+            explanations += f'<dt>视口图缺口</dt><dd>{escaped(gap)}</dd>'
     if chrome or step.get("monitoring") or review and step.get("findings"):
         explanations += "".join(f"<dt>{escaped(label)}</dt><dd>{escaped(value)}</dd>"
                                 for label, value in chrome_facts(step, review))
