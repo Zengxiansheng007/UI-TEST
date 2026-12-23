@@ -197,18 +197,60 @@ test('provider counters stay distinct from estimates, settlement, and unknowns',
   assert.deepEqual(result.estimate,{amount:0.02,currency:'USD'});
 });
 
-test('before transmission stop a changed approved page, unverified route and missing model scope',async t=>{
+test('before transmission stop a changed approved page, unverified route and out-of-scope model',async t=>{
   const main=await receiver(t,ok);
   for (const reason of ['PAGE','ROUTE','SCOPE']) {
     const sample=fixture(t,main);
     if (reason==='PAGE') sample.page.url=()=> 'https://elsewhere.invalid';
     if (reason==='ROUTE') sample.modelService.routes.default.proxy=null;
-    if (reason==='SCOPE') sample.decision.decisions[0].allowed=false;
+    if (reason==='SCOPE') sample.modelService.routes.default.model='unapproved';
+    assert.equal(sample.decision.decisions[0].allowed,true,reason+' must reach the model boundary');
     await sample.run();
     assert.equal(sample.writes(),0);
     assert.equal(main.arrivals.length,0);
-    if (reason==='ROUTE') assert.equal(entries(sample).at(-1).reason,'ROUTE');
-    assert.match(sample.rows[0].reason,new RegExp('E_MIDSCENE_MODEL_'+reason));
+    assert.equal(sample.rows[0].status,'blocked');
+    assert.match(sample.rows[0].reason,new RegExp('E_MIDSCENE_MODEL_'+reason+'$'));
+    const log=entries(sample);
+    assert.deepEqual(log.map(row=>row.model_event),['action','stop']);
+    assert.equal(log[1].reason,reason);
+    if (reason==='SCOPE') assert.deepEqual(log[1].missing,['model']);
+  }
+});
+
+test('a disallowed single-use step stops before the SDK even without a project grant',async t=>{
+  const main=await receiver(t,ok);
+  const sample=fixture(t,main);
+  assert.equal(sample.decision.decisions[0].project_ref,undefined);
+  sample.decision.decisions[0].allowed=false;
+  await sample.run();
+  assert.equal(sample.rows[0].status,'blocked');
+  assert.match(sample.rows[0].reason,/E_CONSENT_REVOKED$/);
+  assert.equal(sample.rows[0].action_actor,'none');
+  assert.deepEqual(entries(sample),[]);
+  assert.equal(main.arrivals.length,0);
+  assert.equal(sample.writes(),0);
+});
+
+test('project revocation before dispatch takes precedence even if the model has changed',async t=>{
+  const main=await receiver(t,ok);
+  for (const model of ['sample','unapproved']) {
+    const sample=fixture(t,main);
+    const id=projectDecision(sample);
+    assert.equal(change(sample,id).status,'changed');
+    // The cached receipt still looks valid. The current project decision must win.
+    assert.equal(sample.decision.decisions[0].allowed,true);
+    sample.modelService.routes.default.model=model;
+    await sample.run();
+    assert.equal(sample.rows[0].status,'blocked');
+    assert.match(sample.rows[0].reason,/E_CONSENT_REVOKED$/);
+    assert.equal(sample.rows[0].action_actor,'none');
+    assert.deepEqual(entries(sample),[]);
+    const stops=fs.readFileSync(sample.decision.journal,'utf8').trim().split('\n')
+      .map(JSON.parse).filter(row=>row.consent_event==='revoked');
+    assert.deepEqual(stops.map(r=>[r.step_id,r.phase,r.project_ref,r.change_ref]),
+      [['submit','action',id,'change-'+id]]);
+    assert.equal(main.arrivals.length,0);
+    assert.equal(sample.writes(),0);
   }
 });
 
