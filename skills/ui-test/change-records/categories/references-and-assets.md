@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-724 | references-and-assets | fixed | 主入口按原稿选择断言方式，保留页面绑定与按需回读 | applied |
 | 2026-12-23 | CR-20261223-969 | references-and-assets | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
 | 2026-12-23 | CR-20261223-964 | references-and-assets | fixed | 单条辅助流量与公告删除只读核验 | applied |
 | 2026-12-23 | CR-20261223-462 | references-and-assets | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
@@ -866,3 +867,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两条路线均不新增动作，已签收步骤保持原样。旧运行无收尾记录时不补造。
 - Validation: 本地双路线回归、隔离内存复算，见 checks/accept-9c/late162。
 - Detail record: [CR-20261223-969](../entries/2026/2026-12/CR-20261223-969-delete-tail.md)
+
+### CR-20261224-724 - 主入口按原稿选择断言方式，保留页面绑定与按需回读
+
+- Section changed: references-and-assets，特殊探索路径。
+- Before: 能力目录将 Chrome 写成固定独立回读，主流程未区分页面绑定和二次业务断言。
+- After: 目录列明两路原生断言者。主流程区分身份、必验和辅助回读，兼容观察模块与主模块同步核查。
+- Why: #170 的所选套件导航检查发现两路说明不一致。
+- Impact: 保留非原生计划、明示核验、写前保护及必要查回。
+- Validation: 见 checks/170/dev 的 nav-red.log、nav-green.log 与候选包校验。
+- Detail record: [CR-20261224-724](../entries/2026/2026-12/CR-20261224-724-exploration-navigation.md)

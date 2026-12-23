@@ -214,7 +214,7 @@
     {
       "name": "explore",
       "kind": "capability",
-      "description": "Run an authorized Midscene exploration and return this stage. 独立 Midscene 探索动态目标、交互式选择和关联用例，交付后返回。",
+      "description": "Run an authorized Midscene exploration with native business checks. 默认由 Midscene 探索动态目标、交互式选择和关联用例并作原生断言。原生步骤按需用 Playwright 二次回读，保留原稿明示检查和非原生核验，独立交付后返回。",
       "inputs": [
         "existing exploration plan and authorized page"
       ],
@@ -242,9 +242,9 @@
     {
       "name": "explore-chrome",
       "kind": "capability",
-      "description": "Execute the current authorized exploration on the same page through official Chrome DevTools MCP with independent Playwright observations. 明确选用 Chrome 时探索动态目标、交互式选择和关联用例，独立交付后返回。",
+      "description": "Use official Chrome DevTools MCP for authorized actions and Codex for current-page assertions. 明确选用 Chrome 时探索动态目标、交互式选择和关联用例，由 Codex 按最新快照作原生断言。原生步骤按需用 Playwright 二次回读，保留原稿明示检查和非原生核验，独立交付后返回。",
       "inputs": ["confirmed exploration steps", "bound Chrome business tab"],
-      "requires": ["current round authorization", "host-provided Chrome DevTools MCP and Playwright"],
+      "requires": ["current round authorization", "host-provided Chrome DevTools MCP and Playwright for page binding and passive monitoring"],
       "outputs": ["observations", "step evidence", "stage record", "offline report"]
     },
     {

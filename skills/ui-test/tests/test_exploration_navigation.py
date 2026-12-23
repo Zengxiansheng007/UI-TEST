@@ -21,6 +21,10 @@ def launch(*args):
 @pytest.mark.parametrize("owner", ["ui-test", "explore", "explore-chrome"])
 def test_special_exploration_paths_in_selected_installation(owner):
     entry, = [row for row in launch("catalog")["entries"] if row["name"] == owner]
+    if owner != "ui-test":
+        actor = "Codex" if owner == "explore-chrome" else "Midscene"
+        assert actor in entry["description"] and "原生" in entry["description"], owner
+        assert "按需" in entry["description"] and "Playwright" in entry["description"], owner
     package = Path(launch("resolve", owner)["skill"])
     skill = (package / "SKILL.md").read_text(encoding="utf8")
     triggers = ("动态目标", "交互式", "关联用例")
@@ -35,7 +39,7 @@ def test_special_exploration_paths_in_selected_installation(owner):
         destinations = {re.sub(r"[,、]", "", heading.lower()).replace(" ", "-"): body
                         for heading, body in zip(sections[1::2], sections[2::2])}
         section = destinations[anchor]
-        for check in (*triggers, "监测", "写入", "Playwright", "登记", "授权", "缺口"):
+        for check in (*triggers, "监测", "写入", "Playwright", "页面绑定", "原生", "按需", "登记", "授权", "缺口"):
             assert check in section, (owner, path, anchor, check)
         for fragment in re.findall(r"\]\(#([^)]+)\)", section):
             assert fragment in destinations, (owner, path, fragment)
@@ -54,6 +58,7 @@ def test_documented_modules_load_from_selected_owners():
         "explore-chrome/scripts/chrome_step.cjs": ("runChromeCase",),
         "explore-chrome/scripts/chrome_page.cjs": ("bindChromePage",),
         "explore/scripts/step_observation.cjs": ("observeStep",),
+        "ui-test/scripts/observer/step_observation.cjs": ("observeStep",),
     }
     roots = {name: Path(launch("resolve", name)["skill"]) for name in references}
     for location, functions in modules.items():

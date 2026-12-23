@@ -34,7 +34,10 @@
     "skills/explore/tests/native_results.test.cjs",
     "skills/explore/tests/standalone.test.cjs",
     "skills/explore-chrome/tests/semantic_text.test.cjs",
-    "skills/explore-chrome/tests/test_native_effects.py"
+    "skills/explore-chrome/tests/test_native_effects.py",
+    "skills/ui-test/tests/native_order.test.cjs",
+    "skills/ui-test/tests/test_native_order.py",
+    "skills/explore-chrome/tests/semantic.test.cjs"
   ],
   "observation": [
     "skills/explore/tests/observation_deadline.test.cjs",

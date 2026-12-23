@@ -20,19 +20,19 @@ const {runChromeBatch, inspectChromeBatch} = require(path.join(main, 'scripts/ch
 ```
 
 - 独立 `prepare` 只预留计划。沿用返回的 `output`、`run_id`、`approval_ref`、`plan_sha256`，还须有本批获准的原 `packet` 文件及 `packet_sha256`，所选 `explore-chrome` 与 `explore` 目录分别为 `child_skill`、`observation_skill`。缺绑定先停，不能自填摘要作为授权。主入口已有交接时原样消费，不再预留。
-- 仅在批准和前置齐备后调用 `runChromeBatch({handoff,browser,call,tools,official_guides,chooseTarget,reviewPage})`。封存后只用 `inspectChromeBatch(handoff)` 读取。单例从 `explore-chrome/scripts/chrome_step.cjs` 加载 `runChromeCase`。批内由批次执行器调用，不能抽出重跑。`explore-chrome/scripts/chrome_page.cjs` 导出 `bindChromePage`，需要传统核验时使用 `ui-test/scripts/observer/step_observation.cjs` 的 `observeStep`。
+- 仅在批准和前置齐备后调用 `runChromeBatch({handoff,browser,call,tools,official_guides,chooseTarget,reviewPage})`。封存后只用 `inspectChromeBatch(handoff)` 读取。单例从 `explore-chrome/scripts/chrome_step.cjs` 加载 `runChromeCase`。批内由批次执行器调用，不能抽出重跑。`explore-chrome/scripts/chrome_page.cjs` 导出 `bindChromePage`，需要传统核验时使用 `ui-test/scripts/observer/step_observation.cjs` 的 `observeStep`。`explore/scripts/step_observation.cjs` 兼容导出同一函数。
 
 **先判断能否绑定。** 批准前能按规则生成的完整名称，核实本轮日期与唯一性后冻结。绑定后从本次来源读取的编号、名称与状态可只读消歧。获准的查询可取当前来源值，但关联写入不能用查询或候选 UID 替换预先批准的对象。核对 `linked_call.object` 以及每步 `write_guard.object.text` 与 `verify.response.object.value` 一致。仅当完整名称就是贯穿页面、自然请求、响应及写入记录的稳定标识时才可用它。受保护的行还须明确要求匹配对象及状态。
 
 若唯一必需的写入编号在提交后才产生，当前入口不支持回填封存计划。整批依赖它时在首个写入前停下，不能猜编号试点。已有独立获准的创建时，只读核实原结果，交回原件、已用次数与剩余范围，不重复创建或补做未知写入。
 
-派发前按 [本轮准备](#prepare-the-current-round) 核对已保留的计划、原步骤、本页官方 MCP 工具、网页反馈与技术异常监测、写入授权与防重记录、Playwright 同页同文档及框架核验、原件登记与阶段报告能力。P1 仅对获准补探执行这些步骤。
+派发前按 [本轮准备](#prepare-the-current-round) 核对已保留的计划、原步骤、本页官方 MCP 工具、网页反馈与技术异常监测、写入授权与防重记录、Playwright 页面绑定、文档与框架身份核对、被动监听、原件登记与阶段报告能力。由官方 MCP 操作，Codex 依据同页最新快照作原生断言。Playwright 二次业务回读按需使用。原稿明示的核验、必要查回、写前保护和非原生步骤的原检查仍须执行。P1 仅对获准补探执行这些步骤。
 
 - **动态目标**（如刚创建的行）按 [行与按钮归属](#row-actions-and-unique-buttons) 比对本次来源、完整身份与当前状态。需先查询时沿用 [原步骤与子动作](#parent-steps-query-and-confirmation)。不可仅凭同名或行号操作。
 - **交互式**选择按 [当前快照](#current-snapshot-choices) 在原 `runChromeCase` 或 `runChromeBatch` 使用 `chooseTarget`。只返回当前 uid 和依据，实际动作仍由官方 MCP 在重验后执行。歧义或候选失效停在派发前。
 - **关联用例**按 [调用和返回](#linked-cases) 在同一批次绑定 `linked_call`、原证据与接续点。清单中的同次审核只办一次。[中断恢复](#interrupted-linked-work) 先重验对象、结果、权限与余量。
 
-对象、授权或写入防重无法核实则不派发相关动作。[写入结果未知](#confirm-one-business-write) 停止依赖项且不重发。仅缺辅助监测时按 [覆盖与恢复](#coverage-and-recovery) 记录原步骤、通道、时段、原因与影响，必验充分可附注继续。必验缺证不得判通过，保留独立安全后续。缺同页核验或登记能力则说明停点，不能用事后成功文字替换执行回执。
+对象、授权或写入防重无法核实则不派发相关动作。[写入结果未知](#confirm-one-business-write) 停止依赖项且不重发。仅缺辅助监测时按 [覆盖与恢复](#coverage-and-recovery) 记录原步骤、通道、时段、原因与影响，必验充分可附注继续。必验缺证不得判通过，保留独立安全后续。缺页面绑定、必验或登记能力则说明停点，不能用事后成功文字替换执行回执。
 
 按 [原件交付](#return-the-observed-result) 核对步骤、双通道实际覆盖、缺口、停点、登记及报告。独立调用交付即返回，下一阶段由主入口决定。
 
@@ -61,7 +61,7 @@ For a reserved multi-action workflow, the host may load `createInteractiveActor`
 
 ### Reserved snapshot steps
 
-Use the same approved `runChromeCase({output,plan_sha256,bound,call,tools,chooseTarget})` for ordinary and interactive steps. Keep `caseIndex` one-based in a batch. For step calls also supply the original step and the same reservation. The official MCP acts and Playwright independently verifies the same page and frame. Inspect the approved scope, write budget and available monitors first.
+Use the same approved `runChromeCase({output,plan_sha256,bound,call,tools,chooseTarget})` for ordinary and interactive steps. Keep `caseIndex` one-based in a batch. For step calls also supply the original step and the same reservation. The official MCP acts. Playwright binds the page and frame and monitors passively. Codex verifies native results against the latest snapshot. Retain required checks on older plans and any explicit business readback. Inspect the approved scope, write budget and available monitors first.
 
 - Fixed steps retain `target.name`. For a current-name choice use `target: {strategy:"snapshot", selector:"#task-area", role:"button", name_prefix:"Review "}`. The selector identifies the approved region or control. Supply the visible precondition in `verify.visible.before_text` where required. Keep original side-effect limits. A row, a guarded chain, a native prompt or navigation recovery retains its dedicated object and authorization checks.
 - Only a prefix step calls `await chooseTarget({step,pageId,frame,snapshot,candidates})`. Compare the current approved identity and state with the scoped candidates and the official snapshot. Return `{uid,basis}` for a unique business match or return null. Do not issue browser operations from the callback. Never forward unapproved content. The adapter rechecks the current document, unique accessible name, region, precondition and fresh UID before dispatch. A missing chooser, stale page or ambiguous target stops the step. An ordinary following step uses its own action and observation window.
@@ -98,8 +98,8 @@ Retain `target_evidence.attempts` with the source values in field order, row dif
 
 ## Bind and act
 
-- Use the [actual official tools](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md) advertised in this host. Confirm page ID using `list_pages`. On that page read only `({url: location.href, timeOrigin: performance.timeOrigin})` via `evaluate_script`. Compare the exact approved URL. Attach Playwright via CDP to the same already-open Chrome browser. Resolve the selected suite's `explore` directory and import its `scripts/step_observation.cjs`. Use the `observeStep` export from that script.
-- Call `await bindChromePage(browser, {pageId, url, timeOrigin}, observeStep)` from `scripts/chrome_page.cjs`. It matches the current document among existing same-URL pages and records the CDP target ID. Retain the bound object in a local session that stays open across MCP calls. After the approved action, Playwright may continue on a same-origin document in the same CDP target. Stop on pre-action document changes, navigation outside the approved origin, or loss of target identity.
+- Use the [actual official tools](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md) advertised in this host. Confirm page ID using `list_pages`. On that page read only `({url: location.href, timeOrigin: performance.timeOrigin})` via `evaluate_script`. Compare the exact approved URL. Attach Playwright via CDP to the same already-open Chrome browser. For legacy verification, load `observeStep` from the selected suite's `ui-test/scripts/observer/step_observation.cjs` or its `explore/scripts/step_observation.cjs` compatibility export.
+- For native checks omit the optional observer argument. For legacy verification call `await bindChromePage(browser, {pageId, url, timeOrigin}, observeStep)` from `scripts/chrome_page.cjs`. It matches the current document among existing same-URL pages and records the CDP target ID. Retain the bound object in a local session that stays open across MCP calls. After the approved action, Playwright may continue on a same-origin document in the same CDP target. Stop on pre-action document changes, navigation outside the approved origin, or loss of target identity.
 - Read a current `take_snapshot` with the confirmed page ID, match the exact visible control in its business context, and retain the bounded excerpt identifying its UID and label. For a write or visible check, arm `const step = await bound.begin(planStep.verify)` before the selected MCP business action. For a read step the snapshot is the MCP action, so arm the check before taking it. For a write use a named `fill` for input or native select and `click` for the confirmed button. Preserve the actual call reference if available. Immediately after the MCP call, use `await step.finish()` for the current tab's readback. For a planned write use the adapter to finish the existing read-only observation if the call outcome is unknown. For other actions cancel the observation on an unknown call and stop. Do not retry or issue a direct request to fill evidence gaps.
 - Save the original authorized viewport from `take_screenshot` in the reserved run folder. If MCP cannot write the path, use a host-provided local copy of the tool's image if available. Keep the original failure and record the missing reason if no original can be saved. Preserve the readback's separate page and interface assertions.
 

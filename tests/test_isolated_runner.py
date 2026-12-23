@@ -18,7 +18,13 @@ def test_isolated_status_and_recovery(tmp_path):
     node = folder / "sample.test.cjs"
     py = folder / "test_sample.py"
     node.write_text("require('node:test')('node fixture', () => {});", encoding="utf8")
-    py.write_text("def test_positive(): assert True", encoding="utf8")
+    py.write_text("""def test_positive(tmp_path, pytestconfig):
+    from pathlib import Path
+    base = Path(pytestconfig.getoption("basetemp"))
+    assert tmp_path.parent == base
+    assert base.parent == Path(pytestconfig.getoption("xmlpath")).parent
+    (tmp_path / "private-material").touch()
+""", encoding="utf8")
 
     def check(expected, **extra):
         env = dict(os.environ, PYTEST_ADDOPTS="-k impossible")
@@ -45,7 +51,10 @@ def test_isolated_status_and_recovery(tmp_path):
     assert green["not_run"] and green["scope"] == "isolated"
     node.write_text("require('node:test')('node failure', () => {throw Error('do not print')});",
                     encoding="utf8")
-    py.write_text("def test_counterexample(): assert False, 'do not print'", encoding="utf8")
+    py.write_text("""def test_counterexample(tmp_path):
+    (tmp_path / "private-material").touch()
+    assert False, "do not print"
+""", encoding="utf8")
     red = check(1)
     assert red["exit"] == 1 and red["failed"] == 2
     assert red["results"][0]["failures"] == ["node failure"]
@@ -57,6 +66,7 @@ def test_isolated_status_and_recovery(tmp_path):
         assert json.loads((saved / "result.json").read_bytes()) == row
         assert "do not print" in (saved / "tests.xml").read_text(encoding="utf8")
         assert b"do not print" in (saved / "output.log").read_bytes()
+        assert {file.name for file in saved.iterdir()} == {"result.json", "tests.xml", "output.log"}
     public = tmp_path / "forbidden"
     assert check(1, CI="true", UI_TEST_ISOLATED_FAILURES=str(public)) == red
     assert not public.exists()
@@ -145,7 +155,10 @@ def test_current_web_selection():
     for group, entries in {
         "execution": ["skills/ui-test/tests/test_exploration_route.py",
                       "skills/explore/tests/native_results.test.cjs",
-                      "skills/ui-test/tests/test_native_interactive.py"],
+                      "skills/ui-test/tests/test_native_interactive.py",
+                      "skills/ui-test/tests/native_order.test.cjs",
+                      "skills/ui-test/tests/test_native_order.py",
+                      "skills/explore-chrome/tests/semantic.test.cjs"],
         "observation": ["skills/ui-test/tests/feedback_outcomes.test.cjs"],
         "report": ["skills/execution-report/tests/test_native_receipts.py",
                    "skills/execution-report/tests/test_four_results.py",
@@ -153,6 +166,8 @@ def test_current_web_selection():
         "cross-route": ["tests/test_native_p1.py", "tests/p1_native_binding.test.cjs",
                         "tests/test_route_observations.py"],
         "preservation": ["skills/ui-test/tests/test_dual_exploration_catalog.py",
-                         "skills/ui-test/tests/write_reconciliation.test.cjs"],
+                         "skills/ui-test/tests/write_reconciliation.test.cjs",
+                         "skills/artifact-governance/tests/test_archive_review.py",
+                         "skills/artifact-governance/tests/test_evidence_history.py"],
     }.items():
         assert set(entries) <= set(manifest[group]), group

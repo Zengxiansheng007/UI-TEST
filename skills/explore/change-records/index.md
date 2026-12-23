@@ -179,3 +179,5 @@ Archive recovery requires the saved observations and their referenced evidence.
 - [CR-20261223-964 · Midscene 按完整初稿引用两路原件，只补可恢复读值](entries/2026/2026-12/CR-20261223-964-native-p1.md)
 
 - [CR-20261223-169 · 原生读值与断言复核当前业务视口](entries/2026/2026-12/CR-20261223-169-native-consent.md)
+
+- [CR-20261224-725 · Midscene 原生断言与页面绑定分别核对](entries/2026/2026-12/CR-20261224-725-exploration-navigation.md)

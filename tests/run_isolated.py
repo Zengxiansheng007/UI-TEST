@@ -42,12 +42,16 @@ def candidate_identity():
 
 
 def run(group, file, destination=None):
-    with TemporaryDirectory() as tmp:
+    # A short, per-file parent leaves room for nested attempt paths on Windows.
+    with TemporaryDirectory(prefix="") as tmp:
         folder = Path(tmp)
         row = execute(group, file, folder, destination is not None)
         if destination is not None and (row["failures"] or "error" in row):
             (folder / "result.json").write_text(json.dumps(row, indent=2), encoding="utf8")
-            shutil.copytree(folder, destination)
+            destination.mkdir()
+            for name in ("result.json", "output.log", "tests.xml"):
+                if (folder / name).is_file():
+                    shutil.copyfile(folder / name, destination / name)
         return row
 
 
@@ -63,7 +67,7 @@ def execute(group, file, folder, capture):
         command.append(file)
     elif file.endswith(".py"):
         command = [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider",
-                   "--import-mode=importlib", f"--junitxml={report}", file]
+                   "--import-mode=importlib", f"--basetemp={folder / 'p'}", f"--junitxml={report}", file]
     else:
         return dict(row, error="unsupported file")
     try:

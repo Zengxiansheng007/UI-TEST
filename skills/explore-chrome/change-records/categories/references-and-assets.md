@@ -8,6 +8,7 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-726 | references-and-assets | fixed | Chrome 同页身份与快照断言分别核对 | applied |
 | 2026-12-23 | CR-20261223-892 | references-and-assets | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-779 | references-and-assets | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
 | 2026-12-14 | CR-20261214-537 | references-and-assets | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
@@ -635,3 +636,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
 - Validation: 见 checks/166/routes 的说明核查与候选包校验。
 - Detail record: [CR-20261223-892](../entries/2026/2026-12/CR-20261223-892-review-scope.md)
+
+### CR-20261224-726 - Chrome 同页身份与快照断言分别核对
+
+- Section changed: references-and-assets，特殊探索路径。
+- Before: 特殊入口只列共享模块，另一处只列兼容路径，未说明两者提供同一观察函数。
+- After: 列明主模块及兼容导出。官方 MCP 执行，Codex 断言当前快照，旧计划所需观察保持。
+- Why: #170 的所选套件导航检查发现两路说明不一致。
+- Impact: 保留非原生计划、明示核验、写前保护及必要查回。
+- Validation: 见 checks/170/dev 的 nav-red.log、nav-green.log 与候选包校验。
+- Detail record: [CR-20261224-726](../entries/2026/2026-12/CR-20261224-726-exploration-navigation.md)
