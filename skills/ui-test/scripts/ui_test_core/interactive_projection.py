@@ -1477,7 +1477,7 @@ def project(folder, row, spec, step, scope, basis, state, read):
         result.update({k: native[k] for k in ("verification_actor", "results", "object_id", "native_trace") if k in native})
         if not step["actions"]:
             result["observation_actor"] = "midscene" if row["stage"] == "midscene" else "chrome-devtools-mcp"
-    elif values:
+    elif values and any(c["phase"] == "after" for c in row["checks"]):
         require(not (spec.get("original_case") and step.get("result_checks")) or row["stop"], "NATIVE_READ")
         result.update(verification_actor="playwright", page_result=dict(status="failed" if page_failed else "passed", actual=values))
     result.update(phase="preparation" if step.get("credential_entry") else "test", action=step["intent"],
