@@ -1333,6 +1333,80 @@ for(const choice of ['deny','defer','unanswered']) test('N27 revised plan separa
   assert.equal(batch('task',{b:read}).allowed,false);
 });
 
+for(const kind of ['host','system','captcha']) for(const ids of ['a','ba','ab','b','c']){
+  test('N27 held read keeps the original instruction scoped to a: '+kind+' '+ids,t=>{
+    const {batch,remove}=actionChange(t);
+    const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+    const read={...remove,effect:'read'};
+    delete read.count;
+    const run=(order,pending)=>batch('task',Object.fromEntries([...order].map(id=>[id,read])),
+      {a:read},undefined,'project',pending===undefined?[]:[{kind,ref:'h',reason:'Help',pending}]);
+    const first=run('ab',true);
+    assert.deepEqual(first.decisions.map(d=>d.status),['interrupted','interrupted']);
+    assert.deepEqual(first.decisions[0].missing,[]);
+    assert.ok(!first.decisions[0].project_ref);
+    assert.deepEqual(first.question.items.map(i=>i.step_id),['b']);
+    for(const result of [run(ids,false),run(ids),run('ab'),run('ba'),run('c')]){
+      assert.equal(result.question,null);
+      assert.equal(result.counts.business,1);
+      assert.equal(result.counts[kind],1);
+      assert.deepEqual(result.waiting_for,[]);
+      for(const d of result.decisions){
+        assert.equal(d.allowed,d.step_id==='a');
+        if(d.allowed) assert.ok(assertCurrent(result,'a').id);
+        else assert.throws(()=>assertCurrent(result,d.step_id),/REVOKED/);
+      }
+    }
+  });
+}
+
+test('N27 held identity cannot authorize a missing instruction, a rename or a refused sibling',t=>{
+  const {batch,remove,reply}=actionChange(t);
+  const read={...remove,effect:'read'};
+  delete read.count;
+  const both={a:read,b:read}, given={a:read};
+  const hold=pending=>[{kind:'host',ref:'h',reason:'Help',pending}];
+  const q=batch('task',both,given,undefined,'project',hold(true)).question;
+  assert.equal(batch('task',given,undefined,undefined,'project',hold(false)).allowed,false);
+  assert.ok(batch('other',given,given).allowed);
+  assert.equal(batch('task',given).allowed,false);
+  const incomplete={a:{...read,data:''}};
+  assert.equal(batch('task',incomplete,incomplete).decisions[0].status,'materials');
+  const answer={...reply(q),decisions:{b:read}};
+  assert.equal(batch('task',both,given,{...answer,status:'deny'}).decisions[1].status,'deny');
+  for(const id of ['b','c']){
+    const changed=batch('task',{[id]:read},{[id]:read},answer);
+    assert.equal(changed.decisions[0].status,'deny');
+    assert.equal(changed.counts.business,1);
+  }
+  assert.ok(batch('task',given,given).allowed);
+  assert.ok(batch('task',both,given,answer).allowed);
+  const revised=batch('task',{b:read,a:read},given);
+  assert.ok(revised.allowed);
+  assert.equal(revised.counts.business,1);
+});
+
+test('N27 held read remains bound after resuming, revocation and a new grant elsewhere',t=>{
+  const {batch,remove,manage}=actionChange(t);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  const read={...remove,effect:'read'};
+  delete read.count;
+  const a={a:read}, both={a:read,b:read};
+  const hold=pending=>[{kind:'host',ref:'h',reason:'Help',pending}];
+  batch('task',both,a,undefined,'project',hold(true));
+  const resumed=batch('task',a,a,undefined,'project',hold(false));
+  const id=assertCurrent(resumed,'a').id;
+  manage({id,action:'revoke'});
+  assert.throws(()=>assertCurrent(resumed,'a'),/REVOKED/);
+  assert.notEqual(assertCurrent(batch('other',a,a),'a').id,id);
+  for(const plan of [both,a,{b:read,a:read}]){
+    const result=batch('task',plan,a);
+    assert.equal(result.decisions.find(d=>d.step_id==='a').status,'revoked');
+    assert.ok(result.decisions.every(d=>!d.allowed));
+    assert.equal(result.counts.business,1);
+  }
+});
+
 test('N27 revised plan treats members of a finite object set independently',t=>{
   const {run,edit,manage,assertCurrent}=revisedPlan(t);
   const first={...edit,object:'set:["R1","R2"]',business_object:'R1'};
