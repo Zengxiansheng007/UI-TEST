@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-991 | scripts-and-validation | fixed | 保留带图步骤的原稿来源并说明截图待补的统计范围 | applied |
 | 2026-12-23 | CR-20261223-990 | scripts-and-validation | fixed | 分列本步业务必验与原始执行回执 | applied |
 | 2026-12-23 | CR-20261223-989 | scripts-and-validation | fixed | 原步骤单列定位视口缺口，保留原件隔离 | applied |
 | 2026-12-23 | CR-20261223-987 | scripts-and-validation | fixed | 在折叠区内优先排列直接业务整页，单张图不再自动移到正文 | applied |
@@ -163,6 +164,16 @@ The selected report owner reads recorded observations or V5 sessions independent
 | 2026-12-22 | CR-20261222-852 | scripts-and-validation | changed | 区分派发、受理、生效、发送与送达 | applied |
 
 ## Detailed Records
+
+### CR-20261223-991 - 保留带图步骤的原稿来源并说明截图待补的统计范围
+
+- Section changed: scripts/stage_report.py、scripts/four_results.py 和 tests/test_report_step_facts.py。
+- Before: 图片引用覆盖原稿来源。带图旧版步骤丢失原判，v1.3 的业务依据可能指向图片。缺图步骤与待补例数的统计口径不清楚。
+- After: 图片引用只用于索引。旧版显示原判，v1.3 保留原稿来源，分列原件缺图标记与整页覆盖缺口。
+- Why: #165 复核发现旧版带图回归和统计歧义。
+- Impact: 两路探索的带图步骤及 v1.3 证据质量说明，原计数及业务判据不变。
+- Validation: checks/accept-9c/label165-r2 含两路反例、关联回归及两份离线重建。
+- Detail record: [CR-20261223-991](../entries/2026/2026-12/CR-20261223-991-photo-source.md)
 
 ### CR-20261223-990 - 分列本步业务必验与原始执行回执
 

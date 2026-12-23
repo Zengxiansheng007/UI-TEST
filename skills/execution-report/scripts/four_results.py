@@ -239,7 +239,7 @@ def assessment_html(row, *, include_steps=True):
              f' · 业务结果 · {BUSINESS[row["business"]]} · 整例 · {BUSINESS[row["case_business"]]}</p>',
              f'<p>异常与人工复核 · 原始发现 {len(row["review"]["findings"])} 次 · 证据质量 · '
              f'业务缺口 {len(evidence["gaps"])} 项 · 指定技术检查未满足 {len(evidence["technical"])} 项'
-             f' · 缺图步骤 {len(evidence["missing_images"])} · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>']
+             f' · 原件标注缺图 {len(evidence["missing_images"])} 步 · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>']
     for gap in evidence["gaps"]:
         if gap.endswith(" · 缺少唯一必验整页"):
             parts.append(f'<p>{_label(gap)}</p>')
