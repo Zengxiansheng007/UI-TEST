@@ -138,6 +138,34 @@ function requestBudget(history,...limits) {
   return {model_calls,used};
 }
 
+// A task can have an effective decision without any question. Keep its
+// binding through a pause, but never use a journal entry to grant access.
+function planDecisions(history,planRef,instruction,items) {
+  const previous=new Map();
+  if (!planRef) return previous;
+  for (const row of history) {
+    if (!row.decisions || row.instruction_ref!==instruction.ref) continue;
+    if (row.plan_ref) {
+      if (row.plan_ref!==planRef) continue;
+    } else {
+      // Older journals lack plan_ref. Only use a recorded answer or
+      // project binding that matches the full ordered scope.
+      if (!row.answer_ref && !row.decisions.some(d=>d.project_ref || d.revoked_by)) continue;
+      if (row.decisions.length!==items.length ||
+          !items.every(({step_id,scope,business_object},i)=>row.decisions[i].step_id===step_id &&
+            row.decisions[i].business_object===business_object && isDeepStrictEqual(row.decisions[i].scope,scope))) continue;
+    }
+    for (const d of row.decisions) {
+      if (d.excluded) continue;
+      // A hold does not overwrite an answer. A hold on first entry may
+      // already be bound to a live project grant that can later be revoked.
+      if (row.held && !d.revoked_by && (!d.project_ref || previous.has(d.step_id))) continue;
+      previous.set(d.step_id,d);
+    }
+  }
+  return previous;
+}
+
 function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const {task_id,instruction,answer,events=[]} = consent || {};
   if (instruction?.mode !== undefined && instruction.mode !== 'explore') {
@@ -171,14 +199,10 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   // The displayed combination belongs to this instruction and full plan.
   // A second grant cannot stand in for a withdrawn base on re-entry.
   const planRef=project && hash(JSON.stringify([task_id,instruction.ref,items]));
-  const offered=planRef && log.history.find(row=>row.event?.ref===planRef)?.event.items;
-  // Reentry belongs to this question and step. An identical project grant
-  // can be accepted elsewhere while the original user is still deciding.
-  const previous=offered && log.history.findLast(row=>!row.held && row.decisions &&
-    (row.plan_ref===planRef || (!row.plan_ref && row.answer_ref &&
-      row.instruction_ref===instruction.ref && row.decisions.length===items.length &&
-      items.every(({step_id,scope},i)=>row.decisions[i].step_id===step_id &&
-        isDeepStrictEqual(row.decisions[i].scope,scope)))))?.decisions;
+  const original=planRef && log.history.find(row=>row.event?.ref===planRef &&
+    row.event.kind==='business' && Array.isArray(row.event.items))?.event;
+  const offered=original?.items;
+  const previous=planDecisions(log.history,planRef,instruction,items);
   const bases=new Map();
   for (const {step_id,scope,materials:absent,purpose,business_object} of items) {
     if (absent.length) materials.push({step_id,missing:absent});
@@ -192,8 +216,8 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
       continue;
     }
     const current=project?.find(scope);
-    const last=previous?.find(d=>d.step_id===step_id);
-    const completedId=last?.allowed && last.project_ref;
+    const last=previous.get(step_id);
+    const completedId=(last?.allowed || last?.status==='interrupted' && !last.missing.length) && last.project_ref;
     const item=!completedId && (consent[p1Sources]?.bases?.[step_id] ?? offered?.find(item=>item.step_id===step_id));
     const prior=item ? project?.baseline(scope,item) : current ?? project?.baseline(scope);
     const lostId=completedId ? (current?.id!==completedId && completedId) : !prior && item?.base_ref;
@@ -232,7 +256,11 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   // Bind the response to the full plan even when only the differences
   // are displayed. Partial choices must not trigger another question.
   const ref = planRef || hash(JSON.stringify([task_id,instruction.ref,pending]));
-  const prompt = {ref,kind:'business',reason:pending.some(i=>i.base_ref)?'项目许可变更':'首次探索授权缺项',items:pending};
+  // The question describes the original batch, not its remaining steps.
+  // An answer must never extend to a field the user was not shown.
+  if (offered && pending.some(p=>!offered.some(item=>item.step_id===p.step_id &&
+      p.missing.every(key=>item.missing.includes(key))))) throw Error('E_CONSENT_CONFLICT');
+  const prompt = original ?? {ref,kind:'business',reason:pending.some(i=>i.base_ref)?'项目许可变更':'首次探索授权缺项',items:pending};
   const question = pending.length && log.record(prompt) ? prompt : null;
   const reply = !question && pending.length && answer?.question_ref === ref && userTurn(answer);
   const timedOut = answer?.source==='system' && answer.status==='timeout' && answer.question_ref===ref;
@@ -240,7 +268,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const stopped_before = [];
   for (const d of decisions) {
     const refused=d.missing.length && reply && ['deny','defer','timeout'].includes(answer.status);
-    const last=previous?.find(item=>item.step_id===d.step_id);
+    const last=previous.get(d.step_id);
     // Preserve the recorded stop and unresolved fields without reapplying
     // projections or turning an old journal entry into a permission.
     const resumeStop=d.missing.length && !held && !reply && !timedOut &&
