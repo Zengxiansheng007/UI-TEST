@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-868 | downstream-and-handoff | fixed | 同层级反证更新写入判定 | applied |
 | 2026-12-23 | CR-20261223-865 | downstream-and-handoff | fixed | 按实际影响汇总四项判定 | applied |
 | 2026-12-23 | CR-20261223-987 | downstream-and-handoff | fixed | 原图锚点、归属、交接与索引顺序不变，按原步骤展开查看 | applied |
 | 2026-12-23 | CR-20261223-780 | downstream-and-handoff | fixed | 校验整页及补拍的现场复核依据 | applied |
@@ -735,3 +736,13 @@ Record changes to downstream-and-handoff.
 - Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
 - Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-execution-report.log。
 - Detail record: [CR-20261223-865](../entries/2026/2026-12/CR-20261223-865-batch-decisions.md)
+
+### CR-20261223-868 - 同层级反证更新写入判定
+
+- Section changed: scripts/four_results.py
+- Before: 已改判失败的诊断记录未同步写入生效层，且可接受显式冲突或空白引用。
+- After: 核对原始读值内的对象、层级与凭证。只更新原断言对应的写入层，保留初判和其他层，重开从原件恢复。
+- Why: #164 四例验收中发现旧提示识别与复核结果的偏差。
+- Impact: 同批探索、报告与只读重开。原件和业务许可不变。
+- Validation: 见 checks/164/implementation/r2-green-level.log、r2-green-conflict.log、r2-green-risk3.log、r2-combined-node.log 和 r2-strict-execution-report.log。
+- Detail record: [CR-20261223-868](../entries/2026/2026-12/CR-20261223-868-review-evidence.md)

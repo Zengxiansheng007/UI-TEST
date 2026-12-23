@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-870 | scripts-and-validation | fixed | 验证本步提示与同一写入断连 | applied |
 | 2026-12-23 | CR-20261223-867 | scripts-and-validation | fixed | 探索交付按实际判定衔接 | applied |
 | 2026-12-23 | CR-20261223-969 | scripts-and-validation | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
 | 2026-12-23 | CR-20261223-972 | scripts-and-validation | fixed | 区分删除响应读取超时与非法正文 | applied |
@@ -1512,3 +1513,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
 - Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-ui-test.log。
 - Detail record: [CR-20261223-867](../entries/2026/2026-12/CR-20261223-867-batch-decisions.md)
+
+### CR-20261223-870 - 验证本步提示与同一写入断连
+
+- Section changed: scripts/interactive.cjs, scripts/interactive_monitor.cjs, scripts/ui_test_core/interactive_projection.py, scripts/observer/technical.cjs, tests/feedback_outcomes.test.cjs, tests/test_native_interactive.py, tests/resource_failure.test.cjs
+- Before: 通用通知只凭组件类型归类。同一写入断连的请求和浏览器资源错误可能重复计入待审。
+- After: 交互记录保留原生读值对应的文档。用同一动作后的新提示和本步断言核对成功文案，明确禁错时区分新错误和未知提示。仅把与写入未知唯一配对的失败请求和浏览器资源错误列为风险附注。保留独立脚本信号及旧封存判据。
+- Why: #164 四例验收中发现旧提示识别与复核结果的偏差。
+- Impact: 同批探索、报告与只读重开。原件和业务许可不变。
+- Validation: 见 checks/164/implementation/r2-green-level.log、r2-green-conflict.log、r2-green-risk3.log、r2-combined-node.log 和 r2-strict-ui-test.log。
+- Detail record: [CR-20261223-870](../entries/2026/2026-12/CR-20261223-870-review-evidence.md)

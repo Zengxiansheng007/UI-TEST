@@ -298,6 +298,37 @@ def recorded_success(row, frame_index, event_index, invoked):
             and image["completed_at"] <= marked[pos + 1]["evidence"]["started_at"])
 
 
+def notice_kind(row, view, index, event):
+    """Replay the new native notice binding. Historical rows have no such document."""
+    doc = (row.get("native_readback") or {}).get("notice_document")
+    copy = event.get("text")
+    at = event.get("at_ms")
+    marks = view.get("actions") or []
+    end = (view.get("coverage") or {}).get("ended_ms")
+    if (not doc or view.get("frame") or not same(doc.get("frame_index"), index)
+            or not tick(doc.get("timeOrigin")) or (view.get("document") or {}).get("timeOrigin") != doc["timeOrigin"]
+            or not event["visible"] or event.get("in_dialog")
+            or view["channels"][event["channel"]]["kind"] not in ("message", "notification", "toast")
+            or event.get("change") not in ("added", "shown", "changed") or event.get("receipt_origin") == "other"
+            or not text(copy) or not tick(at) or not marks or not tick(marks[-1].get("at_ms"))
+            or at <= marks[-1]["at_ms"] or not tick(end) or at > end
+            or any(e["visible"] and (e["text"] == copy or e["node"] == event["node"] and event["change"] != "changed")
+                   for e in view["baseline"])):
+        return None
+    if re.search(r"未发现|没有|不存在|无[任何]*|并非|已解决|未发生|未检测到|\b(?:no|not|without|resolved)\b", copy, re.I | re.A):
+        return None
+    if re.search(r"(?:错误|出错|失败|异常|\b(?:error|failed|failure))\s*(?:$|[！!。.:：])", copy, re.I | re.A):
+        return "error"
+    if (not re.search(r"(?:成功|完成|\b(?:success|successful|completed|saved))\s*[!！。.]*$", copy, re.I | re.A)
+            or re.search(r"未成功|不成功|未完成|错误|出错|失败|异常|\b(?:error|failed|failure)\b", copy, re.I | re.A)
+            or sum(e["visible"] and e["text"] == copy for e in view["events"]) != 1):
+        return None
+    if any(c["phase"] == "after" and c["kind"] == "native" and not c["private"] and c["passed"]
+           and c["expected"] == copy == c["actual"] for c in row["checks"]):
+        return "success"
+    return None
+
+
 def verify_feedback(row, required, refusal, invoked):
     """Reconcile each finding with the original event without reading redacted copy."""
     expected, successes = [], []
@@ -322,10 +353,11 @@ def verify_feedback(row, required, refusal, invoked):
             matched = (refusal and event.get("source") == row["write"]["action_id"]
                        and refusal["kind"] in ("text", "native") and not refusal["private"]
                        and event["text"] not in ("", "（受控内容）") and event["text"] == refusal["actual"])
-            forbidden = kind == "error" and required and event.get("receipt_origin") != "other"
+            notice = notice_kind(row, view, frame_index, event)
+            forbidden = ((kind == "error" or notice == "error") and required and event.get("receipt_origin") != "other")
             status = "note" if matched else "failed" if forbidden else "pending"
             expected.append([frame_index, event_index, status])
-            if kind == "success" and actions and tick(event.get("at_ms")):
+            if (kind == "success" or notice == "success") and actions and tick(event.get("at_ms")):
                 if native_read:
                     eligible = (last and actor in ("midscene", "codex")
                                 and native_read["action_receipt_ref"] == last["evidence"]["receipt"]["ref"]
@@ -475,6 +507,27 @@ def late_responses(row, state, *, tail=None):
     state["traffic_end"] = signals["ended_at"]
 
 
+def disconnect_request(row, invoked):
+    """Old seals do not have a risk link. Validate new links against the exact dispatched action."""
+    channel = row["monitoring"]["technical"]
+    if "write_risk_request" not in channel:
+        return None
+    index = channel["write_risk_request"]
+    write = row["write"]
+    candidates = [t for t in row["signals"]["traffic"] if t["write"] or t.get("receipt_state") == "unattributed"]
+    require(type(index) is int and index > 0 and type(invoked) is int and write and write.get("id")
+            and write["outcome"] == "unknown" and write["subject"] == row["object_ref"]
+            and any(a["id"] == write["action_id"] and a.get("write") == write["id"] and a["dispatched"]
+                    for a in row["actions"])
+            and len(candidates) == 1 and same(write["traffic"], candidates), "FINDING")
+    request, = candidates
+    require(request["index"] == index and request["write"] == write["id"] and request["transport"] == "failed"
+            and request["http_status"] is None and request.get("matches") and "accepted" not in request
+            and request.get("receipt_state") in (None, "missing") and epoch_ms(request["started_at"]) >= invoked,
+            "FINDING")
+    return index
+
+
 def monitor(row, basis, step, invoked):
     data, signals = row["monitoring"], row["signals"]
     end = row["ended_at"]
@@ -493,12 +546,17 @@ def monitor(row, basis, step, invoked):
     count = sum(len(f["events"]) for f in frames) if active else None
     technical = tech["signals"]
     failures = [t for t in signals["traffic"] if t["transport"] == "failed" or (t["http_status"] or 0) >= 400]
-    expected_failures = [[t["index"], "pending" if t["write"] and not refusal else "note"] for t in failures]
+    disconnect = disconnect_request(row, invoked)
+    expected_failures = [[t["index"], "pending" if t["write"] and not refusal and t["index"] != disconnect else "note"]
+                         for t in failures]
     actual_failures = [[f.get("request_index"), f["status"]] for f in row["findings"] if f["source"] == "自然流量"]
     require(same(expected_failures, actual_failures), "FINDING")
     trouble = [s for s in technical if set(s["channels"]) & {"error", "pageerror"}]
-    require([f["status"] for f in row["findings"] if f["source"] == "技术异常"]
-            == ["pending"] * len(trouble), "FINDING")
+    paired = [s for s in technical if disconnect and same(s.get("resource_request_index"), disconnect)]
+    linked = len(paired) == 2 and all(any(s["channels"] == [kind] for s in paired) for kind in ("failed", "error"))
+    expected_signals = [["note", disconnect] if linked and signal in paired else ["pending", None] for signal in trouble]
+    require(same([[f["status"], f.get("request_index")] for f in row["findings"] if f["source"] == "技术异常"],
+                 expected_signals), "FINDING")
     notices = set()
     for finding in row["findings"]:
         require(finding["status"] in {"failed", "pending", "note", "insufficient"}

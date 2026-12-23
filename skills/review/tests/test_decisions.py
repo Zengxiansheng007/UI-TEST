@@ -370,7 +370,8 @@ def test_mixed_v13_report_review_and_reregistration(suite, tmp_path, stage):
 def test_review_adverse_proof_is_scoped_to_original_check(suite, tmp_path, stage):
     case = sample(2)
     step = case["steps"][0]
-    step.update(object_id="B", results=[
+    step.update(object_id="B", write_result=dict(object_id="B", acceptance="accepted", sent="unknown", delivered="unknown"),
+                results=[
         dict(result_id="page_result", expected="Submitted", actual="Submitted", selector="#status",
              status="passed", evidence="banner"),
         dict(result_id="verified", expected="Submitted", actual="Rolled back", selector="#status",
@@ -398,9 +399,16 @@ def test_review_adverse_proof_is_scoped_to_original_check(suite, tmp_path, stage
     row = saved["cases"][0]["assessment"]
     assert row["original_business"] == "passed" and row["business"] == "failed"
     assert row["steps"][0]["counterevidence"][0]["evidence"] == "readonly-status"
-    assert "可靠反证" in source.read_text("utf8")
+    conclusion = row["steps"][0]
+    assert conclusion["write_effect"]["effective"] == "mismatch"
+    assert conclusion["original_write_effect"]["effective"] == "passed"
+    assert conclusion["write_effect"]["sent"] == "unknown" and conclusion["write_effect"]["acceptance"] == "accepted"
+    html = source.read_text("utf8")
+    assert "可靠反证" in html and "生效断言 不符" in html
     restored = review.decide_anomalies(source, reply(fixed, "reopen", members=["E2"], revise=True, ref="A2"))
     assert restored["summary"] == initial["summary"]
+    refreshed = json.loads(Path(delivery["execution_summary"]).read_bytes())
+    assert refreshed["cases"][0]["assessment"]["steps"][0]["write_effect"]["effective"] == "passed"
     assert restored["history"] == [answer, restored["effective"]["E2"]]
 
 
@@ -433,3 +441,23 @@ def test_v13_reuse_needs_explicit_request_and_same_original_scope(suite, tmp_pat
     assert result["summary"] == resolved["summary"]
     assert review.review_anomalies(newer)["history"] == [request]
     assert review.review_anomalies(previous) == resolved
+
+
+@pytest.mark.parametrize("change", [dict(object_id="Other"), dict(write_level="sent"), dict(evidence="  ")])
+def test_v13_counterproof_rejects_inconsistent_or_empty_observation(suite, tmp_path, change):
+    case = sample(2)
+    step = case["steps"][0]
+    step.update(object_id="B", results=[
+        dict(result_id="page_result", expected="Submitted", actual="Submitted", selector="#status",
+             status="passed", evidence="banner"),
+        dict(result_id="verified", expected="Submitted", actual="Rolled back", selector="#status",
+             status="mismatch", evidence="readonly-status")])
+    step["results"][1].update(change)
+    delivery = mixed_v13(suite, tmp_path, "explore-chrome", cases=[case])
+    source = Path(delivery["report_html"])
+    review = suite.load_package("review")
+    prior = review.review_anomalies(source)
+    answer = dict(reply(prior, "confirm_fail"), counterevidence=dict(required_id="page_result", observed_id="verified"))
+    with pytest.raises(ValueError, match="E_REVIEW_COUNTEREVIDENCE"):
+        review.decide_anomalies(source, answer)
+    assert prior == review.review_anomalies(source)

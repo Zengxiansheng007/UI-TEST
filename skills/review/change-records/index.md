@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-869 · 反证改判正反例](entries/2026/2026-12/CR-20261223-869-review-evidence.md)
+
 - [CR-20261223-864 · 单项重开、反证与跨批沿用](entries/2026/2026-12/CR-20261223-864-batch-decisions.md)
 
 - [CR-20261223-781 · 在所选套件预检 Chrome 评审提议](entries/2026/2026-12/CR-20261223-781-p1-original-review.md)

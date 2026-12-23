@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-868 · 同层级反证更新写入判定](entries/2026/2026-12/CR-20261223-868-review-evidence.md)
+
 - [CR-20261223-865 · 按实际影响汇总四项判定](entries/2026/2026-12/CR-20261223-865-batch-decisions.md)
 
 - [CR-20261223-991 · 保留带图步骤的原稿来源并说明截图待补的统计范围](entries/2026/2026-12/CR-20261223-991-photo-source.md)

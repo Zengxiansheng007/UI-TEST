@@ -167,6 +167,29 @@ def assess_batch(batch, folder):
     return cases
 
 
+def _aligned_observation(step, spec, check):
+    """A row may inherit the step identity and the planned result level, never contradict them."""
+    from ui_test_core.case_results import same_value
+    evidence = check.get("evidence")
+    if isinstance(evidence, str):
+        if not evidence.strip():
+            return False
+    elif not isinstance(evidence, dict) or any(
+            not isinstance(evidence.get(k), str) or not evidence[k].strip() for k in ("file", "sha256", "pointer")):
+        return False
+    rows = [r for r in step.get("results", []) if r["result_id"] == spec.get("id")]
+    if not rows and spec.get("id") == "page_result" and "results" not in step:
+        rows = [step.get("page_result") or {}]
+    if len(rows) != 1:
+        return False
+    row = rows[0]
+    bindings = dict(step_id=step["step_id"], object_id=step.get("object_id") or step.get("object_ref"),
+                    object_ref=step.get("object_ref") or step.get("object_id"),
+                    write_level=spec.get("write_level"), expected=spec.get("expected"),
+                    verification_actor=step.get("verification_actor"), action_receipt_ref=step.get("action_receipt_ref"))
+    return all(k not in row or same_value(row[k], v) for k, v in bindings.items())
+
+
 def _countercheck(step, req, conclusion, answer):
     # Both comparisons must already be verified against this very action.
     # The user selects evidence, never supplies a replacement business value.
@@ -182,12 +205,17 @@ def _countercheck(step, req, conclusion, answer):
             "expected", "compare", "write_level", "wait", "require_change")
     if (required.get("kind") != "business" or required.get("status") != "passed"
             or observed.get("kind") != "diagnostic" or observed.get("status") != "mismatch"
-            or not observed.get("evidence") or observed["evidence"] == required.get("evidence")
+            or not _aligned_observation(step, left, required) or not _aligned_observation(step, right, observed)
+            or observed["evidence"] == required["evidence"]
             or not (step.get("object_id") or step.get("object_ref"))
             or not (left.get("selector") or left.get("area") and (left.get("target") or left.get("label")))
             or not all(same_value(left.get(k), right.get(k)) for k in keys)):
         raise ValueError("E_REVIEW_COUNTEREVIDENCE")
-    return dict(proof, evidence=observed["evidence"], actual=observed["actual"], reply_id=answer["reply_id"])
+    if isinstance(required["evidence"], str) and isinstance(observed["evidence"], str) and (
+            required["evidence"].strip() == observed["evidence"].strip()):
+        raise ValueError("E_REVIEW_COUNTEREVIDENCE")
+    return dict(proof, evidence=observed["evidence"], actual=observed["actual"], reply_id=answer["reply_id"],
+                write_level=left.get("write_level"))
 
 
 def apply_counterevidence(cases, effective):
@@ -209,6 +237,10 @@ def apply_counterevidence(cases, effective):
                 current = conclusions[sid]
                 proof = _countercheck(step, original[sid], current, effective[key])
                 current.setdefault("counterevidence", []).append(dict(proof, occurrence_id=key))
+                level = proof["write_level"]
+                if level in ("effective", "sent", "delivered") and "write_effect" in current:
+                    current.setdefault("original_write_effect", current["write_effect"].copy())
+                    current["write_effect"][level] = "mismatch"
                 for item in (current, row):
                     item.setdefault("original_business", item["business"])
                     item["business"] = "failed"

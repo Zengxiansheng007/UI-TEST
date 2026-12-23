@@ -29,11 +29,17 @@ function beginSignals(page,scope,spec,pendingWrites,document,frame) {
     try {return req.frame()===current;} catch {return false;}
   };
   const requests=new Set();
+  const failures=new Map(), resourceErrors=[];
+  const canPair=typeof spec.requestIndex==='function' && scope===page;
   function request(req) {
     if (sameFrame(req)) requests.add(req);
   }
   function transport(req) {
-    if (requests.has(req)) add(/ABORTED|CANCELLED|CANCELED/i.test(req.failure()?.errorText)?'cancelled':'failed','');
+    if (!requests.has(req)) return;
+    const error=req.failure()?.errorText;
+    const cancelled=/ABORTED|CANCELLED|CANCELED/i.test(error);
+    const item=add(cancelled?'cancelled':'failed','');
+    if (canPair && !cancelled && /^net::ERR_[A-Z0-9_]+$/.test(error)) failures.set(req,{error,item});
   }
   function response(res) {
     if (requests.has(res.request()) && res.status()>=400) add('http','',res.status());
@@ -59,11 +65,32 @@ function beginSignals(page,scope,spec,pendingWrites,document,frame) {
     const item={channels:[channel],offsets_ms:[offset_ms],linked,...(http && {http_status:http})};
     signals.push(item);
     if (key) pairs.set(key,item);
+    return item;
   }
   const log=msg=>{
     const channel=msg.type();
-    if (['error','warning','log','info','debug'].includes(channel)) add(channel,msg.text());
+    if (!['error','warning','log','info','debug'].includes(channel)) return;
+    const text=msg.text(),item=add(channel,text);
+    if (!canPair || channel!=='error' || !item || !/^Failed to load resource: net::ERR_[A-Z0-9_]+$/.test(text)) return;
+    try {
+      const at=msg.location();
+      if (at.url && (at.line??at.lineNumber)===0 && (at.column??at.columnNumber)===0 && msg.args().length===0)
+        resourceErrors.push({url:at.url,text,item});
+    } catch { /* Missing browser metadata leaves the original error unpaired. */ }
   };
+  // Chromium can emit both requestfailed and a resource console error. Retain
+  // both facts. Export only a verified index, never a URL or a console payload.
+  function pairResources() {
+    if (!resourceErrors.length || !failures.size || page.frames?.().length!==1) return;
+    for (const [req,{error,item}] of failures) {
+      const url=req.url();
+      if ([...requests].some(other=>other!==req && other.url()===url)) continue;
+      const entries=resourceErrors.filter(e=>e.url===url && e.text==='Failed to load resource: '+error);
+      if (entries.length!==1 || entries[0].item.channels.length!==1) continue;
+      const index=spec.requestIndex(req);
+      if (Number.isSafeInteger(index) && index>0) item.resource_request_index=entries[0].item.resource_request_index=index;
+    }
+  }
   const error=exception=>add('pageerror',String(exception.message??''));
   const listeners={console:log,pageerror:error};
   let native;
@@ -86,6 +113,7 @@ function beginSignals(page,scope,spec,pendingWrites,document,frame) {
     closed=true;
     native?.watch.close();
     for (const [type,handler] of Object.entries(listeners)) page.off?.(type,handler);
+    try {pairResources();} catch { /* Detached or untraceable requests keep separate signals. */ }
     return {signals,coverage,...(late.length && {late_responses:late}),elapsed_ms:performance.now()-started};
   };
   try {

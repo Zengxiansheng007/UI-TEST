@@ -53,3 +53,143 @@ def test_check_origin_timing_and_result_link(actor):
     row["native_readback"]["results"][0]["actual"] = 1
     with pytest.raises(ValueError):
         checks(row,step)
+
+
+@pytest.mark.parametrize("actor", ["midscene", "codex"])
+@pytest.mark.parametrize("strict", [False, True])
+def test_native_generic_feedback_is_replayable_without_styling(actor, strict):
+    """Controlled receipt. One new notice matches the checked value, the other is a short lived error."""
+    from pathlib import Path
+    import json
+    import subprocess
+    from ui_test_core.interactive_projection import verify_feedback
+
+    path = Path(__file__).resolve().parents[1] / "scripts/interactive_monitor.cjs"
+    wrapper = """
+const {feedbackFindings,reviewSuccess}=require(process.argv[1]);
+const rows=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+for(const row of rows) {
+  row.findings=feedbackFindings(row.signals.feedback[0],row.monitoring.required);
+  reviewSuccess(row);
+}
+process.stdout.write(JSON.stringify(rows));
+"""
+    rows, expected = [], []
+    for fault in ("normal", "neutral", "negated", "old", "foreign", "wrong-doc", "iframe", "duplicate",
+                  "unverified", "pre-action", "historical", "success-only"):
+        row, step = issued(actor)
+        row.update(step_id="S", object_ref="case-B", monitoring=dict(required=strict, feedback=dict(status="detected")))
+        row["native_readback"].update(action_receipt_ref="act", notice_document=dict(frame_index=0, timeOrigin=42))
+        row["actions"] = [dict(id="act", dispatched=True,
+                               evidence=dict(ended_at="2026-12-01T00:00:00.100Z", receipt=dict(ref="act")))]
+        success, error = "资料提交成功", "附件上传失败"
+        if fault == "neutral":
+            success, error = "正在同步", "请检查消息"
+        if fault == "negated":
+            error = "未发现错误"
+        row["checks"][0].update(actual=success, expected=success)
+        row["native_readback"]["results"][0].update(actual=success, expected=success)
+        frame = dict(frame=None, document=dict(timeOrigin=42), coverage=dict(started_ms=1, ended_ms=900),
+                     channels=[dict(kind="notification", severity="unknown"), dict(kind="message", severity="unknown")],
+                     baseline=[], actions=[dict(at_ms=1), dict(at_ms=4)],
+                     events=[dict(node=1, channel=1, visible=True, text=error, at_ms=8, change="added"),
+                             dict(node=2, channel=0, visible=True, text=success, at_ms=8, change="added"),
+                             dict(node=1, channel=1, visible=False, text="", at_ms=308, change="removed")])
+        row["signals"]["feedback"] = [frame]
+        if fault == "old":
+            frame["baseline"] = frame["events"][:2]
+        if fault == "foreign":
+            for event in frame["events"]:
+                event.update(receipt_origin="other")
+        if fault == "wrong-doc":
+            frame["document"]["timeOrigin"] = 40
+        if fault == "iframe":
+            frame["frame"] = dict(title="embedded")
+        if fault == "duplicate":
+            frame["events"].insert(2, dict(frame["events"][1], node=3))
+        if fault == "unverified":
+            row["checks"][0]["passed"] = False
+        if fault == "pre-action":
+            frame["actions"][1]["at_ms"] = 9
+        if fault == "historical":
+            del row["native_readback"]["notice_document"]
+        if fault == "success-only":
+            frame["events"] = [frame["events"][1]]
+        rows.append(row)
+        statuses = ["pending", "pending"]
+        if fault in ("normal", "negated"):
+            statuses[1] = "note"
+        if fault in ("normal", "duplicate", "unverified") and strict:
+            statuses[0] = "failed"
+        if fault == "duplicate":
+            statuses.append("pending")
+        if fault == "success-only":
+            statuses = ["note"]
+        expected.append((fault, statuses))
+    encoded = subprocess.check_output(["node", "-e", wrapper, str(path)], input=json.dumps(rows).encode(), timeout=30)
+    for row, (fault, statuses) in zip(json.loads(encoded), expected, strict=True):
+        assert [f["status"] for f in row["findings"]] == statuses, fault
+        assert verify_feedback(row, strict, None, None) == (fault == "success-only")
+        if fault == "normal":
+            row["findings"][1]["status"] = "pending"
+            with pytest.raises(ValueError, match="FEEDBACK"):
+                verify_feedback(row, strict, None, None)
+
+
+def test_failed_write_risk_links_exact_resource_only():
+    import json
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_projection import monitor
+
+    at = "2026-12-01T00:00:01.000Z"
+    invoked = 1796083201000
+    rows = []
+    for fault in ("linked", "other", "duplicate", "missing", "ambiguous", "unbound", "before"):
+        request = dict(index=1, write="send", transport="failed", method="POST", http_status=None,
+                       started_at=at, ended_at=at, matches=["id"])
+        if fault == "unbound":
+            request.pop("matches")
+        if fault == "before":
+            request["started_at"] = "2026-12-01T00:00:00.000Z"
+        if fault == "ambiguous":
+            request["receipt_state"] = "ambiguous"
+        signals = [dict(channels=["failed"], resource_request_index=1),
+                   dict(channels=["error"], resource_request_index=1),
+                   dict(channels=["error"]), dict(channels=["pageerror"])]
+        if fault == "other":
+            signals[1]["resource_request_index"] = 2
+        if fault == "duplicate":
+            signals.append(dict(signals[0]))
+        if fault == "missing":
+            del signals[0]["resource_request_index"]
+        start = "2026-12-01T00:00:00.000Z"
+        row = dict(step_id="write", started_at=start, ended_at=at, object_ref="B", stop="E_INTERACTIVE_WRITE_UNKNOWN", checks=[],
+                   actions=[dict(id="submit", kind="click", disposition="dispatched", dispatched=True,
+                                 write="send", evidence=dict(receipt=dict(ref="sent")))],
+                   write=dict(outcome="unknown", id="send", action_id="submit", subject="B", traffic=[request]),
+                   monitoring=dict(source="standard", kind="action", required=False, verdict="note",
+                                   feedback=dict(events=None, status="missing", reason="closed"),
+                                   technical=dict(status="detected", events=len(signals)+1, reason="")),
+                   signals=dict(started_at=start, ended_at=at, termination="cancelled", traffic=[request], feedback=[],
+                                technical=dict(signals=signals, coverage=dict(script="page", network="status-only"))),
+                   findings=[dict(source="技术异常", occurrence_id=str(i), status="pending", impact="signal",
+                                  recommendation="review") for i in range(3)] +
+                            [dict(source="自然流量", occurrence_id="N", status="pending", impact="failure",
+                                  request_index=1, recommendation="review")])
+        rows.append(row)
+    path = Path(__file__).resolve().parents[1] / "scripts/interactive_monitor.cjs"
+    script = """
+const rows=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+for(const row of rows) require(process.argv[1]).reviewSuccess(row,Number(process.argv[2]));
+process.stdout.write(JSON.stringify(rows));
+"""
+    encoded = subprocess.check_output(["node", "-e", script, str(path), str(invoked)], input=json.dumps(rows).encode())
+    for index, row in enumerate(json.loads(encoded)):
+        expected = ["note" if index == 0 else "pending", "pending", "pending", "note" if index < 4 else "pending"]
+        assert [f["status"] for f in row["findings"]] == expected
+        monitor(row, None, dict(actions=["click"]), invoked)
+        if index == 0:
+            row["signals"]["technical"]["signals"][1].pop("resource_request_index")
+            with pytest.raises(ValueError, match="FINDING"):
+                monitor(row, None, dict(actions=["click"]), invoked)
