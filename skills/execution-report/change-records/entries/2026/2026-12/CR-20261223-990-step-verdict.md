@@ -55,7 +55,9 @@ Midscene 和 Chrome 探索报告在本步显示业务必验结论。展开技术
 
 ## Safety And Privacy
 
-仅用隔离样本及指定本地观察原件。新增内容检查见 scan.log。原件、原始图像和私有数据不进入补丁。
+仅用隔离样本及指定本地观察原件。新增内容初扫见 scan.log，144 行中命中 1 处（从 0 计的索引 104）。原件、原始图像和私有数据不进入补丁。
+
+勘误记录补充了误报原因和复扫结果。初扫将补丁行首的 `+` 与测试装饰器 `@pytest.mark.parametrize` 一起识别为邮箱，属误报（见 candidate.diff）。仅去掉补丁标记后，对同一批 144 行新增内容复扫，命中 0 处，见 scan-final.log。
 
 ## Risks And Follow-up
 
