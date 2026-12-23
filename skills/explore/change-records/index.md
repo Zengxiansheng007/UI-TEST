@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-678 · 按任务复核原许可并沿用首题记录](entries/2026/2026-12/CR-20261223-678-ledger-reopen.md)
+
 - [CR-20261223-677 · 优先执行本次限制并保留原问题的答复](entries/2026/2026-12/CR-20261223-677-decision-priority.md)
 
 - [CR-20261223-676 · 仅变更接收人时保留更严的本次请求上限](entries/2026/2026-12/CR-20261223-676-recipient-cap.md)

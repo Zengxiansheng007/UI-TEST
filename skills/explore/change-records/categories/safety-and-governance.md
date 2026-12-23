@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-678 | safety-and-governance | fixed | 按任务复核原许可并沿用首题记录 | validated |
 | 2026-12-23 | CR-20261223-677 | safety-and-governance | fixed | 优先执行本次限制并保留原问题的答复 | validated |
 | 2026-12-23 | CR-20261223-676 | safety-and-governance | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
 | 2026-12-23 | CR-20261223-675 | safety-and-governance | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
@@ -873,3 +874,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: 首次和 P1 入口、允许独立新任务复用当前许可。
 - Validation: 离线对照、回归及增量检查见 checks/169/priority。
 - Detail record: [CR-20261223-677](../entries/2026/2026-12/CR-20261223-677-decision-priority.md)
+
+### CR-20261223-678 - 按任务复核原许可并沿用首题记录
+
+- Section changed: safety-and-governance，项目许可重开及混合问题。
+- Before: 未提问时遗漏原许可编号，部分答复后重新计算提问原因可能冲突。
+- After: 按计划逐步复核原编号，沿用首题与未决字段。
+- Why: #169 撤销后旧任务不能借用新授权。追加业务询问按实际提问统计。
+- Impact: 主入口、独立探索及 P1 的共用核验。保留新任务独立复用。
+- Validation: 离线回归和两组独立检查见 checks/169/reopen。
+- Detail record: [CR-20261223-678](../entries/2026/2026-12/CR-20261223-678-ledger-reopen.md)

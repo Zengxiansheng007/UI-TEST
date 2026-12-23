@@ -768,11 +768,11 @@ function actionChange(t,base={},duration='project'){
   const remove={...edit,effect:'delete'};
   const manage=(change,task_id='next')=>checkConsent({outputRoot,consent:{task_id,instruction:{source:'user',
     mode:'change',ref:'change-'+change.action,text:'Adjust fixture grant',...change}}});
-  const batch=(task_id,requested,decisions,answer,term='project')=>checkConsent({outputRoot,runId:task_id,
+  const batch=(task_id,requested,decisions,answer,term='project',events=[],runId=task_id)=>checkConsent({outputRoot,runId,
     cases:[{id:'A',original_case:{version:'1.3'},steps:Object.entries(requested).map(([step_id,permission])=>
       ({step_id,operation:'aiTap',action:permission.effect+' R3',permission,business_object:permission.object}))}],
     consent:{task_id,instruction:{mode:'explore',source:'user',ref:'turn-'+task_id,text:'Check R3',
-      duration:term,requested,decisions},answer}});
+      duration:term,requested,decisions},answer,events}});
   const query=(task_id,permission,decisions,answer)=>batch(task_id,{change:permission},{change:decisions},answer);
   const reply=(q,fields,choices)=>({source:'user',ref:'reply',text:'Only this change',question_ref:q.ref,
     decisions:{change:fields},choices:{change:choices}});
@@ -1119,4 +1119,93 @@ test('N30 P1 approval retains the displayed sources when another task grants the
   assert.equal(effects().attempts,1);
   assert.equal((await run()).p1_handoff,result.p1_handoff);
   assert.equal(effects().attempts,1);
+});
+
+for (const mode of ['inherited','explicit','paused','initial-hold']) {
+  test('N28 reopen without a question keeps the original grant: '+mode,t=>{
+    const {id,batch,query,manage,edit}=actionChange(t);
+    const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+    const scope={change:edit};
+    const run=(runId,pending)=>batch('next',scope,mode==='explicit'?scope:undefined,undefined,'project',
+      pending===undefined?[]:[{kind:'host',ref:'check',reason:'Local approval',pending}],runId);
+    const paused=mode==='paused'||mode==='initial-hold';
+    if(mode!=='initial-hold'){
+      const approved=run('first');
+      assert.equal(assertCurrent(approved,'change').id,id);
+      assert.equal(approved.counts.business,0);
+    }
+    if(paused) assert.equal(run('pause',true).decisions[0].status,'interrupted');
+    manage({id,action:'revoke'});
+    const fresh=query('other',edit,edit);
+    const replacement=assertCurrent(fresh,'change').id;
+    assert.notEqual(replacement,id);
+    for(const reopened of [run('resume',paused?false:undefined),run('again')]){
+      assert.equal(reopened.decisions[0].status,'revoked');
+      assert.equal(reopened.allowed,false);
+      assert.equal(reopened.counts.business,0);
+      assert.equal(reopened.counts.host,Number(paused));
+      assert.equal(reopened.question,null);
+      assert.throws(()=>assertCurrent(reopened,'change'),/REVOKED/);
+    }
+    assert.equal(assertCurrent(query('new',edit),'change').id,replacement);
+  });
+}
+test('N28 reopen without a question preserves a live grant and reads the latest limit',t=>{
+  const {id,edit,batch,manage}=actionChange(t);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  const run=pending=>batch('next',{change:edit},undefined,undefined,'project',
+    [{kind:'host',ref:'host',reason:'Check',pending}]);
+  assert.equal(run(true).allowed,false);
+  manage({id,action:'limit',model_calls:0,duration:'task'});
+  const resumed=run(false);
+  assert.equal(assertCurrent(resumed,'change').id,id);
+  assert.equal(assertCurrent(resumed,'change').model_calls,0);
+  assert.equal(resumed.counts.business,0);
+});
+
+for (const mode of ['delta','first','neither','both']) {
+  test('N30 mixed question keeps both decisions across a pause: '+mode,t=>{
+    const {id,remove,edit,batch,reply}=actionChange(t);
+    const scope={a:remove,b:{...edit,object:'R4'}};
+    const run=(answer,pending)=>batch('next',scope,undefined,answer,'project',
+      pending===undefined?[]:[{kind:'host',ref:'host',reason:'Check',pending}]);
+    const q=run().question;
+    const [delta,first]=q.items;
+    assert.equal(delta.base_ref,id);
+    assert.equal(first.base_ref,undefined);
+    const decisions={};
+    if(mode==='delta'||mode==='both') decisions.a=delta.scope;
+    if(mode==='first'||mode==='both') decisions.b=first.scope;
+    const answer={...reply(q),decisions};
+    const expected=['a','b'].map(key=>decisions[key]?'approved':'partial');
+    const initial=run(answer);
+    assert.deepEqual(initial.decisions.map(d=>d.status),expected);
+    assert.equal(run(undefined,true).allowed,false);
+    for(const check of [run(undefined,false),run(),run(answer)]) {
+      assert.equal(check.question,null);
+      assert.equal(check.counts.business,1);
+      assert.deepEqual(check.interruptions.find(e=>e.kind==='business'),{kind:q.kind,ref:q.ref,reason:q.reason});
+      assert.deepEqual(check.decisions.map(d=>d.status),expected);
+      assert.deepEqual(check.decisions.map(d=>d.project_ref),initial.decisions.map(d=>d.project_ref));
+    }
+    if(mode==='delta'){
+      const completed=run({...reply(q),ref:'second',decisions:{b:first.scope}});
+      assert.equal(completed.allowed,true);
+      assert.equal(completed.counts.business,1);
+      assert.equal(run().allowed,true);
+    }
+    assert.throws(()=>batch('next',scope,undefined,undefined,'project',
+      [{kind:'business',ref:q.ref,reason:'Another question'}]),/E_CONSENT_CONFLICT/);
+  });
+}
+
+test('N30 mixed question cannot answer a field outside the original request',t=>{
+  const {remove,query,reply}=actionChange(t);
+  const q=query('next',remove).question;
+  assert.deepEqual(q.items[0].missing,['effect','count']);
+  assert.throws(()=>query('next',remove,{account:'another'},reply(q,remove)),/E_CONSENT_CONFLICT/);
+  const stopped=query('next',remove);
+  assert.equal(stopped.allowed,false);
+  assert.equal(stopped.counts.business,1);
+  assert.equal(stopped.question,null);
 });
