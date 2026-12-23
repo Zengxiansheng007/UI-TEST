@@ -82,3 +82,27 @@ def test_thumbnail_uses_existing_viewer_and_never_duplicates_the_evidence(tmp_pa
     assert 'class="ui-image-trigger"' in business and 'class="ui-image-thumb"' in business
     assert page.count('id="case-1-step-1-image-1"') == 1 and page.count('<img class="ui-image-thumb" ') == 1
     assert img.read_bytes() == raw
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_successful_action_does_not_prove_an_unreadable_required_result(tmp_path, stage):
+    step = dict(step_id="open", action="Review", status="passed", expected_result="Stage = Confirm",
+                operation="aiTap" if stage == "midscene" else "click", action_receipt_ref="act",
+                action_tool="aiTap" if stage == "midscene" else "click", actual_result="未取得",
+                action_actor="midscene" if stage == "midscene" else "chrome-devtools-mcp",
+                results=[dict(result_id="open-0", expected="Confirm", status="unreadable")])
+    req = dict(step_id="open", action="Review", operation=step["operation"], expected_result="Stage = Confirm",
+               result_checks=[dict(id="open-0", expected="Confirm")])
+    original = dict(version="1.3", case_id="A", source="case.md", steps=[req])
+    next_step = dict(req, step_id="later", action="Next")
+    original["steps"].append(next_step)
+    html = rebuild(tmp_path, stage, [step], original_requirements=original,
+                   planned_steps=[req, next_step], stopped_before="later")
+    business, details = row(html, 1).split('<details class="step-technical">', 1)
+    assert "业务必验 · open-0" in business and "未取得读值 · 未判定" in business
+    assert "本步业务必验 · 未判定" in business and 'data-state="unknown"' in business
+    assert "passed" not in business and "原始执行回执</dt><dd>passed" in details
+    assert "业务结果 · 未判定" in html
+    later = row(html, 2)
+    assert "未执行 · 无实际结果" in later and "<span>未执行</span>" in later
+    assert "原始执行回执" not in later

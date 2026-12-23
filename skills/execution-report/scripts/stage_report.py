@@ -349,8 +349,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
     has_representative = False
     for ref, group, image, caption, picture, available in entries:
         label = escaped(caption)
-        source = escaped(image.get("source_ref") or ref)
-        index_label = f'{title} · {label} · {source}'
+        image_source = escaped(image.get("source_ref") or ref)
+        index_label = f'{title} · {label} · {image_source}'
         if image.get("role") != "key":
             if exploration and available:
                 priority = ordinary_priority(image)
@@ -440,6 +440,8 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
                                                        and step["page_result"]["actual"]):
             explanations += f"<dt>页面回读</dt><dd>{escaped(actual)}</dd>"
     if exploration:
+        if source is not None and step.get("recorded", True) and step.get("status"):
+            explanations += f'<dt>原始执行回执</dt><dd>{escaped(status_label(step["status"]))}</dd>'
         if assessment is not None:
             from .four_results import check_details
             explanations += check_details(assessment, source)
@@ -488,9 +490,18 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
     if exploration:
         from .business_step import business_step
         state = escaped(step.get("status", ""))
-        if assessment is not None:
-            if not notice:
-                status = "步骤原判 · " + status
+        if source is not None:
+            from .four_results import BUSINESS
+            if step.get("reference_only") or state == "referenced":
+                state, status = "referenced", "仅引用"
+            elif state in {"not_executed", "not-executed", "skipped"}:
+                state, status = "not_executed", "未执行"
+            elif assessment is None or assessment["business"] is None:
+                state, status = "neutral", "本步无业务必验"
+            else:
+                verdict = assessment["business"]
+                state = "unknown" if verdict == "undetermined" else verdict
+                status = "本步业务必验 · " + BUSINESS[verdict]
         elif state == "passed":
             status += " · 符合预期"
         grid = business_step(step, pictures, page_readback(step), assessment=assessment)
@@ -648,8 +659,11 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         business = f'业务通过 {summary["passed"]} · '
     if images is not None:
         images.page_quality = quality
-    quality_label = (f'<p class="evidence-limit" id="page-quality">{business}截图待补 {missing_cases} 例 · '
-                     f'{"报告质量未通过" if missing_cases else "整页齐备，报告质量见独立校验"}</p>')
+    quality_note = "报告质量未通过" if missing_cases else "整页齐备，报告质量见独立校验"
+    if stage != "playwright" and any("assessment" in case for case in cases):
+        quality_note = "报告质量未通过" if missing_cases else "报告质量仍需独立校验"
+        quality_note += "。按标为“整页待补”的用例统计，检查范围包括即时回执取图时段。"
+    quality_label = f'<p class="evidence-limit" id="page-quality">{business}截图待补 {missing_cases} 例 · {quality_note}</p>'
     limits = coverage_overview(cases) if stage == "explore-chrome" or stage == "midscene" and summary else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     from .review_report import review_section
