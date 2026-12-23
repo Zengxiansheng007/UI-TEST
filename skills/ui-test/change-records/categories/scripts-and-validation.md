@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-724 | scripts-and-validation | fixed | 主入口按原稿选择断言方式，保留页面绑定与按需回读 | applied |
 | 2026-12-23 | CR-20261223-871 | scripts-and-validation | fixed | 区分错误否定范围与跨帧资源归属 | applied |
 | 2026-12-23 | CR-20261223-870 | scripts-and-validation | fixed | 验证本步提示与同一写入断连 | applied |
 | 2026-12-23 | CR-20261223-867 | scripts-and-validation | fixed | 探索交付按实际判定衔接 | applied |
@@ -1567,6 +1568,16 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 保留原判，并按同一来源复核交付。
 - Validation: partial-green.log、technical-green.log、tech-write-green.log、interactive-green.log
 - Detail record: [CR-20261224-731](../entries/2026/2026-12/CR-20261224-731-review-repair.md)
+
+### CR-20261224-724 - 主入口按原稿选择断言方式，保留页面绑定与按需回读
+
+- Section changed: scripts-and-validation，特殊探索路径。
+- Before: 能力目录将 Chrome 写成固定独立回读，主流程未区分页面绑定和二次业务断言。
+- After: 目录列明两路原生断言者。主流程区分身份、必验和辅助回读，兼容观察模块与主模块同步核查。
+- Why: #170 的所选套件导航检查发现两路说明不一致。
+- Impact: 保留非原生计划、明示核验、写前保护及必要查回。
+- Validation: 见 checks/170/dev 的 nav-red.log、nav-green.log 与候选包校验。
+- Detail record: [CR-20261224-724](../entries/2026/2026-12/CR-20261224-724-exploration-navigation.md)
 
 ### CR-20261224-738 - 同版原稿同时绑定业务项和指定技术项
 

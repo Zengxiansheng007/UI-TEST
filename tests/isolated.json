@@ -24,7 +24,20 @@
     "skills/explore/tests/model_priority.test.cjs",
     "skills/explore-chrome/tests/interactive_actor.test.cjs",
     "skills/explore/tests/serial_attempt.test.cjs",
-    "skills/explore/tests/local_enter.test.cjs"
+    "skills/explore/tests/local_enter.test.cjs",
+    "skills/ui-test/tests/test_exploration_route.py",
+    "skills/ui-test/tests/test_original_requirements.py",
+    "skills/ui-test/tests/test_native_inputs.py",
+    "skills/ui-test/tests/test_native_interactive.py",
+    "skills/ui-test/tests/native_interactive.test.cjs",
+    "skills/explore/tests/native_consent.test.cjs",
+    "skills/explore/tests/native_results.test.cjs",
+    "skills/explore/tests/standalone.test.cjs",
+    "skills/explore-chrome/tests/semantic_text.test.cjs",
+    "skills/explore-chrome/tests/test_native_effects.py",
+    "skills/ui-test/tests/native_order.test.cjs",
+    "skills/ui-test/tests/test_native_order.py",
+    "skills/explore-chrome/tests/semantic.test.cjs"
   ],
   "observation": [
     "skills/explore/tests/observation_deadline.test.cjs",
@@ -33,7 +46,10 @@
     "skills/explore-chrome/tests/feedback.test.cjs",
     "skills/explore-chrome/tests/test_monitoring.py",
     "skills/explore/tests/takeover_monitor.test.cjs",
-    "skills/explore-chrome/tests/test_feedback.py"
+    "skills/explore-chrome/tests/test_feedback.py",
+    "skills/ui-test/tests/feedback_outcomes.test.cjs",
+    "skills/execution-report/tests/test_monitoring_outcomes.py",
+    "skills/ui-test/tests/resource_failure.test.cjs"
   ],
   "report": [
     "skills/execution-report/tests/test_readback_reference.py",
@@ -48,7 +64,12 @@
     "skills/execution-report/tests/test_repair_review.py",
     "skills/ui-test/tests/test_interactive_publish.py",
     "skills/execution-report/tests/test_business_review.py",
-    "skills/execution-report/tests/test_appearance_review.py"
+    "skills/execution-report/tests/test_appearance_review.py",
+    "skills/execution-report/tests/test_case_result_seal.py",
+    "skills/execution-report/tests/test_four_results.py",
+    "skills/execution-report/tests/test_native_receipts.py",
+    "skills/ui-test/tests/test_result_comparison.py",
+    "skills/ui-test/tests/test_snapshot_publication.py"
   ],
   "screenshots": [
     "skills/ui-test/tests/test_poc_evidence.py",
@@ -68,17 +89,26 @@
     "skills/explore/tests/linked_stage.test.cjs",
     "skills/explore-chrome/tests/linked.test.cjs",
     "skills/explore-chrome/tests/test_linked.py",
-    "skills/ui-test/tests/interactive_name_id.test.cjs"
+    "skills/ui-test/tests/interactive_name_id.test.cjs",
+    "skills/ui-test/tests/original_peers.test.cjs",
+    "skills/ui-test/tests/test_original_peers.py"
   ],
   "cross-route": [
     "tests/p1_facts.test.cjs",
-    "tests/p1_consistency.test.cjs"
+    "tests/p1_consistency.test.cjs",
+    "tests/test_native_p1.py",
+    "tests/p1_native_binding.test.cjs",
+    "tests/test_route_observations.py",
+    "skills/explore-chrome/tests/p1_exploration.test.cjs",
+    "tests/p1_exploration.test.cjs"
   ],
   "preservation": [
     "skills/run-catalog/tests/test_first_delivery.py",
     "skills/ui-test-execution-report/tests/test_v5_cli.py",
     "skills/artifact-governance/tests/test_evidence_history.py",
     "skills/artifact-governance/tests/test_archive_review.py",
-    "skills/playwright-run/tests/test_formal_budget.py"
+    "skills/playwright-run/tests/test_formal_budget.py",
+    "skills/ui-test/tests/test_dual_exploration_catalog.py",
+    "skills/ui-test/tests/write_reconciliation.test.cjs"
   ]
 }

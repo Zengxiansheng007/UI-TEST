@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-725 | references-and-assets | fixed | Midscene 原生断言与页面绑定分别核对 | applied |
 | 2026-12-23 | CR-20261223-891 | references-and-assets | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-680 | references-and-assets | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
 | 2026-12-23 | CR-20261223-679 | references-and-assets | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
@@ -822,3 +823,13 @@ Track references-and-assets decisions for exploration.
 - Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
 - Validation: 见 checks/166/routes 的说明核查与候选包校验。
 - Detail record: [CR-20261223-891](../entries/2026/2026-12/CR-20261223-891-review-scope.md)
+
+### CR-20261224-725 - Midscene 原生断言与页面绑定分别核对
+
+- Section changed: references-and-assets，特殊探索路径。
+- Before: 特殊入口未说明 Playwright 的职责及按需回读条件。
+- After: 说明 Midscene 原生断言、Playwright 页面绑定与监听、仅辅助回读缺失时的处理。
+- Why: #170 的所选套件导航检查发现两路说明不一致。
+- Impact: 保留非原生计划、明示核验、写前保护及必要查回。
+- Validation: 见 checks/170/dev 的 nav-red.log、nav-green.log 与候选包校验。
+- Detail record: [CR-20261224-725](../entries/2026/2026-12/CR-20261224-725-exploration-navigation.md)
