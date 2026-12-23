@@ -159,3 +159,29 @@ def test_bound_version_cannot_reserve_with_unavailable_case_source(tmp_path, mon
     with pytest.raises(ValueError, match="E_CASE_ADAPTER_REQUIRED"):
         chrome["prepare"](selected_suite(),tmp_path,source,sha(source))
     assert not list(tmp_path.rglob("chrome-plan.json"))
+
+
+@pytest.mark.parametrize("entry", ["stage", "interactive"])
+def test_bound_technical_check_is_distinct_and_cannot_replace_business(entry):
+    from copy import deepcopy
+    from ui_test_core.interactive_native import check_plan
+    from ui_test_core.case_results import original_requirements
+
+    checks = [dict(id="title", expected="A", target="Name", source="C.1"),
+              dict(id="count", expected=1, kind="technical", target="Count", source="C.2")]
+    source = dict(step_id="read", action="Observe", operation="read", expected_result="A",
+                  result_checks=checks + [dict(id="probe", expected=5, kind="diagnostic")])
+    step = dict(step_id="read", intent="Observe", operation="read", actions=[], expected_result="A",
+                result_checks=deepcopy(checks), checks=["title", "count"], case_plan_sha256="f"*64,
+                case_binding=dict(plan_file="plan.json", case_id="c", branch_id="b"))
+    plan = dict(case_id="c", steps=[step], original_case=dict(
+        version="1.3", source="version.md", case_id="c", source_branch_id="b", steps=[source]))
+    validate = check_plan if entry == "interactive" else original_requirements
+    validate(plan)
+    for invalid in (checks[:1], checks[1:], [checks[0], dict(checks[1], kind="business")],
+                    [dict(checks[0], kind="technical"), checks[1]], [checks[0], dict(checks[1], expected=True)],
+                    [checks[0], dict(checks[1], source="C.1")], [checks[0], dict(checks[1], target="Other")]):
+        step.update(result_checks=invalid, checks=[c["id"] for c in invalid])
+        with pytest.raises(ValueError, match="E_CASE_RESULT"):
+            validate(plan)
+    assert original_requirements(dict(plan, original_case={"version":"1.2"})) == {}

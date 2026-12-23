@@ -160,6 +160,7 @@ Record changes to downstream-and-handoff.
 | 2026-12-22 | CR-20261222-874 | downstream-and-handoff | changed | 按原稿判断唯一必验整页是否充分 | applied |
 | 2026-12-22 | CR-20261222-852 | downstream-and-handoff | changed | 区分派发、受理、生效、发送与送达 | applied |
 | 2026-12-24 | CR-20261224-734 | downstream-and-handoff | fixed | 首次返回列表和同层写入核实进入终判 | applied |
+| 2026-12-24 | CR-20261224-737 | downstream-and-handoff | fixed | 按计划中的唯一业务标题核实列表 | applied |
 
 ## Detailed Records
 
@@ -778,3 +779,13 @@ Record changes to downstream-and-handoff.
 - Impact: 保留原判，并按同一来源复核交付。
 - Validation: order-green.log、receipt-green.log
 - Detail record: [CR-20261224-734](../entries/2026/2026-12/CR-20261224-734-review-repair.md)
+
+### CR-20261224-737 - 按计划中的唯一业务标题核实列表
+
+- Section changed: downstream-and-handoff
+- Before: 原稿多列指定技术、诊断或漏排业务项时，列表比较结果被错误忽略。
+- After: 按当前步的唯一计划业务 ID 匹配原生结果和列表标题。错绑或缺证时保留缺口，已证不符时保留失败以及其他漏项。
+- Why: #117 v1.3，#170 双轴复审。
+- Impact: 同一活动计划按原稿和原生证据交付。
+- Validation: order-red.log、native-green.log
+- Detail record: [CR-20261224-737](../entries/2026/2026-12/CR-20261224-737-mixed-native.md)

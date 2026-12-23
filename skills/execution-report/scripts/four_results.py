@@ -47,6 +47,22 @@ def _check(spec, step, qualified, pointer):
     return dict(check, actual=actual, status="passed" if ok else "mismatch")
 
 
+def _order_anchor(case, sid, order, checks, native):
+    # Only the executed plan identifies the heading. The original may contain unexecuted siblings.
+    plans = [p for p in case.get("planned_steps", []) if p.get("step_id") == sid]
+    if len(plans) != 1:
+        return False
+    headings = [c["id"] for c in plans[0].get("result_checks", []) if c.get("kind", "business") == "business"]
+    if len(headings) != 1:
+        return False
+    key = headings[0]
+    matches = [c for c in checks if c["id"] == key]
+    return (key in native and order.get("heading", key) == key
+            and plans[0].get("display_order", {}).get("heading", key) == key
+            and len(matches) == 1 and matches[0]["kind"] == "business"
+            and matches[0]["status"] in {"passed", "mismatch"})
+
+
 def _attempt(case, stage, trusted, index, project=None):
     original = case["original_requirements"]
     from observer.monitoring import required_steps
@@ -92,7 +108,7 @@ def _attempt(case, stage, trusted, index, project=None):
         order = step.get("order_comparison")
         if order is not None:
             # First-return values are sealed by project_order, anchored to its sole heading.
-            anchored = len(checks) == 1 and checks[0]["status"] in {"passed", "mismatch"}
+            anchored = _order_anchor(case, sid, order, checks, native)
             for label, value in order["assertions"].items():
                 check = dict(id="列表 · " + label, kind="business", expected=True, selector=None,
                              source="首次返回", evidence=pointer + "/order_comparison", status="unreadable")

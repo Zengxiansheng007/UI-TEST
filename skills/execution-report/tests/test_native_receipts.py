@@ -229,3 +229,28 @@ def test_returned_rows_reach_report_and_catalog(tmp_path, stage, verdict):
     assert saved["assessment_summary"] == match["assessment_summary"]
     assert saved["cases"][0]["assessment"] == match["attempts"][0]["assessment"]
     assert "首次返回" in html and "相对行序" in html and "Second" in html
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("kind", ["technical", "diagnostic", "business"])
+@pytest.mark.parametrize("page_ok", [True, False])
+def test_order_anchor_is_the_planned_heading_not_the_entire_original(assess, tmp_path, stage, kind, page_ok):
+    path, batch = sample(tmp_path, stage)
+    case, = batch["cases"]
+    req, = case["original_requirements"]["steps"]
+    req["result_checks"] = [dict(id="other", kind=kind, expected=7), *req["result_checks"]]
+    step, = case["steps"]
+    step["order_comparison"] = dict(assertions={"页码和条数": page_ok})
+    row = outcome(assess, path, batch)
+    expected = ("undetermined" if kind == "business" else "passed") if page_ok else "failed"
+    assert row["business"] == expected
+    assert row["evidence"]["technical"] == (["s / other"] if kind == "technical" else [])
+    assert row["evidence"]["gaps"] == (["s / other"] if kind == "business" else [])
+    if kind == "technical":
+        case["planned_steps"][0]["result_checks"] = req["result_checks"]
+        assert outcome(assess, path, batch)["business"] == expected
+    step["order_comparison"]["heading"] = "other"
+    assert outcome(assess, path, batch)["business"] == "undetermined"
+    del step["order_comparison"]["heading"]
+    case["planned_steps"][0]["result_checks"] = [req["result_checks"][0]]
+    assert outcome(assess, path, batch)["business"] == "undetermined"

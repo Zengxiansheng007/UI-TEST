@@ -33,8 +33,11 @@ async function readNative(input) {
   checkPermission();
   if (step.display_order) {
     // Capture the first list before another query. Only the native result can prove its heading.
-    requireProof(!step.actions.length && step.operation==='read' && step.checks.length===1 &&
-      step.checks[0]===step.display_order.heading && typeof input.cleanOrder==='function');
+    const heading=step.display_order.heading;
+    requireProof(!step.actions.length && step.operation==='read' && typeof input.cleanOrder==='function' &&
+      (step.checks.length===1 || step.case_binding) && step.checks.includes(heading) &&
+      new Set(step.checks).size===step.checks.length && equal(step.checks,step.result_checks.map(c=>c.id)) &&
+      step.result_checks.every(c=>(c.kind??'business')===(c.id===heading?'business':'technical')));
     const facts=structuredClone(await input.readOrder?.(row.step_id)??null);
     input.checkPermission();
     if (facts!==null) await input.cleanOrder(facts);

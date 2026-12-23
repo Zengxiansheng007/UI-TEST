@@ -12,6 +12,21 @@ def require(ok):
         raise ValueError("E_INTERACTIVE_ORDER_FACTS")
 
 
+def _heading_checks(step, heading):
+    ids = step.get("checks")
+    items = step.get("result_checks")
+    if items is None:
+        return ids == [heading]
+    if not isinstance(items, list) or not all(isinstance(c, dict) and text(c.get("id")) for c in items):
+        return False
+    # The adapter validates the frozen packet. Auxiliary fields cannot provide a heading.
+    return (ids == [c["id"] for c in items] and len(set(ids)) == len(ids)
+            and (len(ids) == 1 or bool(step.get("case_binding")))
+            and heading in ids
+            and all(c.get("kind", "business") == ("business" if c["id"] == heading else "technical")
+                    for c in items))
+
+
 def allowed(step, scope):
     """A frozen, non-login POC read with a single, mandatory text heading."""
     p = step["display_order"]
@@ -31,7 +46,8 @@ def allowed(step, scope):
                         for k, i in local["fields"].items())
                 and len(set(local["fields"].values())) == len(local["fields"])):
             return False
-    return (text(p["heading"]) and step.get("checks") == [p["heading"]] == step.get("required_for_next")
+    return (text(p["heading"]) and _heading_checks(step, p["heading"])
+            and [p["heading"]] == step.get("required_for_next")
             and type(p["edit"]) is bool and type(p["check_notice"]) is bool
             and isinstance(labels, list) and len(labels) >= 2 and all(map(text, labels))
             and len(set(labels)) == len(labels) and isinstance(match, list)
@@ -214,7 +230,7 @@ def project_order(row, step, result, pending=None):
     failed = [k for k, v in checks.items() if v is False]
     unknown = [k for k, v in checks.items() if v is None]
     status = "failed" if failed else "blocked" if unknown else "passed"
-    result["order_comparison"] = dict(status=status, assertions=checks, observed=facts)
+    result["order_comparison"] = dict(status=status, assertions=checks, observed=facts, heading=policy["heading"])
     if timing:
         result["order_comparison"]["local_clock"] = timing
     if has_page:

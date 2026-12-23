@@ -315,6 +315,7 @@
 | 2026-12-23 | CR-20261223-262 | downstream-and-handoff | fixed | 独立查回后只将本次删除成功提示记为附注 | applied |
 | 2026-12-23 | CR-20261223-773 | 证据范围和交接 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 | 2026-12-24 | CR-20261224-731 | downstream-and-handoff | fixed | 中断投影保留已读事实并分列技术项 | applied |
+| 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
 
@@ -1305,3 +1306,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 保留原判，并按同一来源复核交付。
 - Validation: partial-green.log、technical-green.log、tech-write-green.log、interactive-green.log
 - Detail record: [CR-20261224-731](../entries/2026/2026-12/CR-20261224-731-review-repair.md)
+
+### CR-20261224-738 - 同版原稿同时绑定业务项和指定技术项
+
+- Section changed: downstream-and-handoff
+- Before: 预检仅允许绑定业务字段，指定技术项被拒。列表预检和采集也将标题和字段总数混为一谈。
+- After: 允许同版计划准确携带业务项和技术项。列表仍要求唯一必需业务标题，附加值限定为绑定的技术项，投影保留标题 ID。
+- Why: #117 v1.3，#170 双轴复审。
+- Impact: 同一活动计划按原稿和原生证据交付。
+- Validation: bound-red.log、original-green.log、po-green.log、no-green.log
+- Detail record: [CR-20261224-738](../entries/2026/2026-12/CR-20261224-738-mixed-native.md)

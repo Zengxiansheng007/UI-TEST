@@ -57,3 +57,20 @@ test('a missing order provider leaves no order proof and an unrelated step never
   await readNative(y);
   assert.equal(y.row.display_order,undefined);
 });
+
+test('bound technical reading cannot replace the mandatory list heading',async()=>{
+  const {x}=input();
+  x.step.case_binding={object_id:'A'};
+  x.step.checks.unshift('count');
+  x.step.result_checks.unshift({id:'count',kind:'technical',expected:1});
+  let reads=0;
+  x.readOrder=async()=>{reads++;return {};};
+  const checks=await readNative(x);
+  assert.deepEqual(checks.map(c=>[c.id,c.passed]),[['count',false],['heading',true]]);
+  delete x.step.case_binding;
+  await assert.rejects(readNative(x),/INTERACTIVE_NATIVE/);
+  x.step.case_binding={object_id:'A'};
+  x.step.result_checks[0].kind='business';
+  await assert.rejects(readNative(x),/INTERACTIVE_NATIVE/);
+  assert.equal(reads,1);
+});
