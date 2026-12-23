@@ -44,30 +44,54 @@ function deletionDocument(row,index,frame) {
     new Set(images.map(i=>i.point)).size===2 && images.every(i=>i.document_time_origin===origin);
 }
 
-function currentDeletionNotice(row,d) {
+function deletionEvents(row,message,feedback,live=false) {
   // Without matching telemetry the native assertion stands on its own.
   // An observed conflict needs a distinct current event, never a repeated old node.
-  let observed=false, matches=0;
-  for (const [index,frame] of (row.signals.feedback??[]).entries()) {
+  let observed=false;
+  const matches=[];
+  for (const [index,frame] of feedback.entries()) {
     const bound=deletionDocument(row,index,frame);
     const old=new Set();
     for (const item of frame.baseline??[]) {
-      if (item.visible && item.text===d.message) old.add(item.node);
+      if (item.visible && item.text===message) old.add(item.node);
     }
     if (old.size) observed=true;
     const action=frame.actions?.at(-1)?.at_ms;
     for (const event of frame.events) {
-      if (event.text!==d.message || !event.visible) continue;
+      if (event.text!==message || !event.visible) continue;
       observed=true;
       if (Number.isFinite(event.at_ms) && event.at_ms<=action) old.add(event.node);
       if (Number.isSafeInteger(event.node) && !old.has(event.node) &&
           bound && ['success','notification','toast','message'].includes(frame.channels[event.channel].kind) &&
-          ['action','unbound'].includes(event.receipt_origin) && event.in_dialog===false &&
-          event.wall_ms===d.notice_ms && Number.isFinite(action) &&
-          Number.isFinite(event.at_ms) && event.at_ms>action) matches++;
+          (live ? (!event.source || event.source===row.actions.at(-1)?.id) :
+            ['action','unbound'].includes(event.receipt_origin)) && event.in_dialog===false &&
+          Number.isFinite(action) &&
+          Number.isFinite(event.at_ms) && event.at_ms>action) matches.push(event);
     }
   }
-  return !observed || matches===1;
+  return {observed,matches};
+}
+
+function currentDeletionNotice(row,d) {
+  const {observed,matches}=deletionEvents(row,d.message,row.signals.feedback??[]);
+  return !observed || matches.filter(e=>e.wall_ms===d.notice_ms).length===1;
+}
+
+// Provide the monitor's own instant, never the host poll completion time.
+// No page contents other than the already asserted literal leave the monitor.
+function notice(row,feedback) {
+  const native=row.native_readback,action=row.actions.at(-1);
+  if (!native?.feedback_document || !action?.write || !action.dispatched ||
+      !text(action.evidence?.receipt?.ref) || native.action_receipt_ref!==action.evidence.receipt.ref) return null;
+  const checks=row.checks.filter(c=>c.kind==='native' && c.actor===native.verification_actor &&
+    c.phase==='after' && c.passed && /^删除成功[!！。]?$/u.test(c.actual));
+  if (checks.length!==1) return null;
+  const [{actual:message,at}]=checks;
+  const {matches}=deletionEvents(row,message,feedback,true);
+  if (matches.length!==1) return null;
+  const [{wall_ms}]=matches;
+  return Number.isSafeInteger(wall_ms) && Date.parse(action.evidence.started_at)<wall_ms &&
+    wall_ms<=Date.parse(at) ? {message,at:wall_ms} : null;
 }
 
 function deleteProof(proof,row,action,title,traffic) {
@@ -300,6 +324,6 @@ function durableReadback(plan,scope,host,saveEvidence) {
     return prior.outcome==='unknown' && item?.subject===prior.subject &&
       item.refs.every(r=>hash(r.file)===r.sha256);
   }
-  return {begin,before,anchor,observe,seal,reconciled,permitsPending,checkSelection};
+  return {begin,before,anchor,observe,seal,reconciled,permitsPending,checkSelection,notice};
 }
 module.exports={durableReadback};

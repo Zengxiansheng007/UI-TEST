@@ -772,8 +772,9 @@ async function runInteractive(host) {
         if (claimed) {
           await window.traffic.flush();
           const traffic=window.traffic.writes(claimed.write);
+          const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic),
-            structuredClone(writeAction()));
+            structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           if (proof?.outcome==='pending') {
