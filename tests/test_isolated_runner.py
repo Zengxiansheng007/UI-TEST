@@ -36,6 +36,8 @@ def test_isolated_status_and_recovery(tmp_path):
         return json.loads(proc.stdout)
 
     green = check(0)
+    assert green["candidate"] is None  # The loose copy must not inherit a parent repository.
+    assert green["exit"] == 0
     assert green["passed"] == 2
     assert all(row["timeout_seconds"] > 600 for row in green["results"])
     assert green["manifest_sha256"] == hashlib.sha256((folder / "isolated.json").read_bytes()).hexdigest()
@@ -45,7 +47,7 @@ def test_isolated_status_and_recovery(tmp_path):
                     encoding="utf8")
     py.write_text("def test_counterexample(): assert False, 'do not print'", encoding="utf8")
     red = check(1)
-    assert red["failed"] == 2
+    assert red["exit"] == 1 and red["failed"] == 2
     assert red["results"][0]["failures"] == ["node failure"]
     assert red["results"][1]["failures"] == ["test_counterexample"]
     details = tmp_path / "private diagnostics"
@@ -136,3 +138,21 @@ def test_pull_request_runs_the_unfiltered_command():
     assert "rfc8785==0.1.4" in requirements.splitlines()
     assert job["steps"][-2] == {"run": "python -m pip install -r tests/isolated-requirements.txt"}
     assert job["steps"][-1] == {"run": "python tests/run_isolated.py"}
+
+
+def test_current_web_selection():
+    manifest = json.loads(Path(__file__).with_name("isolated.json").read_bytes())
+    for group, entries in {
+        "execution": ["skills/ui-test/tests/test_exploration_route.py",
+                      "skills/explore/tests/native_results.test.cjs",
+                      "skills/ui-test/tests/test_native_interactive.py"],
+        "observation": ["skills/ui-test/tests/feedback_outcomes.test.cjs"],
+        "report": ["skills/execution-report/tests/test_native_receipts.py",
+                   "skills/execution-report/tests/test_four_results.py",
+                   "skills/ui-test/tests/test_snapshot_publication.py"],
+        "cross-route": ["tests/test_native_p1.py", "tests/p1_native_binding.test.cjs",
+                        "tests/test_route_observations.py"],
+        "preservation": ["skills/ui-test/tests/test_dual_exploration_catalog.py",
+                         "skills/ui-test/tests/write_reconciliation.test.cjs"],
+    }.items():
+        assert set(entries) <= set(manifest[group]), group
