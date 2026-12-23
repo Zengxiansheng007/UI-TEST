@@ -727,3 +727,152 @@ test('N30 first recipient shares one question with account and fallback but keep
   const ask=query('new',{...route,...extra}).question;
   assert.deepEqual(ask.items.map(item=>item.scope),[extra]);
 });
+
+function actionChange(t,base={},duration='project'){
+  const outputRoot=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'effect-delta-'));
+  t.after(()=>fs.rmSync(outputRoot,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(outputRoot,'ui-test.project.yaml'),'project: P\n');
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const edit={project:'P',environment:'test',entry:'https://sample.invalid/',account:'writer',
+    role:'editor',module:'notices',effect:'edit',count:1,object:'R3',recipients:'team',
+    provider:'fixture',model:'offline',proxy:'direct',destination:'offline',recovery:'retry',delivery:'local',
+    cost:'zero',fallback:'none',viewport:'summary',data:'fixture',...base};
+  const remove={...edit,effect:'delete'};
+  const manage=change=>checkConsent({outputRoot,consent:{task_id:'next',instruction:{source:'user',
+    mode:'change',ref:'change-'+change.action,text:'Adjust fixture grant',...change}}});
+  const query=(task_id,permission,decisions,answer)=>checkConsent({outputRoot,runId:task_id,
+    cases:[{id:'A',original_case:{version:'1.3'},steps:[{step_id:'change',operation:'aiTap',
+      action:permission.effect+' R3',permission,business_object:permission.object}]}],
+    consent:{task_id,instruction:{mode:'explore',source:'user',ref:'turn-'+task_id,text:'Check R3',
+      duration:task_id==='seed'?duration:'project',requested:{change:permission},decisions:{change:decisions}},answer}});
+  const reply=(q,fields,choices)=>({source:'user',ref:'reply',text:'Only this change',question_ref:q.ref,
+    decisions:{change:fields},choices:{change:choices}});
+  const id=query('seed',edit,edit).decisions[0].project_ref;
+  assert.ok(id);
+  return {id,edit,remove,query,manage,reply,outputRoot};
+}
+
+test('G005 independent entry asks once for the new effect and its own write budget only',t=>{
+  const {id,edit,remove,query,manage,reply}=actionChange(t);
+  manage({id,action:'limit',model_calls:10});
+  const asked=query('next',remove);
+  assert.equal(asked.allowed,false);
+  const delta={effect:'delete',count:1};
+  assert.deepEqual(asked.question.items,[{step_id:'change',scope:delta,missing:['effect','count'],
+    purpose:'delete R3',duration:'project',base_ref:id}]);
+  assert.equal(asked.question.reason,'项目许可变更');
+  assert.equal(query('next',remove).question,null);
+  const answer=query('next',remove,undefined,reply(asked.question,delta));
+  assert.equal(answer.allowed,true);
+  assert.equal(answer.counts.business,1);
+  const [decision]=answer.decisions;
+  assert.equal(decision.sources.effect,'reply');
+  assert.equal(decision.sources.count,'reply');
+  assert.equal(decision.sources.role,'turn-seed');
+  assert.notEqual(decision.project_ref,id);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  assert.equal(assertCurrent(answer,'change').model_calls,10);
+  assert.equal(query('later',remove).counts.business,0);
+  assert.equal(query('later-edit',edit).decisions[0].project_ref,id);
+});
+
+
+test('G005 cannot use a different comparison after revocation, even with another active effect',t=>{
+  const {id,query,manage,reply,edit,remove}=actionChange(t);
+  const send={...edit,effect:'send'};
+  assert.equal(query('other',send,send).allowed,true);
+  const q=query('next',remove).question;
+  assert.equal(q.items[0].base_ref,id);
+  manage({id,action:'revoke'});
+  const stale=query('next',remove,undefined,reply(q,{effect:'delete',count:1}));
+  assert.equal(stale.allowed,false);
+  assert.equal(stale.counts.business,1);
+  assert.equal(stale.decisions[0].status,'revoked');
+  assert.equal(query('new',remove).allowed,false);
+});
+
+test('G005 new effect does not escape a tighter task cap or expand a permanent one',t=>{
+  const {id,query,manage,reply,remove}=actionChange(t);
+  const {assertCurrent}=require('../skills/explore/scripts/first_consent.cjs');
+  manage({id,action:'limit',model_calls:10});
+  manage({id,action:'limit',ref:'tighten',duration:'task',model_calls:2});
+  const q=query('next',remove).question;
+  const decision=query('next',remove,undefined,reply(q,{effect:'delete',count:1}));
+  assert.equal(assertCurrent(decision,'change').model_calls,2);
+  assert.equal(assertCurrent(query('fresh',remove),'change').model_calls,10);
+});
+
+test('G005 no partial projection, no account, role, object or project substitution',t=>{
+  const {query,edit,remove,reply,id}=actionChange(t);
+  for(const key of ['project','environment','entry','module','account','role','object']){
+    const different={...remove,[key]:'other'};
+    const q=query(key,different).question;
+    assert.deepEqual(q.items[0].scope,different);
+    assert.equal(q.items[0].base_ref,undefined);
+  }
+  for(const fields of [{effect:'delete'},{count:1}]){
+    const task=Object.keys(fields)[0];
+    const q=query(task,remove).question;
+    assert.equal(query(task,remove,undefined,reply(q,fields)).allowed,false);
+    assert.equal(query(task+'-again',remove).allowed,false);
+  }
+  const changed={...remove,recipients:'elsewhere'};
+  const q=query('recipient',changed).question;
+  assert.deepEqual(q.items[0].scope,{effect:'delete',count:1,recipients:'elsewhere'});
+  assert.equal(query('recipient',changed,undefined,reply(q,q.items[0].scope,{recipients:'deny'})).allowed,false);
+  assert.equal(query('still-unapproved',remove).allowed,false);
+  assert.equal(query('still-edit',edit).decisions[0].project_ref,id);
+  const choice=query('temporary',remove).question;
+  const once=query('temporary',remove,undefined,reply(choice,choice.items[0].scope,{count:'task'}));
+  assert.ok(once.allowed);
+  assert.equal(query('fresh',remove).allowed,false);
+});
+
+test('G005 P1 requires a new write budget even when the old permission allowed one edit',async t=>{
+  const {run,answer,draft,instruction,effects,changed,root}=changedRead(t,{effect:'delete',count:1});
+  const edit={...changed,effect:'edit'};
+  const {checkConsent}=require('../skills/explore/scripts/first_consent.cjs');
+  const seed=checkConsent({outputRoot:root,runId:'edit',cases:[{id:'A',steps:[{...draft.steps[0],
+    operation:'click',permission:edit}]}],consent:{task_id:'base',instruction:{...instruction,
+    requested:{value:edit},decisions:{value:edit}}}});
+  const id=seed.decisions[0].project_ref;
+  const step=draft.steps[0];
+  Object.assign(step,{action:'Delete the record',operation:'click',phase:'preparation',risk_level:'r2-ui-write-test',expect:visible});
+  instruction.requested={value:changed};
+  const asked=await run();
+  assert.deepEqual(asked.question.items[0].permissions,[{step_id:'value',missing:['effect','count'],
+    scope:{effect:'delete',count:1},base_ref:id,purpose:step.action,duration:'project'}]);
+  const stopped=await run(answer(asked,{effect:'delete'}));
+  assert.deepEqual(read(stopped.p1_handoff).approval.step_ids,[]);
+  assert.deepEqual(effects(),none);
+});
+
+test('G005 P1 passes both explicit sources to the independent check before a held dispatch',async t=>{
+  const delta={effect:'delete',count:1};
+  const {id,run,answer,draft,instruction,effects,changed}=changedRead(t,delta);
+  Object.assign(draft.steps[0],{action:'Delete the record',operation:'click',phase:'preparation',
+    risk_level:'r2-ui-write-test',expect:visible});
+  instruction.requested={value:changed};
+  const consent={task_id:'task-status',instruction,events:[{kind:'host',ref:'hold',reason:'Offline review',pending:true}]};
+  const asked=await run({consent});
+  assert.equal(asked.question.items[0].permissions[0].base_ref,id);
+  const result=await run({consent,...answer(asked)});
+  const [decision]=result.consent.decisions;
+  assert.equal(decision.sources.effect,'delta-reply');
+  assert.equal(decision.sources.count,'delta-reply');
+  assert.equal(decision.status,'interrupted');
+  assert.equal(result.consent.counts.business,1);
+  assert.deepEqual(effects(),none);
+});
+
+test('G005 an explicit edit decision never supplies the count for deletion',t=>{
+  const {query,edit,remove,reply}=actionChange(t);
+  const q=query('ask',remove,edit).question;
+  assert.deepEqual(q.items[0].missing,['effect','count']);
+  assert.equal(query('ask',remove,edit,reply(q,{effect:'delete'})).allowed,false);
+  const onlyAction={effect:'delete'};
+  const budget=query('budget',remove,onlyAction).question;
+  assert.deepEqual(budget.items[0].missing,['count']);
+  assert.equal(query('budget',remove,onlyAction,reply(budget,edit)).allowed,false);
+  assert.equal(query('later',remove).allowed,false);
+});

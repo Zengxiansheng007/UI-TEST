@@ -54,8 +54,11 @@ const userTurn = turn => turn?.source === 'user' && present(turn.ref) && present
 
 // An explicit mismatch overrides an older field value. Only a verified
 // answer on the current request may supply a replacement.
-function fieldSource(given,key,value,ref,prior) {
+function fieldSource(given,key,scope,ref,prior) {
+  const value=scope[key];
+  if (key==='count' && Object.hasOwn(given??{},'effect') && given.effect!==scope.effect) return;
   if (given?.[key]===value) return ref;
+  if ((key==='effect' || key==='count') && prior?.scope.effect!==scope.effect) return;
   if (!Object.hasOwn(given??{},key) && prior?.scope[key]===value) return prior.sources[key];
 }
 function fieldDuration(answer,step_id,key) {
@@ -164,6 +167,10 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   const {model_calls}=requestBudget(log.history,requestLimit,instruction.model_calls);
   for (const {kind,ref,reason,pending} of events) log.record({kind,ref,reason,pending});
   const materials = [], pending = [], decisions = [];
+  // The displayed combination belongs to this instruction and full plan.
+  // A second grant cannot stand in for a withdrawn base on re-entry.
+  const planRef=project && hash(JSON.stringify([task_id,instruction.ref,items]));
+  const offered=planRef && log.history.find(row=>row.event?.ref===planRef)?.event.items;
   for (const {step_id,scope,materials:absent,purpose,business_object} of items) {
     if (absent.length) materials.push({step_id,missing:absent});
     const sources = {};
@@ -176,6 +183,12 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
       decisions.push({step_id,scope,sources,missing:[],absent,excluded:true});
       continue;
     }
+    const baseRef=offered?.find(item=>item.step_id===step_id)?.base_ref;
+    const withdrawnBase=baseRef && project.changes.findLast(row=>row.action!=='limit' && row.before.id===baseRef);
+    if (withdrawnBase && !project.find(scope)) {
+      decisions.push({step_id,scope,sources,missing:[],absent,revoked_by:withdrawnBase.ref});
+      continue;
+    }
     const revoked=project?.withdrawn(scope);
     if (revoked && (!Object.entries(scope).every(([key,value])=>given?.[key]===value) ||
         Object.values(revoked.before.sources).includes(instruction.ref) ||
@@ -184,9 +197,9 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
       continue;
     }
     const missing = [];
-    for (const [key,value] of Object.entries(scope)) {
+    for (const key of Object.keys(scope)) {
       if (absent.includes(key)) continue;
-      const ref=fieldSource(given,key,value,consent[p1Sources]?.sources[step_id]?.[key] ?? instruction.ref,prior);
+      const ref=fieldSource(given,key,scope,consent[p1Sources]?.sources[step_id]?.[key] ?? instruction.ref,prior);
       if (ref) sources[key]=ref;
       else missing.push(key);
     }
@@ -202,7 +215,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
   }
   // Bind the response to the full plan even when only the differences
   // are displayed. Partial choices must not trigger another question.
-  const ref = hash(JSON.stringify([task_id,instruction?.ref,project ? items : pending]));
+  const ref = planRef || hash(JSON.stringify([task_id,instruction.ref,pending]));
   const prompt = {ref,kind:'business',reason:pending.some(i=>i.base_ref)?'项目许可变更':'首次探索授权缺项',items:pending};
   const question = pending.length && log.record(prompt) ? prompt : null;
   const reply = !question && pending.length && answer?.question_ref === ref && userTurn(answer);
@@ -216,7 +229,7 @@ function checkConsent({consent,cases,runId,outputRoot,requestLimit}) {
     if (reply && !denied) {
       d.missing = d.missing.filter(key=>{
         const choice=fieldDuration(answer,d.step_id,key);
-        if (!choice || answer.decisions?.[d.step_id]?.[key] !== d.scope[key]) return true;
+        if (!choice || !fieldSource(answer.decisions?.[d.step_id],key,d.scope,answer.ref)) return true;
         if (choice==='task') temporary.add(key);
         d.sources[key] = answer.ref;
         return false;

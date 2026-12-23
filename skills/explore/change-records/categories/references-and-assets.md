@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-674 | references-and-assets | fixed | 变更业务效果时单独确认新动作与写入次数 | validated |
 | 2026-12-23 | CR-20261223-673 | references-and-assets | fixed | 首次增加接收人和模型字段时只问许可差异 | validated |
 | 2026-12-23 | CR-20261223-672 | references-and-assets | fixed | Midscene P1 仅询问单一有效许可之外的变化 | validated |
 | 2026-12-23 | CR-20261223-778 | references-and-assets | fixed | Midscene 分开引用页面事实、接口和原图 | applied |
@@ -200,6 +201,16 @@ Track references-and-assets decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | references-and-assets | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
+
+### CR-20261223-674 - 变更业务效果时单独确认新动作与写入次数
+
+- Section changed: project_consent、first_consent、p1_selection、两份许可说明和 P1 回归
+- Before: 仅编辑改删除时重新询问 20 项。
+- After: 仅比较同一条有效许可的上下文，另核效果和写入次数，查撤销和请求上限。
+- Why: #169 G005 要求只问差异，保留原许可。
+- Impact: 独立及主入口共用许可，P1 目标选择不授予新动作。
+- Validation: 离线定向测试与包检查见 checks/169/effect-delta/。
+- Detail record: [CR-20261223-674](../entries/2026/2026-12/CR-20261223-674-effect-delta.md)
 
 ### CR-20261220-140 - model-egress
 
