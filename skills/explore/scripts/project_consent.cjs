@@ -44,8 +44,8 @@ function projectConsent(outputRoot, task) {
     } else active.set(row.id,row);
   }
   const rows=[...active.values()];
-  function append(row) {
-    fs.appendFileSync(file,JSON.stringify(row)+'\n',{mode:0o600,flush:true});
+  function append(...entries) {
+    fs.appendFileSync(file,entries.map(row=>JSON.stringify(row)+'\n').join(''),{mode:0o600,flush:true});
   }
   // A temporary override belongs to this task and this combination. Never
   // persist it while revising the account or deriving a second combination.
@@ -87,17 +87,19 @@ function projectConsent(outputRoot, task) {
     if (find(scope)) return;
     return changes.findLast(row=>row.action!=='limit' && isDeepStrictEqual(row.before.scope,scope));
   }
-  // Compare one complete approval. Never union fields across grants or
-  // transfer a role to an unrelated action, environment or project.
+  // Prefer an existing approval for this effect. A different effect can
+  // supply context only for the same account, role and business object.
   function baseline(scope) {
-    const context=['project','environment','entry','module','effect','object'];
+    const context=['project','environment','entry','module','object'];
     const keys=Object.keys(scope);
     const score=row=>keys.filter(k=>row.scope[k]!==scope[k]).length;
-    return rows.filter(row=>context.every(k=>row.scope[k]===scope[k]) &&
+    const candidates=rows.filter(row=>context.every(k=>row.scope[k]===scope[k]) &&
       // requirements() supplies the current field set. A new field has
       // no prior source. Never discard an existing restriction in reverse.
       Object.keys(row.scope).every(k=>Object.hasOwn(scope,k)))
-      .sort((a,b)=>score(a)-score(b))[0];
+      .sort((a,b)=>score(a)-score(b));
+    return candidates.find(row=>row.scope.effect===scope.effect) ??
+      candidates.find(row=>row.scope.account===scope.account && row.scope.role===scope.role);
   }
   function find(scope) {
     return rows.find(row => isDeepStrictEqual(row.scope,scope));
@@ -108,9 +110,19 @@ function projectConsent(outputRoot, task) {
     if (prior && (prior.duration!=='task' || duration==='task')) return prior;
     const id = digest(JSON.stringify([subject,task_id,step_id,scope,sources,duration]));
     const row = {id,subject,scope,sources,task_id,run_id,step_id,duration,at:new Date().toISOString(),expires_at:null};
-    const inherited=permanent(baseline(scope));
+    const base=baseline(scope);
+    const inherited=permanent(base);
     if (inherited?.model_calls!==undefined)
       Object.assign(row,{model_calls:inherited.model_calls,limit_ref:inherited.limit_ref,limit_duration:inherited.limit_duration});
+    // A stricter temporary cap follows the new effect in this task only.
+    // Never carry a temporary increase to a different action.
+    if (base?.scope.effect!==scope.effect && base?.limit_duration==='task' &&
+        base.model_calls < (row.model_calls ?? Infinity)) {
+      const after={...row,model_calls:base.model_calls,limit_duration:'task',limit_ref:base.limit_ref};
+      append(row,{subject,ref:base.limit_ref,action:'limit',at:row.at,before:row,after,duration:'task',task_id});
+      rows.push(after);
+      return after;
+    }
     append(row);
     rows.push(row);
     return row;
@@ -121,7 +133,9 @@ function projectConsent(outputRoot, task) {
   function record(decision, task_id, run_id, duration, temporary) {
     const base=baseline(decision.scope);
     const taskOnly=duration==='task' || base?.duration==='task';
-    if (base) {
+    // Never project partial or mixed-term answers onto the old action.
+    // Only a complete decision can establish the new action and budget.
+    if (base && base.scope.effect===decision.scope.effect) {
       function projectFields(blocked,term) {
         const held=new Set(blocked);
         for (const keys of [['account','role'],['model','provider','proxy','destination','reasoning_effort','service_tier']])

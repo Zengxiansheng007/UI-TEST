@@ -58,12 +58,12 @@ function grantFor(required,instruction,answer,recorded,old,project) {
   const given=instruction.decisions?.[id];
   const sources=Object.create(null),missing=[];
   for(const [key,value] of Object.entries(required.scope)){
-    const source=fieldSource(given,key,value,instruction.ref,baseline);
+    const source=fieldSource(given,key,required.scope,instruction.ref,baseline);
     if(source) {
       sources[key]=source;
       if(!Object.hasOwn(given??{},key)) inherited.add(key);
     }
-    else if(prior && prior.sources[key]===answer.ref && prior.scope[key]===value &&
+    else if(prior && prior.scope.effect===required.scope.effect && prior.sources[key]===answer.ref && prior.scope[key]===value &&
             answer.decisions?.[id]?.[key]===value) sources[key]=answer.ref;
     else missing.push(key);
   }
@@ -77,7 +77,7 @@ function applyReply(plan,reply,project,task,runId,instruction,sources) {
   const missing=[],temporary=new Set();
   for(const key of plan.missing) {
     const term=fieldDuration(reply,step_id,key);
-    if(!term || reply.permissions?.[step_id]?.[key]!==scope[key]) {
+    if(!term || !fieldSource(reply.permissions?.[step_id],key,scope,reply.ref)) {
       missing.push(key);
       continue;
     }
