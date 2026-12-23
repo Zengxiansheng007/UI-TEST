@@ -1290,3 +1290,5 @@ The approved node and phase limit restricts protected writes before the click. S
 - Detail record: [CR-20261224-168](../entries/2026/2026-12/CR-20261224-168-review-scope.md)
 
 - [CR-20261224-281 · 原生核验保留首次列表与独立顺序判定](../entries/2026/2026-12/CR-20261224-281-native-list-order.md)
+
+- [CR-20261224-282 · 删除前串联可见行和本轮稳定标识](../entries/2026/2026-12/CR-20261224-282-visible-identity.md)

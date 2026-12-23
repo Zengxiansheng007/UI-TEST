@@ -589,7 +589,10 @@ async function runInteractive(host) {
     let proof;
     async function guard(action) {
       await validate(login);
-      if (guarding(action)) proof=await effects.verify(row,step,action,'before');
+      if (guarding(action)) {
+        proof=await effects.verify(row,step,action,'before');
+        if (proof.fields.identity?.selection!==undefined) readback.checkSelection(row,proof);
+      }
       requireFact(!ended && active && equal(active,action) && await host.guard(structuredClone(action))===true,'TARGET_CHANGED');
       if (action.write) {
         const observed=await checks('before');
