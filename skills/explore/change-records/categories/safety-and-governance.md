@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-739 | safety-and-governance | validation | 分别验证步骤许可失效与模型范围不符 | validated |
 | 2026-12-23 | CR-20261223-680 | safety-and-governance | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
 | 2026-12-23 | CR-20261223-679 | safety-and-governance | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
 | 2026-12-23 | CR-20261223-678 | safety-and-governance | fixed | 按任务复核原许可并沿用首题记录 | validated |
@@ -223,6 +224,16 @@ Track safety-and-governance decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | safety-and-governance | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
+
+### CR-20261224-739 - 分别验证步骤许可失效与模型范围不符
+
+- Section changed: safety-and-governance，模型发送前的阻断对照。
+- Before: 整步许可失效与项目主动撤销缺少分别核实的停止依据。
+- After: 分别验证单次许可无效、项目撤销，以及撤销与模型变化同时发生。
+- Why: #170 统一检查发现旧输入与现行授权顺序冲突。
+- Impact: 仅改合成测试。运行时权限、模型传输和页面操作逻辑不变。
+- Validation: checks/170/scope-repair/focus.log 和 host.log，定向 3 项与两文件 27 项通过。
+- Detail record: [CR-20261224-739](../entries/2026/2026-12/CR-20261224-739-model-scope.md)
 
 ### CR-20261223-674 - 变更业务效果时单独确认新动作与写入次数
 

@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-739 | scripts-and-validation | validation | 分别验证步骤许可失效与模型范围不符 | validated |
 | 2026-12-23 | CR-20261223-680 | scripts-and-validation | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
 | 2026-12-23 | CR-20261223-679 | scripts-and-validation | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
 | 2026-12-23 | CR-20261223-678 | scripts-and-validation | fixed | 按任务复核原许可并沿用首题记录 | validated |
@@ -256,6 +257,16 @@ Track scripts-and-validation decisions for exploration.
 | 2026-12-24 | CR-20261224-732 | scripts-and-validation | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
+
+### CR-20261224-739 - 分别验证步骤许可失效与模型范围不符
+
+- Section changed: scripts-and-validation，模型发送前的阻断对照。
+- Before: 关闭步骤许可后，样本无法到达模型范围核对。
+- After: 保持有效步骤许可，只改变实际模型，并核对发送前的具体缺项。
+- Why: #170 统一检查发现旧输入与现行授权顺序冲突。
+- Impact: 仅改合成测试。运行时权限、模型传输和页面操作逻辑不变。
+- Validation: checks/170/scope-repair/focus.log 和 host.log，定向 3 项与两文件 27 项通过。
+- Detail record: [CR-20261224-739](../entries/2026/2026-12/CR-20261224-739-model-scope.md)
 
 ### CR-20261223-674 - 变更业务效果时单独确认新动作与写入次数
 
