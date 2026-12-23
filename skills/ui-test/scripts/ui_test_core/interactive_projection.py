@@ -195,7 +195,8 @@ def checks(row, step):
         if "native_readback" in row and phase == "after":
             after.append(item["id"])
             raw = item["actual"]
-            failed |= raw is not None and not item["passed"]
+            spec = step["result_checks"][len(after) - 1]
+            failed |= spec.get("kind", "business") == "business" and raw is not None and not item["passed"]
             actual.append(item["label"] + " = " + ("未取得" if raw is None else str(raw)))
             continue
         require(item["actor"] == "playwright" and phase in ("before", "after") and text(item["label"])
@@ -780,6 +781,9 @@ def verify_write(row, step, state, scope, read, write_start):
                 and all(at <= t["started_at"] <= t["ended_at"] <= final["at"] for t in traffic), "REJECTION")
     if outcome == "accepted":
         after = [c for c in row["checks"] if c["phase"] == "after"]
+        if "result_checks" in step:
+            business = {c["id"] for c in step["result_checks"] if c.get("kind", "business") == "business"}
+            after = [c for c in after if c["id"] in business]
         decisive = [write["transition"]] if write.get("transition") else step.get("required_for_next")
         require(after and all(c["at"] >= entry["evidence"]["ended_at"] for c in after)
                 and (set(decisive) <= {c["id"] for c in after if c["passed"]}

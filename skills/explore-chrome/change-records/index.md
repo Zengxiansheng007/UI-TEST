@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261224-733 · 隐藏节点不得证明结果，P1 沿用有效反证](entries/2026/2026-12/CR-20261224-733-review-repair.md)
+
 - [CR-20261223-892 · 探索补图后只按需复查受影响的范围](entries/2026/2026-12/CR-20261223-892-review-scope.md)
 
 - [CR-20261223-779 · Chrome 复核同对象原图、页面受理和未派发证明](entries/2026/2026-12/CR-20261223-779-p1-original-review.md)

@@ -5,6 +5,31 @@ from ui_test_core.suite import selected_suite
 from .artifact_inventory import capture_key
 
 
+def reassess(files, run, batch):
+    """Use the same checks as live delivery, with only verified archive objects."""
+    from tempfile import TemporaryDirectory
+    from .evidence_history import assessment_inputs
+
+    def read(name):
+        row = files.row(run, name)
+        return files.path(row["archived_ref"]).read_bytes()
+
+    inputs = assessment_inputs(batch, run, read)
+    if not inputs:
+        return batch
+    with TemporaryDirectory(prefix="assess-") as tmp:
+        folder = Path(tmp) / run
+        if run.anchor or len(run.parts) != 2 or run.parts[0] != "运行" or ".." in run.parts:
+            raise ValueError("E_ARCHIVE_STAGE_SCOPE")
+        for name, raw in inputs.items():
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                stream.write(raw)
+        reports = selected_suite().load_package("execution-report")
+        return dict(batch, cases=reports.assess_batch(batch, folder))
+
+
 def verify_review(files, run, stage, summary, durable):
     source = (run / "observations.json").as_posix()
     journal = run / "anomaly-decisions.json"
@@ -58,6 +83,7 @@ def verify_review(files, run, stage, summary, durable):
         raise ValueError("E_ARCHIVE_STEP_EVIDENCE " + sid)
     try:
         history = files.json(journal.as_posix()) if registration or journal in files.keys else []
+        batch = reassess(files, run, batch)
         view = suite.load_package("review").archived_review(batch, expected, history, registration)
     except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ValueError(f"E_ARCHIVE_REVIEW_HISTORY {sid} {journal.as_posix()} 答复与原判无法核实") from exc
@@ -65,6 +91,11 @@ def verify_review(files, run, stage, summary, durable):
             or view["run_id"] != sid):
         raise ValueError("E_ARCHIVE_REVIEW_SUMMARY " + sid)
     reports = suite.load_package("execution-report")
+    if any("assessment" in c for c in batch["cases"]):
+        reports.project_review(batch["cases"], view)
+        if (summary.get("assessment_summary") != reports.assessment_summary(batch["cases"])
+                or [c.get("assessment") for c in summary["cases"]] != [c.get("assessment") for c in batch["cases"]]):
+            raise ValueError("E_ARCHIVE_ASSESSMENT " + sid)
     outcomes = {(c["case_id"], c["branch_id"]): c for c in view["cases"]}
     labels = []
     if len(summary["cases"]) != len(batch["cases"]):

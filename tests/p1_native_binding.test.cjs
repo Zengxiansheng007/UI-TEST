@@ -24,13 +24,31 @@ for(const route of ['explore','explore-chrome']){
   const actual={...prior,action_actor:'chrome-devtools-mcp',action_tool:'click',dispatch_count:1,
     action_receipt_ref:'r',native_trace:{pageId:1,action_receipt_ref:'r'},status:'passed',
     write_result:{object_id,acceptance:'unknown'},results:[{result_id:'Status',status:'passed',actual:'Approved'}]};
-  function check(overrides={},effective='passed'){
+  function check(overrides={},effective='passed',review={}){
     const row={run_id:'R',case_id:'C',branch_id:'B',attempt_ref:'A',browser_binding:{pageId:1,url:condition},
       original_requirements:{steps:[prior]},steps:[{...actual,...overrides}]};
-    const context={row,plan:[original],route:'explore-chrome',review:{},plan_sha256:'a'.repeat(64),
+    const context={row,plan:[original],route:'explore-chrome',review,plan_sha256:'a'.repeat(64),
       qualified:new Map([['s',{ids:['Status'],effective}]])};
     return classify(draft,{steps:[prior]},context);
   }
+  test(route+' only the current counterevidence against the requested item prevents reuse',()=>{
+    const finding={occurrence_id:'E2',status:'pending'};
+    const item={findings:[finding]};
+    const answer={selected:['E2'],decision:'confirm_fail',counterevidence:{required_id:'Status',observed_id:'diag'}};
+    const classifyWith=(...history)=>check(item,'passed',{history});
+    const entry=classifyWith(answer);
+    assert.equal(entry.classification,'insufficient-evidence');
+    assert.equal(entry.reason,'observed-mismatch');
+    assert.equal(entry.unavailable,true);
+    assert.equal(entry.prior_ref.scope.native.results[0].actual,'Approved');
+    assert.equal(entry.prior_ref.scope.findings[0].history[0].counterevidence.observed_id,'diag');
+    for (const next of [classifyWith({...answer,selected:['other']}),
+      classifyWith({...answer,counterevidence:{required_id:'Other',observed_id:'diag'}}),
+      classifyWith(answer,{selected:['E2'],decision:'reopen'})]) {
+      assert.equal(next.classification,'reference');
+      assert.equal(next.execution,'not-executed');
+    }
+  });
   test(route+' retains independent page effect while withholding interface acceptance',()=>{
     const entry=check();
     assert.equal(entry.classification,'reference');

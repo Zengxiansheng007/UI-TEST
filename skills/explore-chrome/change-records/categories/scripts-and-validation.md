@@ -261,6 +261,7 @@ Track scripts and validation changes in `explore-chrome`.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-24 | CR-20261224-294 | scripts-and-validation | changed | 按选中文字和唯一行框核对承载元素 | applied |
+| 2026-12-24 | CR-20261224-733 | scripts-and-validation | fixed | 隐藏节点不得证明结果，P1 沿用有效反证 | applied |
 
 ## Detailed Records
 
@@ -1015,3 +1016,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: Chrome 交互与语义探索的文字命中。
 - Validation: node --test tests/semantic_text.test.cjs 及关联回归通过，实页待复验。
 - Detail record: [CR-20261224-294](../entries/2026/2026-12/CR-20261224-294-text-hit.md)
+
+### CR-20261224-733 - 隐藏节点不得证明结果，P1 沿用有效反证
+
+- Section changed: scripts-and-validation
+- Before: 隐藏文本或选项可误报，已推翻项仍被引用。
+- After: 排除隐藏的控件、祖先和取值节点，保留可观察的禁用字段。复用时核对本次尝试对应的有效反证，兄弟项不受影响。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: visibility-green.log、p1-green.log
+- Detail record: [CR-20261224-733](../entries/2026/2026-12/CR-20261224-733-review-repair.md)

@@ -20,6 +20,7 @@ Record scripts-and-validation changes.
 | 2026-12-12 | CR-20261212-112 | scripts-and-validation | changed | 恢复模块入口与更正前链接 | validated |
 | 2026-12-12 | CR-20261212-111 | scripts-and-validation | changed | 独立归档与原图归属核验 | validated |
 | 2026-12-12 | CR-20261212-110 | scripts-and-validation | changed | 报告图片与阶段保留预演 | validated |
+| 2026-12-24 | CR-20261224-735 | scripts-and-validation | fixed | 按介质内证据复算两路阶段判定 | applied |
 
 ## Detailed Records
 
@@ -108,3 +109,13 @@ Record scripts-and-validation changes.
 - Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
 - Validation: checks/167/implementation 下的 green-retention.txt、green-mid-restore.txt 和 artifact-governance-strict.txt
 - Detail record: [CR-20261224-273](../entries/2026/2026-12/CR-20261224-273-stage-delivery.md)
+
+### CR-20261224-735 - 按介质内证据复算两路阶段判定
+
+- Section changed: scripts-and-validation
+- Before: 旧版复核漏掉原件依赖、版本统计和完整历史身份。
+- After: 在盘点和离线查验中核对阶段内原始 JSON、投影摘要和原件摘要，隔离重建后使用同版判定和历史答复。按页头完整运行号与阶段核对旧 HTML。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: snapshot-green.log、archive-green.log
+- Detail record: [CR-20261224-735](../entries/2026/2026-12/CR-20261224-735-review-repair.md)

@@ -236,6 +236,7 @@ Track downstream-and-handoff decisions for exploration.
 | 2026-12-22 | CR-20261222-916 | downstream-and-handoff | changed | 原稿要求字段变化时采集同一对象操作前后原生读值 | applied |
 | 2026-12-23 | CR-20261223-964 | downstream-and-handoff | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 | 2026-12-23 | CR-20261223-774 | 证据范围和交接 | fixed | 在 Midscene 逐项核对可复用的页面事实 | applied |
+| 2026-12-24 | CR-20261224-732 | downstream-and-handoff | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
 
@@ -929,3 +930,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
 - Validation: 见 checks/166/routes 的说明核查与候选包校验。
 - Detail record: [CR-20261223-891](../entries/2026/2026-12/CR-20261223-891-review-scope.md)
+
+### CR-20261224-732 - 按原稿核实可见技术项并复查有效反证
+
+- Section changed: downstream-and-handoff
+- Before: 明确列出的技术字段被跳过，P1 仍引用已改判项。
+- After: 按原计划和现有许可调用 SDK，业务、技术和按需诊断分列。复用前核当前答复，保留原件与改判，重开后重新判定。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: partial-green.log、technical-green.log、p1-green.log
+- Detail record: [CR-20261224-732](../entries/2026/2026-12/CR-20261224-732-review-repair.md)

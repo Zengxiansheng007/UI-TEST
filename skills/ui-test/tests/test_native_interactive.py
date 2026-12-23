@@ -202,3 +202,16 @@ process.stdout.write(JSON.stringify(rows));
             row["signals"]["technical"]["signals"][1].pop("resource_request_index")
             with pytest.raises(ValueError, match="FINDING"):
                 monitor(row, None, dict(actions=["click"]), invoked)
+
+
+@pytest.mark.parametrize("actor", ["midscene", "codex"])
+def test_technical_mismatch_remains_separate(actor):
+    row, step = issued(actor)
+    step["checks"].append("field")
+    step["result_checks"].append(dict(step["result_checks"][0], id="field", kind="technical"))
+    row["checks"].append(dict(row["checks"][0], id="field", actual=7, passed=False))
+    results = row["native_readback"]["results"]
+    results.append(dict(results[0], result_id="field", actual=7, status="mismatch"))
+    assert checks(row, step)[0] is False
+    step["result_checks"][-1]["kind"] = "business"
+    assert checks(row, step)[0] is True

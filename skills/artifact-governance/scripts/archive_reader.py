@@ -429,7 +429,8 @@ def archive_view(folder, manifest):
         info.append('<p>来源探索 <a href="related.html">'+escape(origin["stage_id"])+'</a> · <a href="'+files.row("",origin["observations"])["archived_ref"]+'">探索观察原件</a></p>')
     if review:
         counts = review["summary"]
-        if (not owner.get("sha256") or f'执行完整 {counts["completed"]} · 最终通过 {counts["passed"]}' not in html
+        verdict = "业务通过" if "total" in counts else "最终通过"
+        if (not owner.get("sha256") or f'执行完整 {counts["completed"]} · {verdict} {counts["passed"]}' not in html
                 or (review["revision"] and f'人工复核 · 第 {review["revision"]} 版' not in html)):
             raise ValueError("E_ARCHIVE_REVIEW_REPORT " + sid)
         info.append(f'<p>归档时原判待审 {review["original_groups"]} 组，{review["original_occurrences"]} 次 · '

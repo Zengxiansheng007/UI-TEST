@@ -229,7 +229,8 @@ function evidenceScope(selected,actual,context,step) {
   const coverage=actual.feedback?.coverage;
   const findings=(actual.findings??[]).map(f=>{
     const history=(view.history??[]).filter(h=>h.selected.includes(f.occurrence_id))
-      .map(({revision,reply_id,group_id,decision,revise,basis})=>({revision,reply_id,group_id,decision,revise,basis}));
+      .map(({revision,reply_id,group_id,decision,revise,basis,counterevidence})=>
+        ({revision,reply_id,group_id,decision,revise,basis,...(counterevidence && {counterevidence})}));
     return {...f,history,effective:history.at(-1)?.decision ?? f.status};
   });
   const plan=chrome ? originalStep(selected,actual,context.row) : selected;
@@ -464,6 +465,17 @@ function nativeFact(step,prior,plan,actual,context) {
   }
   if(required.some(value=>value!=='original-page' || proof.original_page!=='verified'))
     return {...disabled('missing-required-visual-evidence'),proof};
+  // The replayed history is scoped to this occurrence in this attempt. Keep the original
+  // assertion intact when a later reply supersedes it, including a subsequent reopening.
+  const adverse=evidenceScope(plan,actual,context,step).findings.flatMap(f=>{
+    const last=f.history.at(-1);
+    return last?.decision==='confirm_fail' && wanted.some(c=>c.id===last.counterevidence?.required_id)
+      ? [{occurrence_id:f.occurrence_id,reply_id:last.reply_id,...last.counterevidence}] : [];
+  });
+  if (adverse.length) {
+    proof.counterevidence=adverse;
+    return {...disabled('observed-mismatch'),proof};
+  }
   if (results.some(r=>r.status==='mismatch')) return {...disabled('observed-mismatch'),proof};
   if (missing.length) return {reason:'native-result-missing',proof,unavailable:request!=='read' ||
     step.recoverable!==true || step.transient===true || source.transient===true || plan.transient===true};

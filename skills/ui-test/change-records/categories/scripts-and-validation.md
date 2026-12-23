@@ -342,6 +342,7 @@ See the linked change records.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-24 | CR-20261224-292 | scripts-and-validation | changed | 保留交互式写入的原生回执和已核同名对照 | applied |
+| 2026-12-24 | CR-20261224-731 | scripts-and-validation | fixed | 中断投影保留已读事实并分列技术项 | applied |
 
 ## Detailed Records
 
@@ -1555,3 +1556,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: ui-test 的探索交接
 - Validation: pytest tests/test_snapshot_publication.py tests/test_native_interactive.py tests/test_original_peers.py
 - Detail record: [CR-20261224-292](../entries/2026/2026-12/CR-20261224-292-interactive.md)
+
+### CR-20261224-731 - 中断投影保留已读事实并分列技术项
+
+- Section changed: scripts-and-validation
+- Before: 交互核验后项中断会丢失前项，技术读值误参与业务判定。
+- After: 沿用正式断言者和时序校验，先保留可核实读值、缺口和中断，再停止。技术项单列，不能凭技术项确认写入。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: partial-green.log、technical-green.log、tech-write-green.log、interactive-green.log
+- Detail record: [CR-20261224-731](../entries/2026/2026-12/CR-20261224-731-review-repair.md)

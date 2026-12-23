@@ -1,5 +1,6 @@
 """Dependencies retained for the same stage when the daily report is rebuilt."""
 from hashlib import sha256
+import json
 from html import escape
 from importlib import import_module
 from pathlib import Path
@@ -31,8 +32,45 @@ def check_snapshot(stage, name, raw):
             pair = (item["run_id"], item["stage"])
         if pair != (sid, stage["stage_type"]):
             raise ValueError("E_HISTORY_STAGE " + name)
-    elif escape(sid) not in raw.decode("utf8"):
-        raise ValueError("E_HISTORY_REPORT " + name)
+    else:
+        title = {"playwright": "Playwright 正式执行报告", "midscene": "Midscene 探索报告",
+                 "explore-chrome": "Chrome DevTools MCP 探索报告"}[stage["stage_type"]]
+        # Only the renderer's stage header identifies the report. A body reference is not ownership.
+        headers = re.findall(r'<body><main class="report"><header class="hero"><h1>([^<]+)</h1><p>([^<]*)</p>',
+                             raw.decode("utf8"))
+        counts = (r"(?:原件判定 · )?[0-9]+ 条用例(?: · [0-9]+ 次尝试)?"
+                  r"(?: · 执行完整 [0-9]+ · (?:最终通过|业务通过) [0-9]+)?")
+        if (len(headers) != 1 or headers[0][0] != title
+                or not re.fullmatch(counts + " · " + re.escape(escape(sid)), headers[0][1])):
+            raise ValueError("E_HISTORY_REPORT " + name)
+
+
+def assessment_inputs(batch, run, take):
+    """Resolve only this stage's sealed, project-relative JSON dependencies."""
+    versioned = [c for c in batch["cases"] if (c.get("original_requirements") or {}).get("version") == "1.3"]
+    if not versioned:
+        return {}
+    method = {"midscene": "midscene", "explore-chrome": "chrome"}[batch["stage"]]
+    marker = f".{method}-projection.sha256"
+    inputs = {marker: take(marker)}
+    if inputs[marker] != sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest().encode():
+        raise ValueError("E_HISTORY_PROJECTION")
+    for case in versioned:
+        for step in case["steps"]:
+            for item in step.get("results", []):
+                ref = item.get("evidence")
+                if not isinstance(ref, dict) or "file" not in ref:
+                    continue
+                path = Path(ref["file"])
+                if (path.anchor or ".." in path.parts or ":" in str(path)
+                        or path.suffix.lower() != ".json" or not path.is_relative_to(run)):
+                    raise ValueError("E_HISTORY_RESULT_SCOPE")
+                name = path.relative_to(run).as_posix()
+                if name not in inputs:
+                    inputs[name] = take(name)
+                if sha256(inputs[name]).hexdigest() != ref.get("sha256"):
+                    raise ValueError("E_HISTORY_RESULT_DIGEST")
+    return inputs
 
 
 def check_revisits(stage, names, index, take):
@@ -109,6 +147,8 @@ def register_history(inventory, folder, stage, owner):
                 if (not isinstance(doc.get("steps"), list) or original not in inventory.files or
                         doc.get("source_sha256") != sha256(take("observations.json")).hexdigest()):
                     raise ValueError("E_HISTORY_STEP_EVIDENCE")
+                batch = loads_strict(take("observations.json").decode("utf8"))
+                assessment_inputs(batch, folder.relative_to(inventory.root), take)
         if names or index in inventory.files:
             view = loads_strict(inventory.source(index).read_bytes().decode("utf8")) if index in inventory.files else {}
             check_history(stage, names, view, take)

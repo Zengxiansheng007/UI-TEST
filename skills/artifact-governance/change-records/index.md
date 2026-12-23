@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261224-735 · 按介质内证据复算两路阶段判定](entries/2026/2026-12/CR-20261224-735-review-repair.md)
+
 - [CR-20261224-273 · 隔离归档内核对两路探索原计划](entries/2026/2026-12/CR-20261224-273-stage-delivery.md)
 
 - [CR-20261224-170 · 归档测试明确声明双检请求](entries/2026/2026-12/CR-20261224-170-review-scope.md)
