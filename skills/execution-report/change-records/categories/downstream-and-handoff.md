@@ -8,6 +8,8 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-868 | downstream-and-handoff | fixed | 同层级反证更新写入判定 | applied |
+| 2026-12-23 | CR-20261223-865 | downstream-and-handoff | fixed | 按实际影响汇总四项判定 | applied |
 | 2026-12-23 | CR-20261223-987 | downstream-and-handoff | fixed | 原图锚点、归属、交接与索引顺序不变，按原步骤展开查看 | applied |
 | 2026-12-23 | CR-20261223-780 | downstream-and-handoff | fixed | 校验整页及补拍的现场复核依据 | applied |
 | 2026-12-23 | CR-20261223-986 | downstream-and-handoff | fixed | 补拍和选图核对同一状态依据 | applied |
@@ -724,3 +726,23 @@ Record changes to downstream-and-handoff.
 - Impact: 两路探索的步骤展示，正式 V5 和原图归属保持原样。
 - Validation: 双路线受控验证见 checks/165/fold/验收映射.md。
 - Detail record: [CR-20261223-987](../entries/2026/2026-12/CR-20261223-987-fold-ordinary.md)
+
+### CR-20261223-865 - 按实际影响汇总四项判定
+
+- Section changed: SKILL.md, scripts/__init__.py, scripts/acceptance.py, scripts/four_results.py, scripts/review_report.py, scripts/stage_report.py
+- Before: 辅助图缺失只统计到步骤，历史通过用语与业务判定混用。
+- After: 按原例和分支统计完成及业务结果，另列待审组、发生次数、额外缺陷、辅助图和写入风险。保留初判并为每次裁决链接原步骤。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-execution-report.log。
+- Detail record: [CR-20261223-865](../entries/2026/2026-12/CR-20261223-865-batch-decisions.md)
+
+### CR-20261223-868 - 同层级反证更新写入判定
+
+- Section changed: scripts/four_results.py
+- Before: 已改判失败的诊断记录未同步写入生效层，且可接受显式冲突或空白引用。
+- After: 核对原始读值内的对象、层级与凭证。只更新原断言对应的写入层，保留初判和其他层，重开从原件恢复。
+- Why: #164 四例验收中发现旧提示识别与复核结果的偏差。
+- Impact: 同批探索、报告与只读重开。原件和业务许可不变。
+- Validation: 见 checks/164/implementation/r2-green-level.log、r2-green-conflict.log、r2-green-risk3.log、r2-combined-node.log 和 r2-strict-execution-report.log。
+- Detail record: [CR-20261223-868](../entries/2026/2026-12/CR-20261223-868-review-evidence.md)

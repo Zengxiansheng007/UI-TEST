@@ -8,6 +8,8 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-869 | downstream-and-handoff | fixed | 反证改判正反例 | applied |
+| 2026-12-23 | CR-20261223-864 | downstream-and-handoff | fixed | 单项重开、反证与跨批沿用 | applied |
 | 2026-12-23 | CR-20261223-781 | downstream-and-handoff | fixed | 在所选套件预检 Chrome 评审提议 | applied |
 | 2026-12-21 | CR-20261221-736 | downstream-and-handoff | changed | 复核已由同页查回确认的删除结果 | applied |
 | 2026-12-15 | CR-20261215-532 | downstream-and-handoff | changed | P1 原目标只读补查与新增目标集中选择 | applied |
@@ -349,3 +351,23 @@ Record changes to downstream-and-handoff.
 - Impact: P1 新提议的预检和既有交接查回。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-781](../entries/2026/2026-12/CR-20261223-781-p1-original-review.md)
+
+### CR-20261223-864 - 单项重开、反证与跨批沿用
+
+- Section changed: SKILL.md, scripts/decisions.py, tests/test_decisions.py
+- Before: 旧答复只能改变异常分类，不能标识可靠反证或明确的跨批范围。
+- After: 重放每次答复，保留选中项和依据。仅同批同一步的可核读值可纠正初判。沿用旧答复时核对明确要求、原始范围与当前有效版本。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-review.log。
+- Detail record: [CR-20261223-864](../entries/2026/2026-12/CR-20261223-864-batch-decisions.md)
+
+### CR-20261223-869 - 反证改判正反例
+
+- Section changed: tests/test_decisions.py
+- Before: 旧样本未验证错对象、错层或空白引用，也未核实改判后的写入层级。
+- After: 分别核对两路有效改判和重开。以三类错误读值验证拒绝时不登记无效答复。
+- Why: #164 四例验收中发现旧提示识别与复核结果的偏差。
+- Impact: 同批探索、报告与只读重开。原件和业务许可不变。
+- Validation: 见 checks/164/implementation/r2-green-level.log、r2-green-conflict.log、r2-green-risk3.log、r2-combined-node.log 和 r2-strict-review.log。
+- Detail record: [CR-20261223-869](../entries/2026/2026-12/CR-20261223-869-review-evidence.md)

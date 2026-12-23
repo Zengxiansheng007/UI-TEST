@@ -80,15 +80,18 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
             from ui_test_core.suite import selected_suite
             reports = selected_suite().load_package("execution-report")
             stats = results["summary"]
+            html.append(f'<p>执行完成 {stats["completed"]}/{stats["total"]} · '
+                        f'辅助图待补 {stats["missing_auxiliary_images"]} 张</p>')
             html.append(f'<p>业务结果 · 通过 {stats["passed"]} · 失败 {stats["failed"]} · '
                         f'未判定 {stats["undetermined"]} · 未启动 {stats["not_started"]}</p>')
         if review and review["summary"] is None:
             html.append("<p>复核材料缺失或冲突 · " + label("、".join(review["unsynced"])) + "</p>")
         elif review:
             stats = review["summary"]
+            verdict = "业务通过" if "total" in stats else "最终通过"
             html.append(f'<p>异常复核 · {label(review["state"])} · 第 {label(review["revision"])} 版 · '
                         f'执行完整 {stats["completed"]} · 中断 {stats["interrupted"]} · 未启动 {stats["not_started"]} · '
-                        f'最终通过 {stats["passed"]} · 待确认 {stats["pending_groups"]} 组，共 {stats["pending_occurrences"]} 次 · '
+                        f'{verdict} {stats["passed"]} · 待确认 {stats["pending_groups"]} 组，共 {stats["pending_occurrences"]} 次 · '
                         f'已确认额外缺陷 {stats["confirmed_defects"]} · 写入未知 {stats["unknown_writes"]}</p>')
             if review["sync_required"]:
                 html.append("<p>尚未同步 · " + label("、".join(review["unsynced"])) + "</p>")

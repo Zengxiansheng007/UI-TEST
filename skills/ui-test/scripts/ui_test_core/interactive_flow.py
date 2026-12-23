@@ -6,7 +6,7 @@ from .codex_dispatch_state import publish
 from .path_planner import validate_existing_path_containment
 from .routing import select_exploration, select_packet
 from .strict_json import load_strict_json
-from .workflow import digest, load_exploration, path_in, take_claim, verify_files
+from .workflow import digest, load_exploration, path_in, project_exploration, take_claim, verify_files
 
 
 def require(ok, kind="SCOPE"):
@@ -384,10 +384,7 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     delivery = finish_case_delivery(observations, output, delivery)
     delivery.update(execution_method=method)
     result["deliveries"]["explore"] = delivery
-    view = suite.load_package("review").review_anomalies(delivery["observations"])
-    delivery.update(summary=view["summary"])
-    if view["groups"]:
-        delivery["review_handoff"] = dict(skill="review", report=delivery["report"], revision=view["revision"])
+    view = project_exploration(suite, delivery, observations)
     if view["summary"]["unknown_writes"]:
         return dict(result, reason="E_WORKFLOW_WRITE_OR_RESULT_UNKNOWN")
     if delivery["status"] != "observed":

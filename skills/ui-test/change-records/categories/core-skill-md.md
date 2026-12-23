@@ -8,6 +8,7 @@ Changes affecting core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-867 | core-skill-md | fixed | 探索交付按实际判定衔接 | applied |
 | 2026-12-15 | CR-20261215-528 | core-skill-md | changed | Midscene 分项授权、撤销和派发前复查 | applied |
 
 
@@ -318,3 +319,13 @@ Track normative routing, workflow, validation and escalation changes in `SKILL.m
 - Impact: 主入口、异地子包、两路观察原件和历史查回。未变更既有权限或历史原件。
 - Validation: 纯离线原生 P1 回归 27 项通过，细分整页证明状态及复核后定向 8 项通过。
 - Detail record: [CR-20261223-773](../entries/2026/2026-12/CR-20261223-773-p1-source-review.md)
+
+### CR-20261223-867 - 探索交付按实际判定衔接
+
+- Section changed: SKILL.md, scripts/ui_test_core/interactive_flow.py, scripts/ui_test_core/workflow.py, tests/test_chrome_batch.py
+- Before: 计划和交互入口沿用执行阶段旧状态，仅额外待审也会拦截业务已通过的交付。
+- After: 两入口共用本批有效判定，保留原登记状态。额外待审单独交接。写入未知保持停止，不以答复替代授权。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-ui-test.log。
+- Detail record: [CR-20261223-867](../entries/2026/2026-12/CR-20261223-867-batch-decisions.md)

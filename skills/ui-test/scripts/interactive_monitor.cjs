@@ -7,11 +7,15 @@ const {join}=require('node:path');
 function observeTraffic(page,match,permitsPending=()=>false) {
   const requests=new Map(),pending=[],unresolved=new Set();
   const late=new Map();
+  // Transport completion releases the live request map before stopTech().
+  // Retain only this window's index, keyed by the actual Playwright Request.
+  let indices=new WeakMap();
   let rows=[],stepId=null,armed=null,partial=false;
   let active=true,unavailable=false;
   function open(key) {
     active=true;
     stepId=key;
+    indices=new WeakMap();
     partial=unavailable;
     rows=[];
     armed=null;
@@ -64,6 +68,7 @@ function observeTraffic(page,match,permitsPending=()=>false) {
       started_at:new Date().toISOString()};
     rows.push(row);
     requests.set(req,{row,source:stepId});
+    indices.set(req,row.index);
     if (armed) {
       try {
         const key=match({method,body:req.postData(),url:req.url(),frame});
@@ -215,6 +220,7 @@ function observeTraffic(page,match,permitsPending=()=>false) {
   const extraWrite=()=>!!armed && (rows.some(row=>row.receipt_state==='unattributed') ||
     rows.filter(row=>row.write===armed).length>1);
   return {open,end,safe,blocks,extraWrite,late:arrivals,start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
+    requestIndex(req) {return indices.get(req);},
     flush,snapshot,checkpoint,
     writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,available:()=>!unavailable,partial:()=>partial};
 }
@@ -266,7 +272,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   const {watchFeedback}=require(join(h.observer,'feedback.cjs'));
   const {beginSignals}=require(join(h.observer,'technical.cjs'));
   traffic.open(step.step_id);
-  const stopTech=beginSignals(page,page,{},null,null);
+  const stopTech=beginSignals(page,page,{requestIndex:traffic.requestIndex},null,null);
   const marks=new Map(),records=[],tasks=[];
   const started_at=new Date().toISOString();
   let blocked=false,gap=false,disposed=false;
@@ -405,6 +411,9 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       // Keep attribution without persisting foreign page identifiers.
       if (write) for (const event of view.events)
         event.receipt_origin=!event.source?'unbound':event.source===write.id?'action':'other';
+      if (!write) for (const ev of view.events) {
+        if (ev.source && ev.source!==actions.at(-1)?.id) ev.receipt_origin='other';
+      }
       for (const ev of [...view.baseline,...view.events]) {
         if (!refusal || ev.source!==refusal.action) delete ev.source;
         if (ev.text && poc) {
@@ -502,12 +511,86 @@ function capturedWriteSuccess(row,item,frame,event,invoked) {
     image.completed_at<=next.evidence?.started_at;
 }
 
+// A denial qualifies its own assertion. A reason such as lack of permission
+// must not cancel a separate failure in this notice.
+function reportsError(text) {
+  for (const clause of text.split(/[，,。！!；;：:.\r\n]|但是|不过|但/)) {
+    const match=clause.trim().match(/(?:错误|出错|失败|异常|\b(?:error|failed|failure))$/i);
+    if (!match) continue;
+    const prefix=match.input.slice(0,match.index).trim();
+    if (/(?:无|没有|没|未|未见|不存在|不含|不曾|不会)(?:发生|出现|发现|检测到|遇到)?\s*(?:任何|新的?|明显|相关|其他)?\s*(?:系统|网络|业务|应用|服务|服务端|程序|操作|执行|校验|保存|提交|请求|上传)?\s*$/.test(prefix)) continue;
+    if (!/并非|不是|未发现|未检测到|已解决|如果|若发生|若出现|\b(?:no|not|without|resolved)\b/i.test(prefix)) return true;
+  }
+  return false;
+}
+
+// Generic notification roles do not establish a verdict. Use only a fresh,
+// attributable message on the native read's document. Keep ambiguous copy pending.
+function noticeKind(row,frame,index,event) {
+  const doc=row.native_readback?.notice_document, text=event.text;
+  if (!doc || frame.frame || doc.frame_index!==index || !tick(doc.timeOrigin) ||
+      frame.document?.timeOrigin!==doc.timeOrigin || !event.visible || event.in_dialog ||
+      !['message','notification','toast'].includes(frame.channels[event.channel].kind) ||
+      !['added','shown','changed'].includes(event.change) || event.receipt_origin==='other' ||
+      typeof text!=='string' || !text.trim() || !tick(event.at_ms) ||
+      !tick(frame.actions.at(-1)?.at_ms) || event.at_ms<=frame.actions.at(-1).at_ms ||
+      !tick(frame.coverage?.ended_ms) || event.at_ms>frame.coverage.ended_ms ||
+      frame.baseline.some(e=>e.visible && (e.text===text || e.node===event.node && event.change!=='changed'))) return;
+  if (reportsError(text)) return 'error';
+  if (/未发现|没有|不存在|无|并非|已解决|未发生|未检测到|\b(?:no|not|without|resolved)\b/i.test(text)) return;
+  if (!/(?:成功|完成|\b(?:success|successful|completed|saved))\s*[!！。.]*$/i.test(text) ||
+      /未成功|不成功|未完成|错误|出错|失败|异常|\b(?:error|failed|failure)\b/i.test(text)) return;
+  if (frame.events.filter(e=>e.visible && e.text===text).length!==1) return;
+  if (row.checks.some(c=>c.kind==='native' && c.phase==='after' && !c.private &&
+      c.expected===text && c.actual===text && c.passed)) return 'success';
+}
+
+// Keep the transport evidence. A single attributable disconnect already
+// appears as an unknown write, including its uniquely linked browser signal.
+function reviewDisconnect(row,invoked) {
+  const {write,signals,actions}=row;
+  if (write?.outcome!=='unknown' || !Number.isSafeInteger(invoked) ||
+      write.subject!==row.object_ref || !write.id || write.traffic?.length!==1 ||
+      !actions.some(a=>a.id===write.action_id && a.write===write.id && a.dispatched)) return;
+  const candidates=signals.traffic.filter(t=>t.write || t.receipt_state==='unattributed');
+  const request=candidates[0];
+  if (candidates.length!==1 || request.write!==write.id || request.transport!=='failed' ||
+      request.http_status!==null || !request.matches?.length || 'accepted' in request ||
+      ![undefined,'missing'].includes(request.receipt_state) || !(Date.parse(request.started_at)>=invoked)) return;
+  const index=request.index;
+  row.monitoring.technical.write_risk_request=index;
+  const paired=signals.technical.signals.filter(s=>s.resource_request_index===index);
+  const linked=paired.length===2 && ['failed','error'].every(kind=>
+    paired.some(s=>s.channels.length===1 && s.channels[0]===kind));
+  const trouble=signals.technical.signals.filter(s=>s.channels.some(c=>['error','pageerror'].includes(c)));
+  let n=0;
+  for (const finding of row.findings) {
+    if (finding.source==='技术异常') {
+      const signal=trouble[n++];
+      if (!linked || !paired.includes(signal)) continue;
+      finding.request_index=index;
+    } else if (finding.source!=='自然流量' || finding.request_index!==index) continue;
+    finding.status='note';
+    finding.impact='写入未知 · 请求 '+index+' 传输中断，结果未核实';
+    finding.recommendation='单列写入风险，只读核实，禁止重提';
+  }
+}
+
 function reviewSuccess(row,invoked) {
+  reviewDisconnect(row,invoked);
   const {write,actions,checks,findings,native_readback:native}=row;
   const actor=native?.verification_actor;
   const last=actions.filter(a=>a.dispatched).at(-1);
   if (native && (!['codex','midscene'].includes(actor) || !last?.evidence?.receipt?.ref ||
       native.action_receipt_ref!==last.evidence.receipt.ref)) return;
+  if (native && row.monitoring.required) for (const item of findings) {
+    if (item.source!=='网页提示' || item.status!=='pending') continue;
+    const frame=row.signals.feedback[item.frame_index], event=frame.events[item.event_index];
+    if (noticeKind(row,frame,item.frame_index,event)==='error') {
+      item.status='failed';
+      item.recommendation='对照原步骤的明确要求检查';
+    }
+  }
   if (!findings.length || row.stop || !actions.some(a=>a.dispatched) ||
       !orderedReadbacks(actions,checks) || !checks.some(c=>c.phase==='after') ||
       !checks.every(c=>c.passed && c.actor===(native && c.phase==='after'?actor:'playwright')) ||
@@ -515,7 +598,8 @@ function reviewSuccess(row,invoked) {
   for (const item of findings) {
     if (item.source!=='网页提示') continue;
     const frame=row.signals.feedback[item.frame_index],event=frame.events[item.event_index];
-    if (frame.channels[event.channel].kind!=='success') continue;
+    if (frame.channels[event.channel].kind!=='success' &&
+        !(native && item.status==='pending' && noticeKind(row,frame,item.frame_index,event)==='success')) continue;
     if (native) {
       // A typed component does not identify the subject. Match the current
       // native observation, dispatch and document clock before annotating it.

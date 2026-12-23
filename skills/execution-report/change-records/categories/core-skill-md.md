@@ -8,6 +8,7 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-865 | core-skill-md | fixed | 按实际影响汇总四项判定 | applied |
 | 2026-12-23 | CR-20261223-987 | core-skill-md | fixed | 说明单图也折叠以及从页首查关键图的路径 | applied |
 | 2026-12-19 | CR-20261219-802 | core-skill-md | fixed | 业务整页与辅助图的区别 | applied |
 | 2026-12-19 | CR-20261219-801 | core-skill-md | changed | 报告阅读与缺失数据解释 | applied |
@@ -313,3 +314,13 @@ The formal stage reader accepts the original journal path and batch ID.
 - Impact: 两路探索的步骤展示，正式 V5 和原图归属保持原样。
 - Validation: 双路线受控验证见 checks/165/fold/验收映射.md。
 - Detail record: [CR-20261223-987](../entries/2026/2026-12/CR-20261223-987-fold-ordinary.md)
+
+### CR-20261223-865 - 按实际影响汇总四项判定
+
+- Section changed: SKILL.md, scripts/__init__.py, scripts/acceptance.py, scripts/four_results.py, scripts/review_report.py, scripts/stage_report.py
+- Before: 辅助图缺失只统计到步骤，历史通过用语与业务判定混用。
+- After: 按原例和分支统计完成及业务结果，另列待审组、发生次数、额外缺陷、辅助图和写入风险。保留初判并为每次裁决链接原步骤。
+- Why: #164 要求同一批次可由原件复算两类统计，裁决与写入许可分开。
+- Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
+- Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-execution-report.log。
+- Detail record: [CR-20261223-865](../entries/2026/2026-12/CR-20261223-865-batch-decisions.md)

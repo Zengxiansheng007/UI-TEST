@@ -100,3 +100,24 @@ test('a quiet surviving listener is partial, while losing both listeners is miss
     assert.equal(monitoring.verdict,'note');
   }
 });
+
+
+test('the failure signal can resolve its exact request after transport closes, only within the same window',()=>{
+  const {EventEmitter}=require('node:events');
+  const {observeTraffic}=require('../scripts/interactive_monitor.cjs');
+  const page=new EventEmitter(), request=()=>({frame:()=>({page:()=>page}),method:()=>'POST'});
+  const flow=observeTraffic(page);
+  flow.open('save');
+  const first=request(), other=request();
+  page.emit('request',first);
+  page.emit('request',other);
+  page.emit('requestfailed',first);
+  page.emit('requestfinished',other);
+  flow.end();
+  assert.equal(flow.requestIndex(first),1);
+  assert.equal(flow.requestIndex(other),2);
+  assert.equal(flow.requestIndex(request()),undefined);
+  flow.open('save');
+  assert.equal(flow.requestIndex(first),undefined);
+  flow.stop();
+});

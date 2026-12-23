@@ -131,3 +131,38 @@ def test_end_of_batch_routes_only_open_groups_without_overriding_unknown_writes(
         assert delivery["review_handoff"] == dict(skill="review", report=result["report_html"], revision=0)
     else:
         assert "review_handoff" not in delivery
+
+
+def test_versioned_review_does_not_block_completed_exploration(tmp_path):
+    from hashlib import sha256
+    from pathlib import Path
+
+    plan, _, start = manifest(tmp_path)
+    for case in plan["cases"]:
+        step = dict(step_id="query", operation="read", action="查看历史", expected_result="记录可见",
+                    result_checks=[dict(id="page_result", expected="记录可见")])
+        case["original_case"] = dict(case_id=case["case_id"], version="1.3", source="cases.md", steps=[step])
+    handoff = start()["exploration_handoff"]
+    folder = Path(handoff["output"])
+    cases = []
+    for item in plan["cases"]:
+        name = item["case_id"]
+        step = dict(step_id="query", operation="read", action="查看历史", status="passed",
+                    action_tool="take_snapshot", action_receipt_ref=name, action_actor="chrome-devtools-mcp",
+                    verification_actor="playwright", page_result=dict(actual="记录可见", status="passed"),
+                    findings=[dict(status="pending", occurrence_id=name, source="panel",
+                                   impact="red message", recommendation="review")])
+        cases.append(dict(run_id="batch", case_id=name, branch_id="main", attempt_ref="try1",
+                          browser_binding=dict(pageId=1, targetId="sample"), status="blocked",
+                          dispatch_count=1, steps=[step], attempt_progress="complete", progress="complete",
+                          final_passed=False, original_requirements=item["original_case"]))
+    suite = selected_suite()
+    batch = dict(stage="explore-chrome", run_id="batch", cases=cases, plan_sha256=handoff["plan_sha256"])
+    (folder / ".chrome-projection.sha256").write_text(sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest())
+    result = suite.load_package("execution-report").deliver_observations(suite, batch, folder)
+    completed = start()
+    delivery = completed["deliveries"]["explore"]
+    assert delivery["summary"]["passed"] == 2
+    assert delivery["review_handoff"]["report"] == result["report_html"]
+    assert completed["reason"] == "E_WORKFLOW_EXPLORATION_ONLY" and completed["status"] == "completed"
+    assert not (folder / "anomaly-decisions.json").exists()
