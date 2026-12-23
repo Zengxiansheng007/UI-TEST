@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-987 | safety-and-governance | fixed | 保留辅助图警示和缺图结论，防止将相同像素当成同一业务状态 | applied |
 | 2026-12-23 | CR-20261223-780 | safety-and-governance | fixed | 校验整页及补拍的现场复核依据 | applied |
 | 2026-12-23 | CR-20261223-986 | safety-and-governance | fixed | 补拍和选图核对同一状态依据 | applied |
 | 2026-12-23 | CR-20261223-985 | safety-and-governance | fixed | 代表图与报告核对同一条补拍链 | applied |
@@ -418,3 +419,13 @@ Record changes to safety-and-governance.
 - Impact: 原生探索评定、补拍选择和历史缺口核对。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-780](../entries/2026/2026-12/CR-20261223-780-p1-original-review.md)
+
+### CR-20261223-987 - 普通图逐步折叠并保留关键图与原图索引
+
+- Section changed: 辅助图与业务证据边界
+- Before: 无关键代表图时，首选普通图会移到常显区，单图步骤没有展开入口。
+- After: 保留辅助图警示和缺图结论，防止将相同像素当成同一业务状态。
+- Why: #165 AC1、N13 要求普通图逐步折叠。
+- Impact: 两路探索的步骤展示，正式 V5 和原图归属保持原样。
+- Validation: 双路线受控验证见 checks/165/fold/验收映射.md。
+- Detail record: [CR-20261223-987](../entries/2026/2026-12/CR-20261223-987-fold-ordinary.md)

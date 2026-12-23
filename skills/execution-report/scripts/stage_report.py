@@ -452,9 +452,9 @@ def render_step(step, anchor, entries, winners, *, chrome=False, review=None, ex
     if exploration and explanations:
         explanations = ('<details class="step-technical"><summary>执行、回读与监测详情</summary>'
                         + explanations + '</details>')
-    if exploration and not has_representative and ordinary:
-        # Keep the archived order and anchor IDs. Only move the chosen thumbnail.
-        key_images.append(ordinary.pop(preview if preview is not None else 0))
+    if exploration and not has_representative and preview is not None:
+        # Lead the collapsed strip with the best business view. Preserve original IDs and index order.
+        ordinary.insert(0, ordinary.pop(preview))
     pictures = "".join(key_images)
     if ordinary:
         pictures += (f'<details class="ordinary-images"><summary>查看步骤截图（{len(ordinary)} 张）</summary>'

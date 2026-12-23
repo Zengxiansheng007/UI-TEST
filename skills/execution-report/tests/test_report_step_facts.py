@@ -3,6 +3,7 @@ import base64
 from hashlib import sha256
 import json
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from ui_test_core.suite import selected_suite
@@ -23,7 +24,7 @@ def image(folder, name, **kwargs):
 
 
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
-def test_direct_page_selected_without_reordering_index_or_renumbering(tmp_path, stage):
+def test_direct_page_leads_collapsed_thumbnails_without_reordering_index_or_renumbering(tmp_path, stage):
     images = [image(tmp_path, "locate", point="locator", full_page=False, support="context"),
               image(tmp_path, "before", point="before", full_page=True, support="direct"),
               image(tmp_path, "page", point="ordinary", full_page=True, support="direct")]
@@ -31,7 +32,9 @@ def test_direct_page_selected_without_reordering_index_or_renumbering(tmp_path, 
     _, out = deliver(tmp_path, stage, [step])
     page = Path(out["report_html"]).read_text("utf8")
     primary, other = page.split('<div class="business-images">')[1].split('<details class="ordinary-images">')
-    assert 'id="case-1-step-1-image-3"' in primary and 'class="ui-image-trigger"' in primary
+    assert 'class="ui-image-trigger"' not in primary
+    assert other.count('class="ui-image-trigger"') == 3
+    assert other.index('id="case-1-step-1-image-3"') < other.index('id="case-1-step-1-image-1"')
     assert 'id="case-1-step-1-image-1"' in other and 'id="case-1-step-1-image-2"' in other
     original = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
     assert [r["point"] for r in original] == ["locator", "before", "ordinary"]
@@ -48,10 +51,10 @@ def test_auxiliary_view_cannot_stand_in_for_missing_result(tmp_path, info):
               dict(role="ordinary", point="ordinary", full_page=True, missing_reason="capture timeout")]
     _, out = deliver(tmp_path, "midscene", [dict(step_id="S", status="failed", images=frames)])
     page = Path(out["report_html"]).read_text("utf8")
-    primary = page.split('<div class="business-images">')[1].split('<details')[0]
-    assert "辅助画面" in primary and "不能证明" in primary
-    assert 'class="ui-image-trigger"' in primary and 'data-page-proof="missing"' in page
-    assert "capture timeout" in page
+    primary, folded = page.split('<div class="business-images">')[1].split('<details class="ordinary-images">')
+    assert 'class="ui-image-trigger"' not in primary and 'data-page-proof="missing"' in page
+    assert "辅助画面" in folded and "不能证明" in folded
+    assert 'class="ui-image-trigger"' in folded and "capture timeout" in folded
 
 
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
@@ -264,3 +267,74 @@ def test_preferred_retake_needs_the_original_failed_request_and_review(tmp_path,
     facts = json.loads(Path(blind["blind"]).read_bytes())["steps"][0]["images"]
     assert (facts[1].get("support") == "context") is not valid
     assert json.dumps(step) == untouched
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_step_local_folds_keep_business_keys_and_technical_details_separate(tmp_path, stage):
+    steps = []
+    for name, status, points in [
+        ("open", "passed", ["ordinary"]),
+        ("fill", "passed", ["ordinary", "ordinary"]),
+        ("read", "passed", ["ordinary", "query"]),
+        ("write", "passed", ["pre_submit", "receipt", "final"]),
+        ("stop", "failed", ["locator", "failure"]),
+        ("uncertain", "unknown", ["unknown"]),
+        ("target", "blocked", ["locator"]),
+        ("chosen", "passed", ["author"]),
+    ]:
+        shots = [image(tmp_path, f"{name}-{n}", point=point, full_page=point != "locator")
+                 for n, point in enumerate(points)]
+        steps.append(dict(step_id=name, status=status, images=shots, phase="test",
+                          decision_reason="proof-" + name))
+    _, out = deliver(tmp_path, stage, steps)
+    html = Path(out["report_html"]).read_text("utf8")
+    rows = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+    assert len(rows) == 13
+    for i, (ordinary, key) in enumerate([(1, 0), (2, 0), (1, 1), (0, 3), (1, 1), (0, 1), (1, 0), (0, 1)], 1):
+        anchor = f"case-1-step-{i}"
+        step = html.split(f'<li id="{anchor}">')[1].split("</li>")[0]
+        body, technical = step.split('<details class="step-technical">')
+        proof = "proof-" + steps[i - 1]["step_id"]
+        assert proof in technical and proof not in body
+        visible, sep, hidden = body.partition('<details class="ordinary-images">')
+        assert bool(sep) == bool(ordinary)
+        assert hidden.count('class="ui-image-trigger"') == ordinary
+        assert visible.count('class="ui-image-trigger"') == visible.count("<figure ") == key
+        if key:
+            assert f'href="#{anchor}"' in html
+        if i == 7:
+            assert "辅助画面，不能证明本步结果" in hidden and 'data-page-proof="missing"' in body
+    for row in rows:
+        assert html.count(f'id="{row["anchor"]}"') == 1
+        assert f'href="#{row["anchor"]}"' in html
+        assert sha256((tmp_path / unquote(row["href"])).read_bytes()).hexdigest() == row["sha256"]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_same_pixels_do_not_reassign_receipt_and_final_evidence(tmp_path, stage):
+    # All fixtures have identical bytes. Only the two known copies of the same result share a figure.
+    def capture(name, point, moment, observed, **data):
+        return image(tmp_path, name, point=point, object_ref="A7", moment_ref=moment, full_page=True,
+                     document_time_origin=100, observation=observed, **data)
+
+    frames = [capture("即时", "receipt", "receipt:create", "新增提示，结果另核"),
+              capture("结果", "final", "final", "Created", state_ref="v1"),
+              capture("指定结果", "final", "final", "Created", state_ref="v1", preferred=True),
+              capture("后续变化", "final", "final", "Rejected", state_ref="v2")]
+    dual = capture("已关闭", "receipt", "receipt:close", "Closed", final_goal="已关闭")
+    _, out = deliver(tmp_path, stage, [dict(step_id="create", status="failed", images=frames),
+                                      dict(step_id="close", status="passed", images=[dual])])
+    html = Path(out["report_html"]).read_text("utf8")
+    body, index = html.split('<details class="sources">')
+    assert body.count("<figure ") == 4
+    for i in (1, 3, 4):
+        assert f'<figure id="case-1-step-1-image-{i}">' in body
+    assert '<li id="case-1-step-1-image-2">' in index
+    assert "回执同时证明最终目标「已关闭」" in body
+    assert body.count("回执同时证明最终目标") == 1
+    rows = json.loads(Path(out["evidence_index"]).read_bytes())["images"]
+    assert [r["point"] for r in rows] == ["receipt", "final", "final", "final", "receipt"]
+    assert len({r["sha256"] for r in rows}) == 1
+    for r in rows:
+        assert html.count(f'id="{r["anchor"]}"') == 1
+        assert sha256((tmp_path / unquote(r["href"])).read_bytes()).hexdigest() == r["sha256"]
