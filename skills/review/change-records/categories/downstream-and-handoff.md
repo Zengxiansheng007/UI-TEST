@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-169 | downstream-and-handoff | changed | 分开提交代理争议与原始异常答复 | applied |
 | 2026-12-23 | CR-20261223-869 | downstream-and-handoff | fixed | 反证改判正反例 | applied |
 | 2026-12-23 | CR-20261223-864 | downstream-and-handoff | fixed | 单项重开、反证与跨批沿用 | applied |
 | 2026-12-23 | CR-20261223-781 | downstream-and-handoff | fixed | 在所选套件预检 Chrome 评审提议 | applied |
@@ -371,3 +372,13 @@ Record changes to downstream-and-handoff.
 - Impact: 同批探索、报告与只读重开。原件和业务许可不变。
 - Validation: 见 checks/164/implementation/r2-green-level.log、r2-green-conflict.log、r2-green-risk3.log、r2-combined-node.log 和 r2-strict-review.log。
 - Detail record: [CR-20261223-869](../entries/2026/2026-12/CR-20261223-869-review-evidence.md)
+
+### CR-20261224-169 - 分开提交代理争议与原始异常答复
+
+- Section changed: downstream-and-handoff
+- Before: 原入口易混淆复判争议与异常发生项。
+- After: 各自按原始发生项收取用户答复。可靠反证同对象同层级核对，按受影响范围复查。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-169](../entries/2026/2026-12/CR-20261224-169-review-scope.md)

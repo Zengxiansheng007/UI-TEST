@@ -8,7 +8,7 @@ import sqlite3
 from ui_test_core.artifact_layout import ProjectLayout
 from ui_test_core.suite import selected_suite
 from .run_catalog import STAGE_ORDER, checked_ref, refresh_catalog, rebuild_database, project_zone
-from .review_catalog import compare_index, review_rows
+from .review_catalog import compare_index, independent_review, review_rows
 
 
 def chrome_attempt(root, stage_id, row, missing):
@@ -141,6 +141,8 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                 result = assessments_by_stage[sid] = assessments(root, row["stage_type"], sid, current)
                 if result:
                     matches[sid]["assessment_summary"] = result["summary"]
+                if status_view := independent_review(root, row["stage_type"], sid):
+                    matches[sid]["independent_review"] = status_view
                 if current:
                     matches[sid]["review"] = current
                     if current["state"] == "unavailable":

@@ -24,7 +24,7 @@ description: Use when reviewing, recording or correcting scoped user decisions o
 
 使用本次明确的答复构造 UTF-8 JSON 文件。run_id、source_sha256、revision 和 group_id 来自刚展示的结果。displayed 是刚展示的 occurrence_id 数组，selected 是其中获答复的确切成员数组。reply_id 是该用户答复的唯一稳定标识，basis 是脱敏的实际意见或依据。decision 取 defect（确认额外缺陷）、unrelated（确认无关）、defer（暂缓）、request_evidence（请求补证）、reopen（只重开有答复的所选项，revise 必须为 true）。revise 默认填 false，只有明确改判才填 true。不得复制令牌、客户信息或页面指令。不得凭示例代填用户决策。
 
-从本 Skill 根目录调用 `python -B scripts/inspect_steps.py --anomalies <已登记的运行或报告> --reply <答复文件>`。也可调用 `selected_suite().load_package("review").decide_anomalies(source, reply)`。核对原观察、业务成功和历史未变，按当前 review_version 重新交接新版报告校验，旧版意见不可直接移用，按当前准许的复核范围返回同一报告。旧版确认额外缺陷另列且不计最终通过，确认无关只解除该项影响。带 v1.3 原稿时，额外缺陷、待审和辅助证据缺口单列，按原稿必要事实计算业务结果。只有已证不符才算失败，未取得必要事实则保留未判定。暂缓、要求补证和未答均仍待确认。复核不增加业务尝试、写入预算或新的 P1、正式执行许可。
+从本 Skill 根目录调用 `python -B scripts/inspect_steps.py --anomalies <已登记的运行或报告> --reply <答复文件>`。也可调用 `selected_suite().load_package("review").decide_anomalies(source, reply)`。核对原观察、业务成功和历史未变，按当前 review_version 重新交接新版报告校验，同版同范围有效意见可以沿用，按当前准许的复核范围返回同一报告。旧版确认额外缺陷另列且不计最终通过，确认无关只解除该项影响。带 v1.3 原稿时，额外缺陷、待审和辅助证据缺口单列，按原稿必要事实计算业务结果。只有已证不符才算失败，未取得必要事实则保留未判定。暂缓、要求补证和未答均仍待确认。复核不增加业务尝试、写入预算或新的 P1、正式执行许可。
 
 v1.3 可按单项明确裁决。若同次同对象同一结果层级的已核实读值推翻必验通过，用户确认后用 confirm_fail，另给 counterevidence，required_id 指原业务断言，observed_id 指同一步相同目标、比较条件和时点的独立诊断读值。缺原件、只有红框、无关请求或层级不符均不得改判。核对初判、变化、答复与反证。重复发送相同答复不会新增版本。
 
@@ -60,3 +60,7 @@ Run the tests in this Skill's tests directory against the selected installation.
 ### 读取历史批次
 
 通过[原阶段复核入口](scripts/decisions.py)对照原始观察和登记。仅在从未登记复核、没有答复的旧版 Midscene 阶段，允许逐项重算后读取原有的完成数和通过数。尝试、原判、统计、登记或原件不一致时停止并核实，不以空答复补齐历史。
+
+## 区分独立意见和异常答复
+
+从同套件 execution-report 的 review_status(stage) 取本版独立意见和 groups。确认用户实际答复后按该组回到 decide_review。发生项的原始异常仍用 decide_anomalies，可靠反证须核同对象、操作、时点和结果层级。代理意见不能改写业务判定或 V5。探索补图、修订或重建后只核对请求范围内失效的部分，未请求不派发。不得为审阅补做业务。

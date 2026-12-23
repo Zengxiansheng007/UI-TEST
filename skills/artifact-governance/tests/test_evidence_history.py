@@ -101,6 +101,7 @@ def test_restore_archived_revision_outside_the_source_project(revised):
     report = selected_suite().load_package("execution-report")
     stage = folder / "stage.json"
     original = (folder / "observations.json").read_bytes()
+    report.request_review(stage, ["business", "appearance"])
     first = report.review_delivery(stage)
     portable = root.parent / "before.html"
     report.export_portable(stage, portable)

@@ -73,6 +73,13 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
         html.append(f'<section id="stage-{label(stage_id)}"><h2>{label(stage_id)}</h2><p>登记进度 · {milestone} · {route} · {label(stage["stage_status"])} · '
                     f'{label(stage["started_at"])} 至 {label(stage["ended_at"])} · 项目开始日 {label(stage["local_date"])} '
                     + report_link + '</p>')
+        from .review_catalog import independent_review
+        if not history and (opinions := independent_review(root, stage["stage_type"], stage_id)):
+            if opinions.get("unavailable"):
+                html.append("<p>" + label(opinions["reason"]) + "</p>")
+            else:
+                html.append('<p>独立复核 · ' + label(" · ".join(opinions["labels"].values()))
+                            + ' · 版本 ' + label(opinions["version"]) + '</p>')
         review = (reviews or {}).get(stage_id)
         from .assessments import assessments
         results = assessments(root, stage["stage_type"], stage_id, review)

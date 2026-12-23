@@ -23,11 +23,11 @@ def preserve_report(report, folder, document):
             raise ValueError("E_DUAL_REVIEW_HISTORY") from None
 
 
-def render_registered(document, folder, report, index, summary):
+def render_registered(document, folder, report, index, summary, *, prior_review=None):
     prior = None
     if report.is_file() and (folder / "stage.json").is_file():
         prior = report.read_bytes().decode()
-    text, _ = show(document, index, summary, journal(prior or ""))
+    text, _ = show(document, index, summary, prior_review or journal(prior or ""))
     if prior and text != prior:
         preserve_report(report, folder, prior)
     return text
@@ -49,6 +49,8 @@ def _read(stage):
         delivery["observations"] = str(folder / "observations.json")
     log = journal(document)
     state = project(version, summary, index, log)
+    delivery["review_scope"] = state["review_scope"]
+    delivery["requested"] = state["requested"]
     return delivery, state, record, document, summary, index, log
 
 
@@ -82,18 +84,36 @@ def _update(source, change):
         return after
 
 
+def request_review(stage, roles):
+    """Register an additive request on this edition. This never dispatches a reviewer."""
+    if (not isinstance(roles, (list, tuple)) or not roles
+            or not all(isinstance(r, str) and r in ROLES for r in roles) or len(set(roles)) != len(roles)):
+        raise ValueError("E_DUAL_REVIEW_REQUEST")
+
+    def change(delivery, state, log, index):
+        if set(roles) <= set(state["requested"]):
+            return False
+        scope = [r["anchor"] for k in ("cases", "steps") for r in index["review_material"][k]]
+        log.setdefault("requests", []).append(dict(version=state["version"], roles=list(roles), scope=scope))
+        return True
+
+    return _update(stage, change)
+
+
 def review_unavailable(stage, role, *, reason, incomplete=False):
     if role not in ROLES or not nonempty(reason) or scan_sensitive(reason):
         raise ValueError("E_DUAL_REVIEW_NOTICE")
 
     def change(delivery, state, log, index):
+        if role not in state["requested"]:
+            raise ValueError("E_DUAL_REVIEW_NOT_REQUESTED")
         prior = state["results"].get(role)
-        if prior and ("coverage" in prior or role not in state["pending"]):
+        if prior and ("reviewer" in prior or role not in state["pending"]):
             raise ValueError("E_DUAL_REVIEW_ALREADY_RECEIVED")
         result = dict(state="incomplete" if incomplete else "unavailable", version=state["version"], reason=reason)
-        if prior == result:
+        if prior and all(prior.get(k) == v for k, v in result.items()):
             return False
-        log["events"].append(dict(role=role, result=result))
+        log["events"].append(dict(role=role, result=result, scope={}))
         return True
 
     return _update(stage, change)
@@ -106,6 +126,8 @@ def receive_review(stage, role, directory, opinion, *, context, dispatch):
         raise ValueError("E_DUAL_REVIEW_INDEPENDENT")
 
     def change(delivery, state, log, index):
+        if role not in state["requested"]:
+            raise ValueError("E_DUAL_REVIEW_NOT_REQUESTED")
         if not isinstance(opinion, dict) or opinion.get("version") != state["version"]:
             raise ValueError("E_DUAL_REVIEW_VERSION")
         for event in log["events"]:
@@ -116,7 +138,12 @@ def receive_review(stage, role, directory, opinion, *, context, dispatch):
                     raise ValueError("E_DUAL_REVIEW_INDEPENDENT")
         receive = complete_business_review if role == "business" else complete_appearance_review
         result = receive(delivery, directory, opinion, reviewer=context)
-        event = dict(role=role, dispatch=dispatch, result=result)
+        from .review_scope import fingerprints
+        summary = load_strict_json(Path(delivery["execution_summary"]))
+        scope = fingerprints(summary, index, log, role)
+        if needed := state["review_scope"].get(role):
+            scope = {key: scope[key] for key in needed}
+        event = dict(role=role, dispatch=dispatch, result=result, scope=scope)
         if role == "business":
             event["disputes"] = disputes(result, index["review_material"])
         if event in log["events"]:
@@ -130,7 +157,7 @@ def receive_review(stage, role, directory, opinion, *, context, dispatch):
 
 
 def decide_review(stage, reply):
-    """Record only an actual reply. A changed decision invalidates both reviews."""
+    """Record only an actual reply. Mark the affected material for the requested roles."""
     def change(delivery, state, log, index):
         if reply in log["history"]:
             return False

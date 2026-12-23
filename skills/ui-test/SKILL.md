@@ -248,3 +248,7 @@ Midscene 与 Chrome 批末先交还本批统计。仅有待审组时，按 revie
 ### 完整 P1 初稿的本轮选路
 
 写稿前仍由用例侧按整个 probe_plan 取得本批补查许可，回流复核后等待手动启动。完成初稿后，使用 [runP1Round](scripts/p1_round.cjs) 传 outputRoot、request 文件、approvedSha256 和本轮 executor（省略为 midscene，显式 chrome）。请求带 draft、p0、run_id、target_url，Chrome 还需 branch_id、attempt_ref 和 approval_ref。先离线核对原件，再按所选子入口的 P1 说明执行，按实际交接决定是否进入评审。仅查历史时，把原 p1_handoff 交给 p1-review，勿重新发起探索。compare_only 只离线分类。review_only 用于把含缺口的完整初稿新交评审。Midscene 的页面、项目许可及新增目标答复走宿主 runtime。Chrome 需要用户选择时带 collect_selection，收到本轮逐项答复后才准备对应计划。任何路线都不从先前探查、编写、异常裁决或历史答复获取本轮权限。核对原生证据时两个子入口共用[只读校验器](scripts/p1_native.py)，按原执行者和单项原件读取已封存事实。
+
+### 两路日常报告的独立意见
+
+先交付本次可读链接。异常答复交 $review，独立复核由 $execution-report 按用户或用例要求分别登记业务、格式或双检。未请求不派发，不妨碍探索交付。按实际请求和同版有效范围汇报，缺一份不得声称双检通过。正式 Playwright 和正式重建保留独立双检，结果只取本次 pytest 的 V5。

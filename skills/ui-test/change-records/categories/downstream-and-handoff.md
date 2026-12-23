@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-168 | downstream-and-handoff | changed | 主入口区分请求范围与批末异常 | applied |
 | 2026-12-23 | CR-20261223-871 | downstream-and-handoff | fixed | 区分错误否定范围与跨帧资源归属 | applied |
 | 2026-12-23 | CR-20261223-870 | downstream-and-handoff | fixed | 验证本步提示与同一写入断连 | applied |
 | 2026-12-23 | CR-20261223-867 | downstream-and-handoff | fixed | 探索交付按实际判定衔接 | applied |
@@ -1277,3 +1278,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 同批探索、报告及独立复核。保留不明提示待审及原始监测事实。
 - Validation: 见 checks/164/implementation/r3-final-notices.log、r3-final-qa.log、r3-final-node.log 和 r3-strict.log。
 - Detail record: [CR-20261223-871](../entries/2026/2026-12/CR-20261223-871-notice-scope.md)
+
+### CR-20261224-168 - 主入口区分请求范围与批末异常
+
+- Section changed: downstream-and-handoff
+- Before: 主入口只说明批末待审交接。
+- After: 先交付报告，再按实际请求交接独立意见。正式结果仍由本次 V5 决定。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-168](../entries/2026/2026-12/CR-20261224-168-review-scope.md)

@@ -7,8 +7,8 @@ from ui_test_core.suite import selected_suite
 from .business_review import digest, encoded, review_version
 
 ROLES = {"business": "业务判定", "appearance": "报告格式"}
-STATES = {"pending": "待校验", "unavailable": "不可用", "incomplete": "未完成",
-          "checked": "已校验", "issues": "有问题"}
+STATES = {"not_requested": "未请求", "pending": "已请求未完成", "unavailable": "不可用",
+          "incomplete": "已请求未完成", "checked": "已通过", "issues": "发现问题"}
 KIND = {"false_pass": "疑似误通过", "false_fail": "疑似误失败", "missing_evidence": "证据不足",
         "other": "其他差异", "agree": "一致"}
 DECISION = {"defect": "确认缺陷", "unrelated": "维持原判", "confirm_pass": "裁定通过",
@@ -94,18 +94,38 @@ def correction_constraints(cases, view):
     return result
 
 
+def requested_roles(summary, log):
+    if summary["stage"] == "playwright" or ("requests" not in log and log["events"]):
+        # Earlier registered receipts came from the mandatory dual workflow.
+        return list(ROLES)
+    return [role for role in ROLES if any(role in r["roles"] for r in log.get("requests", []))]
+
+
 def project(version, summary, index, log):
     material = index["review_material"]
+    from .review_scope import applicable
     active, members, initial = {}, {}, {}
-    for event in log["events"]:
-        result = event["result"]
-        if result["version"] == version:
-            active[event["role"]] = result
-        if event["role"] == "business":
-            for row in event.get("disputes", []):
-                members[row["occurrence_id"]] = row
-            if result["version"] == version and "initial" in result:
+    retained, invalidated, scope = {}, {}, {}
+    for role in requested_roles(summary, log):
+        result, kept, stale, needed, sources = applicable(version, summary, index, log, role)
+        if result:
+            active[role] = result
+        if stale:
+            invalidated[role] = stale
+        if kept:
+            retained[role] = kept
+        if needed:
+            scope[role] = needed
+        if role == "business":
+            for ref, event in sources.items():
+                first = event["result"]["initial"]
+                initial[ref] = next(r["verdict"] for r in first["steps" if "-step-" in ref else "cases"]
+                                    if r["anchor"] == ref)
+            if not sources and result and "initial" in result:
                 initial = {r["anchor"]: r["verdict"] for k in ("cases", "steps") for r in result["initial"][k]}
+    for event in log["events"]:
+        for row in event.get("disputes", []):
+            members[row["occurrence_id"]] = row
     history = log["history"]
     effective = {key: answer for answer in history for key in answer["selected"]}
     original, pending = [], []
@@ -118,8 +138,10 @@ def project(version, summary, index, log):
             if rows:
                 pending.append(dict(group, count=len(rows), members=rows, representative=rows[0],
                                     case_ids=list(dict.fromkeys(m["case_id"] for m in rows))))
-    states = {role: active.get(role, {}).get("state", "pending") for role in ROLES}
-    missing = [role for role, state in states.items() if state not in ("checked", "issues")
+    requested = requested_roles(summary, log)
+    states = {role: active.get(role, {}).get("state", "pending") if role in requested else "not_requested"
+              for role in ROLES}
+    missing = [role for role in requested if states[role] not in ("checked", "issues")
                or active[role].get("unseen")]
     totals = dict(cases=len(material["cases"]), steps=len(material["steps"]), images=sum(bool(i.get("href")) for i in index["images"]))
     quality = summary.get("page_quality", {})
@@ -133,19 +155,27 @@ def project(version, summary, index, log):
         failures = summary.get("correctable_steps", {}).get(owner, [])
         corrected = {m["ref"] for m in members.values() if m["difference"] == "false_fail"
                      and effective.get(m["occurrence_id"], {}).get("decision") == "confirm_pass"}
-        if failures and set(failures) <= corrected:
+        # Independent opinions never edit source business counts. V1.3 requires
+        # a same-object, same-level countercheck in the anomaly decision flow.
+        legacy = "assessment" not in case and summary["stage"] != "playwright"
+        if legacy and failures and set(failures) <= corrected:
             passed = True
         for m in members.values():
             if m["owner"] != owner:
                 continue
             decision = effective.get(m["occurrence_id"], {}).get("decision")
-            if decision in OPEN or decision in {"defect", "confirm_fail"}:
+            if legacy and decision in {"defect", "confirm_fail"}:
                 passed = False
         eligible[key] = eligible.get(key, True) and passed
         checked = initial.get(owner) == "passed" and bool(refs) and all(initial.get(ref) == "passed" for ref in refs)
         verified[key] = verified.get(key, True) and passed and checked
+    if pending and states["business"] == "checked":
+        states["business"] = "issues"
     qualified = all(state == "checked" for state in states.values()) and not pending and not quality.get("missing_cases")
     return dict(version=version, run_id=summary["run_id"], states=states, results=active, pending=missing,
+                labels={role: ROLES[role] + STATES[s] for role, s in states.items()},
+                requested=requested, requests=log.get("requests", []),
+                retained=retained, invalidated=invalidated, review_scope=scope,
                 qualified=qualified, totals=totals, page_quality=quality,
                 effective_passed=sum(eligible.values()), verified_passed=sum(verified.values()),
                 groups=pending, original_groups=original, group_count=len(pending),
@@ -161,11 +191,15 @@ def show(document, index, summary, log):
     top = [f'<p>业务复判裁决 {len(log["history"])} 次</p>']
     for role, name in ROLES.items():
         result = state["results"].get(role, {})
-        labels.append(name + STATES[state["states"][role]])
+        labels.append(state["labels"][role])
         keys = ("cases", "steps", "images") if role == "appearance" else ("cases", "steps")
         coverage = [f'{label} {result.get("coverage", {}).get(key, 0)}/{state["totals"][key]}'
                     for key, label in zip(keys, ("用例尝试", "步骤", "图片"))]
         notes = escape(result.get("reason", ""))
+        if role in state["invalidated"]:
+            notes += " · 失效范围（原件、预期、裁决或报告展示已变） " + escape("、".join(state["invalidated"][role]))
+        if role in state["retained"]:
+            notes += " · 沿用范围 " + escape("、".join(state["retained"][role]))
         if role == "appearance" and result.get("reviewed_repairs"):
             notes += f' · 历史补拍关联 {len(result["reviewed_repairs"])} · 被拒原图 {len(result.get("reviewed_rejected", []))}'
         if role == "appearance" and result.get("unseen"):
@@ -179,6 +213,8 @@ def show(document, index, summary, log):
                 top.append(f'<p><a href="#{anchor}">格式问题或未查 · {escape(ref)}</a></p>')
     badge = " · ".join(labels)
     conclusion = "双检合格" if state["qualified"] else "双检未完成" if state["pending"] else "双检未通过"
+    if len(state["requested"]) < len(ROLES):
+        conclusion = "仅请求" + ROLES[state["requested"][0]] if state["requested"] else "未请求独立复核"
     top.append(f'<p>裁决后可计通过 {state["effective_passed"]} · 本版已核实通过 {state["verified_passed"]}'
                f' · 业务争议待审 {state["occurrence_count"]} 次 · '
                f'{conclusion} · '

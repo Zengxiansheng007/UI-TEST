@@ -8,6 +8,7 @@ Changes affecting core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-168 | core-skill-md | changed | 主入口区分请求范围与批末异常 | applied |
 | 2026-12-23 | CR-20261223-867 | core-skill-md | fixed | 探索交付按实际判定衔接 | applied |
 | 2026-12-15 | CR-20261215-528 | core-skill-md | changed | Midscene 分项授权、撤销和派发前复查 | applied |
 
@@ -329,3 +330,13 @@ Track normative routing, workflow, validation and escalation changes in `SKILL.m
 - Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
 - Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-ui-test.log。
 - Detail record: [CR-20261223-867](../entries/2026/2026-12/CR-20261223-867-batch-decisions.md)
+
+### CR-20261224-168 - 主入口区分请求范围与批末异常
+
+- Section changed: core-skill-md
+- Before: 主入口只说明批末待审交接。
+- After: 先交付报告，再按实际请求交接独立意见。正式结果仍由本次 V5 决定。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-168](../entries/2026/2026-12/CR-20261224-168-review-scope.md)

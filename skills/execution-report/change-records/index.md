@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261224-166 · 两路探索按需复核并保留适用意见](entries/2026/2026-12/CR-20261224-166-review-scope.md)
+
 - [CR-20261223-868 · 同层级反证更新写入判定](entries/2026/2026-12/CR-20261223-868-review-evidence.md)
 
 - [CR-20261223-865 · 按实际影响汇总四项判定](entries/2026/2026-12/CR-20261223-865-batch-decisions.md)

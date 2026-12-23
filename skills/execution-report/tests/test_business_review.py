@@ -33,7 +33,7 @@ def publish(tmp_path, stage="midscene", **facts):
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
 def test_first_delivery_keeps_judgements_out_of_the_blind_packet(tmp_path, stage):
     engine, delivery = publish(tmp_path, stage)
-    assert "待校验" in Path(delivery["report_html"]).read_text("utf8")
+    assert "业务判定未请求" in Path(delivery["report_html"]).read_text("utf8")
     ref = engine.prepare_business_review(delivery, tmp_path / "audit")
     path = Path(ref["blind"])
     assert list(path.parent.iterdir()) == [path]
@@ -105,7 +105,7 @@ def test_status_refresh_keeps_version_but_changed_evidence_does_not(tmp_path):
     first = opinion(version)
     report = Path(delivery["report_html"])
     original = report.read_bytes()
-    badge = "业务判定待校验".encode()
+    badge = "业务判定未请求".encode()
     assert badge in original
     report.write_bytes(original.replace(badge, "业务判定已收到".encode()))
     release = engine.seal_business_review(delivery, out, first, reviewer="reader")

@@ -8,6 +8,7 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-166 | core-skill-md | changed | 两路探索按需复核并保留适用意见 | applied |
 | 2026-12-23 | CR-20261223-865 | core-skill-md | fixed | 按实际影响汇总四项判定 | applied |
 | 2026-12-23 | CR-20261223-987 | core-skill-md | fixed | 说明单图也折叠以及从页首查关键图的路径 | applied |
 | 2026-12-19 | CR-20261219-802 | core-skill-md | fixed | 业务整页与辅助图的区别 | applied |
@@ -324,3 +325,13 @@ The formal stage reader accepts the original journal path and batch ID.
 - Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
 - Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-execution-report.log。
 - Detail record: [CR-20261223-865](../entries/2026/2026-12/CR-20261223-865-batch-decisions.md)
+
+### CR-20261224-166 - 两路探索按需复核并保留适用意见
+
+- Section changed: core-skill-md
+- Before: 探索原先默认等待双检，调整局部预期后整批意见失效。原生断言实测值未进入盲判材料。
+- After: 按实际请求登记并核对独立意见。观点分歧提交用户，不能自行改变业务或 V5。按尝试、步骤、图、预期及裁决比较原件范围，只复查失效项与其整例结论。正式重建仍独立双检。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-166](../entries/2026/2026-12/CR-20261224-166-review-scope.md)

@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-892 · 探索补图后只按需复查受影响的范围](entries/2026/2026-12/CR-20261223-892-review-scope.md)
+
 - [CR-20261223-779 · Chrome 复核同对象原图、页面受理和未派发证明](entries/2026/2026-12/CR-20261223-779-p1-original-review.md)
 
 - [CR-20261223-775 · 在 Chrome 按所选套件复核页面与技术证据](entries/2026/2026-12/CR-20261223-775-p1-source-review.md)

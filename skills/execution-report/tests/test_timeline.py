@@ -58,7 +58,7 @@ def test_rebuild_separates_historical_findings_stops_and_execution_status(tmp_pa
     assert "历史原件" in summary and "待查证" in summary and "写入未知" in summary
     assert 'href="#case-1-step-3"' in summary and "自动检出" not in summary
     assert "停止于 A12 之前" in html.split('id="agent"')[1]
-    assert "待校验" in summary
+    assert "业务判定未请求" in summary
 
 
 def test_conflicting_and_duplicate_indices_never_reorder_other_attempts(tmp_path):

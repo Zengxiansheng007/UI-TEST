@@ -99,3 +99,20 @@ def compare_index(root, reviews):
         if review != saved.get(key):
             review["sync_required"] = True
             review["unsynced"].append("runs.sqlite3")
+
+
+def independent_review(root, stage, run_id):
+    """Read the current registered edition, never a stale SQL summary or answer from another run."""
+    folder = ProjectLayout(root).run_dir(stage, run_id)
+    source = folder / "stage.json"
+    if not source.is_file() or not (folder / "evidence-index.json").is_file():
+        return None
+    try:
+        view = selected_suite().load_package("execution-report").review_status(source)
+    except (ValueError, OSError, KeyError, IndexError, TypeError, AttributeError):
+        return dict(unavailable=True, reason="独立复核版本或材料无法核实")
+    fields = ("version", "requested", "states", "labels", "pending", "qualified", "totals",
+              "retained", "invalidated", "group_count", "occurrence_count")
+    receipts = {role: {k: result[k] for k in ("state", "version", "coverage") if k in result}
+                for role, result in view["results"].items()}
+    return dict(results=receipts, **{k: view[k] for k in fields})

@@ -8,6 +8,7 @@ Record scripts-and-validation changes.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-170 | scripts-and-validation | changed | 归档测试明确声明双检请求 | applied |
 | 2026-12-14 | CR-20261214-520 | scripts-and-validation | changed | 核验归档中的步骤证据、旧版和只读补拍 | applied |
 
 
@@ -87,3 +88,13 @@ Record scripts-and-validation changes.
 - Impact: 仅隔离归档核验，沿用原判及操作授权。
 - Validation: 本机 T16 隔离归档恢复和离线回归，见详情。
 - Detail record: [CR-20261213-416](../entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
+### CR-20261224-170 - 归档测试明确声明双检请求
+
+- Section changed: scripts-and-validation
+- Before: 历史样本预设任何探索重建均需双检。
+- After: 在隔离测试中先申请双检，再保留原有历史快照、重建与恢复的全部断言。未修改归档产品。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-170](../entries/2026/2026-12/CR-20261224-170-review-scope.md)
