@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-675 | scripts-and-validation | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
 | 2026-12-23 | CR-20261223-674 | scripts-and-validation | fixed | 变更业务效果时单独确认新动作与写入次数 | validated |
 | 2026-12-23 | CR-20261223-673 | scripts-and-validation | fixed | 首次增加接收人和模型字段时只问许可差异 | validated |
 | 2026-12-23 | CR-20261223-672 | scripts-and-validation | fixed | Midscene P1 仅询问单一有效许可之外的变化 | validated |
@@ -259,6 +260,16 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 独立及主入口共用许可，P1 目标选择不授予新动作。
 - Validation: 离线定向测试与包检查见 checks/169/effect-delta/。
 - Detail record: [CR-20261223-674](../entries/2026/2026-12/CR-20261223-674-effect-delta.md)
+
+### CR-20261223-675 - 沿用提问时的许可并复核最新请求上限
+
+- Section changed: 首次授权、P1、项目登记及离线回归
+- Before: 答复和登记时可能改选其他许可，任务许可也可能把临时提额带到新动作。
+- After: 每步沿用原对照并核验最新上限。跨动作保留更严的临时限制。
+- Why: #169 AC1、AC2 与 N24、N29、N30 要求一次确认且不借用其他组合。
+- Impact: Midscene 首次授权及 P1 的主入口和独立入口。Chrome 和正式执行不变。
+- Validation: 三组离线额度复现及入口回归见 checks/169/binding/索引.md。
+- Detail record: [CR-20261223-675](../entries/2026/2026-12/CR-20261223-675-pinned-grant.md)
 
 ### CR-20261221-141 - linked-recovery-window
 
