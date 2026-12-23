@@ -27,7 +27,7 @@ function targetIdentity(snapshot,uid,tool) {
   const matches=nodes.filter(n=>n.uid===uid);
   requireFact(reference(uid) && matches.length===1,'TARGET');
   const [target]=matches;
-  if (target.role==='text')
+  if (target.role==='text' || target.role==='StaticText')
     requireFact(text(target.name) && (tool==='click' || tool==='hover'),'TARGET');
   const flags=n=>n.line.replace(/"(?:[^"\\]|\\.)*"/g,'').split(/\s+/);
   // Keyboard text is routed by focus, not by the chosen UID.
@@ -140,8 +140,10 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
         throw failure;
       }
     }
-    if (beforeVerify && (host || action.target?.strategy==='semantic') && !press && !typing)
-      await checkHit(call,{pageId,...original},uid);
+    if (beforeVerify && (host || action.target?.strategy==='semantic') && !press && !typing) {
+      const [role,name]=identity.scope.at(-1);
+      await checkHit(call,{pageId,...original},uid,{uid,role,name});
+    }
     if (!press && !typing) args.uid=uid;
     await current(original);
     requireFact(!closed,'INACTIVE');

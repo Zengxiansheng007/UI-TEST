@@ -216,17 +216,28 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
 }
 
 // Read-only hit testing. Never click, focus, scroll or change the DOM here.
-function hit(node) {
+function hit(node,expectedText) {
   const doc=node.ownerDocument;
   const identity={url:location.href,timeOrigin:performance.timeOrigin};
   let element=node,r;
-  if (node.nodeType===3) {
-    element=node.parentElement;
-    if (!node.isConnected || !element || !node.textContent.trim() ||
-        Array.from(element.childNodes).some(n=>n!==node && n.textContent?.trim()))
+  const textTarget=node.nodeType===3 || expectedText!==undefined;
+  if (textTarget) {
+    // A text UID may resolve to its carrying Element. Never use the box of
+    // that whole control as evidence that its selected text is reachable.
+    element=node.nodeType===3?node.parentElement:node;
+    if (!node.isConnected || element?.nodeType!==1) return {...identity,clear:false};
+    const children=Array.from(element.childNodes);
+    const leaves=children.filter(n=>n.nodeType===3 && n.textContent.trim());
+    const [leaf]=leaves;
+    const controls='a[href],button,input,select,textarea,[role=button],[role=link],[tabindex],[contenteditable]';
+    if (leaves.length!==1 || !leaf.isConnected || leaf.parentElement!==element ||
+        (node.nodeType===3 && leaf!==node) ||
+        (expectedText!==undefined && leaf.textContent.trim()!==expectedText.trim()) ||
+        children.some(n=>n!==leaf && (n.textContent?.trim() ||
+          n.nodeType===1 && (n.matches(controls) || n.querySelector(controls)))))
       return {...identity,clear:false};
     const range=doc.createRange();
-    range.selectNodeContents(node);
+    range.selectNodeContents(leaf);
     const rects=Array.from(range.getClientRects()).filter(b=>b.width>0 && b.height>0);
     if (rects.length!==1) return {...identity,clear:false};
     [r]=rects;
@@ -234,10 +245,17 @@ function hit(node) {
   const top=doc.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
   return {...identity,clear:element.isConnected && element.checkVisibility({opacityProperty:true,visibilityProperty:true})
     && !element.closest('[inert],[hidden],[aria-hidden="true"],[aria-disabled="true"],:disabled')
-    && !element.matches(':disabled') && (element===top || (element===node && element.contains(top)))};
+    && !element.matches(':disabled') && (element===top || (!textTarget && element.contains(top)))};
 }
-async function checkHit(call,binding,uid) {
-  const result=await call('evaluate_script',{pageId:binding.pageId,function:hit.toString(),args:[uid]});
+async function checkHit(call,binding,uid,anchor) {
+  let fn=hit.toString();
+  if (anchor?.role==='text' || anchor?.role==='StaticText') {
+    requireState(anchor.uid===uid && named(anchor.name));
+    // MCP arguments are UID references. Encode the selected label as one
+    // literal and return only the page identity and yes/no hit test.
+    fn='node=>('+fn+')(node,'+JSON.stringify(anchor.name)+')';
+  }
+  const result=await call('evaluate_script',{pageId:binding.pageId,function:fn,args:[uid]});
   const data=JSON.parse(result?.text?.match(/\{.*\}/s)?.[0]??'null');
   requireState(result?.ref && !result.error && data?.url===binding.url &&
     data.timeOrigin===binding.timeOrigin && data.clear===true,'原页面或控件可点击区域无法确认，未派发');
@@ -336,7 +354,7 @@ async function performNative(opts,context,row) {
       requireState(equal(initial.identity,current.identity),'业务对象已变化，未派发');
       row.locator=current;
       before=latest;
-      current.hit_ref=await checkHit(call,binding,current.uid);
+      current.hit_ref=await checkHit(call,binding,current.uid,{uid:current.uid,...current.identity});
     } else row.locator=initial;
     delete row.candidates;
     delete row.candidate_receipt_ref;
