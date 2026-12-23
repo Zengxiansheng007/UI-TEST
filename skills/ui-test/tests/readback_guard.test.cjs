@@ -25,6 +25,129 @@ for (const order of [['save','candidate'],['candidate','save']]) {
   });
 }
 
+for(const actor of ['midscene','codex']) for(const late of ['rejected','conflict','missing','timeout']){
+  test(actor+' drains a deletion response during asynchronous proof and progress: '+late,async()=>{
+    const stage=actor==='midscene'?'midscene':'explore-chrome';
+    const page=new EventEmitter();
+    const blocked=['rejected','conflict'].includes(late);
+    const tap=observeTraffic(page,()=>({write:'remove',decideReceipt:raw=>raw}),
+      (...args)=>gate.permitsPending(...args));
+    const start=Date.now()-1000;
+    const at=ms=>new Date(start+ms).toISOString();
+    const action={id:'confirm',write:'remove',disposition:'dispatched',dispatched:true,
+      evidence:{started_at:at(0),ended_at:at(500),receipt:{ref:'click'}}};
+    const peers=[{title:'New',ids:[],rows:[]}];
+    const readonly_steps=['verify'];
+    const deletion={operation_ref:'click',object_id:'4',title:'New',peers,
+      submit_ms:start,notice_ms:start+90,network:'unattributed',message:'删除成功'};
+    const expected={source:'Local',type:'Post',published:'10',query_steps:readonly_steps,deletion};
+    const query={...peers[0],step_id:'verify',complete:true,lookup:{actor,operation_ref:'search',
+      completed_at:at(1600),result:'success',filters:{title:'New',published:['',''],source:'',effective:['','']},
+      total:0,page_size:10,pages:[{number:1,ids:[]}]}};
+    tap.open('commit');
+    tap.start('remove');
+    const request={frame:()=>({page:()=>page}),method:()=> 'POST',url:()=> 'local',postData:()=>null};
+    page.emit('request',request);
+    const [original]=tap.end();
+    const source={stage,run_id:'r',sequence:1,step_id:'commit',object_ref:'New',binding:{pageId:3},
+      actions:[action],checks:[{passed:true,phase:'after',actor,at:at(210),actual:'删除成功'}],
+      native_readback:{verification_actor:actor,action_receipt_ref:'click'},
+      effect_checks:[{verified:true,phase:'before',action:'confirm',fields:{object:{actual:'New'},identity:{actual:'4'}}}],
+      write:{id:'remove',traffic:[original]},signals:{ended_at:new Date().toISOString(),traffic:[original]}};
+    const host={
+      subject:()=> 'New',
+      async readbackProof(){
+        await new Promise(resolve=>setImmediate(resolve));
+        if(late!=='timeout') page.emit('response',{request:()=>request,status:()=>200,
+          text:()=>new Promise(resolve=>setImmediate(()=>resolve(late)))});
+        return {outcome:'accepted',basis:'durable_readback',actual:'absent',object_id:'4',
+          evidence:{run_id:'r',id:'remove',operation_ref:'click',object_id:'4',readonly_steps,queries:[query]}};
+      },
+      async progress(){
+        await Promise.resolve();
+        request.failure=()=>({errorText:'net::ERR_TIMED_OUT'});
+        page.emit(late==='timeout'?'requestfailed':'requestfinished',request);
+      }
+    };
+    const gate=durableReadback({serial_batch:true,order:['commit','verify']},
+      {write_targets:{remove:{effect:'delete',object:'obj'}}},host,()=>({file:'proof'}));
+    gate.begin(source,{actions:[action],readonly_steps},{actual:'submitted',expected,object_id:'4',readonly_steps},
+      action,[original]);
+    gate.anchor(source);
+    gate.seal(source,{file:'raw'});
+    tap.open('verify');
+    assert.equal(tap.safe(true),true);
+    const snapshot=tap.end();
+    const row={stage,step_id:'verify',started_at:at(1400),native_readback:{verification_actor:actor},
+      checks:[{phase:'after',passed:true,actor,actual:'New',expected:'New',at:at(1700)}],
+      object_ref:'New',binding:source.binding,actions:[{disposition:'dispatched',dispatched:true,
+        evidence:{receipt:{ref:'search'},started_at:at(1500),ended_at:at(1550)}}]};
+    await gate.observe(row);
+    await host.progress();
+    const events=await tap.checkpoint(late!=='conflict');
+    assert.equal(events.length,1);
+    assert.equal(events[0].source_step_id,'commit');
+    assert.equal(events[0].request_index,1);
+    if(late==='timeout') assert.equal(events[0].transport_timeout,true);
+    else assert.equal(events[0].receipt_state,late);
+    assert.equal(tap.blocks(events[0]),blocked);
+    if(!blocked) gate.seal(row,{file:'verify'});
+    assert.equal(gate.permitsPending('commit',1,'verify'),blocked);
+    assert.equal(tap.safe(),false);
+    assert.equal(page.listenerCount('response'),0);
+    assert.equal(original.transport,'pending');
+    assert.deepEqual(snapshot,[]);
+  });
+}
+
+for(const verdict of ['timeout','missing','rejected','conflict']){
+  test('between deletion and its first lookup, defer only inconclusive transport: '+verdict,async()=>{
+    const page=new EventEmitter();
+    const tap=observeTraffic(page,()=>({write:'remove',decideReceipt:raw=>raw}),
+      (source,index,step)=>source==='commit' && index===1 && step==='verify');
+    tap.open('commit');
+    tap.start('remove');
+    const req={frame:()=>({page:()=>page}),method:()=> 'POST',url:()=> 'local',postData:()=>null,
+      failure:()=>({errorText:'net::ERR_TIMED_OUT'})};
+    page.emit('request',req);
+    const sealed=await tap.snapshot();
+    if(verdict==='timeout') page.emit('requestfailed',req);
+    else {
+      page.emit('response',{request:()=>req,status:()=>200,text:async()=>verdict});
+      page.emit('requestfinished',req);
+    }
+    const tail=await tap.checkpoint(false);
+    const blocked=['rejected','conflict'].includes(verdict);
+    assert.equal(Boolean(tail?.some(tap.blocks)),blocked);
+    assert.equal(sealed.requests[0].transport,'pending');
+    assert.equal(tap.safe(true),false);
+    tap.open('verify');
+    assert.equal(tap.safe(true),!blocked);
+    assert.equal(tap.safe(),false);
+    tap.stop();
+  });
+}
+
+test('window snapshot waits for classifications enqueued while an earlier body settles',async()=>{
+  const page=new EventEmitter();
+  const tap=observeTraffic(page,()=>({write:'remove',decideReceipt:raw=>raw}));
+  tap.open('commit');
+  tap.start('remove');
+  const first={frame:()=>({page:()=>page}),method:()=> 'POST',url:()=> 'local',postData:()=>null};
+  const second={...first};
+  for(const req of [first,second]) page.emit('request',req);
+  tap.end();
+  tap.open('verify');
+  let finish;
+  page.emit('response',{request:()=>first,status:()=>200,text:()=>new Promise(done=>{finish=done;})});
+  const pending=tap.flush();
+  page.emit('response',{request:()=>second,status:()=>200,text:()=>new Promise(done=>setImmediate(()=>done('conflict')))});
+  finish('missing');
+  await pending;
+  assert.equal(tap.late()[1].receipt_state,'conflict');
+  tap.stop();
+});
+
 test('wrong declared or live subject cannot start the suffix',()=>{
   let subject='Title';
   const gate=durableReadback({serial_batch:true,order:['A','F']},

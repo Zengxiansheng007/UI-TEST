@@ -424,6 +424,7 @@ async function runInteractive(host) {
   }
 
   const session=observeTraffic(page,host.matchTraffic,readback.permitsPending);
+  let tail;
   try {
     for (const [index,key] of plan.order.entries()) {
       await runStep(index,key);
@@ -871,10 +872,13 @@ async function runInteractive(host) {
     if (!chrome && h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs'))
       .recordStep(h.attempt,row,receipt);
     records.push(receipt);
-    readback.seal(row,receipt);
     await host.progress?.(structuredClone({step_id:key,stop,sequence:index+1,modelActions}));
+    tail=await session.checkpoint(stop || index+1===plan.order.length);
+    if (!stop && tail?.some(session.blocks)) stop='E_INTERACTIVE_LATE_RESPONSE';
+    if (!stop) readback.seal(row,receipt);
   }
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
+  if (tail?.length) end.late_responses=tail;
   emit(join(output,'interactive-end.json'),end);
   return end;
 }

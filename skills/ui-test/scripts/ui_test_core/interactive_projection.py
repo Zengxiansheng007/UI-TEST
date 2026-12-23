@@ -364,6 +364,25 @@ def verify_feedback(row, required, refusal, invoked):
     return bool(verified) and not dialog and all(item[2] == "note" for item in expected)
 
 
+def interrupted_lookup(row, source, actor):
+    """actions() already authenticated the planned MCP/SDK dispatch, not its result."""
+    if (not row.get("stop") or "native_readback" in row or "reconciliation" in row
+            or row.get("write") or row.get("checks")):
+        return False
+    stage, executor = ("explore-chrome", "chrome-devtools-mcp") if actor == "codex" else ("midscene", "midscene")
+    dispatched = [a for a in row["actions"] if a["dispatched"]]
+    if row["stage"] != stage or not dispatched:
+        return False
+    for action in dispatched:
+        proof = action.get("evidence") or {}
+        receipt = (proof.get("receipt") or {}).get("ref")
+        if (action["disposition"] != "dispatched" or proof.get("actor") != executor
+                or not text(receipt) or receipt == source["action_receipt_ref"]
+                or proof["started_at"] < source["signals"]["ended_at"]):
+            return False
+    return True
+
+
 def pending_delete_lookup(row, state, ref):
     """Only the next same-route, read-only lookup can cross its own pending request."""
     active = state.get("readback")
@@ -374,7 +393,9 @@ def pending_delete_lookup(row, state, ref):
     write = source["write"]
     request = write["pending_readback"]
     position = len(active["refs"]) - 1
-    if (actor not in ("codex", "midscene") or row.get("native_readback", {}).get("verification_actor") != actor
+    if (actor not in ("codex", "midscene")
+            or (row.get("native_readback", {}).get("verification_actor") != actor
+                and not interrupted_lookup(row, source, actor))
             or source["object_ref"] != row["object_ref"] or any(a.get("write") for a in row["actions"])
             or not 0 <= position < len(request["steps"]) or request["steps"][position] != row["step_id"]
             or len(write["traffic"]) != 1):
@@ -385,9 +406,9 @@ def pending_delete_lookup(row, state, ref):
             and "accepted" not in event)
 
 
-def late_responses(row, state):
+def late_responses(row, state, *, tail=None):
     pending = state.setdefault("pending_traffic", {})
-    signals = row["signals"]
+    signals = row["signals"] if tail is None else tail
     late = signals.get("late_responses", [])
     expected = []
     seen = set()
@@ -405,6 +426,9 @@ def late_responses(row, state):
         else:
             require(same(source["http_status"], item["http_status"]), "LATE_RESPONSE")
         require(item["transport"] in ("finished", "pending", "failed", "cancelled")
+                and ("receipt_state" not in item or source.get("write") and item["http_status"] is not None
+                     and item["receipt_state"] in ("accepted", "rejected", "missing", "conflict", "invalid")
+                     and "accepted" not in item)
                 and ("accepted" not in item or type(item["accepted"]) is bool and source.get("write")
                      and item["http_status"] is not None)
                 and ("accepted" not in source or item.get("accepted") is source["accepted"]), "LATE_RESPONSE")
@@ -425,10 +449,21 @@ def late_responses(row, state):
                              and (item["transport"] in ("pending", "finished")
                                   or item["transport"] == "failed" and item.get("transport_timeout") is True)
                              and (item["http_status"] is None or 200 <= item["http_status"] < 300))
-            require(confirmed or row["stop"], "LATE_RESPONSE")
-            require(lookup or all(not a["dispatched"] or confirmed and a["evidence"]["started_at"] >= at
-                                  for a in row["actions"]), "LATE_RESPONSE")
+            if tail is None:
+                require(confirmed or row["stop"], "LATE_RESPONSE")
+                require(lookup or all(not a["dispatched"] or confirmed and a["evidence"]["started_at"] >= at
+                                      for a in row["actions"]), "LATE_RESPONSE")
         expected.append([*ref, "note" if confirmed else "pending"])
+    if tail is not None:
+        # This window follows the final signed step and cannot dispatch anything.
+        # Recompute every finding from the validated outstanding request.
+        tail["findings"] = [
+            dict(source="迟到响应", source_step_id=key, request_index=index, status=status,
+                 occurrence_id="tail-" + digest(json.dumps([row["run_id"], key, index]).encode())[:24],
+                 impact=f"{key} · 请求 {index} · 收尾时收到自然响应",
+                 recommendation="保留原件并核对同一操作的业务结果，禁止重提")
+            for key, index, status in expected]
+        return any(status == "pending" for _, _, status in expected)
     actual = [[f.get("source_step_id"), f.get("request_index"), f["status"]]
               for f in row["findings"] if f["source"] == "迟到响应"]
     require(same(expected, actual), "LATE_RESPONSE")
@@ -971,6 +1006,7 @@ def reconcile_readback(row, step, item, scope, state, read):
     request = original["pending_readback"]
     ids = request["steps"]
     require(not write and not step.get("credential_entry") and not any(a.get("write") for a in step["actions"])
+            and not step.get("autosave") and step.get("permission", {}).get("effect", "read") == "read"
             and step.get("permission", {}).get("object", target["object"]) == target["object"]
             and row["step_id"] == ids[len(refs)-1], "READBACK")
     if row["stop"]:
@@ -1399,17 +1435,21 @@ def project(folder, row, spec, step, scope, basis, state, read):
     return result
 
 
-def attribute_late(indexed, steps, run_id):
+def attribute_late(indexed, steps, run_id, *, tail=None):
     """Keep arrival evidence on the observer. Attribute a bound finding to the original action."""
     for key, observed in indexed.items():
         signals = observed["signals"]
-        events = signals.get("late_responses", [])
+        events = list(signals.get("late_responses", []))
+        findings = [f for f in observed["findings"] if f["source"] == "迟到响应"]
+        sealed_count = len(events)
+        if tail and key == next(reversed(indexed)):
+            events.extend(tail["late_responses"])
+            findings.extend(tail["findings"])
         if not events:
             continue
         target = steps[key][0]
         observed["technical"] = dict(signals["technical"], late_responses=[])
-        findings = [f for f in observed["findings"] if f["source"] == "迟到响应"]
-        for event, finding in zip(events, findings, strict=True):
+        for number, (event, finding) in enumerate(zip(events, findings, strict=True)):
             source_id = event["source_step_id"]
             original = indexed[source_id]
             spec = steps[source_id][0]
@@ -1418,12 +1458,30 @@ def attribute_late(indexed, steps, run_id):
                       datetime.fromisoformat(signals["started_at"])).total_seconds() * 1000
             ref = dict(owner(spec), packet_id=spec["packet_id"], run_id=run_id,
                        action_receipt_ref=original.get("action_receipt_ref"))
-            observed["technical"]["late_responses"].append(dict(event, source_ref=ref, offset_ms=offset))
-            observed["findings"].remove(finding)
+            arrival_record = dict(event, source_ref=ref, offset_ms=offset)
+            observed["technical"]["late_responses"].append(arrival_record)
+            if number < sealed_count:
+                observed["findings"].remove(finding)
+            else:
+                arrival_record["terminal"] = True
             finding.update(source="迟到自然响应", observed_step_id=key, offset_ms=offset)
             if spec is not target and original.get("action_receipt_ref"):
                 finding.update(source_packet_id=spec["packet_id"], observed_packet_id=target["packet_id"])
             original["findings"].append(finding)
+            write = original.get("write") or {}
+            if (original.get("write_state") == "deleted"
+                    and any(t["index"] == event["request_index"] and t["write"] == write["id"]
+                            for t in write["traffic"])
+                    and (event.get("receipt_state") in ("rejected", "conflict") or event.get("accepted") is False
+                         or event["http_status"] is not None and not 200 <= event["http_status"] < 300)):
+                # Keep the notice, lookup and original ledger. Only the effective
+                # business conclusion changes, never the write budget.
+                original["write_state"] = "unknown"
+                if original["status"] != "failed":
+                    original["status"] = "unknown"
+                original["decision_reason"] = ("原查回判定 · " + original["decision_reason"]
+                    + " · 同次删除迟到响应与查回冲突，撤回成功判定，结果未知，禁止重删")
+                finding["impact"] += " · 与本次删除查回冲突"
             coverage = original["monitoring"]["technical"]
             if coverage["status"] == "clear" and finding["status"] == "pending":
                 coverage["status"] = "detected"

@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-969 | scripts-and-validation | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
 | 2026-12-23 | CR-20261223-964 | scripts-and-validation | fixed | 单条辅助流量与公告删除只读核验 | applied |
 | 2026-12-23 | CR-20261223-782 | scripts-and-validation | fixed | 按原始测量回放滚动条出现后的整页覆盖 | applied |
 | 2026-12-23 | CR-20261223-777 | scripts-and-validation | fixed | 按现场记录复核原生整页与新受理提示 | applied |
@@ -1479,3 +1480,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 保留未决写入保护、次数与旧核验路径。迟到拒绝及明确冲突不放行。
 - Validation: 受控双路线、封存原件只读复算与敏感信息检查，见 checks/accept-9c/net162。
 - Detail record: [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-delete-transport.md)
+
+### CR-20261223-969 - 保全删除查回期间的迟到反证与断线派发
+
+- Section changed: 原生删除、查回、终止事件及发布复核
+- Before: 步骤签收后到监听结束之间的拒绝可能漏记，断线查询因缺原生结果而拒绝整批发布。
+- After: 核对原请求与收尾事件，可靠冲突撤回成功。已派发且验证断线的只读步骤保留停点和未知。
+- Why: #162 AC1、AC3、AC4 与 N36 要求保留原件和已消耗的次数。
+- Impact: 两条路线均不新增动作，已签收步骤保持原样。旧运行无收尾记录时不补造。
+- Validation: 本地双路线回归、隔离内存复算，见 checks/accept-9c/late162。
+- Detail record: [CR-20261223-969](../entries/2026/2026-12/CR-20261223-969-delete-tail.md)
