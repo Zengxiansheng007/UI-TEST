@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-987 | downstream-and-handoff | fixed | 原图锚点、归属、交接与索引顺序不变，按原步骤展开查看 | applied |
 | 2026-12-23 | CR-20261223-780 | downstream-and-handoff | fixed | 校验整页及补拍的现场复核依据 | applied |
 | 2026-12-23 | CR-20261223-986 | downstream-and-handoff | fixed | 补拍和选图核对同一状态依据 | applied |
 | 2026-12-23 | CR-20261223-985 | downstream-and-handoff | fixed | 代表图与报告核对同一条补拍链 | applied |
@@ -713,3 +714,13 @@ Record changes to downstream-and-handoff.
 - Impact: 原生探索评定、补拍选择和历史缺口核对。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-780](../entries/2026/2026-12/CR-20261223-780-p1-original-review.md)
+
+### CR-20261223-987 - 普通图逐步折叠并保留关键图与原图索引
+
+- Section changed: 可见性、证据索引与便携导出
+- Before: 无关键代表图时，首选普通图会移到常显区，单图步骤没有展开入口。
+- After: 原图锚点、归属、交接与索引顺序不变，按原步骤展开查看。
+- Why: #165 AC1、N13 要求普通图逐步折叠。
+- Impact: 两路探索的步骤展示，正式 V5 和原图归属保持原样。
+- Validation: 双路线受控验证见 checks/165/fold/验收映射.md。
+- Detail record: [CR-20261223-987](../entries/2026/2026-12/CR-20261223-987-fold-ordinary.md)

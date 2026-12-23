@@ -8,6 +8,7 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-987 | core-skill-md | fixed | 说明单图也折叠以及从页首查关键图的路径 | applied |
 | 2026-12-19 | CR-20261219-802 | core-skill-md | fixed | 业务整页与辅助图的区别 | applied |
 | 2026-12-19 | CR-20261219-801 | core-skill-md | changed | 报告阅读与缺失数据解释 | applied |
 | 2026-12-14 | CR-20261214-539 | core-skill-md | changed | 按原步骤对照人员、反馈与离线交付 | applied |
@@ -302,3 +303,13 @@ The formal stage reader accepts the original journal path and batch ID.
 - Detail record: [CR-20261222-811](../entries/2026/2026-12/CR-20261222-811-integration.md)
 
 - Q5 复核补充 · 正文按步骤就近展示原稿业务项与观察，技术依据折叠，分别保留视口和整页图片缺口。
+
+### CR-20261223-987 - 普通图逐步折叠并保留关键图与原图索引
+
+- Section changed: SKILL.md · 核对探索报告中的业务步骤
+- Before: 无关键代表图时，首选普通图会移到常显区，单图步骤没有展开入口。
+- After: 说明单图也折叠以及从页首查关键图的路径。
+- Why: #165 AC1、N13 要求普通图逐步折叠。
+- Impact: 两路探索的步骤展示，正式 V5 和原图归属保持原样。
+- Validation: 双路线受控验证见 checks/165/fold/验收映射.md。
+- Detail record: [CR-20261223-987](../entries/2026/2026-12/CR-20261223-987-fold-ordinary.md)

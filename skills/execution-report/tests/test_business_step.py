@@ -75,7 +75,10 @@ def test_thumbnail_uses_existing_viewer_and_never_duplicates_the_evidence(tmp_pa
     case = dict(case_id="A", branch_id="main", attempt_ref="first", run_id="r", status="blocked", steps=[step])
     result = engine.publish_stage_report(stage, "r", [case], tmp_path)
     page = Path(result["report_html"]).read_text("utf8")
-    business = row(page, 1).split('<div class="business-images">', 1)[1].split("<details", 1)[0]
+    visible, divider, folded = row(page, 1).split('<div class="business-images">', 1)[1].partition(
+        '<details class="ordinary-images">')
+    assert bool(divider) == (point == "ordinary")
+    business = folded if divider else visible
     assert 'class="ui-image-trigger"' in business and 'class="ui-image-thumb"' in business
     assert page.count('id="case-1-step-1-image-1"') == 1 and page.count('<img class="ui-image-thumb" ') == 1
     assert img.read_bytes() == raw
