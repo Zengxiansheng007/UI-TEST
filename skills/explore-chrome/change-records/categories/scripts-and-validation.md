@@ -257,6 +257,11 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-24 | CR-20261224-291 | scripts-and-validation | changed | 按真实文字范围校验命中并封存本次宿主快照判定 | applied |
 
+
+| Date | Change ID | Section | Change Type | Summary | Status |
+|---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-294 | scripts-and-validation | changed | 按选中文字和唯一行框核对承载元素 | applied |
+
 ## Detailed Records
 
 ### CR-20261219-902 - 取图前后按两轴核实整页覆盖
@@ -1000,3 +1005,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: explore-chrome 的探索交接
 - Validation: node --test tests/semantic_review.test.cjs tests/semantic_text.test.cjs tests/interactive_actor.test.cjs
 - Detail record: [CR-20261224-291](../entries/2026/2026-12/CR-20261224-291-interactive.md)
+
+### CR-20261224-294 - 按选中文字和唯一行框核对承载元素
+
+- Section changed: scripts/semantic.cjs、scripts/interactive.cjs、tests/semantic_text.test.cjs
+- Before: 8be8bc7e
+- After: 交互与独立语义路线将最新目标的 UID、文字角色及名称绑定到只读检查。文字 UID 映射为元素时，核实唯一直接文字及单一非空行框，拒绝混合操作区、文字变化和遮挡。普通按钮沿用元素命中检查，同区域重名仍由选择阶段拒绝。
+- Why: 解析到元素时也要核对文字是否换行。
+- Impact: Chrome 交互与语义探索的文字命中。
+- Validation: node --test tests/semantic_text.test.cjs 及关联回归通过，实页待复验。
+- Detail record: [CR-20261224-294](../entries/2026/2026-12/CR-20261224-294-text-hit.md)
