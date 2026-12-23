@@ -295,11 +295,12 @@ def native_deletion(actor, network, *, document=True):
 
 @pytest.mark.parametrize("actor", ["codex", "midscene"])
 @pytest.mark.parametrize("timeout", [True, False, 1])
-def test_only_explicit_transport_timeout_can_clear_a_failed_match(actor, timeout):
+@pytest.mark.parametrize("status", [None, 200, 409])
+def test_only_explicit_transport_timeout_can_clear_a_failed_match(actor, timeout, status):
     source, _, apply = native_deletion(actor, "missing")
     event, = source["signals"]["traffic"]
-    event.update(transport="failed", http_status=None, transport_timeout=timeout)
-    if timeout is not True:
+    event.update(transport="failed", http_status=status, transport_timeout=timeout)
+    if timeout is not True or status == 409:
         with pytest.raises(ValueError, match="READBACK"):
             apply()
         return
@@ -539,7 +540,7 @@ def test_delete_notice_needs_ownership_not_component_style(actor, case):
 
 @pytest.mark.parametrize("actor", ["codex", "midscene"])
 @pytest.mark.parametrize("timing", ["tail", "next"])
-@pytest.mark.parametrize("response", ["rejected", "conflict", "missing", "timeout", "non-2xx"])
+@pytest.mark.parametrize("response", ["rejected", "conflict", "missing", "timeout", "body-timeout", "non-2xx"])
 def test_only_a_bound_late_contradiction_retracts_the_original_deletion(actor, timing, response):
     from ui_test_core.interactive_projection import attribute_late, late_responses
 
@@ -556,6 +557,8 @@ def test_only_a_bound_late_contradiction_retracts_the_original_deletion(actor, t
     if response == "timeout":
         late = dict(source_step_id="commit", request_index=1, http_status=None, transport="failed",
                     ended_at=stamp, transport_timeout=True)
+    if response == "body-timeout":
+        late.update(transport="failed", transport_timeout=True, receipt_state="missing")
     if response == "non-2xx":
         late.update(http_status=409, receipt_state="missing")
     blocked = response in ("rejected", "conflict", "non-2xx")

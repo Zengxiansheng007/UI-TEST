@@ -11,6 +11,7 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-23 | CR-20261223-969 | safety-and-governance | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
+| 2026-12-23 | CR-20261223-972 | safety-and-governance | fixed | 区分删除响应读取超时与非法正文 | applied |
 | 2026-12-23 | CR-20261223-964 | safety-and-governance | fixed | 单条辅助流量与公告删除只读核验 | applied |
 | 2026-12-23 | CR-20261223-782 | safety-and-governance | fixed | 按原始测量回放滚动条出现后的整页覆盖 | applied |
 | 2026-12-23 | CR-20261223-777 | safety-and-governance | fixed | 按现场记录复核原生整页与新受理提示 | applied |
@@ -951,3 +952,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两条路线均不新增动作，已签收步骤保持原样。旧运行无收尾记录时不补造。
 - Validation: 本地双路线回归、隔离内存复算，见 checks/accept-9c/late162。
 - Detail record: [CR-20261223-969](../entries/2026/2026-12/CR-20261223-969-delete-tail.md)
+
+### CR-20261223-972 - 区分删除响应读取超时与非法正文
+
+- Section changed: 被动监听、原生删除只读查回和发布复算回归
+- Before: 响应头已到且传输超时时，正文读取失败被误判为非法，先到的迟到分类还会使超时漏记。
+- After: 按同一原请求合并超时和正文读取结果，保留非法内容和反证。
+- Why: #162 AC1、AC4 和 W027 要求单纯超时不单独否定查回。
+- Impact: 仅允许原定查回，不把缺失视为受理，保持写入限制。
+- Validation: 受控时序和两路内存复算，见 checks/accept-9c/body162。
+- Detail record: [CR-20261223-972](../entries/2026/2026-12/CR-20261223-972-delete-body.md)

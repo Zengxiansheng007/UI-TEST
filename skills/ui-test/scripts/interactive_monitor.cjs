@@ -121,12 +121,20 @@ function observeTraffic(page,match,permitsPending=()=>false) {
       // Only a bounded vocabulary can leave the site adapter. Never fall back
       // to parsed JSON after losing a duplicate key or a conflicting signal.
       pending.push((async()=>{
-        let state;
+        let raw,state;
         try {
-          const raw=await readBody(row,()=>res.text());
-          if (raw===expired) return;
-          state=item.decideReceipt(raw);
-        } catch { /* Unreadable or malformed classified response. */ }
+          raw=await readBody(row,()=>res.text());
+        } catch {
+          // A rejected body read can precede or follow requestfailed. Only a
+          // known transport timeout makes it missing, never an adapter error.
+          item.unreadable=true;
+          if (row.transport_timeout) state='missing';
+        }
+        if (raw===expired) return;
+        if (!item.unreadable) {
+          try {state=item.decideReceipt(raw);}
+          catch { /* A malformed body remains invalid even after a timeout. */ }
+        }
         if (row.receipt_state!=='missing') return;
         if (!active || item.source!==stepId) {
           // Keep a late refusal visible without rewriting the source receipt.
@@ -159,9 +167,15 @@ function observeTraffic(page,match,permitsPending=()=>false) {
   }
   function requestfailed(req) {
     const reason=req.failure?.()?.errorText;
-    const row=requests.get(req)?.row;
-    if (row?.write && row.receipt_state==='missing' && /^(?:net::)?ERR_(?:CONNECTION_)?TIMED_OUT$/.test(reason))
+    const item=requests.get(req),row=item?.row;
+    if (row?.write && (item.decideReceipt || row.receipt_state==='missing') &&
+        /^(?:net::)?ERR_(?:CONNECTION_)?TIMED_OUT$/.test(reason)) {
       row.transport_timeout=true;
+      if (item.unreadable) {
+        if (row.receipt_state==='invalid') row.receipt_state='missing';
+        if (row.receipt_state==='late' && item.lateReceipt==='invalid') item.lateReceipt='missing';
+      }
+    }
     finish(req,/ABORTED|CANCELLED|CANCELED/i.test(reason)?'cancelled':'failed');
   }
   const listeners={request,response,requestfinished:req=>finish(req,'finished'),requestfailed};
@@ -170,6 +184,10 @@ function observeTraffic(page,match,permitsPending=()=>false) {
     // A second response may be queued while the first body is being read.
     while (pending.length) await Promise.all(pending.splice(0));
   }
+  // Even an empty flush() yields to the microtask queue. A response may
+  // enqueue a body between its last check and the awaiting continuation.
+  // Recheck here and in checkpoint(false) in the same turn as sealing or
+  // deciding. The final checkpoint detaches listeners before draining.
   async function snapshot() {
     do {await flush();} while (pending.length);
     return {late_responses:arrivals(),requests:end(),ended_at:new Date().toISOString()};

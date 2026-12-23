@@ -128,6 +128,73 @@ for(const verdict of ['timeout','missing','rejected','conflict']){
   });
 }
 
+for(const phase of ['write','before-lookup','lookup','tail']) for(const bodyFirst of [true,false]){
+  test('deletion after response headers: '+phase+' / '+(bodyFirst?'body first':'failure first'),async()=>{
+    for(const body of ['unreadable','missing','rejected','conflict','invalid','malformed','network-error','http-error']){
+      const page=new EventEmitter();
+      const tap=observeTraffic(page,()=>({write:'remove',decideReceipt:value=>{
+        if(value==='malformed') throw Error('classification error');
+        return value;
+      }}),(source,index,step)=>source==='commit' && index===1 && step==='verify');
+      tap.open('commit');
+      tap.start('remove');
+      const req={frame:()=>({page:()=>page}),method:()=> 'POST',url:()=> 'local',postData:()=>null,
+        failure:()=>({errorText:body==='network-error'?'net::ERR_FAILED':'net::ERR_TIMED_OUT'})};
+      page.emit('request',req);
+      const original=phase==='write'?null:(await tap.snapshot()).requests[0];
+      if(phase==='lookup' || phase==='tail') tap.open('verify');
+      if(phase==='tail') await tap.snapshot();
+      let settle;
+      page.emit('response',{request:()=>req,status:()=>body==='http-error'?409:200,
+        text:()=>new Promise((resolve,reject)=>{
+          settle=()=>['unreadable','network-error','http-error'].includes(body)?reject(Error('read failed')):resolve(body);
+        })});
+      if(bodyFirst){settle();await tap.flush();}
+      page.emit('requestfailed',req);
+      if(!bodyFirst) setImmediate(settle);
+      const allow=['unreadable','missing'].includes(body);
+      let event;
+      if(phase==='write') {
+        [event]=(await tap.snapshot()).requests;
+      } else {
+        const terminal=phase==='tail';
+        const tail=await tap.checkpoint(terminal);
+        if(phase==='before-lookup'){
+          assert.equal(tap.safe(true),false);
+          tap.open('verify');
+        }
+        [event]=tap.late();
+        assert.equal(Boolean(tail?.some(tap.blocks)),!allow,body);
+        assert.equal(tap.safe(true),allow,body);
+        assert.equal(tap.safe(false),false);
+        assert.equal(original.transport,'pending');
+      }
+      assert.equal(event.transport,'failed');
+      assert.equal(event.transport_timeout===true,body!=='network-error',body);
+      assert.equal(event.receipt_state,allow || body==='http-error'?'missing':
+        ['malformed','network-error'].includes(body)?'invalid':body,body);
+      assert.notEqual(event.accepted,true);
+      tap.stop();
+    }
+  });
+}
+
+for(const seal of ['snapshot','checkpoint']){
+  test(seal+' rechecks responses queued between an empty flush and its continuation',async()=>{
+    const page=new EventEmitter();
+    const tap=observeTraffic(page,()=>({write:'remove',decideReceipt:value=>value}));
+    tap.open('commit');
+    tap.start('remove');
+    const req={frame:()=>({page:()=>page}),method:()=> 'POST',url:()=> 'local',postData:()=>null};
+    page.emit('request',req);
+    await tap.snapshot();
+    queueMicrotask(()=>page.emit('response',{request:()=>req,status:()=>200,text:async()=>'rejected'}));
+    const events=seal==='snapshot'?(await tap.snapshot()).late_responses:await tap.checkpoint(false);
+    assert.equal(events[0].receipt_state,'rejected');
+    tap.stop();
+  });
+}
+
 test('window snapshot waits for classifications enqueued while an earlier body settles',async()=>{
   const page=new EventEmitter();
   const tap=observeTraffic(page,()=>({write:'remove',decideReceipt:raw=>raw}));
