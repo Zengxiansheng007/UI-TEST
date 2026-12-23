@@ -14,7 +14,7 @@ from scripts.ui_test_core.suite import selected_suite
 GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
 
 
-def published(root, stage="midscene", missing=False, auxiliary=False):
+def published(root, stage="midscene", missing=False, auxiliary=False, lost=False):
     engine = selected_suite().load_package("execution-report")
     folder = ProjectLayout(root).reserve_run(stage, "R108")
     images = []
@@ -26,6 +26,8 @@ def published(root, stage="midscene", missing=False, auxiliary=False):
                            point=point, object_ref="A", state_ref="accepted", preferred=i == 2))
     if auxiliary:
         images[0].update(point="locator", full_page=False, role="ordinary", support="context")
+    if lost:
+        images.append(dict(point="failure", path="lost.gif", sha256=hashlib.sha256(GIF).hexdigest()))
     if missing:
         images.append(dict(point="failure", missing_reason="capture-timeout"))
     case = dict(run_id="R108", case_id="A", branch_id="main", attempt_ref="1",
@@ -168,3 +170,14 @@ def test_portable_refuses_changed_ownership_even_when_image_is_missing(tmp_path,
     with pytest.raises(ValueError, match="E_STAGE_PORTABLE_INDEX"):
         engine.export_portable(folder / "stage.json", target)
     assert not target.exists()
+
+
+def test_unavailable_archived_original_is_distinct_from_a_capture_gap(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    engine, folder, _ = published(project, missing=True, lost=True)
+    result = engine.export_portable(folder / "stage.json", tmp_path / "losses.html")
+    data = engine.inspect_portable(result["report_html"])
+    assert result["missing"] == 2
+    assert {row["export_issue"] for row in data["images"] if "export_issue" in row} == {
+        "归档原图遗失或无法读取 · image-unavailable", "执行时缺图 · capture-timeout"}

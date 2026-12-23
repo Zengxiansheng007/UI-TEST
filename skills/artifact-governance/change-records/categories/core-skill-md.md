@@ -75,3 +75,13 @@ Record core-skill-md changes.
 - Impact: 仅隔离归档核验，沿用原判及操作授权。
 - Validation: 本机 T16 隔离归档恢复和离线回归，见详情。
 - Detail record: [CR-20261213-416](../entries/2026/2026-12/CR-20261213-416-archive-review.md)
+
+### CR-20261224-273 - 隔离归档内核对两路探索原计划
+
+- Section changed: core-skill-md
+- Before: Midscene 封存计划遗失时缺少归因，归档尝试与当时计划没有逐项比对。
+- After: 归档前核对两路交互探索的已登记计划。缺少当时计划时保留工作副本并查明缺口。核对每次尝试的计划摘要、入口和身份，恢复只读已核实的归档原件。历史缺项不推断为已执行，不转移执行或写入权限。
+- Why: #117 v1.3，#167 对当时版本、有效意见和历史原件的要求。
+- Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
+- Validation: checks/167/implementation 下的 green-retention.txt、green-mid-restore.txt 和 artifact-governance-strict.txt
+- Detail record: [CR-20261224-273](../entries/2026/2026-12/CR-20261224-273-stage-delivery.md)

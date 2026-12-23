@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261224-272 · 两路按调用顺序查回实际计划](entries/2026/2026-12/CR-20261224-272-stage-delivery.md)
+
 - [CR-20261224-167 · 查回当前登记版本的独立复核进度](entries/2026/2026-12/CR-20261224-167-review-scope.md)
 
 - [CR-20261223-866 · 登记与报告使用同一组统计](entries/2026/2026-12/CR-20261223-866-batch-decisions.md)

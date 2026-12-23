@@ -13,7 +13,7 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 - Chrome 多例计划按用例、分支和尝试核对。计划未启动只列用例，不增加 attempts。已核对的尝试可按 source_pointer 查回原件及实际派发数。缺少已执行的步骤时，核对 missing 中的原件路径与缺口位置。
 - 按项目时区的阶段开始日查找用 `--date YYYY-MM-DD`。阶段类别用 `--category 探索` 或 `--category playwright`，执行方式用 `--method explore-midscene`、`--method explore-chrome` 或 `--method playwright`。`--stage` 仍指运行号。用 `--status` 过滤每次尝试的状态或无尝试时的用例状态，用 `--version` 反查实际版本。条件同时生效，对应 SQL 的 run_attempts 和按 stage_id 关联的 stage_routes。
 - 只有业务目标时，从项目根的 index.html 查找当前业务名称和用例分支，按开始日与阶段缩小范围。对照报告的用例、尝试和原步骤，按图片索引中的相对链接及摘要核实可打开的图。历史来源可能指向当时的临时位置。初始结果有多个候选时列出差异，请用户确认无法消歧的部分。
-- 缺少现成版本绑定的 Chrome 阶段，按观察记录的摘要和运行、用例、分支及尝试身份核实原计划，以 `sha256:摘要` 表示其计划版本。核实失败保留原状态并标出缺失绑定。执行原件或证据索引缺失见 `missing`。无尝试的预留用例不计入尝试次数。
+- 原登记从未定义绑定字段的旧 Chrome 阶段，按观察记录的摘要和运行、用例、分支及尝试身份核实原计划，以 `sha256:摘要` 表示其计划版本。核实失败保留原状态并标出缺失绑定。执行原件或证据索引缺失见 `missing`。无尝试的预留用例不计入尝试次数。
 - 逐次返回项目相对路径、历史版本、绑定的脚本或计划、依赖和阶段报告。多个匹配阶段列为候选供选择，找不到标识或原件则返回对应状态及缺项。对照哈希后按历史绑定打开文件。项目不明时先确认项目入口。
 - 项目旧命令 project_catalog.py PROJECT 可继续刷新两个索引。交付结果后返回请求方。
 
@@ -48,3 +48,7 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 ## 查回独立意见
 
 用 `--read-only --stage 运行号` 核对 matches 中的 independent_review。按 requested、states、pending、version、results、retained 和 invalidated 查实际请求、结论、覆盖及失效范围。进入 report_ref 查完整意见与依据。缺少登记或版本冲突时标明未核实。review 单列批末异常答复。查看、补登和刷新目录不启动复核或业务。
+
+### 两路按调用顺序查回实际计划
+
+两路交互计划按运行号、路线、计划原字节摘要、用例、分支和尝试核对。按原观察记录顺序查回 attempts，用 source_pointer 定位原尝试，按用例或尝试筛选不改变身份。已有登记明确缺绑定时仍列缺口，旧 Chrome 仅在原登记无绑定字段且有可核实的原计划和观察摘要时显示对应历史版本。
