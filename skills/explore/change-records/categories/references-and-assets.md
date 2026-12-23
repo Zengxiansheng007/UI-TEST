@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-679 | references-and-assets | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
 | 2026-12-23 | CR-20261223-678 | references-and-assets | fixed | 按任务复核原许可并沿用首题记录 | validated |
 | 2026-12-23 | CR-20261223-677 | references-and-assets | fixed | 优先执行本次限制并保留原问题的答复 | validated |
 | 2026-12-23 | CR-20261223-676 | references-and-assets | fixed | 仅变更接收人时保留更严的本次请求上限 | validated |
@@ -789,3 +790,13 @@ Track references-and-assets decisions for exploration.
 - Impact: 主入口、独立探索及 P1 的共用核验。保留新任务独立复用。
 - Validation: 离线回归和两组独立检查见 checks/169/reopen。
 - Detail record: [CR-20261223-678](../entries/2026/2026-12/CR-20261223-678-ledger-reopen.md)
+
+### CR-20261223-679 - 计划修订后复核原任务的撤销和未准步骤
+
+- Section changed: references-and-assets，修订计划后复核原任务许可。
+- Before: 改另一项描述会漏查原动作的撤销和未准决定。
+- After: 原题仍与完整计划绑定，原指令下的业务范围、具体对象及分项限制跨修订复核。
+- Why: #169 同范围技术变动不能恢复已撤销的权限。
+- Impact: 已授权的独立步骤、不同对象、新任务与新指令仍按各自范围核实。
+- Validation: 离线回归和三组独立检查见 checks/169/scope-resume。
+- Detail record: [CR-20261223-679](../entries/2026/2026-12/CR-20261223-679-scope-resume.md)
