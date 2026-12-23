@@ -918,6 +918,7 @@ def verify_readback_original(pending, row, closure, read, hashes):
             and (effect == "delete" or re.fullmatch(r"[a-f0-9]{64}", expected.get("body_sha256", "")))
             and isinstance(queries, list) and queries and [q["step_id"] for q in queries] == expected.get("query_steps"),
             "READBACK")
+    from .original_peers import same_peers
     seen, lookups, pos = set(), set(), 0
     for query in queries:
         key = query["step_id"]
@@ -932,9 +933,12 @@ def verify_readback_original(pending, row, closure, read, hashes):
                 require(reference not in lookups, "READBACK")
                 lookups.add(reference)
             peer = peers[query["title"]]
-            require(same(query["ids"], peer["ids"]) and same(query["rows"], peer["rows"]), "READBACK")
+            require(same_peers(peer, query), "READBACK")
         elif query["title"] != title:
-            require(query["ids"] == [] and query["rows"] == [], "READBACK")
+            if "original_peers" in expected:
+                require(effect == "edit" and same_peers(expected["original_peers"], query), "READBACK")
+            else:
+                require(query["ids"] == [] and query["rows"] == [], "READBACK")
         else:
             require(query["ids"] == [closure["object_id"]] and len(query["rows"]) == 1, "READBACK")
             hit = query["rows"][0]
@@ -1052,6 +1056,16 @@ def reconcile_readback(row, step, item, scope, state, read):
         require(text(title) and title == expected and all(c["passed"] for c in row["checks"])
                 and (target["effect"] == "delete" or any(c["phase"] == "after" and c["actual"] == title
                                                         for c in row["checks"])), "READBACK")
+        if "original_peers" in request["expected"]:
+            from .original_peers import valid_peers
+            from .visible_identity import linked
+            peers = request["expected"]["original_peers"]
+            prior = state.get("selection_records", {}).get(target["object"])
+            stable = request.get("object_id")
+            require(target["effect"] == "edit" and row.get("native_readback") and title != row["object_ref"]
+                    and isinstance(peers, dict)
+                    and linked(prior, row, state.get("selection_reads", {}).get(peers.get("step_id")), peers, stable)
+                    and valid_peers(peers, stable, row["object_ref"], prior["record"]), "READBACK")
         account = before["account"]["actual"]
         accounts = state.setdefault("readback_accounts", {})
         require(accounts.setdefault(target["object"], account) == account, "READBACK")

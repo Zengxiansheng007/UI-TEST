@@ -142,7 +142,7 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       const count=await field.locator.count();
       const proof={count,source:field.source,ref:field.ref};
       if (id==='identity' && field.selection!==undefined) {
-        requireFact(poc && serial && !after && scope.effect==='delete' && handoff.stage==='midscene','IDENTITY');
+        requireFact(poc && serial && !after && scope.effect==='delete' && ['midscene','explore-chrome'].includes(handoff.stage),'IDENTITY');
         proof.selection=structuredClone(field.selection);
       }
       if (poc) await poc.clean(proof);

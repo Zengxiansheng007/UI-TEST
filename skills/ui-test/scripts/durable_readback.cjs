@@ -154,6 +154,7 @@ function verifyLookup(query,row,source,action) {
       equal(page.ids,query.ids.slice(i*info.page_size,(i+1)*info.page_size))));
 }
 
+const {validPeers,samePeers}=require('./original_peers.cjs');
 function verifyEvidence(facts,request,source,action,effect,id,reads) {
   const {title,expected,steps}=request;
   const prior=source.object_ref;
@@ -174,9 +175,10 @@ function verifyEvidence(facts,request,source,action,effect,id,reads) {
         lookups.add(query.lookup.operation_ref);
       }
       const priorRows=expected.deletion.peers.find(p=>p.title===query.title);
-      check(equal(query.ids,priorRows.ids) && equal(query.rows,priorRows.rows));
+      check(samePeers(priorRows,query));
     } else if (query.title!==title) {
-      check(!query.ids.length && !query.rows.length);
+      if (expected.original_peers) check(effect==='edit' && samePeers(expected.original_peers,query));
+      else check(!query.ids.length && !query.rows.length);
     } else {
       const [hit]=query.rows;
       check(equal(query.ids,[id]) && query.rows.length===1 && hit?.title===title &&
@@ -200,7 +202,7 @@ function verifyEvidence(facts,request,source,action,effect,id,reads) {
 
 function durableReadback(plan,scope,host,saveEvidence) {
   const confirmed=new Map(),identities=new Map();
-  const {track,selected}=require('./visible_identity.cjs');
+  const {track,selected,linked}=require('./visible_identity.cjs');
   const records=new Map(),reads=new Map();
   function checkSelection(row,guard){
     const target=scope.write_targets?.[guard.write],fields=guard.fields;
@@ -226,6 +228,14 @@ function durableReadback(plan,scope,host,saveEvidence) {
     const {source,type,published,query_steps,form_step,body_sha256}=proof.expected;
     const request={steps:ids,object_id:identity,title,expected:{source,type,published,query_steps:query_steps.slice(),
       ...(target.effect==='delete'?{deletion:deleteProof(proof,row,action,title,traffic)}:{body_sha256}),...(target.effect==='edit' && {form_step})}};
+    const peers=proof.expected.original_peers;
+    if (peers!==undefined) {
+      const prior=records.get(target.object);
+      check(target.effect==='edit' && row.native_readback && title!==row.object_ref &&
+        linked(prior,row,reads.get(peers?.step_id),peers,identity) &&
+        validPeers(peers,identity,row.object_ref,prior.record));
+      request.expected.original_peers=structuredClone(peers);
+    }
     if (target.effect==='delete' && row.native_readback) {
       if (before.fields.identity?.selection!==undefined) checkSelection(row,before);
       else check(identity===before.fields.identity?.actual);

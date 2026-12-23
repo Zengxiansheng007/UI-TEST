@@ -18,3 +18,20 @@ test('old title must exclude the subject and indistinguishable records',()=>{
     {rows:[target,original.rows[1]]},{rows:[{...target,published:'Changed'},original.rows[1]]}])
    assert.equal(validPeers({...original,...patch},'1','Old',expected),false);
 });
+
+test('same-run Chrome observation binds full visible subject even with a dynamic title',()=>{
+ const {track,selected}=require('../scripts/visible_identity.cjs');
+ const common={run_id:'run',stage:'explore-chrome',plan_sha256:'plan',request_sha256:'packet',
+   binding:{pageId:9,targetId:'current'},object_ref:'Old'};
+ const prior=track(null,{...common,sequence:1},{effect:'create'},'1','Old',
+   {queries:[{title:'Old',ids:['1'],rows:[target]}]});
+ const query={...common,step_id:'find',sequence:2,native_readback:{verification_actor:'codex'},
+    checks:[{actor:'codex',kind:'native',phase:'after',passed:true,actual:'Old',expected:'Ol'}],
+    actions:[{dispatched:true,evidence:{actor:'chrome-devtools-mcp',receipt:{ref:'find-click'}}}]};
+ const selection={run_id:'run',step_id:'find',operation_ref:'find-click',complete:true,ids:['1'],rows:[target]};
+ const verify=q=>selected(prior,{...common,sequence:3},q,{object:{actual:'Old'},identity:{actual:'Before',selection}},'1');
+ assert.ok(verify(query));
+ for(const change of [{run_id:'other'},{sequence:4},{actions:[]},{binding:{pageId:8}},
+    {checks:[{...query.checks[0],actual:'Another'}]},{native_readback:{verification_actor:'midscene'}}])
+   assert.equal(verify({...query,...change}),false);
+});

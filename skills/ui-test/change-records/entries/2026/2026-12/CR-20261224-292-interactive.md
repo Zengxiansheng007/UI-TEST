@@ -30,7 +30,7 @@
 
 ## Detailed Change
 
-即时回执在同一写入窗口内只读捕获。仅有写前检查时不报告后态通过。按稳定标识核对同名行并拒绝身份不明、改值与缺项。
+即时回执在同一写入窗口内只读捕获。仅有写前检查时不报告后态通过。按稳定标识核对同名行并拒绝身份不明、改值与缺项。合并 59baf198 后，visible_identity.cjs 和 visible_identity.py 在相同回读链上区分 Chrome 操作与 Codex 核验，effect_guard.cjs 保留直接标识校验。durable_readback.cjs 与投影仅允许本轮改名前的完整独立查询作为同名对照，原题与删除后均按标识和原值核验，允许显示顺序变化。
 
 ## Impact Analysis
 
