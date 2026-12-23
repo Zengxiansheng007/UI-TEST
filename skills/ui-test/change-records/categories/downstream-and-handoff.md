@@ -1288,3 +1288,5 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 探索报告的复核、收件和下游查询
 - Validation: 见 #166 的受控回归与候选包检查
 - Detail record: [CR-20261224-168](../entries/2026/2026-12/CR-20261224-168-review-scope.md)
+
+- [CR-20261224-281 · 原生核验保留首次列表与独立顺序判定](../entries/2026/2026-12/CR-20261224-281-native-list-order.md)

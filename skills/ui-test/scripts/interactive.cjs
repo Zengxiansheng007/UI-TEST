@@ -469,7 +469,9 @@ async function runInteractive(host) {
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
         const results=await require('./interactive_native.cjs').readNative({
-          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline
+          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,
+          readOrder:host.readOrder?.bind(host),
+          cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
         });
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) row.native_readback.feedback_document=stable;

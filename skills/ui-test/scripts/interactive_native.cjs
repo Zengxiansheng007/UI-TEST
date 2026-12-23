@@ -31,6 +31,16 @@ async function readNative(input) {
   const {action_receipt_ref}=spec;
   const expected=chrome?'codex':'midscene';
   checkPermission();
+  if (step.display_order) {
+    // Capture the first list before another query. Only the native result can prove its heading.
+    requireProof(!step.actions.length && step.operation==='read' && step.checks.length===1 &&
+      step.checks[0]===step.display_order.heading && typeof input.cleanOrder==='function');
+    const facts=structuredClone(await input.readOrder?.(row.step_id)??null);
+    input.checkPermission();
+    if (facts!==null) await input.cleanOrder(facts);
+    input.checkPermission();
+    row.display_order=facts;
+  }
   const observation=await actor.verify(spec,baseline);
   const at=new Date().toISOString();
   requireProof(observation?.verification_actor===expected && Array.isArray(observation.results));
