@@ -294,6 +294,123 @@ def native_deletion(actor, network, *, document=True):
 
 
 @pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("timeout", [True, False, 1])
+@pytest.mark.parametrize("status", [None, 200, 409])
+def test_only_explicit_transport_timeout_can_clear_a_failed_match(actor, timeout, status):
+    source, _, apply = native_deletion(actor, "missing")
+    event, = source["signals"]["traffic"]
+    event.update(transport="failed", http_status=status, transport_timeout=timeout)
+    if timeout is not True or status == 409:
+        with pytest.raises(ValueError, match="READBACK"):
+            apply()
+        return
+    apply()
+    assert source["write_state"] == "deleted" and source["write_result"]["acceptance"] == "unknown"
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("code", [None, 200, 409])
+def test_matched_timeout_is_not_a_deletion_refusal(actor, code):
+    source, _, apply = native_deletion(actor, "missing")
+    event, = source["signals"]["traffic"]
+    event.update(transport="pending", http_status=code)
+    if code == 409:
+        with pytest.raises(ValueError, match="READBACK"):
+            apply()
+        return
+    apply()
+    assert source["write_state"] == "deleted"
+    assert source["write_result"]["acceptance"] == source["write"]["outcome"] == "unknown"
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("fault", ["pending", "late", "other", "write", "wrong-index", "rejected", "conflict",
+                                   "wrong-step", "wrong-route", "wrong-target", "legacy", "refused", "timeout", "failure"])
+def test_only_planned_lookup_can_cross_pending_delete(actor, fault):
+    from ui_test_core.interactive_projection import late_responses
+
+    source, row, _ = native_deletion(actor, "missing")
+    event, = source["signals"]["traffic"]
+    event.update(index=1, transport="pending", http_status=None)
+    if fault == "legacy":
+        source["verification_actor"] = "playwright"
+    if fault == "wrong-route":
+        row["native_readback"]["verification_actor"] = "other"
+    if fault == "wrong-target":
+        row["object_ref"] = "Other"
+    if fault == "wrong-step":
+        row["step_id"] = "later"
+    if fault == "write":
+        row["actions"][0]["write"] = "save"
+    ref = ("other" if fault == "other" else "commit", 2 if fault == "wrong-index" else 1)
+    state = dict(readback=dict(source=source, target=dict(effect="delete"), refs=[{}]),
+                 pending_traffic={ref: event}, traffic_end=source["signals"]["ended_at"])
+    row.update(signals=dict(traffic=[], late_responses=[], ended_at=row["ended_at"]), findings=[])
+    if fault in ("late", "rejected", "conflict", "refused"):
+        row["signals"]["late_responses"].append(dict(source_step_id="commit", request_index=1,
+            response_at=row["started_at"], ended_at=row["ended_at"], transport="finished",
+            http_status=409 if fault == "refused" else 200, receipt_state="missing" if fault == "late" else fault))
+        row["findings"].append(dict(source="迟到响应", source_step_id="commit", request_index=1, status="note"))
+    if fault in ("timeout", "failure"):
+        row["signals"]["late_responses"].append(dict(source_step_id="commit", request_index=1, ended_at=row["ended_at"],
+            transport="failed", http_status=None, transport_timeout=fault == "timeout"))
+        row["findings"].append(dict(source="迟到响应", source_step_id="commit", request_index=1, status="note"))
+    if fault in ("late", "pending", "timeout"):
+        late_responses(row, state)
+    else:
+        with pytest.raises(ValueError, match="LATE_RESPONSE"):
+            late_responses(row, state)
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("transport,status", [("pending", None), ("failed", None), ("cancelled", None),
+                                               ("finished", 503)])
+def test_unattributed_transport_does_not_decide_native_deletion(actor, transport, status):
+    source, _, apply = native_deletion(actor, "unattributed")
+    event, = source["signals"]["traffic"]
+    event.update(transport=transport, http_status=status)
+    original = event.copy()
+    apply()
+    assert source["status"] == "passed" and source["write_state"] == "deleted"
+    assert source["write_result"]["acceptance"] == source["write"]["outcome"] == "unknown"
+    assert source["signals"]["traffic"] == [original] and not source["write"]["traffic"]
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("fault", ["duplicate", "early", "late", "invalid", "accepted", "negative", "other",
+                                   "matched", "rejected", "conflict", "claimed", "refusal", "wrong-id", "stale"])
+def test_unattributed_candidate_cannot_override_delete_guards(actor, fault):
+    source, row, apply = native_deletion(actor, "unattributed")
+    traffic = source["signals"]["traffic"]
+    event, = traffic
+    event["http_status"] = 503
+    if fault == "duplicate":
+        traffic.append(event.copy())
+    elif fault in ("early", "late"):
+        event["started_at"] = "2026-12-20T09:59:58.990Z" if fault == "early" else "2026-12-20T09:59:59.501Z"
+    elif fault == "invalid":
+        event["transport"] = "invalid"
+    elif fault in ("accepted", "negative"):
+        event["accepted"] = fault == "accepted"
+    elif fault == "other":
+        event["write"] = "other"
+    elif fault in ("matched", "rejected", "conflict"):
+        event.update(write="action", receipt_state="missing" if fault == "matched" else fault)
+        source["write"]["traffic"].append(event)
+    elif fault == "claimed":
+        source["write"]["pending_readback"]["expected"]["deletion"]["network"] = "accepted"
+    elif fault == "refusal":
+        source["signals"]["feedback"][0]["events"].append(dict(receipt_origin="action", text="删除被拒绝"))
+    elif fault == "wrong-id":
+        row["reconciliation"]["object_id"] = "other"
+    elif fault == "stale":
+        source["checks"].append(dict(phase="before", actual="删除成功"))
+    with pytest.raises(ValueError, match="READBACK"):
+        apply()
+    assert source["write"]["outcome"] == source["write_state"] == "unknown"
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
 @pytest.mark.parametrize("network", ["no-request", "missing", "accepted", "unattributed"])
 def test_deletion_notice_is_classified_only_after_verified_queries(actor, network):
     source, _, apply = native_deletion(actor, network)
@@ -419,3 +536,101 @@ def test_delete_notice_needs_ownership_not_component_style(actor, case):
         assert source["findings"][0]["status"] == ("note" if proven else "pending")
     if not proven:
         assert source["status"] == "unknown" and "reconciliation" not in source
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("timing", ["tail", "next"])
+@pytest.mark.parametrize("response", ["rejected", "conflict", "missing", "timeout", "body-timeout", "non-2xx"])
+def test_only_a_bound_late_contradiction_retracts_the_original_deletion(actor, timing, response):
+    from ui_test_core.interactive_projection import attribute_late, late_responses
+
+    source, row, apply = native_deletion(actor, "missing")
+    source["monitoring"]["technical"] = dict(status="clear")
+    event, = source["write"]["traffic"]
+    event.update(index=1, transport="pending", http_status=None)
+    ref = ("commit", 1)
+    state = dict(readback=dict(source=source, target=dict(effect="delete"), refs=[{}]),
+                 pending_traffic={ref: event}, traffic_end=row["ended_at"])
+    stamp = "2026-12-20T10:00:03.000Z"
+    late = dict(source_step_id="commit", request_index=1, http_status=200, transport="finished",
+                response_at=stamp, ended_at=stamp, receipt_state=response)
+    if response == "timeout":
+        late = dict(source_step_id="commit", request_index=1, http_status=None, transport="failed",
+                    ended_at=stamp, transport_timeout=True)
+    if response == "body-timeout":
+        late.update(transport="failed", transport_timeout=True, receipt_state="missing")
+    if response == "non-2xx":
+        late.update(http_status=409, receipt_state="missing")
+    blocked = response in ("rejected", "conflict", "non-2xx")
+    row.update(signals=dict(started_at=row["started_at"], ended_at=row["ended_at"], technical={}, traffic=[]),
+               findings=[])
+    indexed = {"commit": source, "old": row}
+    tail = None
+    if timing == "tail":
+        tail = dict(late_responses=[late], ended_at=stamp)
+        pending = late_responses(row, state, tail=tail)
+        assert pending is blocked
+        apply()
+    else:
+        apply()
+        state.pop("readback")
+        observed = dict(step_id="next", actions=[], stop="E_INTERACTIVE_LATE_RESPONSE", findings=[
+            dict(source="迟到响应", source_step_id="commit", request_index=1, status="pending", impact="late")],
+            signals=dict(started_at=stamp, ended_at=stamp, technical={}, traffic=[], late_responses=[late]))
+        late_responses(observed, state)
+        indexed["next"] = observed
+    spec = dict(case_id="c", packet_id="p", branch_id="b", attempt_ref="a")
+    attribute_late(indexed, {key:(spec,{}) for key in indexed}, "local", **({"tail":tail} if tail else {}))
+    assert source["status"] == ("unknown" if blocked else "passed")
+    assert source["write_state"] == ("unknown" if blocked else "deleted")
+    assert source["write_result"]["acceptance"] == "unknown"
+    assert source["write"]["outcome"] == "unknown" and event["transport"] == "pending"
+    assert source["reconciliation"]["object_id"] == "42"
+    assert len([f for f in source["findings"] if f["source"] == "迟到自然响应"]) == 1
+    assert row["signals"].get("late_responses") is None
+
+
+@pytest.mark.parametrize("actor", ["codex", "midscene"])
+@pytest.mark.parametrize("fault", [None, "wrong-route", "actor", "write", "target", "plan", "receipt", "reuse",
+                                   "unknown", "no-stop", "reconciliation", "read", "other-request"])
+def test_stopped_native_lookup_uses_its_actual_dispatch_without_claiming_verification(actor, fault):
+    from ui_test_core.interactive_projection import late_responses
+
+    source, row, _ = native_deletion(actor, "missing")
+    event, = source["write"]["traffic"]
+    event.update(index=1, transport="pending", http_status=None)
+    state = dict(readback=dict(source=source, target=dict(effect="delete"), refs=[{}]),
+                 pending_traffic={("commit", 2 if fault == "other-request" else 1):event},
+                 traffic_end=source["signals"]["ended_at"])
+    row.pop("native_readback")
+    if fault != "reconciliation":
+        row.pop("reconciliation")
+    row.update(stop=None if fault == "no-stop" else "E_INTERACTIVE_NATIVE_READ",
+               stage="midscene" if (actor == "midscene") != (fault == "wrong-route") else "explore-chrome",
+               findings=[], signals=dict(traffic=[], ended_at=row["ended_at"]))
+    if fault != "read":
+        row["checks"] = []
+    for action in row["actions"]:
+        action["evidence"]["actor"] = "midscene" if actor == "midscene" else "chrome-devtools-mcp"
+    entry = row["actions"][0]
+    if fault == "actor":
+        entry["evidence"]["actor"] = "playwright"
+    if fault == "receipt":
+        entry["evidence"].pop("receipt")
+    if fault == "reuse":
+        entry["evidence"]["receipt"]["ref"] = source["action_receipt_ref"]
+    if fault == "unknown":
+        entry["disposition"] = "unknown"
+    if fault == "write":
+        entry["write"] = "remove"
+    if fault == "target":
+        row["object_ref"] = "wrong"
+    if fault == "plan":
+        row["step_id"] = "later"
+    if fault:
+        with pytest.raises(ValueError, match="LATE_RESPONSE"):
+            late_responses(row, state)
+    else:
+        late_responses(row, state)
+        assert source["write_state"] == source["write_result"]["acceptance"] == "unknown"
+        assert "native_readback" not in row and "reconciliation" not in source

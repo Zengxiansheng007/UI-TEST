@@ -5,20 +5,26 @@ const {isDeepStrictEqual:equal}=require('node:util');
 const text=v=>typeof v==='string' && v.trim().length>0;
 function check(ok) {if (!ok) throw Error('E_INTERACTIVE_READBACK');}
 
-function trafficPermits(events,write,effect) {
+function trafficPermits(events,write,effect,native) {
   const related=events.filter(t=>t.write || t.receipt_state!==undefined);
   if (!related.length) return ['create','edit','delete'].includes(effect);
-  if (effect==='delete' && related.length===1) {
-    const [event]=related;
-    if (!Object.hasOwn(event,'accepted') && event.transport==='finished' &&
-        Number.isInteger(event.http_status) && event.http_status>=200 && event.http_status<300 &&
-        (event.write===null && event.receipt_state==='unattributed' ||
-         event.write===write && event.receipt_state==='missing')) return true;
-  }
+  if (related.length!==1) return false;
   const [t]=related;
-  return related.length===1 && t.write===write && t.accepted===true &&
-    (t.receipt_state===undefined || t.receipt_state==='accepted') &&
-    t.transport==='finished' && Number.isInteger(t.http_status) && t.http_status>=200 && t.http_status<300;
+  const ok=t.transport==='finished' && Number.isInteger(t.http_status) && t.http_status>=200 && t.http_status<300;
+  if (effect==='delete' && !Object.hasOwn(t,'accepted')) {
+    // A candidate without a write identity cannot contradict the native notice.
+    // It stays unattributed and still requires an independent, complete lookup.
+    if (t.write===null && t.receipt_state==='unattributed')
+      return ok || ['midscene','codex'].includes(native?.verification_actor) &&
+        ['pending','failed','cancelled','finished'].includes(t.transport) &&
+        (t.http_status===null || Number.isInteger(t.http_status));
+    const stalled=['midscene','codex'].includes(native?.verification_actor) &&
+      (t.transport==='pending' || t.transport==='failed' && t.transport_timeout===true) &&
+      (t.http_status===null || Number.isInteger(t.http_status) && t.http_status>=200 && t.http_status<300);
+    return (ok || stalled) && t.write===write && t.receipt_state==='missing';
+  }
+  return ok && t.write===write && t.accepted===true &&
+    (t.receipt_state===undefined || t.receipt_state==='accepted');
 }
 
 const fields=['source','type','published'];
@@ -179,7 +185,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
       equal(ids,plan.order.slice(row.sequence,row.sequence+ids.length)) &&
       action.disposition==='dispatched' && action.dispatched && action.evidence &&
       step.actions.at(-1).write===action.write && !active &&
-      trafficPermits(traffic,action.write,target.effect) && row.checks.every(c=>c.passed));
+      trafficPermits(traffic,action.write,target.effect,row.native_readback) && row.checks.every(c=>c.passed));
     const before=row.effect_checks.find(c=>c.verified && c.phase==='before' && c.action===action.id);
     const title=before?.fields.object.actual;
     check(text(title) && (proof.object_id==null || text(proof.object_id)) &&
@@ -196,6 +202,15 @@ function durableReadback(plan,scope,host,saveEvidence) {
     active={row,action,target,title,ids,checks:[],reads:new Map(),refs:[],identity,request};
     return request;
   }
+  // An unresolved write still blocks every new write. Only the next declared
+  // lookup may observe the effect of this exact pending deletion.
+  function permitsPending(source,index,step) {
+    if (!active || active.target.effect!=='delete' || !active.row.native_readback ||
+        active.row.step_id!==source || active.ids[active.refs.length-1]!==step) return false;
+    const [event]=active.row.write.traffic;
+    return event?.index===index && event.write===active.action.write && event.transport==='pending' &&
+      event.receipt_state==='missing' && !Object.hasOwn(event,'accepted');
+  }
   function before(step) {
     if (!active) return;
     check(step.step_id===active.ids[active.refs.length-1] && !step.credential_entry &&
@@ -206,7 +221,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
   function anchor(row) {
     if (row!==active?.row) return;
     const events=row.signals.traffic;
-    check(trafficPermits(events,row.write.id,active.target.effect));
+    check(trafficPermits(events,row.write.id,active.target.effect,row.native_readback));
     if (active.target.effect==='delete') {
       const d=active.request.expected.deletion;
       if (row.native_readback) {
@@ -224,7 +239,8 @@ function durableReadback(plan,scope,host,saveEvidence) {
       }
       const event=events.find(t=>t.write || t.receipt_state!==undefined);
       check(d.network===(event?.accepted===true?'accepted':'unattributed') &&
-        (!event || Date.parse(event.started_at)>=d.submit_ms) &&
+        (!event || Date.parse(event.started_at)>=d.submit_ms &&
+          Date.parse(event.started_at)<=Date.parse(row.signals.ended_at)) &&
         d.notice_ms<=Date.parse(row.signals.ended_at) && d.notice_ms<=Date.now());
     }
   }
@@ -270,6 +286,6 @@ function durableReadback(plan,scope,host,saveEvidence) {
     return prior.outcome==='unknown' && item?.subject===prior.subject &&
       item.refs.every(r=>hash(r.file)===r.sha256);
   }
-  return {begin,before,anchor,observe,seal,reconciled};
+  return {begin,before,anchor,observe,seal,reconciled,permitsPending};
 }
 module.exports={durableReadback};

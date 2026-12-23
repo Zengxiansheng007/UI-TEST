@@ -6,7 +6,8 @@ import re
 from .interactive_flow import cancelled_source, require, resume_source, verified_resume
 from .strict_json import loads_strict
 from .workflow import digest
-from .interactive_projection import attribute_late, link_cases, owner, project, reconcile_readback, same, text, within
+from .interactive_projection import (attribute_late, late_responses, link_cases, owner, project,
+                                     reconcile_readback, same, text, within)
 from .suite import selected_suite
 
 
@@ -91,6 +92,10 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
             batch["resume_second"] = other
             state["subjects"][other["object"]] = other["subject"]
     indexed = {}
+    tail = None
+    if "late_responses" in end:
+        require(isinstance(end["late_responses"], list) and end["late_responses"], "LATE_RESPONSE")
+        tail = dict(late_responses=end["late_responses"], ended_at=upper)
     for n, (key, ref) in enumerate(zip(order, records), 1):
         filename = f"interactive-{n:02}.json"
         row = read(filename)
@@ -99,12 +104,16 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         expected = dict(keys, **owner(spec), sequence=n, step_id=key)
         require(ref == dict(file=filename, sha256=hashes[filename])
                 and all(same(row[k], v) for k, v in expected.items())
-                and row["stop"] == (stop if n == len(records) else None), "STEP")
+                and (row["stop"] == (stop if n == len(records) else None)
+                     or n == len(records) and tail and not row["stop"] and stop == "E_INTERACTIVE_LATE_RESPONSE"), "STEP")
         begin = within(lower, row["started_at"], upper)
         lower = within(begin, row["ended_at"], upper)
         require(text(row["object_ref"]) and text(row["actual_result"]), "OBSERVATION")
         item = project(folder, row, spec, step, scope, required.get(key), state, read)
         item["source_record"] = ref
+        if tail and n == len(records):
+            blocked = late_responses(row, state, tail=tail)
+            require(stop == (row["stop"] or ("E_INTERACTIVE_LATE_RESPONSE" if blocked else None)), "LATE_RESPONSE")
         reconcile_readback(row, step, item, scope, state, read)
         indexed[key] = item
         case.update(browser_binding=binding, case_version=spec["case_version"])
@@ -118,7 +127,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
     for order in state.get("clock_orders", []):
         from .display_order import project_order
         project_order(*order)
-    attribute_late(indexed, steps, plan["run_id"])
+    attribute_late(indexed, steps, plan["run_id"], tail=tail)
     if "linked_call" in plan:
         link_cases(batch, plan, indexed)
     for case in batch["cases"]:

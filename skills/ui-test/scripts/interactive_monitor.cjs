@@ -4,7 +4,7 @@
 const {randomUUID}=require('node:crypto');
 const {join}=require('node:path');
 
-function observeTraffic(page,match) {
+function observeTraffic(page,match,permitsPending=()=>false) {
   const requests=new Map(),pending=[],unresolved=new Set();
   const late=new Map();
   let rows=[],stepId=null,armed=null,partial=false;
@@ -38,14 +38,22 @@ function observeTraffic(page,match) {
   function arrivals() {
     return Array.from(late,([item,event])=>{
       const {http_status,transport,accepted}=item.row;
-      return {...event,http_status,transport,...(typeof accepted==='boolean' && {accepted})};
+      return {...event,http_status,transport,...(typeof accepted==='boolean' && {accepted}),
+        ...(item.row.transport_timeout && {transport_timeout:true}),
+        ...(item.lateReceipt && {receipt_state:item.lateReceipt})};
     });
   }
   const confirmed=row=>row?.transport==='finished' && row.accepted===true &&
     row.http_status>=200 && row.http_status<300;
-  const safe=()=>[...unresolved].every(item=>confirmed(item.row));
+  const inconclusive=item=>['missing','accepted'].includes(item.lateReceipt??item.row.receipt_state) &&
+    (['pending','finished'].includes(item.row.transport) ||
+      item.row.transport==='failed' && item.row.transport_timeout===true) &&
+    !Object.hasOwn(item.row,'accepted') &&
+    (item.row.http_status===null || item.row.http_status>=200 && item.row.http_status<300);
+  const lookup=item=>permitsPending(item.source,item.row.index,stepId) && inconclusive(item);
+  const safe=(readonly=false)=>[...unresolved].every(item=>confirmed(item.row) || readonly===true && lookup(item));
   const blocks=event=>[...unresolved].some(item=>item.source===event.source_step_id &&
-    item.row.index===event.request_index && !confirmed(event));
+    item.row.index===event.request_index && !confirmed(event) && !lookup(item));
   function request(req) {
     if (!active) return;
     let frame;
@@ -113,14 +121,27 @@ function observeTraffic(page,match) {
       // Only a bounded vocabulary can leave the site adapter. Never fall back
       // to parsed JSON after losing a duplicate key or a conflicting signal.
       pending.push((async()=>{
-        let state;
+        let raw,state;
         try {
-          const raw=await readBody(row,()=>res.text());
-          if (raw===expired) return;
-          state=item.decideReceipt(raw);
-        } catch { /* Unreadable or malformed classified response. */ }
+          raw=await readBody(row,()=>res.text());
+        } catch {
+          // A rejected body read can precede or follow requestfailed. Only a
+          // known transport timeout makes it missing, never an adapter error.
+          item.unreadable=true;
+          if (row.transport_timeout) state='missing';
+        }
+        if (raw===expired) return;
+        if (!item.unreadable) {
+          try {state=item.decideReceipt(raw);}
+          catch { /* A malformed body remains invalid even after a timeout. */ }
+        }
         if (row.receipt_state!=='missing') return;
-        if (!active || item.source!==stepId) {row.receipt_state='late';return;}
+        if (!active || item.source!==stepId) {
+          // Keep a late refusal visible without rewriting the source receipt.
+          item.lateReceipt=['accepted','rejected','conflict','missing'].includes(state)?state:'invalid';
+          row.receipt_state='late';
+          return;
+        }
         row.receipt_state=['accepted','rejected','conflict','missing'].includes(state)?state:'invalid';
         if (state==='accepted' || state==='rejected') row.accepted=state==='accepted';
       })());
@@ -144,9 +165,49 @@ function observeTraffic(page,match) {
     record(item,'ended_at');
     requests.delete(req);
   }
-  const listeners={request,response,requestfinished:req=>finish(req,'finished'),
-    requestfailed:req=>finish(req,/ABORTED|CANCELLED|CANCELED/i.test(req.failure?.()?.errorText)?'cancelled':'failed')};
+  function requestfailed(req) {
+    const reason=req.failure?.()?.errorText;
+    const item=requests.get(req),row=item?.row;
+    if (row?.write && (item.decideReceipt || row.receipt_state==='missing') &&
+        /^(?:net::)?ERR_(?:CONNECTION_)?TIMED_OUT$/.test(reason)) {
+      row.transport_timeout=true;
+      if (item.unreadable) {
+        if (row.receipt_state==='invalid') row.receipt_state='missing';
+        if (row.receipt_state==='late' && item.lateReceipt==='invalid') item.lateReceipt='missing';
+      }
+    }
+    finish(req,/ABORTED|CANCELLED|CANCELED/i.test(reason)?'cancelled':'failed');
+  }
+  const listeners={request,response,requestfinished:req=>finish(req,'finished'),requestfailed};
   const stop=()=>{for (const pair of Object.entries(listeners)) page.off(...pair);return rows;};
+  async function flush() {
+    // A second response may be queued while the first body is being read.
+    while (pending.length) await Promise.all(pending.splice(0));
+  }
+  // Even an empty flush() yields to the microtask queue. A response may
+  // enqueue a body between its last check and the awaiting continuation.
+  // Recheck here and in checkpoint(false) in the same turn as sealing or
+  // deciding. The final checkpoint detaches listeners before draining.
+  async function snapshot() {
+    do {await flush();} while (pending.length);
+    return {late_responses:arrivals(),requests:end(),ended_at:new Date().toISOString()};
+  }
+  async function checkpoint(final) {
+    // Keep the listener through proof collection and progress. Leave harmless
+    // inter-step events for the next window. Never amend a signed step.
+    if (!final) {
+      do {await flush();} while (pending.length);
+      // The write's own window has closed but its first read has not
+      // opened. Defer an inconclusive event to that window. This grants
+      // no access: safe() still checks the exact request and next step.
+      const items=[...late.keys()];
+      if (!arrivals().some((event,i)=>blocks(event) &&
+          (event.source_step_id!==stepId || !inconclusive(items[i])))) return;
+    }
+    stop();
+    await flush();
+    return arrivals();
+  }
   try {for (const pair of Object.entries(listeners)) page.on(...pair);}
   catch {stop();partial=unavailable=true;}
   // A candidate is deliberately absent from writes(key). Consult the full
@@ -154,7 +215,7 @@ function observeTraffic(page,match) {
   const extraWrite=()=>!!armed && (rows.some(row=>row.receipt_state==='unattributed') ||
     rows.filter(row=>row.write===armed).length>1);
   return {open,end,safe,blocks,extraWrite,late:arrivals,start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
-    async flush(){await Promise.all(pending.splice(0));},
+    flush,snapshot,checkpoint,
     writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,available:()=>!unavailable,partial:()=>partial};
 }
 
@@ -322,8 +383,8 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
 
     const feedback=await Promise.all(records.map(async view=>blocked?
       view.interrupt(new Promise(resolve=>page.once('close',resolve))):await view.close()));
-    await traffic.flush();
-    const technical=stopTech(),late_responses=traffic.late(),requests=traffic.end();
+    const {late_responses,requests,ended_at}=await traffic.snapshot();
+    const technical=stopTech();
     const refusal=resolveRefusal?.(requests.filter(r=>r.write));
     const basis=h.required_steps[step.step_id];
     const required=!!basis;
@@ -393,7 +454,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     if (monitoring.verdict==='insufficient')
       findings.push(finding('监测覆盖','必验的无错时段未完整覆盖','insufficient'));
     for (const item of findings) item.observed_step_id=step.step_id;
-    return {monitoring,signals:{started_at,ended_at:new Date().toISOString(),native,
+    return {monitoring,signals:{started_at,ended_at,native,
       termination:cancelled?'cancelled':'complete',feedback,technical,traffic:requests,late_responses},findings};
   }
   // Use the already registered main-frame handle. Action marks alone are

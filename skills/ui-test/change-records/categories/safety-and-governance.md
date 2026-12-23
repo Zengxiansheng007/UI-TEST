@@ -10,6 +10,9 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-969 | safety-and-governance | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
+| 2026-12-23 | CR-20261223-972 | safety-and-governance | fixed | 区分删除响应读取超时与非法正文 | applied |
+| 2026-12-23 | CR-20261223-964 | safety-and-governance | fixed | 单条辅助流量与公告删除只读核验 | applied |
 | 2026-12-23 | CR-20261223-782 | safety-and-governance | fixed | 按原始测量回放滚动条出现后的整页覆盖 | applied |
 | 2026-12-23 | CR-20261223-777 | safety-and-governance | fixed | 按现场记录复核原生整页与新受理提示 | applied |
 | 2026-12-23 | CR-20261223-462 | safety-and-governance | fixed | 按主文档核实删除提示并支持普通状态消息 | applied |
@@ -929,3 +932,33 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两种来源的必验整页首次查回及重开评审。保持原图、历史记录和采集逻辑不变。
 - Validation: 8 项尺寸与文档检查和 2 项跨路线复核通过。新增行敏感模式扫描未命中，见 checks/163/extent-ff9cac1/scan.log。
 - Detail record: [CR-20261223-782](../entries/2026/2026-12/CR-20261223-782-p1-scrollbar.md)
+
+### CR-20261223-964 - 单条辅助流量与公告删除只读核验
+
+- Section changed: 原写入次数、跨窗只读边界与迟到拒绝
+- Before: 单条未归属候选或尚无受理结论的超时会拦截已批准的删除查回。
+- After: 原生删除绑定本次请求与只读步骤，独立核对提示和全量结果。业务通过时仍可保留接口未知。
+- Why: #162 AC1、AC4 要求分列业务效果与接口受理。
+- Impact: 保留未决写入保护、次数与旧核验路径。迟到拒绝及明确冲突不放行。
+- Validation: 受控双路线、封存原件只读复算与敏感信息检查，见 checks/accept-9c/net162。
+- Detail record: [CR-20261223-964](../entries/2026/2026-12/CR-20261223-964-delete-transport.md)
+
+### CR-20261223-969 - 保全删除查回期间的迟到反证与断线派发
+
+- Section changed: 原生删除、查回、终止事件及发布复核
+- Before: 步骤签收后到监听结束之间的拒绝可能漏记，断线查询因缺原生结果而拒绝整批发布。
+- After: 核对原请求与收尾事件，可靠冲突撤回成功。已派发且验证断线的只读步骤保留停点和未知。
+- Why: #162 AC1、AC3、AC4 与 N36 要求保留原件和已消耗的次数。
+- Impact: 两条路线均不新增动作，已签收步骤保持原样。旧运行无收尾记录时不补造。
+- Validation: 本地双路线回归、隔离内存复算，见 checks/accept-9c/late162。
+- Detail record: [CR-20261223-969](../entries/2026/2026-12/CR-20261223-969-delete-tail.md)
+
+### CR-20261223-972 - 区分删除响应读取超时与非法正文
+
+- Section changed: 被动监听、原生删除只读查回和发布复算回归
+- Before: 响应头已到且传输超时时，正文读取失败被误判为非法，先到的迟到分类还会使超时漏记。
+- After: 按同一原请求合并超时和正文读取结果，保留非法内容和反证。
+- Why: #162 AC1、AC4 和 W027 要求单纯超时不单独否定查回。
+- Impact: 仅允许原定查回，不把缺失视为受理，保持写入限制。
+- Validation: 受控时序和两路内存复算，见 checks/accept-9c/body162。
+- Detail record: [CR-20261223-972](../entries/2026/2026-12/CR-20261223-972-delete-body.md)
