@@ -343,6 +343,7 @@ See the linked change records.
 |---|---|---|---|---|---|
 | 2026-12-24 | CR-20261224-292 | scripts-and-validation | changed | 保留交互式写入的原生回执和已核同名对照 | applied |
 | 2026-12-24 | CR-20261224-731 | scripts-and-validation | fixed | 中断投影保留已读事实并分列技术项 | applied |
+| 2026-12-24 | CR-20261224-738 | scripts-and-validation | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
 
@@ -1566,3 +1567,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 保留原判，并按同一来源复核交付。
 - Validation: partial-green.log、technical-green.log、tech-write-green.log、interactive-green.log
 - Detail record: [CR-20261224-731](../entries/2026/2026-12/CR-20261224-731-review-repair.md)
+
+### CR-20261224-738 - 同版原稿同时绑定业务项和指定技术项
+
+- Section changed: scripts-and-validation
+- Before: 预检仅允许绑定业务字段，指定技术项被拒。列表预检和采集也将标题和字段总数混为一谈。
+- After: 允许同版计划准确携带业务项和技术项。列表仍要求唯一必需业务标题，附加值限定为绑定的技术项，投影保留标题 ID。
+- Why: #117 v1.3，#170 双轴复审。
+- Impact: 同一活动计划按原稿和原生证据交付。
+- Validation: bound-red.log、original-green.log、po-green.log、no-green.log
+- Detail record: [CR-20261224-738](../entries/2026/2026-12/CR-20261224-738-mixed-native.md)

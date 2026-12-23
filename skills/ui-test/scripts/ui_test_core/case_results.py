@@ -115,8 +115,10 @@ def original_requirements(plan):
             raise ValueError(f"E_CASE_RESULT: {sid} missing binding")
         if "case_binding" in generated:
             bound = validate_checks(generated)
-            _require(set(bound) == {k for k, c in checks.items() if c.get("kind", "business") == "business"},
-                     sid, "source binding differs")
+            # The adapter freezes both business and explicitly requested technical fields.
+            # Diagnostics are on demand and cannot substitute for a required field.
+            required = {k for k, c in checks.items() if c.get("kind", "business") in ("business", "technical")}
+            _require(set(bound) == required, sid, "source binding differs")
         _require(all(c.get("kind", "business") in ("business", "technical", "diagnostic")
                      for c in checks.values()), sid, "check kind")
         # 计划可以漏项，但不能替换原稿的判据或用途。

@@ -23,3 +23,19 @@ def test_native_first_return_preserves_the_observer_and_detects_conflict(stage,a
         with pytest.raises(ValueError,match='ORDER_FACTS'):
             compare(dict(row,native_readback=dict(native,**mismatch)),policy,facts)
     assert compare(dict(row,checks=[]),policy,facts)['相对行序'] is None
+
+
+def test_bound_order_keeps_one_required_business_heading_with_separate_technical_fields():
+    from ui_test_core.display_order import allowed
+    p = dict(heading="title", columns=["标题", "时间"], match=[], edit=False, page=1,
+             size=3, offset_minutes=480, tolerance_ms=60000, check_notice=False, filters={})
+    step = dict(actions=[], checks=["count", "title"], required_for_next=["title"], display_order=p,
+                case_binding={"object_id": "A"}, result_checks=[dict(id="count", kind="technical"), dict(id="title")])
+    scope = dict(poc=True)
+    assert allowed(step, scope)
+    assert not allowed(dict(step, case_binding=None), scope)
+    assert not allowed(dict(step, checks=["title"]), scope)
+    assert not allowed(dict(step, required_for_next=["count"]), scope)
+    for kind in ("technical", "business", "diagnostic"):
+        bad = [dict(id="count", kind=kind), dict(id="title", kind="technical" if kind=="technical" else "business")]
+        assert not allowed(dict(step, result_checks=bad), scope)
