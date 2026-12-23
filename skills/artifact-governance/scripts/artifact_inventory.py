@@ -395,10 +395,13 @@ class ProjectInventory:
         batch = load_strict_json(self.source(source)) if source in self.files else {}
         required = {}
         chrome = stage["stage_type"] == "explore-chrome"
-        if registration or journal in self.files or (chrome and batch.get("plan_sha256")):
+        planned = batch.get("plan_sha256") and (chrome or any(
+            (a.get("binding") or {}).get("source") == "midscene-plan.json"
+            for c in stage["cases"] for a in c["attempts"]))
+        if registration or journal in self.files or planned:
             required["observations.json"] = "异常原判"
-            if chrome:
-                required["chrome-plan.json"] = "当时计划"
+            if chrome or planned:
+                required["chrome-plan.json" if chrome else "midscene-plan.json"] = "当时计划"
             if registration or journal in self.files or any("attempt_progress" in c for c in batch.get("cases", [])):
                 required["step-evidence.json"] = "步骤证据"
             required["execution-summary.json"] = "有效统计"
@@ -407,7 +410,7 @@ class ProjectInventory:
             required[journal.name] = "答复历史"
         for name, basis in required.items():
             if not self.bind(folder, name, dict(**owner, review_basis=basis),
-                             "version" if name == "chrome-plan.json" else "evidence"):
+                             "version" if name in {"chrome-plan.json", "midscene-plan.json"} else "evidence"):
                 self.issues[-1]["reason"] += "，无法核实" + basis
 
     def assets(self):

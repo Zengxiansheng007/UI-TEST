@@ -176,22 +176,34 @@ def _observation_cases(batch, output):
     if stage == "explore-chrome":
         from .chrome_order import project_orders
         project_orders(cases, output)
-        if output.parent.name == "运行":
-            project = output.parent.parent
-            catalog = selected_suite().load_package("run-catalog")
-            plans = catalog.chrome_bindings(project, dict(stage_type=stage, stage_id=run_id), batch=batch)
-            for case in cases:
-                if batch.get("plan_sha256"):
-                    # Only the approved file and the observed identity establish the actual plan.
-                    case.pop("binding", None)
-                    case.pop("version", None)
-                if case["status"] in {"not_executed", "not-executed"}:
-                    continue
-                identity = (case["case_id"], case.get("branch_id"), case["attempt_ref"],
-                            source.relative_to(project).as_posix())
-                binding = plans.get(identity)
-                if binding:
-                    case.update(binding=binding, version=binding["version"])
+    if output.parent.name == "运行":
+        project = output.parent.parent
+        from ui_test_core.suite import selected_suite
+        catalog = selected_suite().load_package("run-catalog")
+        plans = catalog.exploration_bindings(project, dict(stage_type=stage, stage_id=run_id), batch=batch)
+        record = output / "stage.json"
+        if plans and record.is_file():
+            from ui_test_core.strict_json import load_strict_json
+            # Rebuilds must not fill gaps in an already delivered registration.
+            previous = load_strict_json(record)
+            sealed = {(c["case_id"], c["branch_id"], a["attempt_ref"], a["execution_ref"]): a
+                      for c in previous["cases"] for a in c["attempts"]}
+            plans = {key: plan for key, plan in plans.items()
+                     if sealed.get(key, {}).get("binding") == plan
+                     and sealed[key].get("version") == plan["version"]}
+        for case in cases:
+            if (batch.get("plan_sha256") or
+                    (case.get("binding") or {}).get("source") in {"chrome-plan.json", "midscene-plan.json"}):
+                # Only the approved file and the observed identity establish the actual plan.
+                case.pop("binding", None)
+                case.pop("version", None)
+            if case["status"] in {"not_executed", "not-executed"}:
+                continue
+            identity = (case["case_id"], case.get("branch_id"), case["attempt_ref"],
+                        source.relative_to(project).as_posix())
+            binding = plans.get(identity)
+            if binding:
+                case.update(binding=binding, version=binding["version"])
     for case in cases:
         case.update(execution_source=str(source), evidence_source=str(source))
         ref_key = "planned_attempt_ref" if case.get("attempt_progress") == "not_started" else "attempt_ref"

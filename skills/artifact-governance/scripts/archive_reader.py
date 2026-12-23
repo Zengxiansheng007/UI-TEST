@@ -198,10 +198,13 @@ def verify_attempt(files, source, case, attempt, stage_index, durable, plans):
     files.key("",attempt.get("evidence_ref"))
     binding = attempt.get("binding") or {}
     version = attempt.get("version")
-    if not binding and plans:
-        binding = plans.get((case["case_id"], case["branch_id"], attempt["attempt_ref"], key))
-        if binding and not version:
-            version = binding["version"]
+    if plans:
+        plan = plans.get((case["case_id"], case["branch_id"], attempt["attempt_ref"], key))
+        if source["stage_type"] == "explore-chrome" and "binding" not in attempt and plan:
+            binding = plan
+            version = version or plan["version"]
+        if not plan or binding != plan:
+            raise ValueError("E_ARCHIVE_VERSION_BINDING " + case["case_id"])
     if not binding or binding.get("version") != version:
         raise ValueError("E_ARCHIVE_VERSION_BINDING " + case["case_id"])
     for item in [binding,*binding.get("dependencies",[])]:

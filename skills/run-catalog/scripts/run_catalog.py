@@ -52,7 +52,9 @@ ROUTES_SQL = "CREATE VIEW IF NOT EXISTS stage_routes AS SELECT stages.*, " + " "
     for field, value, suffix in (("stage_category", stage_category, ","),
                                  ("execution_method", EXPLORATION_METHODS.__getitem__, " FROM stages;"))
 )
-STAGE_ORDER = "julianday(started_at) DESC,stage_id,case_id,branch_id,attempt_order"
+STAGE_ORDER = ("julianday(started_at) DESC,stage_id,"
+               "CASE WHEN stage_type IN ('midscene','explore-chrome') THEN COALESCE(attempt_order, 1e30) END,"
+               "case_id,branch_id,attempt_order")
 
 
 def project_zone(root):
@@ -81,12 +83,15 @@ def checked_ref(root, ref):
     return ref
 
 
-def chrome_bindings(root, stage, *, batch=None):
+PLAN_FILES = {"explore-chrome": "chrome-plan.json", "midscene": "midscene-plan.json"}
+
+
+def exploration_bindings(root, stage, *, batch=None):
     """Match the approved file before initial publication or from sealed observations on replay."""
-    if stage["stage_type"] != "explore-chrome":
+    if stage["stage_type"] not in PLAN_FILES:
         return {}
-    folder = ProjectLayout(root).run_dir("explore-chrome", stage["stage_id"])
-    observation, plan = folder / "observations.json", folder / "chrome-plan.json"
+    folder = ProjectLayout(root).run_dir(stage["stage_type"], stage["stage_id"])
+    observation, plan = folder / "observations.json", folder / PLAN_FILES[stage["stage_type"]]
     for path in (observation, plan):
         validate_existing_path_containment(root, path)
     try:
@@ -94,20 +99,21 @@ def chrome_bindings(root, stage, *, batch=None):
             batch = json.loads(observation.read_bytes())
         raw = plan.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
-        if (not isinstance(batch, dict) or batch.get("stage") != "explore-chrome"
+        if (not isinstance(batch, dict) or batch.get("stage") != stage["stage_type"]
                 or batch.get("run_id") != stage["stage_id"] or batch.get("plan_sha256") != digest):
             return {}
         approved = json.loads(raw)
     except (OSError, ValueError):
         return {}  # An unusable plan does not prevent replay of the other runs.
-    return chrome_plan_bindings(stage, batch, approved, digest, observation.relative_to(root))
+    return exploration_plan_bindings(stage, batch, approved, digest, observation.relative_to(root))
 
 
-def chrome_plan_bindings(stage, batch, approved, digest, observation):
+def exploration_plan_bindings(stage, batch, approved, digest, observation):
     """Match the historical plan with each observed attempt, without opening project paths."""
     if (not isinstance(approved, dict) or approved.get("run_id") != stage["stage_id"]
             or batch.get("run_id") != stage["stage_id"] or batch.get("plan_sha256") != digest
-            or batch.get("stage") != "explore-chrome"):
+            or stage["stage_type"] not in PLAN_FILES or batch.get("stage") != stage["stage_type"]
+            or approved.get("executor") not in (None, "chrome" if stage["stage_type"] == "explore-chrome" else "midscene")):
         return {}
 
     def identities(rows):
@@ -122,15 +128,26 @@ def chrome_plan_bindings(stage, batch, approved, digest, observation):
         return {}
     seen = identities(observed)
     source = observation.as_posix()
-    plan = observation.with_name("chrome-plan.json")
+    plan = observation.with_name(PLAN_FILES[stage["stage_type"]])
+    planned = identities(cases)
     return {(*key, source): dict(source=plan.name, entry=plan.as_posix(),
                                  sha256=digest, node_id=key[0], dependencies=[], version="sha256:" + digest)
-            for key, count in identities(cases).items() if count == 1 and seen[key] == 1}
+            for key, count in seen.items() if count == 1 and planned[key] == 1}
+
+
+def chrome_bindings(root, stage, *, batch=None):
+    return exploration_bindings(root, stage, batch=batch) if stage["stage_type"] == "explore-chrome" else {}
+
+
+def chrome_plan_bindings(stage, batch, approved, digest, observation):
+    if stage["stage_type"] != "explore-chrome":
+        return {}
+    return exploration_plan_bindings(stage, batch, approved, digest, observation)
 
 
 def insert_stage(db, root, stage, zone, *, archived=False):
     stage_id = stage["stage_id"]
-    plans = {} if archived else chrome_bindings(root, stage)
+    plans = {} if archived else exploration_bindings(root, stage)
     started = instant(stage.get("started_at"))
     instant(stage.get("ended_at"))
     day = started.astimezone(zone).date().isoformat() if started else None
@@ -140,26 +157,37 @@ def insert_stage(db, root, stage, zone, *, archived=False):
     for case in stage["cases"]:
         owner = (stage_id, case["case_id"], case["branch_id"])
         db.execute("INSERT INTO cases VALUES(?,?,?,?)", (*owner, case["status"]))
-        for attempt in case["attempts"]:
-            binding = attempt.get("binding")
-            version = attempt.get("version")
-            if stage["stage_type"] == "explore-chrome" and not archived:
-                plan = plans.get((*owner[1:], attempt["attempt_ref"], attempt.get("execution_ref")))
-                if plan and (not binding or binding == plan) and version in (None, plan["version"]):
-                    binding, version = plan, plan["version"]
-                elif plan or (binding and binding.get("source") == "chrome-plan.json"):
-                    # A conflicting or unverifiable plan must not be replaced by another run's snapshot.
-                    binding, version = None, None
-            if binding:
-                for dep in binding["dependencies"]:
-                    checked_ref(root, dep["entry"])
-                db.execute("INSERT INTO version_bindings VALUES(?,?,?,?,?,?,?,?,?,?)",
-                           (*owner, attempt["attempt_ref"], binding["node_id"], binding["source"],
-                            checked_ref(root, binding["entry"]), binding["sha256"],
-                            json.dumps(binding["dependencies"], ensure_ascii=False), binding.get("release")))
-            db.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?)",
-                       (*owner, attempt["attempt_ref"], attempt["status"], version,
-                        checked_ref(root, attempt.get("execution_ref")), checked_ref(root, attempt.get("evidence_ref"))))
+    attempts = [((stage_id, case["case_id"], case["branch_id"]), attempt)
+                for case in stage["cases"] for attempt in case["attempts"]]
+    if plans:
+        # The stage groups attempts by owner. Only sealed observations establish
+        # cross-owner invocation order, even if the case IDs sort differently.
+        order = {key: i for i, key in enumerate(plans)}
+        attempts.sort(key=lambda row: order.get((*row[0][1:], row[1]["attempt_ref"],
+                                                 row[1].get("execution_ref")), len(order)))
+    for owner, attempt in attempts:
+        binding = attempt.get("binding")
+        version = attempt.get("version")
+        if stage["stage_type"] in PLAN_FILES and not archived:
+            plan = plans.get((*owner[1:], attempt["attempt_ref"], attempt.get("execution_ref")))
+            # Only pre-registration Chrome records without a binding field used a
+            # verified plan as the original binding. An explicit gap stays a gap.
+            legacy = stage["stage_type"] == "explore-chrome" and "binding" not in attempt
+            if plan and (legacy or binding == plan and version == plan["version"]) and version in (None, plan["version"]):
+                binding, version = plan, plan["version"]
+            elif plan or (binding and binding.get("source") in PLAN_FILES.values()):
+                # A conflicting or unverifiable plan must not be replaced by another run's snapshot.
+                binding, version = None, None
+        if binding:
+            for dep in binding["dependencies"]:
+                checked_ref(root, dep["entry"])
+            db.execute("INSERT INTO version_bindings VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (*owner, attempt["attempt_ref"], binding["node_id"], binding["source"],
+                        checked_ref(root, binding["entry"]), binding["sha256"],
+                        json.dumps(binding["dependencies"], ensure_ascii=False), binding.get("release")))
+        db.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?)",
+                   (*owner, attempt["attempt_ref"], attempt["status"], version,
+                    checked_ref(root, attempt.get("execution_ref")), checked_ref(root, attempt.get("evidence_ref"))))
 
 
 def render_database_catalog(root, db):

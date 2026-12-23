@@ -13,18 +13,20 @@ def verify_review(files, run, stage, summary, durable):
         return {}, None
     batch = files.json(source)
     chrome = stage["stage_type"] == "explore-chrome"
-    if not (registration or journal in files.keys or (batch.get("plan_sha256") if chrome else
+    bound = any((a.get("binding") or {}).get("source") == "midscene-plan.json"
+                for c in stage["cases"] for a in c["attempts"])
+    if not (registration or journal in files.keys or bound or (batch.get("plan_sha256") if chrome else
             run / "step-evidence.json" in files.keys and "summary" in summary)):
         return {}, None
     suite = selected_suite()
     sid = stage["stage_id"]
     plans = {}
-    if chrome:
-        plan = (run / "chrome-plan.json").as_posix()
-        plans = suite.load_package("run-catalog").chrome_plan_bindings(
+    if chrome or bound:
+        plan = (run / ("chrome-plan.json" if chrome else "midscene-plan.json")).as_posix()
+        plans = suite.load_package("run-catalog").exploration_plan_bindings(
             stage, batch, files.json(plan), files.row("", plan)["sha256"], Path(source))
         if not plans or len(plans) != len(batch["cases"]):
-            raise ValueError("E_ARCHIVE_CHROME_PLAN " + sid)
+            raise ValueError(("E_ARCHIVE_CHROME_PLAN " if chrome else "E_ARCHIVE_MIDSCENE_PLAN ") + sid)
     if not all("attempt_progress" in c for c in batch["cases"]):
         if registration or journal in files.keys:
             raise ValueError("E_ARCHIVE_REVIEW_SOURCE " + sid)
