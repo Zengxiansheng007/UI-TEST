@@ -133,3 +133,13 @@
 - Impact: 探索报告的复核、收件和下游查询
 - Validation: 见 #166 的受控回归与候选包检查
 - Detail record: [CR-20261224-167](../entries/2026/2026-12/CR-20261224-167-review-scope.md)
+
+### CR-20261224-272 - 两路按调用顺序查回实际计划
+
+- Section changed: downstream-and-handoff
+- Before: 按用例名排序导致查询丢失跨用例的尝试次序，Midscene 交互计划未进入索引。
+- After: 两路交互计划按运行号、路线、计划原字节摘要、用例、分支和尝试核对。按原观察记录顺序查回 attempts，用 source_pointer 定位原尝试，按用例或尝试筛选不改变身份。已有登记明确缺绑定时仍列缺口，旧 Chrome 仅在原登记无绑定字段且有可核实的原计划和观察摘要时显示对应历史版本。
+- Why: #117 v1.3，#167 对当时版本、有效意见和历史原件的要求。
+- Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
+- Validation: checks/167/implementation 下的 green-plan.txt、green-plan-r2.txt 和 run-catalog-strict.txt
+- Detail record: [CR-20261224-272](../entries/2026/2026-12/CR-20261224-272-stage-delivery.md)

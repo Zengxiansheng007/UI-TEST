@@ -31,3 +31,7 @@ Select the UI-Test installation and resolve artifact-governance. Run the selecte
 ## Validation
 
 Run the entry regressions in tests/test_governance_entry.py, tests/test_report_retention.py, tests/test_offline_archive.py and tests/test_archive_review.py. For stage ownership, integrity checks and resumable jobs also exercise the suite's inventory, preview, archive, release and history regressions.
+
+### 隔离归档内核对两路探索原计划
+
+归档前核对两路交互探索的已登记计划。缺少当时计划时保留工作副本并查明缺口。核对每次尝试的计划摘要、入口和身份，恢复只读已核实的归档原件。历史缺项不推断为已执行，不转移执行或写入权限。

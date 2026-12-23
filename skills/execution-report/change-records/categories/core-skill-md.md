@@ -335,3 +335,13 @@ The formal stage reader accepts the original journal path and batch ID.
 - Impact: 探索报告的复核、收件和下游查询
 - Validation: 见 #166 的受控回归与候选包检查
 - Detail record: [CR-20261224-166](../entries/2026/2026-12/CR-20261224-166-review-scope.md)
+
+### CR-20261224-271 - 探索首发核对原计划，导出保留有效业务意见
+
+- Section changed: core-skill-md
+- Before: Midscene 交互计划缺少首发绑定，单文件遇到原缺图会丢失有效意见。
+- After: 交付两路探索时，按当批计划摘要和每次尝试身份核对原计划。已有登记明确缺绑定时保留缺口，禁止按当前版本回填。导出仅沿用同版、无未决分歧的有效业务复判。执行时未取图、归档原图遗失、导出时丢图和内容不符分别标明。业务意见仅针对日常版原材料，导出件需独立核图及布局。
+- Why: #117 v1.3，#167 对当时版本、有效意见和历史原件的要求。
+- Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
+- Validation: checks/167/implementation 下的 green-copy.txt、green-loss.txt 和 execution-report-strict.txt
+- Detail record: [CR-20261224-271](../entries/2026/2026-12/CR-20261224-271-stage-delivery.md)

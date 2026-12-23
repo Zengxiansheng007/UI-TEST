@@ -77,7 +77,10 @@ def seal_edition(doc, delivery, state, index, summary, rows, losses, log):
         raise ValueError("E_STAGE_PORTABLE_INDEX")
     missing = sum(not i["href"] and not i.get("history") for i in entries)
     business = state["results"].get("business")
-    reuse = bool(not missing and business and business["state"] == "checked" and not state["groups"])
+    # The daily business opinion is about the sealed source. Original gaps and
+    # export losses remain visible and still require a separate edition check.
+    reuse = bool(business and business["state"] == "checked" and not state["groups"]
+                 and business["version"] == delivery["review_version"])
     dispatches = [event["dispatch"] for event in log["events"] if "dispatch" in event]
     reviewers = [e["result"]["reviewer"] for e in log["events"] if "dispatch" in e]
     order = {row["anchor"]: i for i, row in enumerate(material["steps"])}
@@ -89,6 +92,8 @@ def seal_edition(doc, delivery, state, index, summary, rows, losses, log):
     if scan_sensitive(data):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
     label = "沿用同版业务复判" if reuse else "未沿用业务复判"
+    if reuse and missing:
+        label += "（仅针对日常版原材料，缺图部分无法在副本核实）"
     note = (f'<section><h2>便携校验</h2><p>{label} · 缺图 {missing} · 日常版裁决后可计通过 {state["effective_passed"]}</p>'
             f'{PENDING}<details><summary>便携图片索引、执行摘要与复判依据</summary>'
             f'<pre id="portable-index">{html.escape(encoded(data).decode())}</pre></details></section>')
