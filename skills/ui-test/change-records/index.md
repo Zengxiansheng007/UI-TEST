@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261223-871 · 区分错误否定范围与跨帧资源归属](entries/2026/2026-12/CR-20261223-871-notice-scope.md)
+
 - [CR-20261223-870 · 验证本步提示与同一写入断连](entries/2026/2026-12/CR-20261223-870-review-evidence.md)
 
 - [CR-20261223-867 · 探索交付按实际判定衔接](entries/2026/2026-12/CR-20261223-867-batch-decisions.md)

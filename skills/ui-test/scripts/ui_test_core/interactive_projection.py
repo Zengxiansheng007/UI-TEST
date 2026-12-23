@@ -298,6 +298,21 @@ def recorded_success(row, frame_index, event_index, invoked):
             and image["completed_at"] <= marked[pos + 1]["evidence"]["started_at"])
 
 
+def reports_error(copy):
+    """Apply the same clause-local negation scope as the interactive collector."""
+    for clause in re.split(r"[，,。！!；;：:.\r\n]|但是|不过|但", copy):
+        clause = clause.strip()
+        match = re.search(r"(?:错误|出错|失败|异常|\b(?:error|failed|failure))$", clause, re.I | re.A)
+        if not match:
+            continue
+        prefix = clause[:match.start()].strip()
+        if re.search(r"(?:无|没有|没|未|未见|不存在|不含|不曾|不会)(?:发生|出现|发现|检测到|遇到)?\s*(?:任何|新的?|明显|相关|其他)?\s*(?:系统|网络|业务|应用|服务|服务端|程序|操作|执行|校验|保存|提交|请求|上传)?\s*$", prefix, re.A):
+            continue
+        if not re.search(r"并非|不是|未发现|未检测到|已解决|如果|若发生|若出现|\b(?:no|not|without|resolved)\b", prefix, re.I | re.A):
+            return True
+    return False
+
+
 def notice_kind(row, view, index, event):
     """Replay the new native notice binding. Historical rows have no such document."""
     doc = (row.get("native_readback") or {}).get("notice_document")
@@ -315,10 +330,10 @@ def notice_kind(row, view, index, event):
             or any(e["visible"] and (e["text"] == copy or e["node"] == event["node"] and event["change"] != "changed")
                    for e in view["baseline"])):
         return None
-    if re.search(r"未发现|没有|不存在|无[任何]*|并非|已解决|未发生|未检测到|\b(?:no|not|without|resolved)\b", copy, re.I | re.A):
-        return None
-    if re.search(r"(?:错误|出错|失败|异常|\b(?:error|failed|failure))\s*(?:$|[！!。.:：])", copy, re.I | re.A):
+    if reports_error(copy):
         return "error"
+    if re.search(r"未发现|没有|不存在|无|并非|已解决|未发生|未检测到|\b(?:no|not|without|resolved)\b", copy, re.I | re.A):
+        return None
     if (not re.search(r"(?:成功|完成|\b(?:success|successful|completed|saved))\s*[!！。.]*$", copy, re.I | re.A)
             or re.search(r"未成功|不成功|未完成|错误|出错|失败|异常|\b(?:error|failed|failure)\b", copy, re.I | re.A)
             or sum(e["visible"] and e["text"] == copy for e in view["events"]) != 1):

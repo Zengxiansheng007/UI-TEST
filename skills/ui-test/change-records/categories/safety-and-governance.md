@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-871 | safety-and-governance | fixed | 区分错误否定范围与跨帧资源归属 | applied |
 | 2026-12-23 | CR-20261223-870 | safety-and-governance | fixed | 验证本步提示与同一写入断连 | applied |
 | 2026-12-23 | CR-20261223-867 | safety-and-governance | fixed | 探索交付按实际判定衔接 | applied |
 | 2026-12-23 | CR-20261223-969 | safety-and-governance | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
@@ -984,3 +985,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 同批探索、报告与只读重开。原件和业务许可不变。
 - Validation: 见 checks/164/implementation/r2-green-level.log、r2-green-conflict.log、r2-green-risk3.log、r2-combined-node.log 和 r2-strict-ui-test.log。
 - Detail record: [CR-20261223-870](../entries/2026/2026-12/CR-20261223-870-review-evidence.md)
+
+### CR-20261223-871 - 区分错误否定范围与跨帧资源归属
+
+- Section changed: scripts/interactive_monitor.cjs, scripts/ui_test_core/interactive_projection.py, scripts/observer/technical.cjs, tests/test_native_interactive.py, tests/resource_failure.test.cjs
+- Before: 全句查找否定词掩盖了权限或网络原因之外的明确失败。窗口结束时单帧不能排除期间出现过其他帧。
+- After: 按分句核对否定对象，原因中的否定不抵消已明确发生的失败。采集和独立复核按同一规则处理。窗口曾有多帧、子帧进出或其他帧请求时不合并资源错误。
+- Why: #164 反例显示明确的额外失败未触发禁错判据，跨帧场景不能安全合并技术信号。
+- Impact: 同批探索、报告及独立复核。保留不明提示待审及原始监测事实。
+- Validation: 见 checks/164/implementation/r3-final-notices.log、r3-final-qa.log、r3-final-node.log 和 r3-strict.log。
+- Detail record: [CR-20261223-871](../entries/2026/2026-12/CR-20261223-871-notice-scope.md)

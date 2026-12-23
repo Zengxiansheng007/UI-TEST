@@ -75,14 +75,23 @@ for(const row of rows) {
 process.stdout.write(JSON.stringify(rows));
 """
     rows, expected = [], []
+    errors = ("保存失败：无权限", "无权限，附件上传失败", "网络无法连接，提交失败",
+              "操作没有权限，保存失败", "权限不足，保存失败，请重试", "无法连接导致同步失败",
+              "未发现错误，但后续校验失败", "没有权限导致上传失败", "保存失败。预览未发现错误")
+    unclear = ("无错误", "无任何异常", "无网络错误", "无任何系统错误", "没有发生请求错误",
+               "未发现任何错误", "并非保存失败", "没有发生错误",
+               "从未出错", "未失败", "不存在错误", "未检测到异常", "错误已解决", "保存没有失败",
+               "不是错误", "未发现保存失败", "没有异常，未发现错误", "No error", "Not failed")
     for fault in ("normal", "neutral", "negated", "old", "foreign", "wrong-doc", "iframe", "duplicate",
-                  "unverified", "pre-action", "historical", "success-only"):
+                  "unverified", "pre-action", "historical", "success-only", *errors, *unclear):
         row, step = issued(actor)
         row.update(step_id="S", object_ref="case-B", monitoring=dict(required=strict, feedback=dict(status="detected")))
         row["native_readback"].update(action_receipt_ref="act", notice_document=dict(frame_index=0, timeOrigin=42))
         row["actions"] = [dict(id="act", dispatched=True,
                                evidence=dict(ended_at="2026-12-01T00:00:00.100Z", receipt=dict(ref="act")))]
         success, error = "资料提交成功", "附件上传失败"
+        if fault in errors or fault in unclear:
+            error = fault
         if fault == "neutral":
             success, error = "正在同步", "请检查消息"
         if fault == "negated":
@@ -117,9 +126,9 @@ process.stdout.write(JSON.stringify(rows));
             frame["events"] = [frame["events"][1]]
         rows.append(row)
         statuses = ["pending", "pending"]
-        if fault in ("normal", "negated"):
+        if fault in ("normal", "negated", *errors, *unclear):
             statuses[1] = "note"
-        if fault in ("normal", "duplicate", "unverified") and strict:
+        if fault in ("normal", "duplicate", "unverified", *errors) and strict:
             statuses[0] = "failed"
         if fault == "duplicate":
             statuses.append("pending")

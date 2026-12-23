@@ -511,6 +511,19 @@ function capturedWriteSuccess(row,item,frame,event,invoked) {
     image.completed_at<=next.evidence?.started_at;
 }
 
+// A denial qualifies its own assertion. A reason such as lack of permission
+// must not cancel a separate failure in this notice.
+function reportsError(text) {
+  for (const clause of text.split(/[，,。！!；;：:.\r\n]|但是|不过|但/)) {
+    const match=clause.trim().match(/(?:错误|出错|失败|异常|\b(?:error|failed|failure))$/i);
+    if (!match) continue;
+    const prefix=match.input.slice(0,match.index).trim();
+    if (/(?:无|没有|没|未|未见|不存在|不含|不曾|不会)(?:发生|出现|发现|检测到|遇到)?\s*(?:任何|新的?|明显|相关|其他)?\s*(?:系统|网络|业务|应用|服务|服务端|程序|操作|执行|校验|保存|提交|请求|上传)?\s*$/.test(prefix)) continue;
+    if (!/并非|不是|未发现|未检测到|已解决|如果|若发生|若出现|\b(?:no|not|without|resolved)\b/i.test(prefix)) return true;
+  }
+  return false;
+}
+
 // Generic notification roles do not establish a verdict. Use only a fresh,
 // attributable message on the native read's document. Keep ambiguous copy pending.
 function noticeKind(row,frame,index,event) {
@@ -523,8 +536,8 @@ function noticeKind(row,frame,index,event) {
       !tick(frame.actions.at(-1)?.at_ms) || event.at_ms<=frame.actions.at(-1).at_ms ||
       !tick(frame.coverage?.ended_ms) || event.at_ms>frame.coverage.ended_ms ||
       frame.baseline.some(e=>e.visible && (e.text===text || e.node===event.node && event.change!=='changed'))) return;
-  if (/未发现|没有|不存在|无[任何]*|并非|已解决|未发生|未检测到|\b(?:no|not|without|resolved)\b/i.test(text)) return;
-  if (/(?:错误|出错|失败|异常|\b(?:error|failed|failure))\s*(?:$|[！!。.:：])/i.test(text)) return 'error';
+  if (reportsError(text)) return 'error';
+  if (/未发现|没有|不存在|无|并非|已解决|未发生|未检测到|\b(?:no|not|without|resolved)\b/i.test(text)) return;
   if (!/(?:成功|完成|\b(?:success|successful|completed|saved))\s*[!！。.]*$/i.test(text) ||
       /未成功|不成功|未完成|错误|出错|失败|异常|\b(?:error|failed|failure)\b/i.test(text)) return;
   if (frame.events.filter(e=>e.visible && e.text===text).length!==1) return;

@@ -30,9 +30,13 @@ function beginSignals(page,scope,spec,pendingWrites,document,frame) {
   };
   const requests=new Set();
   const failures=new Map(), resourceErrors=[];
-  const canPair=typeof spec.requestIndex==='function' && scope===page;
+  // Resource console messages lack a frame id. A frame disappearing before
+  // finalization does not restore ownership for this observation window.
+  let canPair=typeof spec.requestIndex==='function' && scope===page && page.frames?.().length===1;
+  const loseOwnership=()=>{canPair=false;};
   function request(req) {
     if (sameFrame(req)) requests.add(req);
+    else loseOwnership();
   }
   function transport(req) {
     if (!requests.has(req)) return;
@@ -81,7 +85,7 @@ function beginSignals(page,scope,spec,pendingWrites,document,frame) {
   // Chromium can emit both requestfailed and a resource console error. Retain
   // both facts. Export only a verified index, never a URL or a console payload.
   function pairResources() {
-    if (!resourceErrors.length || !failures.size || page.frames?.().length!==1) return;
+    if (!canPair || !resourceErrors.length || !failures.size || page.frames?.().length!==1) return;
     for (const [req,{error,item}] of failures) {
       const url=req.url();
       if ([...requests].some(other=>other!==req && other.url()===url)) continue;
@@ -93,6 +97,7 @@ function beginSignals(page,scope,spec,pendingWrites,document,frame) {
   }
   const error=exception=>add('pageerror',String(exception.message??''));
   const listeners={console:log,pageerror:error};
+  if (canPair) Object.assign(listeners,{frameattached:loseOwnership,framedetached:loseOwnership});
   let native;
   if (spec.native && spec.response && spec.write) {
     // Native execution does not arm the legacy Playwright page assertion.
