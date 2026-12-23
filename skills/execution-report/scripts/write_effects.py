@@ -21,8 +21,21 @@ def write_effect(step, requirement, checks, dispatched):
                              else "unknown")
     if state == "deleted" and step.get("reconciliation"):
         levels["effective"] = "verified"
-    if state == "unknown" or state == "not-dispatched":
-        return levels, "写入结果未知，禁止重提" if state == "unknown" else "写入未派发"
+    if state in {"unknown", "write_outcome_unknown", "write_unknown", "write_unconfirmed"}:
+        return levels, "写入结果未知，禁止重提"
+    if state == "not-dispatched":
+        return levels, "写入未派发"
+    # Only a verified projection for this object and this acceptance level can overturn the display.
+    expected = result.get("level")
+    if dispatched and subject and subject == result.get("object_id") and expected in {"accepted", "rejected"}:
+        if "recheck" in result:
+            levels["recheck"] = result["recheck"]
+        if receipt in {"accepted", "rejected"}:
+            levels["expected_acceptance"] = expected
+            if receipt != expected:
+                return levels, None
+            if expected == "rejected" and result.get("required", {}).get("unchanged") == "unknown":
+                return levels, "拒绝后原状态未核实"
     if receipt == "conflict":
         return levels, "写入结果冲突"
     if receipt == "rejected" and not (result.get("level") == "rejected" or result.get("expected_rejection") is True):

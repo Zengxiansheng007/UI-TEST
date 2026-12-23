@@ -85,6 +85,20 @@ def _attempt(case, stage, trusted, index, project=None):
             if not source_ok or not required_original(step):
                 gaps.append(sid + " · 缺少唯一必验整页")
         effect, unresolved = write_effect(step, req, checks, action) if eligible else (None, None)
+        if effect and "expected_acceptance" in effect and effect["acceptance"] != effect["expected_acceptance"]:
+            checks.append(dict(id="写入受理", kind="business", selector=None, source="同对象写入核实",
+                               evidence=pointer + "/write_result", expected=effect["expected_acceptance"],
+                               actual=effect["acceptance"], status="mismatch"))
+        order = step.get("order_comparison")
+        if order is not None:
+            # First-return values are sealed by project_order, anchored to its sole heading.
+            anchored = len(checks) == 1 and checks[0]["status"] in {"passed", "mismatch"}
+            for label, value in order["assertions"].items():
+                check = dict(id="列表 · " + label, kind="business", expected=True, selector=None,
+                             source="首次返回", evidence=pointer + "/order_comparison", status="unreadable")
+                if anchored and type(value) is bool:
+                    check.update(actual=value, status="passed" if value else "mismatch")
+                checks.append(check)
         if unresolved:
             gaps.append(sid + " · " + unresolved)
         if not step or not same or not source_ok or (not read and not action):
@@ -112,6 +126,7 @@ def _attempt(case, stage, trusted, index, project=None):
                                                              for s in (req, step)) else
                                                     sum(bool(img.get("missing_reason")) for img in step.get("images", []))),
                           **({"write_effect": effect} if effect else {}),
+                          **({"order_comparison": order} if order is not None and eligible else {}),
                           disposition="referenced" if step.get("reference_only") else
                           "observed" if read and (qualified or native) else "executed" if action and not read else "not-run",
                           object_ref=step.get("object_id") or step.get("action_target") or
@@ -310,10 +325,16 @@ def business_checks(step):
             for check in step["checks"] if check["kind"] == "business"]
     if not rows and step.get("business") == "undetermined":
         rows.append("<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>")
+    if order := step.get("order_comparison"):
+        rows.append(f'<dt>首次返回 · 列表原值</dt><dd>{_label(order.get("observed"))}</dd>')
+        if "local_clock" in order:
+            rows.append(f'<dt>本机时钟</dt><dd>{_label(order["local_clock"])}</dd>')
     for proof in step.get("counterevidence", []):
         rows.append(f'<dt>可靠反证 · {_label(proof["required_id"])} · 初判通过，改判失败</dt>'
                     f'<dd>{_label(proof["observed_id"])} · 实际 {_label(proof["actual"])} · '
                     f'依据 {_label(proof["evidence"])} · 答复 {_label(proof["reply_id"])}</dd>')
+    if recheck := (step.get("write_effect") or {}).get("recheck"):
+        rows.append(f'<dt>只读核实</dt><dd>{_label(recheck.get("actual", recheck.get("reason")))}</dd>')
     return "".join(rows) + effect_details(step)
 
 

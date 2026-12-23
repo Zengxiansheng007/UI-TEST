@@ -141,3 +141,20 @@ def test_restore_archived_revision_outside_the_source_project(revised):
         packed = manifest["files"][ref]["archived_ref"]
         assert (restored.parent / packed).read_bytes() == content
         assert not (folder / name).exists()
+
+
+@pytest.mark.parametrize("wrong", ["prefix", "body", "route"])
+def test_snapshot_belongs_to_the_exact_stage_header(revised, wrong):
+    from hashlib import sha256
+    root, folder = revised
+    original = next(folder.glob("review-*.snapshot")).read_text("utf8")
+    if wrong == "route":
+        changed = original.replace("Midscene 探索报告", "Chrome DevTools MCP 探索报告")
+    else:
+        changed = original.replace("H2", "H20" if wrong == "prefix" else "B9")
+        if wrong == "body":
+            changed = changed.replace("</body>", "<aside>H2</aside></body>")
+    assert changed != original
+    data = changed.encode()
+    (folder / ("review-" + sha256(data).hexdigest()[:24] + ".snapshot")).write_bytes(data)
+    assert preview(root)["decision"] == "review"

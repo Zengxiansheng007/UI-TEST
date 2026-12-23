@@ -159,6 +159,7 @@ Record changes to downstream-and-handoff.
 |---|---|---|---|---|---|
 | 2026-12-22 | CR-20261222-874 | downstream-and-handoff | changed | 按原稿判断唯一必验整页是否充分 | applied |
 | 2026-12-22 | CR-20261222-852 | downstream-and-handoff | changed | 区分派发、受理、生效、发送与送达 | applied |
+| 2026-12-24 | CR-20261224-734 | downstream-and-handoff | fixed | 首次返回列表和同层写入核实进入终判 | applied |
 
 ## Detailed Records
 
@@ -767,3 +768,13 @@ Record changes to downstream-and-handoff.
 - Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
 - Validation: checks/167/implementation 下的 green-copy.txt、green-loss.txt 和 execution-report-strict.txt
 - Detail record: [CR-20261224-271](../entries/2026/2026-12/CR-20261224-271-stage-delivery.md)
+
+### CR-20261224-734 - 首次返回列表和同层写入核实进入终判
+
+- Section changed: downstream-and-handoff
+- Before: 首次返回的行序与时钟缺口及明确写入反证被后续重算丢弃。
+- After: 在原投影和可验证标题下，逐项保留列表断言和原值。按对象及预期层级核实受理与拒绝，未知写入别名阻止误通过。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: order-green.log、receipt-green.log
+- Detail record: [CR-20261224-734](../entries/2026/2026-12/CR-20261224-734-review-repair.md)

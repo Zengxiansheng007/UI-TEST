@@ -358,7 +358,10 @@ async function runPageSteps({page, poc, original, identity, output, PlaywrightAg
       if (s.operation === 'aiQuery') step.actual_result += ' · Model observation '+JSON.stringify(step.model_observation);
       point = step.status === 'passed' ? (step.takeover?'final':'ordinary') : step.status === 'failed' ? 'failure' : 'blocked';
     } catch (error) {
-      if (error.nativeProof) Object.assign(step,error.nativeProof);
+      if (error.nativeProof) {
+        Object.assign(step,error.nativeProof);
+        if (s.operation==='read') step.observation_actor=actor;
+      }
       if (native && s.permission.effect!=='read' && step.dispatched && !step.write_state &&
           !['accepted','rejected'].includes(step.write_result?.acceptance)) step.write_state='write_outcome_unknown';
       if (!step.dispatched && !step.subactions?.length) {

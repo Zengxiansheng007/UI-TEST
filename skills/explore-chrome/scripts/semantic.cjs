@@ -50,6 +50,7 @@ function tree(snapshot,frame) {
 
 }
 const regions=new Set(['region','form','group','main','table','list','dialog','alertdialog','navigation','search','grid','tabpanel','complementary','RootWebArea']);
+const visible=n=>![n,...n.parents].some(p=>p.flags.includes('hidden'));
 const disabled=n=>[n,...n.parents].some(p=>p.flags.some(f=>['disabled','hidden','inert','obscured'].includes(f)));
 function cells(row) {
   return rowCells(row).map(n=>n.name??'');
@@ -64,7 +65,7 @@ function belongs(n,target) {
   const dialog=path.findLast(p=>['dialog','alertdialog'].includes(p.role));
   if (target.dialog && dialog?.name!==target.dialog) return false;
   const row=path.findLast(p=>p.role==='row');
-  return !target.row || !!row && equal(cells(row),target.row);
+  return !target.row || !!row && rowCells(row).every(visible) && equal(cells(row),target.row);
 }
 function select(nodes,step) {
   const t=step.target;
@@ -99,15 +100,15 @@ function fields(nodes,rule) {
   const label=rule.target??rule.label;
   // Verbose MCP repeats the field label under LabelText and the value under
   // generic containers. Static text is only a target for an explicit text check.
-  return nodes.filter(n=>n.name===label && (!rule.role || n.role===rule.role) &&
+  return nodes.filter(n=>visible(n) && n.name===label && (!rule.role || n.role===rule.role) &&
     (rule.attribute==='text' || !['StaticText','text','InlineTextBox'].includes(n.role)) && belongs(n,rule));
 }
 function observe(nodes,rule) {
   const hits=fields(nodes,rule);
   if (!named(rule.target??rule.label) || !named(rule.area) || hits.length!==1) return;
   const [n]=hits;
-  const values=n.children.filter(p=>['StaticText','text'].includes(p.role));
-  const selected=n.children.filter(p=>p.role==='option' && p.flags.includes('selected'));
+  const values=n.children.filter(p=>visible(p) && ['StaticText','text'].includes(p.role));
+  const selected=n.children.filter(p=>visible(p) && p.role==='option' && p.flags.includes('selected'));
   const raw=/(?:^|\s)value=("(?:[^"\\]|\\.)*")/.exec(n.line.replace(/^uid=\S+ \S+ "(?:[^"\\]|\\.)*"/,''));
   let value=raw?JSON.parse(raw[1]):undefined;
   if (n.role==='combobox' && selected.length) {
@@ -139,7 +140,7 @@ async function reviewed(nodes,check,step,snapshot,pageId,reviewSnapshot) {
   const ids=answer.uids;
   requireState(Array.isArray(ids) && ids.length && ids.length===new Set(ids).size);
   const selected=ids.map(id=>nodes.find(n=>n.uid===id));
-  requireState(selected.every(n=>n && ![n,...n.parents].some(p=>p.flags.includes('hidden'))));
+  requireState(selected.every(n=>n && visible(n)));
   const judgment=check.attribute==='judgment';
   requireState(!check.attribute || judgment);
   const [primary]=selected;

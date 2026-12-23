@@ -16,6 +16,7 @@ Record handoff effects.
 | 2026-12-13 | CR-20261213-416 | downstream-and-handoff | changed | 核对归档时的复核原件及结论 | applied |
 
 - [CR-20261212-314 · Stage evidence review](../entries/2026/2026-12/CR-20261212-314-evidence-review.md)
+| 2026-12-24 | CR-20261224-735 | downstream-and-handoff | fixed | 按介质内证据复算两路阶段判定 | applied |
 
 ## Detailed Records
 
@@ -59,3 +60,13 @@ Record handoff effects.
 - Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
 - Validation: checks/167/implementation 下的 green-retention.txt、green-mid-restore.txt 和 artifact-governance-strict.txt
 - Detail record: [CR-20261224-273](../entries/2026/2026-12/CR-20261224-273-stage-delivery.md)
+
+### CR-20261224-735 - 按介质内证据复算两路阶段判定
+
+- Section changed: downstream-and-handoff
+- Before: 旧版复核漏掉原件依赖、版本统计和完整历史身份。
+- After: 在盘点和离线查验中核对阶段内原始 JSON、投影摘要和原件摘要，隔离重建后使用同版判定和历史答复。按页头完整运行号与阶段核对旧 HTML。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: snapshot-green.log、archive-green.log
+- Detail record: [CR-20261224-735](../entries/2026/2026-12/CR-20261224-735-review-repair.md)

@@ -754,3 +754,15 @@ test('an unfinished response body cannot trap a write or decide it after timeout
     traffic.stop();
   }));
 });
+
+test('a separate technical check cannot prove or cancel a business write',()=>{
+  const {settleWrite}=require('../scripts/interactive.cjs');
+  const proof={outcome:'accepted',actual:'Saved'};
+  const traffic=[{transport:'finished',http_status:200}];
+  const plan={result_checks:[{id:'saved'},{id:'count',kind:'technical'}]};
+  const checks=[{id:'saved',passed:true},{id:'count',passed:false}];
+  assert.equal(settleWrite(traffic,checks,proof,plan),'accepted');
+  assert.equal(settleWrite(traffic,checks,proof,{...plan,required_for_next:['count']}),'unknown');
+  const reversed=checks.map(c=>({...c,passed:!c.passed}));
+  assert.equal(settleWrite(traffic,reversed,{...proof,transition:'count'},plan),'unknown');
+});

@@ -314,6 +314,7 @@
 | 2026-12-23 | CR-20261223-963 | downstream-and-handoff | changed | 主入口按本轮选路并核验原生观察 | applied |
 | 2026-12-23 | CR-20261223-262 | downstream-and-handoff | fixed | 独立查回后只将本次删除成功提示记为附注 | applied |
 | 2026-12-23 | CR-20261223-773 | 证据范围和交接 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
+| 2026-12-24 | CR-20261224-731 | downstream-and-handoff | fixed | 中断投影保留已读事实并分列技术项 | applied |
 
 ## Detailed Records
 
@@ -1294,3 +1295,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - [CR-20261224-282 · 删除前串联可见行和本轮稳定标识](../entries/2026/2026-12/CR-20261224-282-visible-identity.md)
 
 - [CR-20261224-283 · 删除成功提示对齐当前监测原件时点](../entries/2026/2026-12/CR-20261224-283-notice-clock.md)
+
+### CR-20261224-731 - 中断投影保留已读事实并分列技术项
+
+- Section changed: downstream-and-handoff
+- Before: 交互核验后项中断会丢失前项，技术读值误参与业务判定。
+- After: 沿用正式断言者和时序校验，先保留可核实读值、缺口和中断，再停止。技术项单列，不能凭技术项确认写入。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: partial-green.log、technical-green.log、tech-write-green.log、interactive-green.log
+- Detail record: [CR-20261224-731](../entries/2026/2026-12/CR-20261224-731-review-repair.md)

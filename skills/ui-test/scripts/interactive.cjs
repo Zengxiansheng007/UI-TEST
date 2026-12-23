@@ -216,6 +216,10 @@ function writeTimesMatch(requests,action,h) {
 // traffic can only be overcome by an approved, independently re-read transition.
 function settleWrite(requests,checks,proof,step={},action,h) {
   if (action && !writeTimesMatch(requests,action,h)) return 'unknown';
+  if (step.result_checks) {
+    const required=new Set(step.result_checks.filter(c=>(c.kind??'business')==='business').map(c=>c.id));
+    checks=checks.filter(c=>required.has(c.id));
+  }
   if (!text(proof?.actual) || !checks.length || requests.length>1) return 'unknown';
   const state=requests[0]?.receipt_state;
   if (state!==undefined && (state!==proof.outcome ||
@@ -471,6 +475,10 @@ async function runInteractive(host) {
         const results=await require('./interactive_native.cjs').readNative({
           actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,
           readOrder:host.readOrder?.bind(host),
+          async checkPartial(items) {
+            if (poc) await poc.clean(items);
+            requireFact(orderedReadbacks(row.actions,[...row.checks,...items],false),'CHECK_TIME');
+          },
           cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
         });
         const stable=equal(document,window.mainDocument())?document:null;

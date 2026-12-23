@@ -282,3 +282,20 @@ test('incomparable checkbox does not discard other actual results',async t=>{
   assert.equal(row.results[0].evidence,undefined);
   assert.equal(row.results[1].evidence.pointer,'/0/value');
 });
+
+for (const hidden of ['field','region','value','option','disabled']) {
+  test('actual values exclude hidden nodes but allow visible disabled reads: '+hidden, async t=>{
+    const f=fixture(t);
+    const flag=key=>key===hidden?' hidden':'';
+    const value=hidden==='option'?'combobox "Site"\n      uid=0_6 option "B" selected hidden':
+      'status "Site"'+flag('field')+(hidden==='disabled'?' disabled':'')+
+      '\n      uid=0_6 StaticText "B"'+flag('value');
+    f.views[2]=f.views[2].replace('region "Result"','region "Result"'+flag('region'))
+      .replace('textbox "Site" value="B"',value);
+    const {steps:[row]}=await f.run();
+    const result=row.readback.results[0];
+    assert.equal(result.status,hidden==='disabled'?'passed':'unreadable');
+    assert.equal(result.actual,hidden==='disabled'?'B':undefined);
+    assert.equal(f.actions.length,1);
+  });
+}

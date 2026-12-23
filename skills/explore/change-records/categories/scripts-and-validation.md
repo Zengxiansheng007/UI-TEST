@@ -253,6 +253,7 @@ Track scripts-and-validation decisions for exploration.
 |---|---|---|---|---|---|
 | 2026-12-23 | CR-20261223-169 | scripts-and-validation | security | 原生读值与断言复核当前业务视口 | applied |
 | 2026-12-23 | CR-20261223-964 | scripts-and-validation | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
+| 2026-12-24 | CR-20261224-732 | scripts-and-validation | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
 
@@ -1028,3 +1029,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 保留本步限制、原题补答与未知编号保护。
 - Validation: 本地离线正反例和回归见 checks/169/held-resume。
 - Detail record: [CR-20261223-680](../entries/2026/2026-12/CR-20261223-680-held-resume.md)
+
+### CR-20261224-732 - 按原稿核实可见技术项并复查有效反证
+
+- Section changed: scripts-and-validation
+- Before: 明确列出的技术字段被跳过，P1 仍引用已改判项。
+- After: 按原计划和现有许可调用 SDK，业务、技术和按需诊断分列。复用前核当前答复，保留原件与改判，重开后重新判定。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: partial-green.log、technical-green.log、p1-green.log
+- Detail record: [CR-20261224-732](../entries/2026/2026-12/CR-20261224-732-review-repair.md)

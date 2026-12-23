@@ -134,3 +134,98 @@ def test_business_result_uses_same_write_layer(assess, tmp_path, stage, change, 
     assert levels["effective"] == ("mismatch" if change=="rollback" else "passed")
     assert levels["sent"] == "unknown"
     assert levels["delivered"] == "unknown"
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("order,time,expected", [
+    (True, True, "passed"), (False, None, "failed"), (True, None, "undetermined"),
+])
+def test_list_comparison_survives_reassessment(assess, tmp_path, stage, order, time, expected):
+    path, batch = sample(tmp_path, stage)
+    step = batch["cases"][0]["steps"][0]
+    step["order_comparison"] = dict(assertions={"相对行序":order,"时间":time},
+                                    observed={"page":1,"after":[["First row","12:04"]]})
+    result = outcome(assess, path, batch)
+    assert result["business"] == result["steps"][0]["business"] == expected
+    assert result["steps"][0]["checks"][0]["actual"] == 0
+    assert ("s / 列表 · 时间" in result["evidence"]["gaps"]) == (time is None)
+    from importlib import import_module
+    module = import_module(selected_suite().load_package("execution-report").__name__ + ".four_results")
+    html = module.assessment_html(result)
+    assert "首次返回" in html and "First row" in html and "相对行序" in html
+    assert module.assessment_summary(assess(batch, path))[expected] == 1
+    (tmp_path / "raw.json").write_text("[]", "utf8")
+    assert assess(batch, path)[0]["assessment"]["business"] == "undetermined"
+
+
+@pytest.mark.parametrize("level,receipt,state,verdict", [
+    ("accepted", "rejected", None, "failed"), ("rejected", "accepted", None, "failed"),
+    ("accepted", "accepted", None, "passed"), ("rejected", "rejected", None, "passed"),
+    ("accepted", "conflict", None, "undetermined"),
+    ("accepted", "unknown", "write_outcome_unknown", "undetermined"),
+    ("accepted", "unknown", "write_unknown", "undetermined"),
+    ("accepted", "unknown", "write_unconfirmed", "undetermined"),
+])
+def test_sealed_acceptance_layer(assess, tmp_path, level, receipt, state, verdict):
+    path, batch = sample(tmp_path, "explore-chrome")
+    step = batch["cases"][0]["steps"][0]
+    result = dict(object_id="row-a", level=level, acceptance=receipt)
+    if receipt in ("accepted", "rejected"):
+        result["recheck"] = dict(result_id="count", execution_ref="second", actual=receipt)
+    step.update(write_state=state, write_result=result)
+    assessed = outcome(assess, path, batch)
+    assert assessed["business"] == assessed["steps"][0]["business"] == verdict
+    check = assessed["steps"][0]
+    assert check["checks"][0]["status"] == "passed"
+    if verdict == "failed":
+        assert check["write_effect"]["recheck"]["actual"] == receipt
+        result["object_id"] = "other"
+        assert outcome(assess, path, batch)["business"] != "failed"
+
+
+@pytest.mark.parametrize("stage,verdict", [("midscene", "undetermined"), ("explore-chrome", "failed")])
+def test_returned_rows_reach_report_and_catalog(tmp_path, stage, verdict):
+    from importlib import import_module
+    from pathlib import Path
+    from ui_test_core.artifact_layout import ProjectLayout
+    from ui_test_core.display_order import project_order
+
+    _, batch = sample(tmp_path, stage)
+    folder = ProjectLayout(tmp_path).reserve_run(stage, "R", exclusive=True)
+    case, = batch["cases"]
+    case.update(status="observed", browser_binding=dict(targetId="fixture", pageId=1))
+    case["planned_steps"] = case["original_requirements"]["steps"]
+    step, = case["steps"]
+    spec, = case["planned_steps"]
+    spec.update(operation="read", expected_result="First title")
+    spec["result_checks"][0].update(id="heading", target="Title", expected="First")
+    raw = tmp_path / "raw.json"
+    fact, = json.loads(raw.read_bytes())
+    del fact["source_branch_id"], fact["case_plan_sha256"]
+    fact.update(id="heading", label="Title", value="First")
+    raw.write_text(json.dumps([fact]), "utf8")
+    step.update(operation="read", observation_actor=step["action_actor"], action_tool="read",
+                expected_result="First title", actual_result="First")
+    step["results"][0].update(result_id="heading", actual="First", expected="First")
+    step["results"][0]["evidence"]["sha256"] = sha256(raw.read_bytes()).hexdigest()
+    actor = step["verification_actor"]
+    policy = dict(heading="heading", columns=["Title", "Time"], match=[], edit=False, page=1,
+                  size=3, offset_minutes=480, tolerance_ms=60000, check_notice=False, filters={})
+    peers = [["Second", "2026-01-01 12:03"], ["Third", "2026-01-01 12:01"]]
+    after = [["First", "2026-01-01 12:05"], *(peers[::-1] if verdict == "failed" else peers)]
+    row = dict(checks=[dict(phase="after", kind="native", id="heading", private=False, actor=actor, actual="First")],
+               native_readback=dict(verification_actor=actor, results=step["results"]), stage=stage,
+               object_ref="First", stop=None, display_order=dict(before=peers, after=after, page=1, size=3))
+    project_order(row, dict(display_order=policy), step)
+    marker = ".chrome-projection.sha256" if stage == "explore-chrome" else ".midscene-projection.sha256"
+    (folder / marker).write_text(sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest(), "ascii")
+    suite = selected_suite()
+    delivery = suite.load_package("execution-report").deliver_observations(suite, batch, folder)
+    saved = json.loads(Path(delivery["execution_summary"]).read_bytes())
+    html = Path(delivery["report_html"]).read_text("utf8")
+    lookup = import_module(suite.load_package("run-catalog").__name__ + ".lookup").lookup
+    match, = lookup(tmp_path, stage="R", read_only=True)["matches"]
+    assert saved["assessment_summary"][verdict] == 1
+    assert saved["assessment_summary"] == match["assessment_summary"]
+    assert saved["cases"][0]["assessment"] == match["attempts"][0]["assessment"]
+    assert "首次返回" in html and "相对行序" in html and "Second" in html

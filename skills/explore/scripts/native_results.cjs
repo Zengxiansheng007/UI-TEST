@@ -72,12 +72,16 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
   }
   let stopped;
   for (const c of checks) {
-    if ((c.kind??'business')!=='business' || preparing && !change(c)) continue;
+    if (!['business','technical'].includes(c.kind??'business') || preparing && !change(c)) continue;
     if (preparing && before.size!==results.length) break;
     const {id,expected,source,wait,selector}=c;
     const area=c.area??(c.require_change?spec.change_target:undefined)??spec.action_target, target=c.target??c.label??c.selector??id;
     const row={result_id:id,expected,source,wait,selector,status:'not-run',verification_actor:actor};
     results.push(row);
+    if (c.kind==='technical' && (!text(c.area) || !text(c.target??c.label))) {
+      row.reason='未指定可见技术字段和区域，无法用本次原生观察核实';
+      continue;
+    }
     if (stopped || !text(area) || !text(target) || actor!=='midscene') {
       row.reason=stopped?'已停后续验证':'缺少原生执行者或目标';
       continue;
@@ -165,8 +169,10 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
     const file=path.relative(path.resolve(output,'../..'),path.join(output,name)).split(path.sep).join('/');
     for(const r of results) if(r.evidence) Object.assign(r.evidence,{file,sha256:sha(bytes)});
   }
-  const status=results.some(r=>r.status==='mismatch')?'failed':
-    results.length && results.every(r=>r.status==='passed')?'passed':'blocked';
+  const required=new Set(checks.filter(c=>(c.kind??'business')==='business').map(c=>c.id));
+  const business=results.filter(r=>required.has(r.result_id));
+  const status=business.some(r=>r.status==='mismatch')?'failed':
+    business.length && business.every(r=>r.status==='passed')?'passed':'blocked';
   const actual_result=results.map(r=>r.result_id+' · '+(r.reason??JSON.stringify(r.actual))+' · '+r.status).join('。')||'缺少原生必验项';
   const proof={status,actual_result,verification_actor:actor,results,native_trace,object_id,observed_at:now()};
   if (stopped) throw Object.assign(Error(/^E_(CONSENT|MIDSCENE_MODEL)_/.test(stopped.message)?stopped.message:

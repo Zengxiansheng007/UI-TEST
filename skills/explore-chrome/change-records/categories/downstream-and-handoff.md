@@ -236,6 +236,7 @@ Record changes to downstream-and-handoff.
 | 2026-12-22 | CR-20261222-923 | downstream-and-handoff | changed | 核对同一条记录中的合法状态值和迟到响应 | applied |
 | 2026-12-23 | CR-20261223-965 | downstream-and-handoff | changed | Chrome 按本轮逐项选择生成原生缺项计划 | applied |
 | 2026-12-23 | CR-20261223-775 | 证据范围和交接 | fixed | 在 Chrome 按所选套件复核页面与技术证据 | applied |
+| 2026-12-24 | CR-20261224-733 | downstream-and-handoff | fixed | 隐藏节点不得证明结果，P1 沿用有效反证 | applied |
 
 ## Detailed Records
 
@@ -924,3 +925,13 @@ Record changes to downstream-and-handoff.
 - Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
 - Validation: 见 checks/166/routes 的说明核查与候选包校验。
 - Detail record: [CR-20261223-892](../entries/2026/2026-12/CR-20261223-892-review-scope.md)
+
+### CR-20261224-733 - 隐藏节点不得证明结果，P1 沿用有效反证
+
+- Section changed: downstream-and-handoff
+- Before: 隐藏文本或选项可误报，已推翻项仍被引用。
+- After: 排除隐藏的控件、祖先和取值节点，保留可观察的禁用字段。复用时核对本次尝试对应的有效反证，兄弟项不受影响。
+- Why: #117 v1.3，#170 双轴复核。
+- Impact: 保留原判，并按同一来源复核交付。
+- Validation: visibility-green.log、p1-green.log
+- Detail record: [CR-20261224-733](../entries/2026/2026-12/CR-20261224-733-review-repair.md)

@@ -41,7 +41,14 @@ async function readNative(input) {
     input.checkPermission();
     row.display_order=facts;
   }
-  const observation=await actor.verify(spec,baseline);
+  let observation,interruption;
+  try { observation=await actor.verify(spec,baseline); }
+  catch(error) {
+    if (chrome || !error?.nativeProof) throw error;
+    checkPermission();
+    observation=error.nativeProof;
+    interruption=error;
+  }
   const at=new Date().toISOString();
   requireProof(observation?.verification_actor===expected && Array.isArray(observation.results));
   const readings=new Map(observation.results.map(r=>[r.result_id,r]));
@@ -53,7 +60,14 @@ async function readNative(input) {
       expected:c.expected,actual:r?.actual??null,passed:r?.status==='passed',private:false};
   });
   const {results,object_id,native_trace}=observation;
+  if (interruption) {
+    // Seal only the SDK's own completed observations. Do not continue to write settlement.
+    await input.checkPartial?.(checks);
+    checkPermission();
+    row.checks.push(...checks);
+  }
   row.native_readback={verification_actor:expected,action_receipt_ref,object_id,results,native_trace};
+  if (interruption) throw interruption;
   return checks;
 }
 

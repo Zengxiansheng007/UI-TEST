@@ -221,3 +221,63 @@ test('a hashed execution without a completed SDK action cannot attest a change',
   assert.equal(proof.status,'blocked');
   assert.deepEqual(calls,['Query','Tap']);
 });
+
+for (const pass of [true,false]) {
+  test('a later SDK failure keeps the first fact in both native entry paths: '+pass, async t=>{
+    const {readNative}=require('../../ui-test/scripts/interactive_native.cjs');
+    for (const interactive of [false,true]) {
+      const {options,calls}=scenario(t,{pass,value:pass?'记录甲':'记录乙'});
+      const {spec,agent}=options;
+      spec.result_checks.push({...spec.result_checks[0],id:'second'});
+      const query=agent.aiQuery;
+      agent.aiQuery=async demand=>{
+        if(calls.length) throw Error('SDK interrupted');
+        return query(demand);
+      };
+      const row={...spec,actions:[],checks:[]};
+      const step={...spec,checks:['title','second'],intent:'列表',operation:'read'};
+      const actor={verify:s=>nativeResults({...options,spec:{...s,run_id:spec.run_id}})};
+      const read=()=>interactive?readNative({actor,step,row,attempt_ref:'1',subject:()=>null,
+        chrome:false,checkPermission:()=>true}):nativeResults(options);
+      let proof;
+      await assert.rejects(read,error=>{
+        proof=interactive?row.native_readback:error.nativeProof;
+        return error.message==='E_MIDSCENE_VERIFICATION';
+      });
+      assert.deepEqual(calls,['Query','Assert']);
+      assert.deepEqual(proof.results.map(r=>r.status),[pass?'passed':'mismatch','not-run']);
+      if(interactive) assert.deepEqual(row.checks.map(c=>c.actual),[pass?'记录甲':'记录乙',null]);
+    }
+  });
+}
+
+test('the approved technical field gets its own SDK result without changing business',async t=>{
+  for (const status of ['passed','mismatch','unreadable']) {
+    const {options,calls}=scenario(t);
+    const {spec,agent}=options;
+    const extra={...spec.result_checks[0],id:'technical',kind:'technical',target:'类型'};
+    spec.result_checks.push(extra,{...extra,id:'later',kind:'diagnostic'});
+    const query=agent.aiQuery;
+    agent.aiQuery=async demand=>{
+      const data=await query(demand);
+      if(calls.length>1) Object.assign(data,{label:'类型',controls:status==='unreadable'?0:1,
+        value:status==='mismatch'?'记录乙':'记录甲'});
+      return data;
+    };
+    const judge=agent.aiAssert;
+    agent.aiAssert=async (...args)=>{
+      const result=await judge(...args);
+      if(calls.length>2 && status==='mismatch') {
+        agent.dump.executions.at(-1).tasks[0].output=false;
+        result.pass=false;
+      }
+      return result;
+    };
+    const proof=await nativeResults(options);
+    assert.equal(proof.status,'passed');
+    assert.deepEqual(proof.results.map(r=>r.status),['passed',status]);
+    assert.equal(calls.length,status==='unreadable'?3:4);
+    assert.equal(!!proof.results[1].evidence,status!=='unreadable');
+    if(status==='unreadable') assert.ok(proof.results[1].reason);
+  }
+});
