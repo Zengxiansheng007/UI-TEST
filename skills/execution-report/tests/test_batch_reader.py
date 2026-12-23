@@ -50,6 +50,7 @@ def test_batch_reader_requires_all_original_sessions(tmp_path):
     subprocess.run([*command, str(output)], check=True, capture_output=True)
     result = json.loads((output / "execution-summary.json").read_bytes())
     assert result["run_id"] == stage_id and [c["node_id"] for c in result["cases"]] == ["first", "second"]
+    assert "双检未完成" in (output / "report.html").read_text("utf8")
     # A historical report used journal order before module entries existed.
     journal["batches"][batch]["nodes"].reverse()
     task.write_text(json.dumps(journal))

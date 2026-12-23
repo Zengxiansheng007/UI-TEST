@@ -18,7 +18,7 @@
 
 仅当 action 为 regenerate 且协调者已确认唯一原件时，用 `retry = engine.prepare_appearance_recheck(delivery, directory, destination)` 在独立新目录调用原生成器。正式单次另传原 session，派发批次另传原 task 和 batch_id。只允许原阶段、同一判定、同一尝试、时点和原图，结果不一致或重建无变化时停止并记录原因。不得直接修订旧正文、索引或运行数据。离线修正副本不切换原登记。
 
-新版按上面的审阅任务实际再查。以 retry["delivery"] 和 retry["input"] 所在目录再次调用 complete_appearance_review，并保留首轮、复查及版本关联。新版业务复判也要重新进行。仅查看同版和状态更新不重新发起复核。任何争议交用户裁决。
+新版按上面的审阅任务实际再查。以 retry["delivery"] 和 retry["input"] 所在目录再次调用 complete_appearance_review，并保留首轮、复查及版本关联。探索仅按实际请求复查变更涉及的业务范围。正式重建仍独立双检。仅查看同版和状态更新不重新发起复核。任何争议交用户裁决。
 
 ## 补拍与无图历史
 

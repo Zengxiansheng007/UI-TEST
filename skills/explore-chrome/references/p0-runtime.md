@@ -341,7 +341,11 @@ For a sealed attempt use `inspectChromeBatch(handoff)` from the batch entry. It 
 
 现场已离开且采集问题已修复时，仅执行方从 [chrome_step.cjs](../scripts/chrome_step.cjs) 调用 revisitStable。输入 output 为原运行目录，repair 为修复依据，python 为当前套件解释器，reviewPage 沿用原图核查，另传 grant 与 openReadOnly。宿主必须先查验当前身份和原只读授权仍有效，核准同一详情 URL 不产生业务写入。grant 传 role 为 executor、原始 permission_ref、url、stage、run_id、case_id、branch_id、attempt_ref、step_id 和缺图 request_id。字段不是授权本身。openReadOnly 只可按核对后的地址，以对应执行路线打开一次同许可详情并返回其 Playwright Page。不提供提交、操作重放或主动业务请求。禁止以报告或独立校验方身份操作。重访器只支持原地址的主文档，页面需保持可核对。同页读值、原图和画面核查任一不符即保留缺口。
 
-新图、回执和 revisit-请求号.json 追加到原阶段，保留 observations.json 和首次交付。交回 execution-report 以保存的原件重建，核查新版本、首次缺图、修复、实际补拍时间和适用范围。重建后需重新双检，不把补拍时刻作为原时点。
+新图、回执和 revisit-请求号.json 追加到原阶段，保留 observations.json 和首次交付。交回 execution-report 以保存的原件重建，核查新版本、首次缺图、修复、实际补拍时间和适用范围。不把补拍时刻作为原时点。
+
+日常探索报告可直接交付。业务复核和格式复核分别按需请求。通过所选套件的 `execution-report` 用 `review_status(stage)` 查看原阶段的版本、范围和意见。需要新增复核时，用 `request_review(stage, roles)` 仅登记所需类别，业务用 `['business']`，格式用 `['appearance']`，两项都要时传两者。登记不派发代理。未请求项不自动启动，也不计通过或失败。查看和刷新不重复派发。
+
+探索补图、改判或重建后，复用同版同范围的有效意见。只标明实质变化导致的失效范围和原因，按需复查受影响部分。正式报告重建和明确要求双检的交付仍须有两份适用意见，由互不交流判断的独立新上下文分别核查。缺一份就不能称双检通过。复核人只读原件，不操作业务。复核状态不改变业务判定。
 
 交互式共用观察器只在写动作已派发后消费新增提示。用动作标记、实际调用时间和原文档中的取图前后标记核对提示节点。原生弹框和普通确认框不能充当回执。提示被遮挡、消失或未能确认时保留现场及缺口。不得因缺图重复写入。沿用脱敏及整页核图要求。
 

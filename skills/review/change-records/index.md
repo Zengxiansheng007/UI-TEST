@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261224-169 · 分开提交代理争议与原始异常答复](entries/2026/2026-12/CR-20261224-169-review-scope.md)
+
 - [CR-20261223-869 · 反证改判正反例](entries/2026/2026-12/CR-20261223-869-review-evidence.md)
 
 - [CR-20261223-864 · 单项重开、反证与跨批沿用](entries/2026/2026-12/CR-20261223-864-batch-decisions.md)

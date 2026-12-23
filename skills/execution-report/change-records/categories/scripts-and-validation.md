@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-166 | scripts-and-validation | changed | 两路探索按需复核并保留适用意见 | applied |
 | 2026-12-23 | CR-20261223-868 | scripts-and-validation | fixed | 同层级反证更新写入判定 | applied |
 | 2026-12-23 | CR-20261223-865 | scripts-and-validation | fixed | 按实际影响汇总四项判定 | applied |
 | 2026-12-23 | CR-20261223-991 | scripts-and-validation | fixed | 保留带图步骤的原稿来源并说明截图待补的统计范围 | applied |
@@ -802,3 +803,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 同批探索、报告与只读重开。原件和业务许可不变。
 - Validation: 见 checks/164/implementation/r2-green-level.log、r2-green-conflict.log、r2-green-risk3.log、r2-combined-node.log 和 r2-strict-execution-report.log。
 - Detail record: [CR-20261223-868](../entries/2026/2026-12/CR-20261223-868-review-evidence.md)
+
+### CR-20261224-166 - 两路探索按需复核并保留适用意见
+
+- Section changed: scripts-and-validation
+- Before: 探索原先默认等待双检，调整局部预期后整批意见失效。原生断言实测值未进入盲判材料。
+- After: 按实际请求登记并核对独立意见。观点分歧提交用户，不能自行改变业务或 V5。按尝试、步骤、图、预期及裁决比较原件范围，只复查失效项与其整例结论。正式重建仍独立双检。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-166](../entries/2026/2026-12/CR-20261224-166-review-scope.md)

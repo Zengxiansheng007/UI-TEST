@@ -8,6 +8,7 @@ Track changes to offline presentation and reader interaction.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-166 | references-and-assets | changed | 两路探索按需复核并保留适用意见 | applied |
 | 2026-12-20 | CR-20261220-802 | references-and-assets | changed | 按业务场景区分审查字段与原件缺失 | applied |
 
 
@@ -175,3 +176,13 @@ Track changes to offline presentation and reader interaction.
 - Impact: 不变更采集、原件、V5 和业务执行。
 - Validation: 六组图像反例及对照，扩展回归 97 项。
 - Detail record: [记录](../entries/2026/2026-12/CR-20261221-731-pre-submit-evidence.md)
+
+### CR-20261224-166 - 两路探索按需复核并保留适用意见
+
+- Section changed: references-and-assets
+- Before: 探索原先默认等待双检，调整局部预期后整批意见失效。原生断言实测值未进入盲判材料。
+- After: 按实际请求登记并核对独立意见。观点分歧提交用户，不能自行改变业务或 V5。按尝试、步骤、图、预期及裁决比较原件范围，只复查失效项与其整例结论。正式重建仍独立双检。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-166](../entries/2026/2026-12/CR-20261224-166-review-scope.md)

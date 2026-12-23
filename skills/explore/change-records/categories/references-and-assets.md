@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-891 | references-and-assets | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-680 | references-and-assets | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
 | 2026-12-23 | CR-20261223-679 | references-and-assets | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
 | 2026-12-23 | CR-20261223-678 | references-and-assets | fixed | 按任务复核原许可并沿用首题记录 | validated |
@@ -811,3 +812,13 @@ Track references-and-assets decisions for exploration.
 - Impact: 保留本步限制、原题补答与未知编号保护。
 - Validation: 本地离线正反例和回归见 checks/169/held-resume。
 - Detail record: [CR-20261223-680](../entries/2026/2026-12/CR-20261223-680-held-resume.md)
+
+### CR-20261223-891 - 探索补图后只按需复查受影响的范围
+
+- Section changed: 离页后只读补拍。
+- Before: 说明要求重建探索报告后一律重新双检。
+- After: 分开登记所需意见，保留同版同范围的有效意见，按需复查实质变化部分。
+- Why: #166 要求日常探索可直接交付。
+- Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
+- Validation: 见 checks/166/routes 的说明核查与候选包校验。
+- Detail record: [CR-20261223-891](../entries/2026/2026-12/CR-20261223-891-review-scope.md)

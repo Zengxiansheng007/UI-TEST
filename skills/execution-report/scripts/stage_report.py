@@ -713,6 +713,18 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
     from .business_review import digest, review_material, review_version
     # Reissuing a reviewed report must preserve the execution verdicts in
     # the independent review packet. Only the displayed summary is current.
+    prior_review = None
+    if (stage in {"midscene", "explore-chrome"} and original_folder and original_folder != output
+            and (original_folder / "stage.json").is_file()):
+        from ui_test_core.strict_json import load_strict_json
+        from .dual_review import _read
+        from .review_panel import journal
+        record = load_strict_json(original_folder / "stage.json")
+        if record.get("report_owner") and (original_folder / "evidence-index.json").is_file():
+            old = load_strict_json(original_folder / "evidence-index.json")
+            if "review_material" in old:
+                _, _, _, prior_html, _, _, _ = _read(original_folder / "stage.json")
+                prior_review = journal(prior_html)
     execution_cases = cases
     if anomaly_review and anomaly_review["history"]:
         from .review_report import project_review
@@ -732,10 +744,10 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         if path == index:
             payload["images"] = images.entries
             payload["review_material"] = material
-            if (output / "stage.json").is_file() and index.is_file():
+            if prior_review is not None or (output / "stage.json").is_file() and index.is_file():
                 from ui_test_core.strict_json import load_strict_json
                 from .daily_lifecycle import with_expectations
-                prior = load_strict_json(index)
+                prior = old if prior_review is not None else load_strict_json(index)
                 if prior.get("expectation_history"):
                     if prior["review_material"]["observation_sha256"] != material.get("observation_sha256"):
                         raise ValueError("E_REVIEW_ORIGINAL_MISMATCH")
@@ -756,7 +768,7 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             summary_payload = payload
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     from .dual_review import render_registered
-    html_document = render_registered(html_document, output, report, payload, summary_payload)
+    html_document = render_registered(html_document, output, report, payload, summary_payload, prior_review=prior_review)
     if owner:
         owner["sha256"] = digest(html_document.encode())
     atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.

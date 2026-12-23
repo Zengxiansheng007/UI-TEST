@@ -37,7 +37,7 @@ def test_view_and_rebuild_keep_current_status_but_an_explicit_expectation_change
     delivery = deliver(suite, tmp_path / "source", [sample(1, verdict=None)], "midscene")
     stage = Path(delivery["stage_record"])
     original = Path(delivery["observations"]).read_bytes()
-    first = report.review_status(stage)
+    first = report.request_review(stage, ["business", "appearance"])
     assert first == report.refresh_status(stage)
     amendment = dict(version=first["version"], anchor="case-1-step-1", expected_result="已退回", basis="受控预期修订")
     latest = report.rebuild_daily(stage, amendment=amendment)
@@ -56,6 +56,7 @@ def test_portable_uses_only_same_daily_business_and_requires_a_new_format_contex
 
     engine, delivery = publish(tmp_path)
     stage = Path(delivery["stage_record"])
+    engine.request_review(stage, ["business", "appearance"])
     folder = tmp_path / "business"
     version = engine.prepare_business_review(delivery, folder)["version"]
     verdict = opinion(version)
@@ -73,7 +74,7 @@ def test_portable_uses_only_same_daily_business_and_requires_a_new_format_contex
     target = tmp_path / "first.html"
     data = engine.export_portable(stage, target)
     assert data["business_reused"]
-    assert "报告格式已校验" not in target.read_text("utf8")
+    assert "报告格式已通过" not in target.read_text("utf8")
     before = target.read_bytes()
     packet = tmp_path / "review"
     task = engine.prepare_portable_review(target, packet)

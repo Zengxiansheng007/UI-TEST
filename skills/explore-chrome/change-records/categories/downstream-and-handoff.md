@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-892 | downstream-and-handoff | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-779 | downstream-and-handoff | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
 | 2026-12-19 | CR-20261219-902 | downstream-and-handoff | fixed | 取图前后按两轴核实整页覆盖 | applied |
 | 2026-12-19 | CR-20261219-901 | downstream-and-handoff | fixed | 取图时出现纵向滚动条的整页校验 | applied |
@@ -913,3 +914,13 @@ Record changes to downstream-and-handoff.
 - Impact: Chrome P1 准备、离线评审和发布器核对。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-779](../entries/2026/2026-12/CR-20261223-779-p1-original-review.md)
+
+### CR-20261223-892 - 探索补图后只按需复查受影响的范围
+
+- Section changed: 交回 execution-report 后的复核请求。
+- Before: 说明要求重建探索报告后一律重新双检。
+- After: 分开登记所需意见，保留同版同范围的有效意见，按需复查实质变化部分。
+- Why: #166 要求日常探索可直接交付。
+- Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
+- Validation: 见 checks/166/routes 的说明核查与候选包校验。
+- Detail record: [CR-20261223-892](../entries/2026/2026-12/CR-20261223-892-review-scope.md)

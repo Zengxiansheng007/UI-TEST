@@ -12,6 +12,7 @@ from test_decisions import reply
 def packets(tmp_path):
     engine, delivery = publish(tmp_path)
     stage = Path(delivery["stage_record"])
+    engine.request_review(stage, ["business", "appearance"])
     a, b = tmp_path / "appearance", tmp_path / "business"
     task = engine.prepare_appearance_review(delivery, a)
     first = engine.prepare_business_review(delivery, b)
@@ -32,7 +33,7 @@ def test_unavailable_recovery_exact_version_and_issues(tmp_path):
     state = engine.receive_review(stage, "appearance", tmp_path / "appearance", look,
                                   context="format", dispatch="host-A")
     assert not state["qualified"] and state["pending"] == ["business"]
-    assert "报告格式已校验" in page.read_text("utf8")
+    assert "报告格式已通过" in page.read_text("utf8")
     with pytest.raises(ValueError, match="INDEPENDENT"):
         engine.receive_review(stage, "business", tmp_path / "business", verdict,
                               context="blind", dispatch="host-A")
@@ -41,7 +42,7 @@ def test_unavailable_recovery_exact_version_and_issues(tmp_path):
     assert state["version"] == delivery["review_version"] and not state["qualified"]
     assert not state["pending"] and state["verified_passed"] == 0
     document = page.read_text("utf8")
-    assert "业务判定有问题" in document and "疑似误通过" in document
+    assert "业务判定发现问题" in document and "疑似误通过" in document
     assert "完整意见" in document and 'href="#case-1-step-1"' in document
     assert original in [p.read_bytes() for p in stage.parent.glob("review-*.snapshot")]
     assert state == engine.review_status(stage)
@@ -80,6 +81,7 @@ def test_false_failure_requires_explicit_user_correction_and_is_not_a_new_execut
     step.update(status="failed", expected_result="拒绝", page_result={"status": "failed", "actual": "已拒绝"})
     delivery = deliver(suite, tmp_path / "source", [case], "midscene")
     stage = Path(delivery["stage_record"])
+    engine.request_review(stage, ["business"])
     prior = Path(delivery["observations"]).read_bytes()
     folder = tmp_path / "business"
     version = engine.prepare_business_review(delivery, folder)["version"]
@@ -142,6 +144,7 @@ def test_t09_answer_preserves_the_old_review_and_same_stage_reissue(tmp_path):
     page = Path(delivery["report_html"])
     original = Path(delivery["observations"])
     version = delivery["review_version"]
+    engine.request_review(stage, ["business", "appearance"])
     engine.review_unavailable(stage, "business", reason="宿主暂时不可用")
     before = page.read_bytes()
     batch = json.loads(original.read_bytes())
@@ -187,6 +190,7 @@ def test_pending_extras_do_not_force_a_false_failure_or_leak_into_first_read(tmp
     wrong = dict(second, cases=[dict(second["cases"][0], difference="false_fail")])
     with pytest.raises(ValueError, match="CONTRADICTION"):
         engine.complete_business_review(delivery, folder, wrong, reviewer="blind")
+    engine.request_review(delivery["stage_record"], ["business"])
     state = engine.receive_review(delivery["stage_record"], "business", folder, second, context="blind", dispatch="test")
     assert state["effective_passed"] == state["verified_passed"] == state["occurrence_count"] == 0
     assert suite.load_package("review").review_anomalies(delivery["stage_record"])["occurrence_count"] == 2
@@ -229,6 +233,7 @@ def registered_repair(tmp_path):
 
 def test_coverage_separates_rejected_history_from_the_actually_viewed_replacement(tmp_path):
     engine, delivery = registered_repair(tmp_path)
+    engine.request_review(delivery["stage_record"], ["business", "appearance"])
     folder = tmp_path / "reader"
     packet = engine.prepare_appearance_review(delivery, folder)
     task = json.loads(Path(packet["input"]).read_bytes())

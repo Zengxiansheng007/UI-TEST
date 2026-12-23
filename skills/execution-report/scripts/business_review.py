@@ -240,6 +240,44 @@ def review_version(document, index, summary):
     return digest(encoded([digest(strip_progress(body).encode()), index, summary]))
 
 
+def _versioned_facts(material, summary, batch):
+    """Add approved targets and observed values, without leaking verdicts into a first read."""
+    from .business_step import authentication
+    rows = {r["anchor"]: r for r in material["steps"]}
+    original = {r["anchor"]: r for r in material["original"]}
+    for case, result, source in zip(material["cases"], summary["cases"], batch["cases"], strict=True):
+        if not (assessment := result.get("assessment")):
+            continue
+        if any(case.get(k) != source.get(k) for k in ("case_id", "branch_id", "attempt_ref")):
+            raise ValueError("E_BUSINESS_REVIEW_SOURCE")
+        owner = case["anchor"]
+        requirements = {r["step_id"]: r for r in source["original_requirements"]["steps"]}
+        facts = {r["step_id"]: r for r in source["steps"]}
+        current = {r["step_id"]: r for r in assessment["steps"]}
+        original[owner]["business_status"] = assessment["business"]
+        for anchor, row in rows.items():
+            if row["owner"] != owner or row.get("step_id") not in current:
+                continue
+            sid = row["step_id"]
+            step = facts.get(sid, {})
+            if authentication(step) or authentication(requirements[sid]):
+                continue
+            observed = current[sid]
+            row.update(fields(step, "object_id", "object_ref", "action_actor", "observation_actor",
+                              "verification_actor", "started_at", "ended_at"))
+            row["requirement_source"] = assessment["source"]
+            row["requirement_action"] = requirements[sid]["action"]
+            specs = {c["id"]: c for c in requirements[sid].get("result_checks", [])}
+            assertions = []
+            for check in observed["checks"]:
+                if check["id"] in specs:
+                    target = fields(specs[check["id"]], "area", "target", "label", "attribute", "write_level")
+                    target.update(fields(check, "id", "kind", "expected", "compare", "actual"))
+                    assertions.append(target)
+            row["assertions"] = assertions
+            original[anchor]["business_status"] = observed["business"]
+
+
 def snapshot(delivery, *, include_images=False):
     path = Path(delivery["evidence_index"]).resolve(strict=True)
     root = path.parent
@@ -249,7 +287,8 @@ def snapshot(delivery, *, include_images=False):
         raise ValueError("E_BUSINESS_REVIEW_SOURCE")
     index = load_strict_json(path)
     material = index["review_material"]
-    current = review_version(report.read_bytes().decode(), index, load_strict_json(summary))
+    saved = load_strict_json(summary)
+    current = review_version(report.read_bytes().decode(), index, saved)
     if current != delivery["review_version"]:
         raise ValueError("E_BUSINESS_REVIEW_VERSION")
     source = None
@@ -257,6 +296,8 @@ def snapshot(delivery, *, include_images=False):
         source = Path(delivery["observations"]).resolve(strict=True)
         if source.name != "observations.json" or digest(source.read_bytes()) != material["observation_sha256"]:
             raise ValueError("E_BUSINESS_REVIEW_SOURCE")
+        if "assessment_summary" in saved and not include_images:
+            _versioned_facts(material, saved, load_strict_json(source))
     rows = {row["anchor"]: row for row in material["steps"]}
     originals = {}
     from .review_repairs import review_images
@@ -309,7 +350,10 @@ def snapshot(delivery, *, include_images=False):
     blind = dict(version=current, cases=material["cases"], steps=material["steps"])
     if scan_sensitive(blind) or scan_sensitive(material["original"]):
         raise ValueError("E_STAGE_SENSITIVE_FIELDS")
-    result = blind, originals, material["original"]
+    from .review_scope import restrict
+    blind, originals, images, original = restrict(
+        delivery, "appearance" if include_images else "business", blind, originals, images, material["original"])
+    result = blind, originals, original
     return (*result, images) if include_images else result
 
 
@@ -360,6 +404,8 @@ def validate_opinion(input_data, opinion, *, seal=None):
                                                       "visible_feedback", "presentation", "before_readback",
                                                         "technical_signals", "native")
                       if key in step)
+        if any("actual" in row for row in step.get("assertions", [])):
+            direct.add(anchor + "/assertions")
         if "expect_readback" in step:
             direct.add(anchor + "/expect_readback")
         control = step.get("control_readback", {})
@@ -485,6 +531,10 @@ def complete_business_review(delivery, directory, opinion, *, reviewer):
             if item["difference"] != "agree" or initial[anchor] not in {"passed", "failed"}:
                 continue
             opposite = "failed" if initial[anchor] == "passed" else "passed"
+            if "business_status" in prior:
+                if prior["business_status"] == opposite:
+                    raise ValueError("E_BUSINESS_REVIEW_CONTRADICTION: " + anchor)
+                continue
             if (prior.get("status") == opposite
                     or prior.get("final_passed") is (opposite == "passed")):
                 raise ValueError("E_BUSINESS_REVIEW_CONTRADICTION: " + anchor)

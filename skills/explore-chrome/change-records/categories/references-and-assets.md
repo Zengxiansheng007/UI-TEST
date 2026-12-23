@@ -8,6 +8,7 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-892 | references-and-assets | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-779 | references-and-assets | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
 | 2026-12-14 | CR-20261214-537 | references-and-assets | changed | 两条探索路线逐时点保留已确认 POC 的业务原件 | applied |
 
@@ -624,3 +625,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: Chrome P1 准备、离线评审和发布器核对。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-779](../entries/2026/2026-12/CR-20261223-779-p1-original-review.md)
+
+### CR-20261223-892 - 探索补图后只按需复查受影响的范围
+
+- Section changed: 离页后只读补拍。
+- Before: 说明要求重建探索报告后一律重新双检。
+- After: 分开登记所需意见，保留同版同范围的有效意见，按需复查实质变化部分。
+- Why: #166 要求日常探索可直接交付。
+- Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
+- Validation: 见 checks/166/routes 的说明核查与候选包校验。
+- Detail record: [CR-20261223-892](../entries/2026/2026-12/CR-20261223-892-review-scope.md)

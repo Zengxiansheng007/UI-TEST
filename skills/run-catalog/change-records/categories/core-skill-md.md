@@ -8,6 +8,7 @@ Track changes to the skill entry and operating instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-167 | core-skill-md | changed | 查回当前登记版本的独立复核进度 | applied |
 | 2026-12-23 | CR-20261223-866 | core-skill-md | fixed | 登记与报告使用同一组统计 | applied |
 | 2026-12-13 | CR-20261213-509 | core-skill-md | changed | 两条探索路线按批复核与限定引用 | applied |
 
@@ -101,3 +102,13 @@ Track changes to the skill entry and operating instructions.
 - Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
 - Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-run-catalog.log。
 - Detail record: [CR-20261223-866](../entries/2026/2026-12/CR-20261223-866-batch-decisions.md)
+
+### CR-20261224-167 - 查回当前登记版本的独立复核进度
+
+- Section changed: core-skill-md
+- Before: 运行目录只给出批末异常答复。
+- After: 只读查回已登记报告的 independent_review，刷新项目页时展示实际版号和两个角色状态，原批次的 review 分列。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-167](../entries/2026/2026-12/CR-20261224-167-review-scope.md)

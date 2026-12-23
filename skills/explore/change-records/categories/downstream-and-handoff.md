@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-23 | CR-20261223-891 | downstream-and-handoff | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-675 | downstream-and-handoff | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
 | 2026-12-23 | CR-20261223-674 | downstream-and-handoff | fixed | 变更业务效果时单独确认新动作与写入次数 | validated |
 | 2026-12-23 | CR-20261223-673 | downstream-and-handoff | fixed | 首次增加接收人和模型字段时只问许可差异 | validated |
@@ -918,3 +919,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: Midscene P1 和首次许可入口共用本地判定，不影响 Chrome 或正式执行。
 - Validation: 离线定向 9 项通过。记录与扫描见 checks/169/fields/索引.md。
 - Detail record: [CR-20261223-673](../entries/2026/2026-12/CR-20261223-673-scope-fields.md)
+
+### CR-20261223-891 - 探索补图后只按需复查受影响的范围
+
+- Section changed: 交回 execution-report 后的复核请求。
+- Before: 说明要求重建探索报告后一律重新双检。
+- After: 分开登记所需意见，保留同版同范围的有效意见，按需复查实质变化部分。
+- Why: #166 要求日常探索可直接交付。
+- Impact: 正式重建与明确双检仍需两份适用意见，补拍和业务权限不变。
+- Validation: 见 checks/166/routes 的说明核查与候选包校验。
+- Detail record: [CR-20261223-891](../entries/2026/2026-12/CR-20261223-891-review-scope.md)

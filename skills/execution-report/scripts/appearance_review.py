@@ -35,7 +35,7 @@ def _task(delivery, folder, *, sealed_prompt=None):
     return dict(instructions=text + suffix, review_protocol="appearance-v2",
                 version=blind["version"], report_html=delivery["report_html"],
                 evidence_index=delivery["evidence_index"], execution_summary=delivery["execution_summary"],
-                cases=blind["cases"], steps=index["review_material"]["steps"],
+                cases=blind["cases"], steps=[s for s in index["review_material"]["steps"] if s["anchor"] in order],
                 images=sorted(images, key=lambda row: order[row["anchor"].rsplit("-image-", 1)[0]]))
 
 

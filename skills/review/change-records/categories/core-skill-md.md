@@ -8,6 +8,7 @@ Record changes to core-skill-md.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-24 | CR-20261224-169 | core-skill-md | changed | 分开提交代理争议与原始异常答复 | applied |
 | 2026-12-23 | CR-20261223-864 | core-skill-md | fixed | 单项重开、反证与跨批沿用 | applied |
 | 2026-12-14 | CR-20261214-520 | core-skill-md | changed | 同一运行的日常重建、离线复核与原件查回 | applied |
 
@@ -162,3 +163,13 @@ Record changes to core-skill-md.
 - Impact: 本套件 Midscene 和 Chrome 的探索交付。旧批保留原判。
 - Validation: 入口与原件回归见 checks/164/implementation/entry.log、four.log。严格校验见 strict-review.log。
 - Detail record: [CR-20261223-864](../entries/2026/2026-12/CR-20261223-864-batch-decisions.md)
+
+### CR-20261224-169 - 分开提交代理争议与原始异常答复
+
+- Section changed: core-skill-md
+- Before: 原入口易混淆复判争议与异常发生项。
+- After: 各自按原始发生项收取用户答复。可靠反证同对象同层级核对，按受影响范围复查。
+- Why: 联合规格 v1.3 N16 与 N17
+- Impact: 探索报告的复核、收件和下游查询
+- Validation: 见 #166 的受控回归与候选包检查
+- Detail record: [CR-20261224-169](../entries/2026/2026-12/CR-20261224-169-review-scope.md)

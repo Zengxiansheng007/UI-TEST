@@ -44,3 +44,7 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 ### 查回探索阶段的四项结论
 
 按运行号查询带 v1.3 原稿的探索，核对 `assessment_summary` 及各次尝试的 `assessment`。整批 v1.3 的 review.summary 与 assessment_summary 应一致。核对总例数、完成数、业务结果、待审组与发生次数、辅助图待补张数和写入风险，已确认额外缺陷单列。按报告或 stage.json 用同套件 review 查询历次依据，补登不再执行页面。未启动用例从 `cases` 查回，不计一次尝试。目录和报告均展示原稿来源、观察位置、实际操作者及断言者。核对复核版本和缺项后再引用，旧记录保留原版本与判定。
+
+## 查回独立意见
+
+用 `--read-only --stage 运行号` 核对 matches 中的 independent_review。按 requested、states、pending、version、results、retained 和 invalidated 查实际请求、结论、覆盖及失效范围。进入 report_ref 查完整意见与依据。缺少登记或版本冲突时标明未核实。review 单列批末异常答复。查看、补登和刷新目录不启动复核或业务。
