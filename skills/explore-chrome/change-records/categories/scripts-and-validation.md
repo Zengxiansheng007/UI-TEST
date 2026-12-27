@@ -8,6 +8,7 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-822 | scripts-and-validation | fixed | 在 Chrome 首次派发前拒绝无法核实的原生读法 | applied |
 | 2026-12-27 | CR-20261227-172 | scripts-and-validation | validation | 隔离回归纳入同文档导航并逐项断言拒绝原因 | applied |
 | 2026-12-27 | CR-20261227-171 | scripts-and-validation | fixed | 预先绑定同一文档内的目标路由 | applied |
 | 2026-12-23 | CR-20261223-779 | scripts-and-validation | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
@@ -1048,3 +1049,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: 仓库的隔离测试清单、清单校验及 Chrome 导航用例。运行代码不变。
 - Validation: 见 checks/171/fix-v7/selection 的漏选复现、错码对照、逐文件结果及 Skill 检查。
 - Detail record: [CR-20261227-172](../entries/2026/2026-12/CR-20261227-172-navigation-selection.md)
+
+### CR-20261228-822 - 在 Chrome 首次派发前拒绝无法核实的原生读法
+
+- Section changed: scripts-and-validation
+- Before: Chrome 结构化观察和快照无法证明已应用 Midscene 读法，可能执行后才发现原件无法通过校验。
+- After: 常规计划、交互、单步、批量和 P1 入口复用读法预检。保留不含提示的结构化观察与快照。直接调用适配器时仍需调用方预审全计划。
+- Why: #140 运管端 W17 双轴复核。
+- Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
+- Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-822-dependency-read.md)及 receipt-W18/result.md。
+- Detail record: [CR-20261228-822](../entries/2026/2026-12/CR-20261228-822-dependency-read.md)

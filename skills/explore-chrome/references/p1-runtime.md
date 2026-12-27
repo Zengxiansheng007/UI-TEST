@@ -1,5 +1,7 @@
 # Compare and deliver a Chrome P1 round
 
+Chrome P1 rejects a draft with `result_checks[].read_hint` before preparing a new plan. Preserve the Midscene source evidence and report the incompatible criterion. Continue to support structured checks and `codex-snapshot` without a hint.
+
 From `$ui-test`, choose Chrome for the current exploration round using `route PACKET.json --executor chrome`. Invoke the resolved `explore-chrome` package. For an independent `$explore-chrome` request, start here with its selected suite and project. Use the normal P0 execution contract only after the offline comparison identifies actions.
 
 Supply one UTF-8 JSON request with the approved `run_id`, `branch_id`, `attempt_ref`, `target_url` and `approval_ref`. Include `draft` with `id`, `version`, `status` set to `complete` and the complete ordered `steps`. Include `p0` with its original case `id` and written `steps`. Identify exactly one genuine Midscene or Chrome `observations.json` by `run_id`, `branch_id`, `attempt_ref` and `observations_sha256`. A Chrome viewport reference requires the original before-action image, its digest and mapped click coordinates, and independently verified before and after states. Use `observations: null` for a written P0 without evidence. Read only original evidence approved for this project.

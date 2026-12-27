@@ -276,3 +276,13 @@ for (const standard of [true,false]) test('the selected gap uses the publisher a
   assert.deepEqual(review.entries.map(item => [item.step_id, item.classification, item.execution]),
     [['reference', 'reference', 'not-executed'], ['gap', 'insufficient-evidence', 'gap']]);
 });
+
+test('Chrome P1 cannot prepare a gap plan with read_hint',t=>{
+  const draft={...business('probe'),business_object:'Pickup',result_checks:[
+      {id:'site',target:'Site',area:'Filter',expected:'B',source:'codex-snapshot',read_hint:'Only selected'}],
+    chrome:{action:'read',risk_level:'r0-read-only',verify:{native:true},
+      target:{strategy:'semantic',role:'textbox',name:'Site'}}};
+  const {root,request}=fixture(t,[draft],{approved_step_ids:['probe']});
+  assert.throws(()=>require(entry).prepare(root,request,sha(request)),/read_hint/);
+  assert.equal(fs.existsSync(path.join(root,'P1评审','ROUND','chrome-plan.json')),false);
+});

@@ -484,6 +484,8 @@ def semantic_proof(step, row, binding, *, sealed_native=False):
 
 
 def validate_case(plan, *, archived=False, linked_pair=False):
+    if not archived:
+        case_results_contract()["validate_chrome_checks"](plan)
     for key in CASE_KEYS:
         if not valid_id(plan.get(key)):
             raise ValueError("E_CHROME_PLAN_IDENTITY: " + key)

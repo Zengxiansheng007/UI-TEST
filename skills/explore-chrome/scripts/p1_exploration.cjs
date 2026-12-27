@@ -506,6 +506,7 @@ function prepare(project, request, approvedSha256, {suite,python}={}) {
   const approvedUrl = businessUrl(target_url);
   if (!approvedUrl) throw new Error('Invalid P1 target URL');
   validateDraft(draft);
+  require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromePlan(draft);
   sourceCase(draft,draft.steps);
   businessSteps(p0.steps);
   const context = {...checkedAttempt(p0, approvedUrl), suite, python, observations_sha256:p0.observations_sha256};

@@ -77,6 +77,18 @@ def _validate_hint(check, sid):
         _require(not any(0xD800 <= ord(char) <= 0xDFFF for char in check["read_hint"]), sid, "invalid read_hint")
 
 
+def validate_chrome_checks(case):
+    """Chrome has no native evidence for a Midscene natural-language read constraint."""
+    for source in (case, case.get("original_case")):
+        if not isinstance(source, dict) or not isinstance(source.get("steps"), list):
+            continue
+        for step in source["steps"]:
+            if not isinstance(step, dict) or not isinstance(step.get("result_checks"), list):
+                continue
+            _require(not any(isinstance(c, dict) and "read_hint" in c for c in step["result_checks"]),
+                     step.get("step_id"), "read_hint is only supported by Midscene")
+
+
 def validate_checks(plan):
     step = plan["step_id"]
     if "case_binding" in plan:

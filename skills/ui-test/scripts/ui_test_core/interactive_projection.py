@@ -159,6 +159,29 @@ def actions(row, step, state, read):
     return result, write_start
 
 
+DEPENDENCY_STOP = "E_INTERACTIVE_DEPENDENCY"
+
+
+def stopped_observation(batch, case, step, plan, row):
+    """Reopen only completed native reads at the sealed dependency boundary."""
+    from .interactive_native import native_items
+
+    if (not row["stop"] == step["stop"] == step["reason"] == batch["stop"] == DEPENDENCY_STOP
+            or step.get("status") not in ("blocked", "failed") or case["attempt_progress"] != "interrupted"
+            or case["steps"][-1] is not step or not same(row["checks"], step["checks"])
+            or "signals" in step and not same(row["signals"], step["signals"])):
+        return False
+    if "timeline" in batch:
+        last = batch["timeline"][-1]
+        if not all(same(row[k], last[k]) for k in ("sequence", "step_id", *owner(case))):
+            return False
+    # The full plan is checked at publication. Its historical projection only
+    # retains the result criteria, not the action list or required_for_next.
+    check_timing(row)
+    native_items(row, dict(plan, checks=[c["id"] for c in plan["result_checks"]]))
+    return any(c["phase"] == "after" and not c["passed"] for c in row["checks"])
+
+
 def verified_interaction(batch, case, step, req, folder):
     """Recover the business action from a sealed interactive projection, not the last tool.
 
@@ -229,8 +252,9 @@ def verified_interaction(batch, case, step, req, folder):
                 return False
         if not dispatched or negative:
             native = row.get("native_readback") or {}
-            if (not row["actions"] or row.get("write") or row.get("stop") or step.get("stop")
-                    or any(a.get("write") for a in row["actions"])
+            if (row.get("stop") or step.get("stop")) and not stopped_observation(batch, case, step, plan, row):
+                return False
+            if (not row["actions"] or row.get("write") or any(a.get("write") for a in row["actions"])
                     or native["action_receipt_ref"] != step.get("action_receipt_ref")
                     or not native["verification_actor"] == step.get("verification_actor") == ("codex" if chrome_route else actor)
                     or not same(native["results"], step["results"])
@@ -335,6 +359,14 @@ def checks(row, step):
             require(step.get(name), "CHECK_SCOPE")
         if ids or name in step and not row["stop"]:
             require(ids == step.get(name), "CHECK_ORDER")
+    if row["stop"] == DEPENDENCY_STOP:
+        # This stop is raised only after all actions and the final checks.
+        # Other interruptions can legitimately contain a prefix.
+        required = set(step.get("required_for_next", []))
+        unmet = {c["id"] for c in row["checks"] if c["phase"] == "after" and not c["passed"]}
+        require(len(row["actions"]) == len(step["actions"])
+                and all(a["disposition"] in ("dispatched", "skipped") for a in row["actions"])
+                and required <= set(after) and required & unmet, "DEPENDENCY")
     if not row["stop"]:
         require(all(any(c["phase"] == "after" and c["id"] == key and c["passed"]
                         for c in row["checks"]) for key in step.get("required_for_next", [])), "DEPENDENCY")

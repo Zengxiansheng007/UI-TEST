@@ -1,7 +1,7 @@
 """Bind interactive reads to the approved packet before and after execution."""
 import re
 
-from .case_results import original_requirements
+from .case_results import original_requirements, validate_chrome_checks
 from .interactive_flow import require
 from .native_results import dual_checks, dual_trace, complete_tasks
 
@@ -44,6 +44,8 @@ def conditional_observation(req, plan, actions):
 
 
 def check_plan(case, executor=None):
+    if executor in ("chrome", "explore-chrome"):
+        validate_chrome_checks(case)
     if not native_case(case):
         require(not any(s.get("verify", {}).get("native") for s in case["steps"]), "NATIVE_SOURCE")
         return

@@ -302,3 +302,16 @@ test('native write ignores preflight traffic until the checked MCP call',async t
   assert.deepEqual(row.readback.interface_result.events.map(e=>e.accepted),[true]);
   assert.equal(row.readback.interface_result.status,'passed');
 });
+
+test('Chrome batch rejects a later read_hint before opening any case',async()=>{
+  const handoff=await fixture(),file=join(handoff.output,'chrome-plan.json');
+  const plan=JSON.parse(await readFile(file));
+  plan.cases.at(-1).steps[0].result_checks=[{id:'item',read_hint:'Only the first result'}];
+  const raw=JSON.stringify(plan);
+  handoff.plan_sha256=sha(raw);
+  await writeFile(file,raw);
+  await writeFile(join(handoff.output,'.chrome-plan-approval.json'),JSON.stringify(handoff));
+  let calls=0;
+  await assert.rejects(runChromeBatch({handoff,call:async()=>{calls++;}}),/read_hint/);
+  assert.equal(calls,0);
+});

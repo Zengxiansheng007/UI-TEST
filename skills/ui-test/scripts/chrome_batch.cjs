@@ -71,6 +71,7 @@ async function runChromeBatch(options) {
   const {run_id,output,plan_sha256}=handoff;
   if (options.signal?.aborted) throw Error('E_CHROME_INTERRUPTED');
   const plan=await check(handoff);
+  require('./observer/chrome_checks.cjs').checkChromePlan(plan);
   const {runChromeCase}=require(join(handoff.child_skill,'scripts/chrome_step.cjs'));
   const resume=options.resume===true ? await recoverBatch(handoff,plan) : null;
   if (!resume) await writeFile(join(output,'.batch-start.json'),JSON.stringify({run_id,plan_sha256}),{flag:'wx'});

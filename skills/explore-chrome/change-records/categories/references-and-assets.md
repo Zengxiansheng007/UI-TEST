@@ -8,6 +8,7 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-822 | references-and-assets | fixed | 在 Chrome 首次派发前拒绝无法核实的原生读法 | applied |
 | 2026-12-27 | CR-20261227-171 | references-and-assets | fixed | 预先绑定同一文档内的目标路由 | applied |
 | 2026-12-24 | CR-20261224-726 | references-and-assets | fixed | Chrome 同页身份与快照断言分别核对 | applied |
 | 2026-12-23 | CR-20261223-892 | references-and-assets | fixed | 探索补图后只按需复查受影响的范围 | validated |
@@ -657,3 +658,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: 交互式 Chrome 的动作与原生结果核验，以及宿主对接约定。无目标声明的动作沿用原检查。
 - Validation: 26 项导航用例及 321 项联合离线检查通过。现场另验。
 - Detail record: [CR-20261227-171](../entries/2026/2026-12/CR-20261227-171-navigation.md)
+
+### CR-20261228-822 - 在 Chrome 首次派发前拒绝无法核实的原生读法
+
+- Section changed: references-and-assets
+- Before: Chrome 结构化观察和快照无法证明已应用 Midscene 读法，可能执行后才发现原件无法通过校验。
+- After: 常规计划、交互、单步、批量和 P1 入口复用读法预检。保留不含提示的结构化观察与快照。直接调用适配器时仍需调用方预审全计划。
+- Why: #140 运管端 W17 双轴复核。
+- Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
+- Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-822-dependency-read.md)及 receipt-W18/result.md。
+- Detail record: [CR-20261228-822](../entries/2026/2026-12/CR-20261228-822-dependency-read.md)

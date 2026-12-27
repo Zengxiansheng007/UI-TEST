@@ -1,6 +1,7 @@
 'use strict';
 const {snapshotNode}=require('./snapshot_node.cjs');
 const {isDeepStrictEqual:equal}=require('node:util');
+const {checkChromeStep}=require('../../ui-test/scripts/observer/chrome_checks.cjs');
 const {compareResult}=require('../../ui-test/scripts/observer/result_comparison.cjs');
 const {createHash}=require('node:crypto');
 const {join,relative,sep,isAbsolute}=require('node:path');
@@ -154,6 +155,7 @@ async function reviewed(nodes,check,step,snapshot,pageId,reviewSnapshot) {
     review:{uids:ids,basis:answer.basis,observed:answer.observed}};
 }
 async function assertions({step,before,after,binding,identity,actionRef,project,output,host,reviewSnapshot}) {
+  checkChromeStep(step);
   const nodes=tree(after,step.verify?.frame);
   requireState(!before || after.ref!==before.ref && after.ref!==actionRef,'缺操作后的独立快照');
   const facts=[],results=[];
@@ -322,6 +324,7 @@ async function assessNativeWrite(step,result,observeResponse,snap,authorized) {
 }
 
 async function performNative(opts,context,row) {
+  checkChromeStep(opts.step);
   const {step,call,dispatch,host,chooseTarget,project,output,capabilities,action}=opts;
   let {bound}=opts;
   const {binding}=bound,{pageId}=binding;

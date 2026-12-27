@@ -1,4 +1,5 @@
 'use strict';
+const {checkChromeStep}=require('../../ui-test/scripts/observer/chrome_checks.cjs');
 const {snapshotNode}=require('./snapshot_node.cjs');
 const {isDeepStrictEqual:equal}=require('node:util');
 const text=value=>typeof value==='string' && value.trim().length>0;
@@ -179,6 +180,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
     return evidence;
   }
   async function act(action) {
+    checkChromeStep(action);
     requireFact(ready && !closed && !busy,'INACTIVE');
     busy=true;
     try {return await perform(structuredClone(action));}
@@ -189,6 +191,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
     } finally {busy=false;}
   }
   async function captureReceipt(spec) {
+    checkChromeStep(spec);
     requireFact(ready && !closed && !busy && last && !last.receipt &&
       spec.action_receipt_ref===last.actionRef && typeof reviewSnapshot==='function' &&
       spec.result_checks?.length && spec.result_checks.every(c=>c.wait==='receipt' && c.source==='codex-snapshot'),'SCOPE');
@@ -202,6 +205,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
     } finally {busy=false;}
   }
   async function verify(spec) {
+    checkChromeStep(spec);
     requireFact(ready && !closed && !busy && typeof beforeVerify==='function','INACTIVE');
     busy=true;
     try {

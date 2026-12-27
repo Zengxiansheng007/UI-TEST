@@ -143,6 +143,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
   if (sha(raw)!==plan_sha256 || approval.plan_sha256!==plan_sha256 ||
       approval.run_id!==plan.run_id || !plan.approval_ref || approval.approval_ref!==plan.approval_ref)
     throw Error('E_CHROME_PLAN_APPROVAL');
+  require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromePlan(plan);
   const current = plan.cases ? Number.isSafeInteger(caseIndex) && plan.cases[caseIndex-1] :
     caseIndex===undefined && plan;
   if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url ||

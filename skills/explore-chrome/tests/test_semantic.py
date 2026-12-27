@@ -63,3 +63,14 @@ def test_local_input_keeps_packet_write_risk_and_never_implies_submit_permission
     assert chrome["semantic_plan"](plan)
     assert not chrome["semantic_plan"](dict(STEP,risk_level="r2-ui-write-test"))
     assert not chrome["semantic_plan"](dict(plan,verify={"native":True,"write":{}}))
+
+
+@pytest.mark.parametrize("source", ["codex-snapshot", "field"])
+def test_chrome_rejects_midscene_read_hint_in_later_step_before_reserving(source):
+    check = dict(CHECK, source=source, read_hint="Only the first row")
+    plan = dict(run_id="lookup", approval_ref="local", case_id="Q1", branch_id="main",
+                attempt_ref="try", target_url="http://127.0.0.1:8989/",
+                steps=[STEP, dict(STEP, step_id="later", result_checks=[check])])
+    raw = json.dumps(plan).encode()
+    with pytest.raises(ValueError, match="read_hint"):
+        chrome["validate_plan"](raw, hashlib.sha256(raw).hexdigest())
