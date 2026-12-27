@@ -8,6 +8,7 @@ Track safety and governance changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-171 | safety-and-governance | fixed | 预先绑定同一文档内的目标路由 | applied |
 | 2026-12-23 | CR-20261223-779 | safety-and-governance | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
 | 2026-12-15 | CR-20261215-717 | safety-and-governance | changed | 收证前复查当步许可并保留撤销停点 | applied |
 
@@ -753,3 +754,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: Chrome P1 准备、离线评审和发布器核对。已有报告和写入许可不变。
 - Validation: 离线复现与回归见 checks/163/final-b58740e/验收.md。新增行敏感字段扫描未命中，见同目录 scan.log。
 - Detail record: [CR-20261223-779](../entries/2026/2026-12/CR-20261223-779-p1-original-review.md)
+
+### CR-20261227-171 - 预先绑定同一文档内的目标路由
+
+- Section changed: safety-and-governance
+- Before: 核验时要求完整地址仍为点击前的地址，正常的单页路由切换也会阻断。
+- After: 仅允许已审核宿主在派发前指定本次点击的准确目标片段，维持当前标签、文档和业务许可检查。
+- Why: #171 定向入口在公告菜单点击后到达同一文档的新路由时无法进入原生断言。
+- Impact: 交互式 Chrome 的动作与原生结果核验，以及宿主对接约定。无目标声明的动作沿用原检查。
+- Validation: 26 项导航用例及 321 项联合离线检查通过。现场另验。
+- Detail record: [CR-20261227-171](../entries/2026/2026-12/CR-20261227-171-navigation.md)

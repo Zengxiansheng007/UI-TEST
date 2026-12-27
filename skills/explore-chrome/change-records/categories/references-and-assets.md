@@ -8,6 +8,7 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-171 | references-and-assets | fixed | 预先绑定同一文档内的目标路由 | applied |
 | 2026-12-24 | CR-20261224-726 | references-and-assets | fixed | Chrome 同页身份与快照断言分别核对 | applied |
 | 2026-12-23 | CR-20261223-892 | references-and-assets | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-779 | references-and-assets | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
@@ -646,3 +647,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: 保留非原生计划、明示核验、写前保护及必要查回。
 - Validation: 见 checks/170/dev 的 nav-red.log、nav-green.log 与候选包校验。
 - Detail record: [CR-20261224-726](../entries/2026/2026-12/CR-20261224-726-exploration-navigation.md)
+
+### CR-20261227-171 - 预先绑定同一文档内的目标路由
+
+- Section changed: references-and-assets
+- Before: 核验时要求完整地址仍为点击前的地址，正常的单页路由切换也会阻断。
+- After: 仅允许已审核宿主在派发前指定本次点击的准确目标片段，维持当前标签、文档和业务许可检查。
+- Why: #171 定向入口在公告菜单点击后到达同一文档的新路由时无法进入原生断言。
+- Impact: 交互式 Chrome 的动作与原生结果核验，以及宿主对接约定。无目标声明的动作沿用原检查。
+- Validation: 26 项导航用例及 321 项联合离线检查通过。现场另验。
+- Detail record: [CR-20261227-171](../entries/2026/2026-12/CR-20261227-171-navigation.md)
