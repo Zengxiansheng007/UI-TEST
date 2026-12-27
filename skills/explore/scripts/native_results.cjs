@@ -20,7 +20,7 @@ async function nativeBefore(options) {
 async function nativeResults(options) {
   return observe(options,false);
 }
-async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),baseline,action},preparing) {
+async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),baseline,action,prepareNativeView},preparing) {
   const {step_id,case_id,branch_id,attempt_id,run_id,case_binding,case_plan_sha256}=spec;
   const object_id=case_binding?.object_id??spec.object_id;
   const identity={step_id,case_id,branch_id,attempt_id,run_id,case_plan_sha256,
@@ -52,6 +52,21 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
     const executions=agent.dump?.executions, index=executions?.length;
     if (actor!=='midscene' || agent.dump?.sdkVersion!=='1.17.7' || !Array.isArray(executions) ||
         typeof agent[tool]!=='function' || agent.frozenUIContext || agent.dryMode) return;
+    if (prepareNativeView!==undefined) {
+      // Only the host may position this field. It cannot provide a reading or perform an SDK action.
+      const last=executions.at(-1), priorId=last?.id, {aiQuery,aiAssert}=agent;
+      try {
+        if (!text(id) || typeof prepareNativeView!=='function' ||
+            await prepareNativeView(Object.freeze({step_id,case_id,result_id:id,tool}))!==undefined)
+          throw Error('E_MIDSCENE_VIEW');
+      } catch (error) {
+        throw Error(error?.message==='E_CONSENT_REVOKED'?'E_CONSENT_REVOKED':'E_MIDSCENE_VIEW');
+      }
+      await authorize();
+      if (agent.aiQuery!==aiQuery || agent.aiAssert!==aiAssert || agent.frozenUIContext || agent.dryMode ||
+          agent.dump?.executions!==executions || executions.length!==index ||
+          executions.at(-1)!==last || last?.id!==priorId) throw Error('E_MIDSCENE_VIEW');
+    }
     const stamp={tool,result_id:id,started_at:now()};
     native_trace.push(stamp);
     const options={domIncluded:false,screenshotIncluded:true};
@@ -151,7 +166,7 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
         evidence:{pointer:'/'+facts.length+'/value'}});
       facts.push(fact);
     } catch(error) {
-      row.reason='原生核验中断，未补写结果';
+      row.reason=error?.message==='E_MIDSCENE_VIEW'?'原生核验视口准备失败，未派发本次请求':'原生核验中断，未补写结果';
       stopped=error;
     }
   }

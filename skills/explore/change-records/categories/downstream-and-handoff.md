@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-140 | downstream-and-handoff | fixed | 主入口可传入字段视口准备函数，未配置沿用已有接口 | applied |
 | 2026-12-23 | CR-20261223-891 | downstream-and-handoff | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-675 | downstream-and-handoff | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
 | 2026-12-23 | CR-20261223-674 | downstream-and-handoff | fixed | 变更业务效果时单独确认新动作与写入次数 | validated |
@@ -239,6 +240,16 @@ Track downstream-and-handoff decisions for exploration.
 | 2026-12-24 | CR-20261224-732 | downstream-and-handoff | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
+
+### CR-20261227-140 - 交互式原生核验按字段准备视口
+
+- Section changed: downstream-and-handoff
+- Before: 交互式回读沿用上次操作后的视口。
+- After: 主入口可传入字段视口准备函数，未配置沿用已有接口。
+- Why: 同一步中的必要字段可能位于不同视口。
+- Impact: 仅 Midscene 交互式原生读值，原授权和证据要求保留。
+- Validation: 定向回归、独立离线校验和记录检查见 checks/140/false-W03。
+- Detail record: [CR-20261227-140](../entries/2026/2026-12/CR-20261227-140-native-view.md)
 
 ### CR-20261223-674 - 变更业务效果时单独确认新动作与写入次数
 

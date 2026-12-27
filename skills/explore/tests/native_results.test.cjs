@@ -281,3 +281,90 @@ test('the approved technical field gets its own SDK result without changing busi
     if(status==='unreadable') assert.ok(proof.results[1].reason);
   }
 });
+
+test('each native query and assertion prepares its own authorized viewport',async t=>{
+  const {options,calls}=scenario(t);
+  const {spec,agent}=options;
+  spec.result_checks.push({...spec.result_checks[0],id:'footer',target:'页脚'});
+  const order=[];
+  let view;
+  options.check=()=>{order.push('permission');};
+  options.prepareNativeView=async request=>{
+    assert.deepEqual(Object.keys(request).sort(),['case_id','result_id','step_id','tool']);
+    assert.equal(request.case_id,'A');
+    assert.equal(request.step_id,'first');
+    assert.equal(order.at(-1),'permission');
+    view=request.result_id;
+    order.push(view+'-'+request.tool);
+  };
+  const ask=agent.aiQuery,verify=agent.aiAssert;
+  agent.aiQuery=async demand=>{
+    assert.equal(order.at(-1),'permission');
+    const data=await ask(demand);
+    data.ready=!!view;
+    if(view==='footer') data.label='页脚';
+    view=null;
+    return data;
+  };
+  agent.aiAssert=async (...args)=>{
+    assert.ok(view);
+    view=null;
+    return verify(...args);
+  };
+  const proof=await nativeResults(options);
+  assert.equal(proof.status,'passed');
+  assert.deepEqual(calls,['Query','Assert','Query','Assert']);
+  assert.deepEqual(order.filter(x=>x!=='permission'),['title-aiQuery','title-aiAssert','footer-aiQuery','footer-aiAssert']);
+  assert.equal(proof.native_trace.length,4);
+});
+
+test('view failure blocks the affected dispatch, preserves earlier facts and never publishes host input',async t=>{
+  for(const mode of ['throw','result','false','denied','revoked','other-action','different-session','changed-tool']){
+    const {options,calls}=scenario(t);
+    const {agent,spec}=options;
+    spec.result_checks.push({...spec.result_checks[0],id:'extra'},{...spec.result_checks[0],id:'last'});
+    let allowed=mode!=='denied',prepared=0;
+    options.check=()=>allowed;
+    options.prepareNativeView=({result_id})=>{
+      prepared++;
+      if(result_id!=='extra') return;
+      if(mode==='throw') throw Error('excluded-content');
+      if(mode==='result') return {actual:'excluded-content',passed:true};
+      if(mode==='false') return false;
+      if(mode==='revoked') allowed=false;
+      if(mode==='other-action') agent.dump.executions.push({id:'other'});
+      if(mode==='different-session') agent.dump.executions=[];
+      if(mode==='changed-tool') agent.aiQuery=async()=>{throw Error('excluded-content');};
+    };
+    let requests=0;
+    const send=options.model.insight;
+    options.model.insight=(...args)=>{requests++;return send(...args);};
+    const denied=mode==='denied';
+    await assert.rejects(nativeResults(options),error=>{
+      const proof=error.nativeProof;
+      assert.doesNotMatch(error.message+JSON.stringify(proof),/excluded-content/);
+      assert.equal(error.message,denied||mode==='revoked'?'E_CONSENT_REVOKED':'E_MIDSCENE_VERIFICATION');
+      assert.deepEqual(proof.results.map(r=>r.status),denied?['not-run','not-run','not-run']:['passed','not-run','not-run']);
+      assert.equal(proof.native_trace.length,denied?0:2);
+      return true;
+    });
+    assert.equal(prepared,denied?0:3);
+    assert.deepEqual(calls,denied?[]:['Query','Assert']);
+    assert.equal(requests,calls.length);
+  }
+});
+
+test('view preparation separates before and after and never supplies business evidence',async t=>{
+  const {options,dispatch,calls}=change(t);
+  const views=[];
+  options.prepareNativeView=({tool})=>{views.push([tool,calls.length]);};
+  const baseline=await require('../scripts/native_results.cjs').nativeBefore(options);
+  const proof=await nativeResults({...options,baseline,action:dispatch()});
+  assert.deepEqual(views,[['aiQuery',0],['aiQuery',2],['aiAssert',3]]);
+  assert.equal(proof.results[0].assertion.before,'记录乙');
+  assert.equal(proof.results[0].actual,'记录甲');
+  const sample=scenario(t);
+  sample.options.spec.prepareNativeView='untrusted';
+  assert.equal((await nativeResults(sample.options)).status,'passed');
+  assert.deepEqual(sample.calls,['Query','Assert']);
+});

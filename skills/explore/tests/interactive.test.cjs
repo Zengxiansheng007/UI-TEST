@@ -288,3 +288,43 @@ test('lost focus blocks Enter at the SDK hook and prevents a follow-up append',a
   assert.equal(agent.invoked,1);
   await actor.close();
 });
+
+test('interactive actor binds preparation to its receipt and rechecks the page before insight',async t=>{
+  const sends=[],views=[];
+  t.mock.method(require('../scripts/model_destination.cjs'),'connection',()=>({
+    active:true,bind(){},run:(_,invoke)=>invoke(),
+    insight:async (spec,tool,demand,request)=>{
+      sends.push(tool);
+      return {request_id:'fixture-'+sends.length,value:await request()};
+    }
+  }));
+  const {config,agent}=setup(t);
+  function observe(subType,demand,output){
+    const id='insight-'+sends.length;
+    agent.dump.executions.push({id,tasks:[{type:'Insight',subType,status:'finished',taskId:id,
+      param:{dataDemand:demand},output}]});
+  }
+  agent.aiQuery=async demand=>{
+    const data={area:'list',label:'title',ready:true,controls:1,value:'A'};
+    observe('Query',demand,data);
+    return data;
+  };
+  agent.aiAssert=async demand=>{observe('Assert',demand,true);return {pass:true};};
+  let valid=true;
+  const actor=stage.createInteractiveActor({...config,beforeVerify:s=>valid&&s.case_id==='C'&&s.step_id==='open',
+    prepareNativeView:request=>{
+      views.push(request);
+      if(request.tool==='aiAssert') valid=false;
+    }});
+  const {receipt}=await actor.act({step_id:'open',case_id:'C',id:'show',kind:'click',intent:'view'});
+  const spec={case_id:'C',step_id:'open',branch_id:'b',attempt_id:'1',action_receipt_ref:receipt.ref,
+    result_checks:[{id:'title',target:'title',area:'list',expected:'A'}]};
+  for(const wrong of [{case_id:'other'},{step_id:'other'},{action_receipt_ref:'other'},{action_receipt_ref:null}])
+    await assert.rejects(actor.verify({...spec,...wrong}),/AUTHORITY/);
+  assert.equal(views.length,0);
+  await assert.rejects(actor.verify(spec),error=>error.nativeProof?.results[0].status==='unreadable');
+  assert.deepEqual(views.map(v=>v.tool),['aiQuery','aiAssert']);
+  assert.deepEqual(sends,['aiQuery']);
+  assert.equal(agent.invoked,1);
+  await actor.close();
+});

@@ -134,7 +134,7 @@ function trace(added,operation,start,end,source) {
   return {execution_ref:safeRef(entry?.id),locate,execution,verified};
 }
 
-function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit,beforeVerify}) {
+function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit,beforeVerify,prepareNativeView}) {
   const state=sessions.get(agent);
   function ready() {
     const opts=agent?.opts;
@@ -273,18 +273,20 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
     const spec=structuredClone({...input,run_id:runId});
     state.busy=true;
     try {
+      const last=state.lastAction;
+      const action=last?.case_id===spec.case_id && last?.step_id===spec.step_id ? last : undefined;
       const check=async()=>{
         ready();
         state.checkPermission(spec.step_id);
         if(await beforeVerify(structuredClone(spec))!==true) reject('AUTHORITY');
         ready();
+        if (prepareNativeView!==undefined && (state.lastAction!==last ||
+            (spec.action_receipt_ref??null)!==(action?.action_receipt_ref??null))) reject('AUTHORITY');
       };
       await check();
       const {nativeBefore,nativeResults}=require('./native_results.cjs');
-      const options={agent,spec,output,actor:'midscene',model:state.model,quiet:state.quiet,poc:state.poc,check};
+      const options={agent,spec,output,actor:'midscene',model:state.model,quiet:state.quiet,poc:state.poc,check,prepareNativeView};
       if (preparing) return await nativeBefore(options);
-      const last=state.lastAction;
-      const action=last?.case_id===spec.case_id && last?.step_id===spec.step_id ? last : undefined;
       return await nativeResults({...options,baseline,action});
     } finally { state.busy=false; }
   }
@@ -299,6 +301,6 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
     verify:(input,baseline)=>observe(input,false,baseline)};
 }
 
-module.exports={createInteractiveAgent,createInteractiveActor};
+module.exports={createInteractiveAgent,createInteractiveActor,nativeViewVersion:1};
 // Internal: share the SDK task verifier, not the mutable agent session.
 Object.defineProperty(module.exports,'trace',{value:trace});
