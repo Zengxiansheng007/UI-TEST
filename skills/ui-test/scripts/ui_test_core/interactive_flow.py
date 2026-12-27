@@ -6,7 +6,8 @@ from .codex_dispatch_state import publish
 from .path_planner import validate_existing_path_containment
 from .routing import select_exploration, select_packet
 from .strict_json import load_strict_json
-from .workflow import digest, load_exploration, path_in, project_exploration, take_claim, verify_files
+from .workflow import (digest, load_exploration, path_in, project_exploration, reopening_chrome,
+                       take_claim, verify_files)
 
 
 def require(ok, kind="SCOPE"):
@@ -315,6 +316,9 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     source = path_in(project, exp["steps"])
     plan = load_strict_json(source)
     steps = authorized(plan, packets, scope, executor, run)
+    if executor == "chrome" and not reopening_chrome(layout, run):
+        from .case_results import validate_chrome_checks
+        validate_chrome_checks(plan)
     from .case_delivery import validate_case_sources
     validate_case_sources(project, stage, run, plan["cases"])
     if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or

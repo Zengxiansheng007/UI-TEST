@@ -296,6 +296,20 @@ def test_refuse_unauthorized_scope_before_reservation(tmp_path, fault):
     assert not list(tmp_path.glob("运行/*"))
 
 
+@pytest.mark.parametrize("side", ["steps", "original_case"])
+def test_root_chrome_hint_cannot_claim_an_interactive_batch(tmp_path, side):
+    approval = example(tmp_path)
+    plan = approval[0]
+    step = dict(step_id="read", result_checks=[dict(id="seen", expected="B", read_hint="First row")])
+    plan[side] = [step] if side == "steps" else dict(steps=[step])
+    result = execute(tmp_path, approval)
+    assert "read_hint" in result["reason"] and "exploration_handoff" not in result
+    assert not (tmp_path / "运行").exists()
+    assert not list(tmp_path.rglob("explore-claim.json"))
+    corrected = example(tmp_path)
+    assert execute(tmp_path, corrected)["reason"] == "E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED"
+
+
 def test_mandatory_monitoring_is_resolved_from_the_original_checks(tmp_path):
     plan, packets, scope = example(tmp_path)
     note = "No errors throughout the whole example"

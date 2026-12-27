@@ -610,6 +610,16 @@ def validate_case(plan, *, archived=False, linked_pair=False):
 
 
 def validate_plan(raw, approved_sha256, *, archived=False):
+    plan = validate_recorded_plan(raw, approved_sha256, archived=archived)
+    # case_plans splits a batch into children. The executor also checks the
+    # batch's own original, even when no top-level execution steps exist.
+    if not archived and "cases" in plan and "original_case" in plan:
+        case_results_contract()["validate_chrome_checks"](plan)
+    return plan
+
+
+def validate_recorded_plan(raw, approved_sha256, *, archived=False):
+    """Keep existing receipt checks separate from new dispatch constraints."""
     if hashlib.sha256(raw).hexdigest() != approved_sha256:
         raise ValueError("E_CHROME_PLAN_APPROVAL")
     plan = json.loads(raw)
@@ -1670,7 +1680,7 @@ def undispatched(suite, project, output, digest):
             raise ValueError("E_CHROME_HISTORY_PATH")
         return json.loads(path.read_bytes())
 
-    plan = validate_plan((output / "chrome-plan.json").read_bytes(), digest)
+    plan = validate_recorded_plan((output / "chrome-plan.json").read_bytes(), digest)
     run = plan["run_id"]
     if output != ProjectLayout(project).run_dir(STAGE, run):
         raise ValueError("E_CHROME_HISTORY_PATH")

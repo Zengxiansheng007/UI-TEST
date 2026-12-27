@@ -55,6 +55,13 @@ def invoke(argv, project, env):
     return subprocess.run(argv, cwd=project, env=env, stdout=sys.stderr, check=False).returncode
 
 
+def reopening_chrome(layout, run_id):
+    """Only an existing claim with a delivered stage can be a read-only reopen."""
+    trace = layout.root / "临时" / "workflow" / run_id
+    output = layout.run_dir("explore-chrome", run_id)
+    return (trace / "explore-claim.json").is_file() and (output / "stage.json").is_file()
+
+
 def load_exploration(layout, run_id, stage="midscene"):
     folder = layout.run_dir(stage, run_id)
     files = {key: folder / name for key, name in [
@@ -418,7 +425,10 @@ def workflow(suite, request_path, approved_sha256):
             chrome = owned(suite, "explore-chrome", "publish")
             chrome_plan = path_in(project, runner_file)
             chrome_sha = exp["files"][runner_file]
-            confirmed = chrome.validate_plan(chrome_plan.read_bytes(), chrome_sha)
+            # Keep the original claim, plan digest and delivery checks on reopen.
+            reopen = batch and reopening_chrome(layout, run_id)
+            validate = chrome.validate_recorded_plan if reopen else chrome.validate_plan
+            confirmed = validate(chrome_plan.read_bytes(), chrome_sha)
             if batch:
                 choice = confirm_chrome_batch(chrome, confirmed, packet, request["scope"], run_id)
             else:

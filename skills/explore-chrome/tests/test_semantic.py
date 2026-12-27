@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 
 import pytest
 
@@ -74,3 +75,32 @@ def test_chrome_rejects_midscene_read_hint_in_later_step_before_reserving(source
     raw = json.dumps(plan).encode()
     with pytest.raises(ValueError, match="read_hint"):
         chrome["validate_plan"](raw, hashlib.sha256(raw).hexdigest())
+
+
+def test_batch_root_hint_stops_before_claim_and_corrected_plan_can_use_same_id(tmp_path):
+    case = dict(case_id="Q1", branch_id="main", attempt_ref="try", steps=[STEP])
+    original = dict(step_id="lookup", action="Filter", operation="click",
+                    expected_result="B", result_checks=[CHECK])
+    case["original_case"] = dict(version="1.3", case_id="Q1", source="fixture", steps=[original])
+    batch = dict(run_id="lookup", approval_ref="local", target_url="http://127.0.0.1:8989/",
+                 cases=[case], original_case=case["original_case"])
+    rejected = dict(batch, original_case=dict(batch["original_case"], steps=[
+        dict(original, result_checks=[dict(CHECK, read_hint="Only the first row")])]))
+    path = tmp_path / "input.json"
+
+    def prepare(plan):
+        raw = json.dumps(plan).encode()
+        path.write_bytes(raw)
+        return subprocess.run([sys.executable, "-B", "-X", "utf8", str(DIR / "publish.py"),
+                               "--suite", str(DIR.parents[1] / "ui-test"), "--project", str(tmp_path),
+                               "prepare", str(path), "--approved-sha256", hashlib.sha256(raw).hexdigest()],
+                              capture_output=True, timeout=30)
+
+    result = prepare(rejected)
+    assert result.returncode == 2 and b"read_hint" in result.stderr
+    assert not (tmp_path / "运行").exists()
+    raw = path.read_bytes()
+    assert chrome["validate_plan"](raw, hashlib.sha256(raw).hexdigest(), archived=True) == rejected
+    result = prepare(batch)
+    assert result.returncode == 0, result.stderr
+    assert Path(json.loads(result.stdout)["plan"]).read_bytes() == path.read_bytes()

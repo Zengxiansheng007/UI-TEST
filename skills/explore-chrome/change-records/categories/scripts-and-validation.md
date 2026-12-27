@@ -8,6 +8,7 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-825 | scripts-and-validation | fixed | 预约前核对 Chrome 批量顶层原稿 | applied |
 | 2026-12-28 | CR-20261228-824 | scripts-and-validation | fixed | 按新计划的实际补探范围核对 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-822 | scripts-and-validation | fixed | 在 Chrome 首次派发前拒绝无法核实的原生读法 | applied |
 | 2026-12-27 | CR-20261227-172 | scripts-and-validation | validation | 隔离回归纳入同文档导航并逐项断言拒绝原因 | applied |
@@ -1070,3 +1071,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: 对照主入口与独立调用的计划、原稿和评审交接。沿用原审批、原始摘要与重复写入限制。
 - Validation: [变更明细](../entries/2026/2026-12/CR-20261228-824-chrome-scope.md) 与 receipt-W19/result.md。
 - Detail record: [CR-20261228-824](../entries/2026/2026-12/CR-20261228-824-chrome-scope.md)
+
+### CR-20261228-825 - 预约前核对 Chrome 批量顶层原稿
+
+- Section changed: scripts-and-validation
+- Before: 准备入口拆分用例后仅校验子项。顶层原稿的读法提示会在独占运行号之后才被执行器拒绝。
+- After: 准备和预检复用原读法校验。批量顶层原稿与子项都检查，历史未派发核对及封存读取仍用原判据。
+- Why: #117 运管端 W19 规范复核。
+- Impact: 只读历史保留原核对条件。不得删提示、改路线或追加派发。
+- Validation: 定向回归、同号命令行验证和合成封存重开见 receipt-W20/result.md。
+- Detail record: [CR-20261228-825](../entries/2026/2026-12/CR-20261228-825-chrome-reservation.md)
