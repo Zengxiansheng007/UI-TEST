@@ -216,14 +216,15 @@ test('window snapshot waits for classifications enqueued while an earlier body s
 });
 
 test('only the approved title permits the read-only suffix after a missed native notice',()=>{
-  for (const mode of ['gap','wrong-title','wrong-notice','old','precondition']) {
+  for (const mode of ['gap','wrong-title','wrong-notice','matched-rollback','old','precondition']) {
     const gate=durableReadback({serial_batch:true,order:['A','F']},
       {write_targets:{save:{effect:'create',object:'generated.A'}}},
       {subject:()=> 'Title',readbackProof:()=>{}});
     const action={id:'submit',write:'save',disposition:'dispatched',dispatched:true,evidence:{receipt:{ref:'call'}}};
     const source={sequence:1,object_ref:'Title',native_readback:{verification_actor:'midscene'},
       checks:[{phase:'before',passed:mode!=='precondition'},
-        {id:'notice',phase:'after',actual:mode==='wrong-notice'?'Refused':null,passed:false},
+        {id:'notice',phase:'after',actual:mode==='wrong-notice'?'Refused':mode==='matched-rollback'?'Saved, rolled back':null,
+          passed:mode==='matched-rollback'},
         {id:'title',phase:'after',actual:mode==='wrong-title'?'Other':'Title',passed:true}],
       effect_checks:[{verified:true,phase:'before',action:'submit',fields:{object:{actual:'Title'}}}]};
     const step={actions:[action],readonly_steps:['F'],required_for_next:['title'],

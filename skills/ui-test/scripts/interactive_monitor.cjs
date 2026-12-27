@@ -268,6 +268,12 @@ function completeFrame(view,tools) {
 
 const markedActions=actions=>actions.filter(a=>a.evidence || !['skipped','not-dispatched'].includes(a.disposition));
 
+// Keep the public stop code. Only this collector may classify a lost sample
+// as a gap after excluding ownership, clock and duplicate-node conflicts.
+class ReceiptGap extends Error {
+  constructor() { super('E_INTERACTIVE_RECEIPT_WINDOW'); }
+}
+
 async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   const {watchFeedback}=require(join(h.observer,'feedback.cjs'));
   const {beginSignals}=require(join(h.observer,'technical.cjs'));
@@ -405,7 +411,6 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     if (!start || start.id!==id || !Number.isSafeInteger(invoked)) fail();
     const {frame,owner,monitored}=start;
     const signal=monitored?await waitReceipt(id,invoked,timeout,onNotice,select,owner.view):null;
-    if (monitored && !signal) fail();
     async function current() {
       safe();
       const stamp=await frame.evaluate(()=>performance.timeOrigin);
@@ -422,12 +427,27 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       for (const item of [...baseline,...events]) visible.set(item.node,item);
       for (const item of visible.values())
         if (item!==event && item.visible && item.text && select(item.text)) fail();
+      if (start.action!==actions.at(-1)) fail();
       if (!monitored) return;
-      if (owner.view!==records[signal.frame_index] || start.action!==actions.at(-1)) fail();
-      if (!event?.visible || coverage.gap || event.wall_ms<=invoked || event.wall_ms>now ||
+      // waitReceipt filters foreign and early events. A timeout must not
+      // turn those discarded matches into permission to continue.
+      for (const item of events) {
+        if (!item.visible || !item.text || !select(item.text)) continue;
+        if (item.source && item.source!==id || item.in_dialog ||
+            !(item.at_ms>start.action.at_ms) || !Number.isSafeInteger(item.wall_ms) ||
+            item.wall_ms<=invoked || item.wall_ms>now) fail();
+      }
+      if (!signal) throw new ReceiptGap();
+      if (owner.view!==records[signal.frame_index]) fail();
+      if (!event?.visible || event.wall_ms<=invoked || event.wall_ms>now ||
           baseline.some(e=>e.visible && e.node===event.node && e.text===event.text) ||
-          events.some((e,i)=>e.node===event.node && (i>signal.event_index ||
-            i<signal.event_index && e.visible && e.text===event.text && e.wall_ms<=invoked))) fail();
+          events.some((e,i)=>e.node===event.node && i<signal.event_index &&
+            e.visible && e.text===event.text && e.wall_ms<=invoked)) fail();
+      if (events.slice(signal.event_index+1).some(e=>e.node===event.node)) {
+        if (visible.get(event.node)?.visible) fail();
+        throw new ReceiptGap();
+      }
+      if (coverage.gap) throw new ReceiptGap();
     }
     await current();
     await capture();
@@ -445,14 +465,14 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       !data.events.slice(signal.event_index+1).some(item=>item.node===event.node);
   }
 
-  async function finish(cancelled,resolveRefusal,actions=step.actions) {
+  async function finish(cancelled,resolveRefusal,actions=step.actions,finalScan=true) {
     disposed=true;
     changed?.();
     for (const pair of Object.entries(listeners)) page.off(...pair);
     if (!blocked) await Promise.allSettled(tasks);
 
     const feedback=await Promise.all(records.map(async view=>blocked?
-      view.interrupt(new Promise(resolve=>page.once('close',resolve))):await view.close()));
+      view.interrupt(new Promise(resolve=>page.once('close',resolve))):await view.close(finalScan)));
     const {late_responses,requests,ended_at}=await traffic.snapshot();
     const technical=stopTech();
     const refusal=resolveRefusal?.(requests.filter(r=>r.write));
@@ -686,4 +706,4 @@ function reviewSuccess(row,invoked) {
   const remaining=findings.some(item=>['网页提示','原生弹框'].includes(item.source) && item.status!=='note');
   if (!remaining && row.monitoring.feedback.status==='detected') row.monitoring.feedback.status='clear';
 }
-module.exports={observeTraffic,feedbackFindings,beginWindow,orderedReadbacks,reviewSuccess};
+module.exports={ReceiptGap,observeTraffic,feedbackFindings,beginWindow,orderedReadbacks,reviewSuccess};

@@ -59,12 +59,22 @@ function pairedRead(step,select,guard) {
       await input.actor.captureReceipt(project(owner,first));
       captured=true;
     },
+    async sample(run,actor,permission) {
+      try { return await run(); }
+      catch (error) {
+        if (captured) await actor.discardReceipt();
+        captured=false;
+        if (!(error instanceof require('./interactive_monitor.cjs').ReceiptGap)) throw error;
+        permission();
+        await guard();
+      }
+    },
     async missed(actor) {
       if (captured) await actor.discardReceipt();
       captured=false;
       await guard();
     },
-    async verify(spec,actor,permission) {
+    async verify(spec,actor,permission,seal=()=>{}) {
       requireProof(!consumed && spec.action_receipt_ref && (!owner || equal(owner,spec)));
       consumed=true;
       const combined={verification_actor:'midscene',object_id:spec.object_id,results:[],native_trace:[]};
@@ -88,9 +98,17 @@ function pairedRead(step,select,guard) {
           part.native_trace.every(t=>t.result_id===check.id && (check===first || !('receipt_frame' in t))));
         combined.results.push(...part.results);
         combined.native_trace.push(...part.native_trace);
-        if (stop) throw Object.assign(stop,{nativeProof:combined});
+        // Copy each trusted prefix before the next permission or document check.
+        // A later actor error may have no proof, or carry an unrelated one.
+        const snapshot=structuredClone(combined);
+        if (check===first) snapshot.results.push({result_id:last.id,expected:last.expected,wait:last.wait,
+          status:'not-run',verification_actor:'midscene',reason:'后续原生核验中断，未取得可核实的结果'});
+        await seal(snapshot);
+        if (stop) throw stop;
       }
+      permission();
       await guard();
+      permission();
       return combined;
     }
   };
@@ -116,25 +134,34 @@ async function readNative(input) {
     input.checkPermission();
     row.display_order=facts;
   }
+  if (input.pair) {
+    let sealed;
+    try {
+      await input.pair.verify(spec,actor,checkPermission,async snapshot=>{
+        const checks=projectChecks(step,snapshot,expected,true);
+        // Local only. The SDK has already bound and saved each completed fact.
+        await input.checkPartial?.(checks);
+        sealed={checks,proof:{...snapshot,action_receipt_ref}};
+      });
+    } catch(error) {
+      if (sealed) {
+        row.checks.push(...sealed.checks);
+        row.native_readback=sealed.proof;
+      }
+      throw error;
+    }
+    row.native_readback=sealed.proof;
+    return sealed.checks;
+  }
   let observation,interruption;
-  try { observation=input.pair?await input.pair.verify(spec,actor,checkPermission):await actor.verify(spec,baseline); }
+  try { observation=await actor.verify(spec,baseline); }
   catch(error) {
     if (chrome || !error?.nativeProof) throw error;
     checkPermission();
     observation=error.nativeProof;
     interruption=error;
   }
-  const at=new Date().toISOString();
-  requireProof(observation?.verification_actor===expected && Array.isArray(observation.results));
-  const readings=new Map(observation.results.map(r=>[r.result_id,r]));
-  requireProof(readings.size===observation.results.length && [...readings.keys()].every(k=>step.checks.includes(k)));
-  const checks=step.result_checks.map(c=>{
-    const r=readings.get(c.id);
-    if (r) requireProof(equal(r.expected,c.expected) && (r.verification_actor??expected)===expected);
-    const observed=input.pair && r?.assertion?.ended_at || at;
-    return {actor:expected,phase:'after',at:observed,id:c.id,label:c.target||c.label||c.id,kind:'native',
-      expected:c.expected,actual:r?.actual??null,passed:r?.status==='passed',private:false};
-  });
+  const checks=projectChecks(step,observation,expected,false);
   const {results,object_id,native_trace}=observation;
   if (interruption) {
     // Seal only the SDK's own completed observations. Do not continue to write settlement.
@@ -147,4 +174,29 @@ async function readNative(input) {
   return checks;
 }
 
-module.exports={readNative,startNative,nativeSpec,bindSubject,pairedRead};
+function projectChecks(step,observation,expected,paired) {
+  const at=new Date().toISOString();
+  requireProof(observation?.verification_actor===expected && Array.isArray(observation.results));
+  const readings=new Map(observation.results.map(r=>[r.result_id,r]));
+  requireProof(readings.size===observation.results.length && [...readings.keys()].every(k=>step.checks.includes(k)));
+  return step.result_checks.map(c=>{
+    const r=readings.get(c.id);
+    if (r) requireProof(equal(r.expected,c.expected) && (r.verification_actor??expected)===expected);
+    const observed=paired && r?.assertion?.ended_at || at;
+    return {actor:expected,phase:'after',at:observed,id:c.id,label:c.target||c.label||c.id,kind:'native',
+      expected:c.expected,actual:r?.actual??null,passed:r?.status==='passed',private:false};
+  });
+}
+
+// A substring assertion can match 'Saved, rolled back'. Do not let
+// transition or title-only dependencies erase that part of the observation.
+function compatibleNotice(item) {
+  if (!item) return false;
+  if (item.actual===null) return !item.passed;
+  if (typeof item.actual!=='string') return item.passed;
+  if (/拒绝|回滚|撤销|失败|未成功|未生效|无权|未授权|\b(?:reject(?:ed)?|denied|refused|failed|rolled\s+back|rollback|reversed)\b/i.test(item.actual))
+    return false;
+  return item.passed || /^(?:(?:保存|提交|创建|新增|发布|修改|编辑|更新|操作)(?:已)?成功|成功|saved|created|updated|submitted|published)[。.!！]?$/i.test(item.actual.trim());
+}
+
+module.exports={compatibleNotice,readNative,startNative,nativeSpec,bindSubject,pairedRead};

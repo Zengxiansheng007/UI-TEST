@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-748 | scripts-and-validation | fixed | 双项核验逐项保存，采样和直接受理分别验证反例。 | applied |
 | 2026-12-27 | CR-20261227-746 | scripts-and-validation | fixed | 同次写入分别核实即时提示与实时结果 | applied |
 | 2026-12-27 | CR-20261227-745 | scripts-and-validation | fixed | 同批双向顺序、禁错、归属及反证回归。 | applied |
 | 2026-12-27 | CR-20261227-744 | scripts-and-validation | fixed | 写入前记录文档和监听状态，区分相同文字的新旧提示。 | applied |

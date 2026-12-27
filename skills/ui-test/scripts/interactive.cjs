@@ -226,6 +226,12 @@ function settleWrite(requests,checks,proof,step={},action,h) {
       !['accepted','rejected'].includes(state) || requests[0].accepted!==(state==='accepted'))) return 'unknown';
   if (proof.outcome==='rejected') return requests[0]?.accepted===true?'unknown':'rejected';
   const proves=id=>checks.some(c=>c.id===id && c.passed);
+  if (step.result_checks?.length===2 && step.result_checks[0].source==='midscene-receipt') {
+    const [first,last]=step.result_checks;
+    const notice=checks.find(c=>c.id===first.id);
+    if (!proves(last.id) || !require('./interactive_native.cjs').compatibleNotice(notice) ||
+        !notice.passed && !step.required_for_next?.every(id=>id===last.id)) return 'unknown';
+  }
   const decisive=proof.transition?[proof.transition]:step.required_for_next;
   if (proof.outcome!=='accepted' || (decisive?.length?!decisive.every(proves):checks.some(c=>!c.passed)))
     return 'unknown';
@@ -490,11 +496,16 @@ async function runInteractive(host) {
           },
           cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
         });
+        // The pair has already passed the local privacy and timing checks.
+        // Keep both observations if the final environment check now stops us.
+        if (pair) row.checks.push(...results);
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) row.native_readback.feedback_document=stable;
         row.native_readback.notice_document=stable;
-        if (poc) await poc.clean(results);
-        requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
+        if (!pair) {
+          if (poc) await poc.clean(results);
+          requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
+        }
         await validate();
         return results;
       }
@@ -520,14 +531,15 @@ async function runInteractive(host) {
     }
     let invoked;
     async function picture(point,observation,signal,reviewPage=host.reviewPage) {
-      if (!denied) checkRead();
-      const object_ref=denied?row.object_ref:subject()||row.object_ref;
-      const masks=denied || poc || window.blocked()?[]:await host.masks?.(key,point)??[];
+      const halted=pair && ended;
+      if (!denied && !halted) checkRead();
+      const object_ref=denied || halted?row.object_ref:subject()||row.object_ref;
+      const masks=denied || halted || poc || window.blocked()?[]:await host.masks?.(key,point)??[];
       const image={...ids,point,object_ref,full_page:point!=='locator',moment_ref:point,observation,
         ...(['receipt','notice'].includes(point) && {moment_ref:point+':'+key+':'+claimed.id,feedback_ref:null}),
         support:point==='locator'?'context':'direct',role:['locator','ordinary'].includes(point)?'ordinary':'key',
         caption:[object_ref,point,observation].join(' · ')};
-      const missing=denied?'本步许可已失效，未取图':poc?.stopped()?'未能核实测试项目或隔离认证画面，未保存或传输，缺少本步原图':
+      const missing=denied?'本步许可已失效，未取图':halted?'本次写入核验已停止，未再访问页面取图':poc?.stopped()?'未能核实测试项目或隔离认证画面，未保存或传输，缺少本步原图':
         window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
       if (!missing) await window.mark('take_screenshot');
       // Bracket capture itself, not the potentially lengthy human review.
@@ -746,6 +758,7 @@ async function runInteractive(host) {
         const supplement=ref=>{
           extra=picture('notice','未归属提示在取图期间无法确认，仅保留当时页面',ref,async input=>{
             await ready;
+            if (ended) return;
             if (poc) await validate();
             if (!ended && !window.blocked()) return host.reviewPage?.(input);
           }).catch(error=>error);
@@ -761,13 +774,12 @@ async function runInteractive(host) {
             if (nativeReceipt) {
               const c=step.result_checks[0];
               const {compareResult}=require('./observer/result_comparison.cjs');
-              try {
-                signal=await window.sampleReceipt(action.id,invoked,supplement,
-                  text=>compareResult(text,c.expected,c.compare)===true,capture);
-              } catch (error) {
-                if (!pair || error?.message!=='E_INTERACTIVE_RECEIPT_WINDOW') throw error;
-                checkPermission();
-                await pair.missed(actor);
+              const sample=()=>window.sampleReceipt(action.id,invoked,supplement,
+                text=>compareResult(text,c.expected,c.compare)===true,capture);
+              try { signal=pair?await pair.sample(sample,actor,checkPermission):await sample(); }
+              catch (error) {
+                if (pair) ended=true;
+                throw error;
               }
             } else {
               signal=await window.waitReceipt(action.id,invoked,4000,supplement);
@@ -776,12 +788,12 @@ async function runInteractive(host) {
                 await capture();
             }
           } finally {
-            await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+            if (!ended) await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
           }
         } finally {
           release();
           const error=await extra;
-          if (error) throw error;
+          if (error && !ended) throw error;
         }
       }
       const confirmed=await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
@@ -816,7 +828,7 @@ async function runInteractive(host) {
           await picture('locator',poc?'本步操作前的业务视口，仅用于辅助定位':'本步操作前的脱敏视口，仅用于辅助定位');
         for (const action of step.actions) await dispatch(action);
         const observations=await checks('after');
-        row.checks.push(...observations);
+        if (!pair) row.checks.push(...observations);
         row.actual_result=reportText(observations);
         if (claimed) {
           await window.traffic.flush();
@@ -877,7 +889,7 @@ async function runInteractive(host) {
     ended=true;
     const refusal=traffic=>expectedRejection(step,row.checks,row.write && {...row.write,traffic})?
       {action:row.write.action_id,check:row.checks.find(c=>c.phase==='after' && c.id===step.expected_rejection.rejected)}:null;
-    Object.assign(row,await window.finish(!!stop,refusal,row.actions));
+    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!(pair && stop)));
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';

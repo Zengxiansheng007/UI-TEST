@@ -462,6 +462,57 @@ for (const order of ['toast first','error first']) {
   });
 }
 
+test('paired dispatch tolerates a missed prompt but stops on conflicting ownership or timing',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  const {pairedRead,readNative}=require('../scripts/interactive_native.cjs');
+  for(const mode of ['duplicate','after','action','foreign','early','future','lost','timeout','normal']){
+    const page=new EventEmitter(),calls=[];
+    let now=1,send;
+    const monitor={baseline:[],started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
+      mark:()=>now++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++now,limits:[]};}};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(monitor)};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const step={step_id:'one',actions:[{id:'tap',kind:'click',write:'save'}],checks:['notice','title'],
+      result_checks:[{id:'notice',expected:'Saved',wait:'receipt',source:'midscene-receipt'},
+        {id:'title',expected:'A',wait:'direct'}]};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    await window.mark('observe');
+    await window.mark('click','tap');
+    const invoked=Date.now()-50;
+    const event=(node,visible=true)=>({node,text:'Saved',visible,channel:1,at_ms:now++,
+      source:mode==='foreign'?'other':null,wall_ms:invoked+(mode==='early'?-1:mode==='future'?5000:1)});
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    if(mode!=='timeout')send({events:mode==='duplicate'?[event(1),event(2)]:[event(1)]});
+    await flush();
+    if(mode==='action')await window.mark('other');
+    const actor={async captureReceipt(){
+      calls.push('capture');
+      if(mode==='after'||mode==='lost')send({events:[mode==='lost'?event(1,false):event(2)]});
+      await flush();
+    },async discardReceipt(){calls.push('discard');},async verify(spec){
+      const [c]=spec.result_checks;
+      calls.push(c.id);
+      return {verification_actor:'midscene',object_id:'A',native_trace:[],
+        results:[{result_id:c.id,expected:c.expected,status:'not-run'}]};
+    }};
+    const pair=pairedRead(step,()=>{},window.checkReceiptDocument);
+    const row={step_id:'one',object_ref:'A',checks:[],actions:[{...step.actions[0],dispatched:true,evidence:{receipt:{ref:'write-A'}}}]};
+    const input={actor,step,row,subject:()=>'A',checkPermission:()=>{},pair};
+    try {
+      const run=async()=>{
+        await pair.sample(()=>window.sampleReceipt('tap',invoked,null,t=>t==='Saved',()=>pair.capture(input),40),actor,input.checkPermission);
+        await readNative(input);
+      };
+      if(['timeout','lost','normal'].includes(mode))await run();
+      else await assert.rejects(run,/E_INTERACTIVE_RECEIPT_WINDOW/,mode);
+      assert.deepEqual(calls,({normal:['capture','notice','title'],timeout:['title'],lost:['capture','discard','title'],
+        after:['capture','discard']})[mode]??[],mode);
+    } finally {await window.finish(false);traffic.stop();}
+  }
+});
+
 test('native sample belongs to the live signal, not a later matching message',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
   for (const mode of ['current','lost','expired','replaced','reloaded','old-node','late','no-view','stale-clock',

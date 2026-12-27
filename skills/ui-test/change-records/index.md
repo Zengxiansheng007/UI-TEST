@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261227-748 · 保留中断前的原生读值并拦截同次写入反证](entries/2026/2026-12/CR-20261227-748-interrupted-receipt.md)
+
 - [CR-20261227-746 · 同次写入分别核实即时提示与实时结果](entries/2026/2026-12/CR-20261227-746-paired-receipt.md)
 
 - [CR-20261227-745 · 同批即时提示按可归属的新信号取样](entries/2026/2026-12/CR-20261227-745-receipt-match.md)

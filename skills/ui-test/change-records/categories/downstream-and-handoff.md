@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-748 | downstream-and-handoff | fixed | 阶段投影与原件回查保留已完成项和未核实项。 | applied |
 | 2026-12-27 | CR-20261227-746 | downstream-and-handoff | fixed | 即时与实时两项保留同一动作回执和各自的实际任务。 | applied |
 | 2026-12-27 | CR-20261227-744 | downstream-and-handoff | fixed | 回放时以最后动作原件和实际调用时刻为依据。 | applied |
 | 2026-12-27 | CR-20261227-743 | downstream-and-handoff | fixed | 核对实时对象、原生采样和删除回放的一致性。 | applied |

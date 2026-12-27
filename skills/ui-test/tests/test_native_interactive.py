@@ -267,6 +267,55 @@ def test_two_result_trace_is_separate_ordered_and_bound(fault):
 
 
 
+@pytest.mark.parametrize("effect", ["create", "edit"])
+def test_paired_direct_settlement_and_replay_agree_even_with_a_transition(effect):
+    import json
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_projection import verify_write
+
+    cases, decisions = [], []
+    for value, accepted in (("本次保存已被拒绝", False), ("保存已回滚", False), ("Rejected", False),
+                            ("保存成功，但本次提交已撤销", False), ("Saved, rolled back", False), ("保存成功！", True),
+                            (None, True), ("Saved", True)):
+        for transition in (None, "title"):
+            row, step = paired_write()
+            row["actions"][0].update(id="tap", disposition="dispatched")
+            step.update(required_for_next=["title"], permission=dict(effect=effect, object="item"))
+            if value == "Saved, rolled back":
+                step["result_checks"][0].update(compare="contains")
+            row["checks"][0].update(actual=value, passed=value in ("Saved", "Saved, rolled back"))
+            traffic = [dict(write="save", transport="finished", accepted=True, http_status=200,
+                            started_at="2026-12-01T00:00:00.510Z", ended_at="2026-12-01T00:00:00.600Z")]
+            row["signals"]["traffic"] = traffic
+            identity = dict(id="save", action_id="tap", subject="A")
+            proof = dict(identity, outcome="accepted", actual="reported", traffic=traffic)
+            if transition:
+                proof["transition"] = transition
+            row.update(run_id="run", write=proof, ended_at="2026-12-01T00:00:16.000Z")
+            records = {"interactive-write-01.json": dict(identity, run_id="run", at="2026-12-01T00:00:00.000Z"),
+                       "interactive-result-01.json": dict(identity, run_id="run", at=row["ended_at"], outcome="accepted")}
+            state = dict(writes=0, subjects={} if effect == "create" else {"item": "A"})
+            scope = dict(writes=["save"], write_targets={"save": step["permission"]})
+            cases.append([traffic, row["checks"], proof, step])
+            try:
+                verify_write(row, step, state, scope, records.__getitem__, 1796083200500)
+            except ValueError as error:
+                assert "RESULT" in str(error)
+                replay = False
+            else:
+                replay = True
+            decisions.append((accepted, replay))
+    source = Path(__file__).resolve().parents[1] / "scripts/interactive.cjs"
+    script = """
+const {settleWrite}=require(process.argv[1]);
+const samples=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+process.stdout.write(JSON.stringify(samples.map(args=>settleWrite(...args)==='accepted')));
+"""
+    live = json.loads(subprocess.check_output(["node", "-e", script, str(source)], input=json.dumps(cases).encode()))
+    assert [(a, r) for a, (_, r) in zip(live, decisions, strict=True)] == [(v, v) for v, _ in decisions]
+
+
 def test_dual_native_clock_requires_both_results_and_real_first_return():
     from ui_test_core.interactive_projection import first_return
 
@@ -286,6 +335,92 @@ def test_dual_native_clock_requires_both_results_and_real_first_return():
         row["checks"][index]["passed"] = True
     del row["native_readback"]["native_trace"][0]["receipt_frame"]
     assert first_return(row, submit, step) is None
+
+
+@pytest.mark.parametrize("stop,both", [
+    ("E_CONSENT_REVOKED", False), ("E_INTERACTIVE_RECEIPT_DOCUMENT", False),
+    ("E_MIDSCENE_AUTHORITY", False), ("E_INTERACTIVE_RECEIPT_DOCUMENT", True)])
+def test_interrupted_receipt_projects_one_unknown_write_and_reopens_originals(tmp_path, stop, both):
+    """Local originals, action, ledger and projection. No page, model or new write."""
+    from ui_test_core.case_results import validate_results
+    import hashlib
+    import json
+    from ui_test_core.interactive_projection import project
+    from ui_test_core.native_results import verify_native
+
+    row, step = paired_write()
+    case = dict(case_id="C", branch_id="b", attempt_ref="try", run_id="run", case_version="v1",
+                original_case=dict(version="1.3", steps=[]))
+    action = dict(kind="click", intent="Save", id="tap", write="save")
+    step.update(intent="Save", expected_result="Saved", actions=[action], before_checks=["ready"],
+                required_for_next=["title"])
+    start, end = row["signals"]["started_at"], row["signals"]["ended_at"]
+    row.update(started_at=start, ended_at=end, stop=stop, sequence=1, actual_result="Interrupted", findings=[],
+               monitoring=dict(source="standard", kind="action", required=False, verdict="note",
+                               feedback=dict(events=None, status="missing", reason="stopped"),
+                               technical=dict(events=0, status="clear", reason="passive")))
+    row.update({key: case[key] for key in ("run_id", "case_id", "branch_id", "attempt_ref")})
+    row["signals"].update(termination="cancelled", traffic=[], technical=dict(
+        signals=[], coverage=dict(script="page", network="status-only")))
+    row["checks"].insert(0, dict(actor="playwright", kind="text", phase="before", label="Ready", id="ready",
+                                  private=False, actual="A", expected="A", passed=True, at=start))
+    # The pre-submit image gap is independent of the saved native observation.
+    image = {key: row[key] for key in ("run_id", "case_id", "branch_id", "attempt_ref", "stage", "step_id")}
+    row["images"] = [dict(image, full_page=True, point="pre_submit", object_ref="A", requested_at=start,
+                          captured_at=start, document_time_origin=1, missing_reason="timeout", request_id="image",
+                          moment_ref="pre_submit", onsite=dict(at=start, auxiliary=True, decision="missing",
+                                                             checked_origin=1, reason="timeout"))]
+    identity = dict(run_id="run", id="save", action_id="tap", subject="A")
+    records = {"interactive-write-01.json": dict(identity, at=start),
+               "interactive-result-01.json": dict(identity, at=end, outcome="unknown")}
+    row["write"] = dict(identity, actual="Unconfirmed", outcome="unknown", traffic=[])
+    entry = row["actions"][0]
+    entry.update(action, step_id="S", disposition="dispatched")
+    proof = entry["evidence"]
+    proof.update(actor="midscene", tool="aiTap", basis="Locate")
+    records["write-A"] = dict(actor="midscene", tool="aiTap", run_id="run", step_id="S", action_id="tap",
+                              sdk_version="1.17.7", sequence=1, started_at=start, ended_at=proof["ended_at"],
+                              verified=True, returned=True, execution_ref="1"*64, hit=dict(approved=True, x=1, y=2),
+                              locate=dict(task_ref="2"*64, start_ms=1796083200000, end_ms=1796083200100, status="finished"),
+                              execution=dict(task_ref="3"*64, start_ms=1796083200500, end_ms=1796083200600,
+                                             status="finished", operation="Tap"))
+    proof["receipt"] = dict(records["write-A"], ref="write-A", sha256="4"*64)
+    native = row["native_readback"]
+    if not both:
+        del native["native_trace"][2:]
+        native["results"][1] = dict(result_id="title", expected="A", status="not-run", wait="direct", reason="Interrupted")
+        row["checks"][-1].update(passed=False, actual=None)
+    for i, spec in enumerate(step["result_checks"][:2 if both else 1]):
+        query, assertion = native["native_trace"][2*i:2*i+2]
+        assertion["passed"] = True
+        fact = dict(step_id="S", case_id="C", branch_id="b", attempt_id="try", run_id="run", id=spec["id"],
+                    object_id="A", controls=1, ready=True, label=spec["target"], area=spec["area"], value=spec["expected"],
+                    action_receipt_ref="write-A", verification_actor="midscene", strategy="explore",
+                    query=query, assertion=assertion)
+        raw = json.dumps([fact]).encode()
+        file = tmp_path / (spec["id"] + ".json")
+        file.write_bytes(raw)
+        native["results"][i].update(assertion=assertion, ownership="label", wait=spec["wait"], source=spec.get("source"),
+                                    evidence=dict(pointer="/0/value", file=file.name, sha256=hashlib.sha256(raw).hexdigest()))
+    sealed = tmp_path / "interactive-01.json"
+    sealed.write_text(json.dumps(row), encoding="utf8")
+    state = dict(writes=0, sdk=0, tasks=set(), files={"write-a": "4"*64})
+    result = project(tmp_path, json.loads(sealed.read_text(encoding="utf8")), case, step, dict(writes=["save"]),
+                     None, state, records.__getitem__)
+    validate_results(step, result, tmp_path, case, versioned=True)
+    assert state["writes"] == result["dispatch_count"] == 1
+    assert result["reason"] == stop and result["status"] == result["write_state"] == "unknown"
+    assert result["object_id"] == "A" and result["action_receipt_ref"] == "write-A"
+    assert len(result["native_trace"]) == (4 if both else 2)
+    for i, spec in enumerate(step["result_checks"]):
+        item = result["results"][i]
+        if i == 1 and not both:
+            assert item["status"] == "not-run" and "evidence" not in item
+            continue
+        verify_native("midscene", case, result, step, spec, item, tmp_path)
+        (tmp_path / item["evidence"]["file"]).write_text("[]")
+        with pytest.raises(ValueError):
+            verify_native("midscene", case, result, step, spec, item, tmp_path)
 
 
 def test_paired_originals_are_checked_independently_on_reopen(tmp_path):
