@@ -159,6 +159,91 @@ def actions(row, step, state, read):
     return result, write_start
 
 
+def verified_interaction(batch, case, step, req, folder):
+    """Recover the business action from a sealed interactive projection, not the last tool.
+
+    The publisher already checked every raw action against the reserved plan
+    (including optional actions), and verified each MCP or SDK receipt. Reopen
+    that exact row to bind the assessment to the ordered, actual dispatches.
+    This intentionally leaves the historical observation bytes unchanged.
+    """
+    from .strict_json import loads_strict
+    from .interactive_flow import action_kinds
+
+    try:
+        sid = req["step_id"]
+        plan, = (p for p in case["planned_steps"] if p["step_id"] == sid)
+        if (not all(plan[k] == req[k] for k in ("operation", "action", "expected_result"))
+                or step["action"] != req["action"] or step["expected_result"] != req["expected_result"]
+                or step["phase"] != "test" or step["monitoring"]["source"] != "standard"
+                or step.get("reference_only") or step.get("dispatch_outcome") == "not-dispatched"
+                or step.get("status") in ("not-executed", "not_executed", "skipped")):
+            return False
+        name = f'interactive-{step["sequence"]:02}.json'
+        path = folder / name
+        ref = step["source_record"]
+        if (ref["file"] != name or ref["sha256"] != batch["source_files"][name]
+                or path.is_symlink() or not path.is_file()):
+            return False
+        raw = path.read_bytes()
+        if digest(raw) != ref["sha256"]:
+            return False
+        row = loads_strict(raw.decode("utf8"))
+        if (not all(same(row[k], batch[k]) for k in ("run_id", "stage", "binding", "plan_sha256", "request_sha256"))
+                or not all(row[k] == v for k, v in owner(case).items())
+                or not all(same(row[k], step[k]) for k in ("step_id", "sequence", "object_ref"))
+                or case["run_id"] != batch["run_id"]):
+            return False
+        chrome_route = batch["stage"] == "explore-chrome"
+        actor = "chrome-devtools-mcp" if chrome_route else "midscene"
+        dispatched = []
+        receipts = set()
+        for i, (entry, child) in enumerate(zip(row["actions"], step["subactions"], strict=True), 1):
+            kind = entry["kind"]
+            if (child["sequence"] != i or child["parent_step_id"] != entry["step_id"] or entry["step_id"] != sid
+                    or child["operation"] != kind or child["dispatch_outcome"] != entry["disposition"]
+                    or child["dispatched"] is not entry["dispatched"] or not same(child["evidence"], entry["evidence"])):
+                return False
+            proof = entry["evidence"]
+            if entry["disposition"] == "skipped":
+                if (entry.get("optional") is not True or entry.get("write") or proof is not None
+                        or entry["dispatched"] is not False or not text(entry["reason"])
+                        or child["actor"] != "none" or child["action_actor"] != "none" or child["action_receipt_ref"]):
+                    return False
+                continue
+            tool = kind if chrome_route else SDK_ACTIONS[kind][0]
+            receipt = proof["receipt"]["ref"]
+            if (entry["disposition"] != "dispatched" or entry["dispatched"] is not True
+                    or child["action_receipt_ref"] != receipt or not text(receipt) or receipt in receipts
+                    or not child["actor"] == child["action_actor"] == proof["actor"] == actor
+                    or not child["tool"] == child["action_tool"] == proof["tool"] == tool):
+                return False
+            receipts.add(receipt)
+            dispatched.append(entry)
+        if not dispatched:
+            native = row.get("native_readback") or {}
+            return (req["operation"] == "query" and req.get("observe_if_skipped") is True
+                    and plan.get("observe_if_skipped") is True and bool(row["actions"])
+                    and not row.get("write") and not row.get("stop") and not step.get("stop")
+                    and not any(f.get("source") == "负向操作" for f in step.get("findings", []))
+                    and step["operation"] == "action" and step["dispatch_count"] == 0 and step["action_actor"] == "none"
+                    and not step.get("action_tool") and not step.get("action_receipt_ref")
+                    and step.get("observation_actor") == actor and native["action_receipt_ref"] is None
+                    and native["verification_actor"] == step.get("verification_actor") == ("codex" if chrome_route else actor)
+                    and same(native["results"], step["results"]))
+        if (step["dispatch_count"] != len(dispatched) or step["action_actor"] != actor
+                or step["target_actor"] != ("codex" if chrome_route else "midscene")
+                or not step["operation"] == step["action_tool"] == tool or step["action_receipt_ref"] != receipt
+                or any(f.get("source") == "负向操作" for f in step.get("findings", []))):
+            return False
+        writing = req["operation"] in {"submit", "publish", "approve", "update", "delete"}
+        allowed = action_kinds(req["operation"], writes=True, autosave=bool(row.get("write")))
+        return (writing == any(a.get("write") for a in dispatched)
+                and any(a["kind"] in allowed and (not writing or a.get("write")) for a in dispatched))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return False
+
+
 def check_timing(row, step=None):
     """The baseline precedes its write. Final checks follow every actual action."""
     lower, upper = row["signals"]["started_at"], row["signals"]["ended_at"]
@@ -1652,7 +1737,10 @@ def project(folder, row, spec, step, scope, basis, state, read):
         require(native_case(spec) and not step.get("credential_entry"), "NATIVE_SOURCE")
         native = row["native_readback"]
         result.update({k: native[k] for k in ("verification_actor", "results", "object_id", "native_trace") if k in native})
-        if not step["actions"]:
+        # An approved conditional query may be satisfied by observing the current
+        # page. Preserve zero dispatches and the actual route of the native read.
+        if not step["actions"] or (step.get("observe_if_skipped") is True and row["actions"]
+                and all(a["disposition"] == "skipped" for a in row["actions"])):
             result["observation_actor"] = "midscene" if row["stage"] == "midscene" else "chrome-devtools-mcp"
     elif values and any(c["phase"] == "after" for c in row["checks"]):
         require(not (spec.get("original_case") and step.get("result_checks")) or row["stop"], "NATIVE_READ")

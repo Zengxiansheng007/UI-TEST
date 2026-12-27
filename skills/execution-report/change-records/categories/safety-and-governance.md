@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-758 | safety-and-governance | fixed | 分列交互操作、实际工具及已核补拍 | applied |
 | 2026-12-23 | CR-20261223-987 | safety-and-governance | fixed | 保留辅助图警示和缺图结论，防止将相同像素当成同一业务状态 | applied |
 | 2026-12-23 | CR-20261223-780 | safety-and-governance | fixed | 校验整页及补拍的现场复核依据 | applied |
 | 2026-12-23 | CR-20261223-986 | safety-and-governance | fixed | 补拍和选图核对同一状态依据 | applied |
@@ -429,3 +430,13 @@ Record changes to safety-and-governance.
 - Impact: 两路探索的步骤展示，正式 V5 和原图归属保持原样。
 - Validation: 双路线受控验证见 checks/165/fold/验收映射.md。
 - Detail record: [CR-20261223-987](../entries/2026/2026-12/CR-20261223-987-fold-ordinary.md)
+
+### CR-20261227-758 - 分列交互操作、实际工具及已核补拍
+
+- Section changed: safety-and-governance
+- Before: 末次工具与业务操作直接比较，导致多动作步骤和原生点击被误判。补图已核实仍累计首拍缺口。
+- After: 交互式步骤先核对原件与路线，再按原生证据逐项判定。受控认证不替代必验项。按图像文件、回执、归属和同状态补拍链分列历史与当前缺口。
+- Why: #117 v1.3 / #140 交互式步骤结果复核。
+- Impact: 保留原投影，交付与登记复用同一次评估。普通包和正式 V5 沿用既有依据。
+- Validation: test_interactive_assessment.py，详见单项记录。
+- Detail record: [CR-20261227-758](../entries/2026/2026-12/CR-20261227-758-interactive-assessment.md)

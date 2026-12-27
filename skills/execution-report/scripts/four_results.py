@@ -63,12 +63,44 @@ def _order_anchor(case, sid, order, checks, native):
             and matches[0]["status"] in {"passed", "mismatch"})
 
 
-def _attempt(case, stage, trusted, index, project=None):
+def completed_login(case, step, req):
+    """Use only control metadata. A login check never certifies a business assertion."""
+    if (req.get("operation") != "login" or req is not case["original_requirements"]["steps"][0]
+            or not case["steps"] or step is not case["steps"][0]
+            or step.get("phase") != "preparation" or step.get("status") != "passed" or step.get("stop")
+            or step.get("reference_only") or step.get("dispatch_count") != 3
+            or (step.get("monitoring") or {}).get("source") != "standard"):
+        return False
+    plans = [p for p in case.get("planned_steps", []) if p["step_id"] == step["step_id"]]
+    if (len(plans) != 1 or plans[0].get("operation") != "login" or "result_checks" in plans[0]
+            or not plans[0].get("action") == req["action"] == step.get("action")):
+        return False
+    actor = "chrome-devtools-mcp"
+    children = step.get("subactions") or []
+    checks = step.get("checks") or []
+    return (step.get("action_actor") == actor and step.get("target_actor") == "codex"
+            and step.get("operation") == step.get("action_tool") == "click"
+            and step.get("verification_actor") == "playwright" and (step.get("page_result") or {}).get("status") == "passed"
+            and any(c.get("phase") == "after" for c in checks)
+            and all(c.get("actor") == "playwright" and c.get("passed") is True for c in checks)
+            and [a.get("operation") for a in children] == ["fill", "fill", "click"]
+            and all(a.get("actor") == a.get("action_actor") == actor
+                    and a.get("operation") == a.get("tool") == a.get("action_tool")
+                    and a.get("dispatched") is True and a.get("dispatch_outcome") == "dispatched"
+                    and a.get("sequence") == i and a.get("parent_step_id") == step["step_id"]
+                    and a.get("action_receipt_ref") for i, a in enumerate(children, 1))
+            and step.get("action_receipt_ref") == children[-1]["action_receipt_ref"])
+
+
+def _attempt(case, batch, trusted, index, folder):
+    stage, project = batch["stage"], folder.parent.parent
     original = case["original_requirements"]
     from observer.monitoring import required_steps
     by_id = {s["step_id"]: s.get("no_error_basis") for s in required_steps(original)}
     facts = {s["step_id"]: (i, s) for i, s in enumerate(case["steps"])}
     steps, gaps, technical = [], [], []
+    from .page_proof import capture_gaps
+    pictures = {s["step_id"]: capture_gaps(batch, case, s, folder, trusted) for s in case["steps"]}
     failed = False
     for req in original["steps"]:
         sid = req["step_id"]
@@ -87,8 +119,17 @@ def _attempt(case, stage, trusted, index, project=None):
                   and step.get("dispatch_outcome") != "not-dispatched")
         if req["operation"] == "aiQuery":
             action = step.get("observation_actor") == actor
+        interactive = not read and ("source_record" in step or "interactive-start.json" in batch.get("source_files", {}))
+        preparation = interactive and req["operation"] == "login"
+        if preparation:
+            same = action = source_ok and completed_login(case, step, req)
+        elif interactive:
+            from ui_test_core.interactive_projection import verified_interaction
+            same = source_ok and verified_interaction(batch, case, step, req, folder)
+            read = same and step["dispatch_count"] == 0
+            action = same and not read
         eligible = source_ok and same and not step.get("reference_only")
-        qualified = bool(eligible and verifier == "playwright" and
+        qualified = bool(eligible and not interactive and verifier == "playwright" and
                          (action or stage == "midscene" and req["operation"] == "read"))
         native = set()
         if eligible and (step.get("observation_actor") == actor if read else action):
@@ -119,7 +160,8 @@ def _attempt(case, stage, trusted, index, project=None):
             gaps.append(sid + " · " + unresolved)
         if not step or not same or not source_ok or (not read and not action):
             gaps.append(sid + " · 未核实原步骤")
-        if not any(c["kind"] == "business" for c in checks) and (read or req.get("expected_result")):
+        if (not any(c["kind"] == "business" for c in checks) and (read or req.get("expected_result"))
+                and not (preparation and action and req.get("result_checks") == [])):
             gaps.append(sid + " · 原预期无对应断言")
         process = process_check(step, pointer, source_ok and same, by_id[sid])
         if process:
@@ -138,9 +180,10 @@ def _attempt(case, stage, trusted, index, project=None):
         business = ("failed" if step_failed else "undetermined" if len(gaps) > prior_gaps else
                     "passed" if any(c["kind"] == "business" for c in checks) else None)
         steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"), business=business,
+                          **({"action_tool": step["action_tool"]} if interactive and not preparation and action else {}),
                           missing_auxiliary_images=(0 if any(s.get("evidence_required") == "original-page"
                                                              for s in (req, step)) else
-                                                    sum(bool(img.get("missing_reason")) for img in step.get("images", []))),
+                                                    pictures.get(sid, (0, 0))[0]),
                           **({"write_effect": effect} if effect else {}),
                           **({"order_comparison": order} if order is not None and eligible else {}),
                           disposition="referenced" if step.get("reference_only") else
@@ -164,12 +207,13 @@ def _attempt(case, stage, trusted, index, project=None):
         progress = "interrupted"
     business = ("not_started" if progress == "not_started" else "failed" if failed else
                 "undetermined" if gaps or progress != "complete" else "passed")
-    missing = [s["step_id"] for s in case["steps"]
-               if any(img.get("missing_reason") for img in s.get("images", []))]
+    missing = [sid for sid, (open_count, _) in pictures.items() if open_count]
+    repaired = [sid for sid, (_, repaired_count) in pictures.items() if repaired_count]
     auxiliary = sum(s["missing_auxiliary_images"] for s in steps)
     return dict(version=original["version"], source=original["source"], progress=progress, business=business,
                 review=dict(findings=[f["status"] for s in case["steps"] for f in s.get("findings", [])]),
-                evidence=dict(gaps=gaps, technical=technical, missing_images=missing, missing_auxiliary_images=auxiliary,
+                evidence=dict(gaps=gaps, technical=technical, missing_images=missing, repaired_images=repaired,
+                              missing_auxiliary_images=auxiliary,
                               projection_verified=trusted), steps=steps)
 
 
@@ -185,7 +229,7 @@ def assess_batch(batch, folder):
     groups = defaultdict(list)
     for index, case in enumerate(cases):
         if (case.get("original_requirements") or {}).get("version") == "1.3":
-            case["assessment"] = _attempt(case, batch["stage"], trusted, index, folder.parent.parent)
+            case["assessment"] = _attempt(case, batch, trusted, index, folder)
             groups[case["case_id"], case["branch_id"]].append(case)
     for attempts in groups.values():
         businesses = {a["assessment"]["business"] for a in attempts}
@@ -361,6 +405,8 @@ def check_details(step, source):
     parts = [f'<dt>{what}</dt><dd>{_label(who)} · 断言者 {_label(step["verification_actor"] or "无")}'
              f' · 对象 {_label(step["object_ref"] or "未记录")} · 时点 {_label(step["moment"] or "未记录")}'
              f' · {_label(step["reason"] or step["pointer"] or "无记录")}</dd>']
+    if step.get("action_tool"):
+        parts.append(f'<dt>业务操作与实际工具</dt><dd>{_label(step["operation"])} · {_label(step["action_tool"])}</dd>')
     number = 0
     for check in step["checks"]:
         ref = check.get("evidence") or check.get("reason") or "缺少观察"
@@ -385,7 +431,8 @@ def assessment_html(row, *, include_steps=True):
              f' · 业务结果 · {BUSINESS[row["business"]]} · 整例 · {BUSINESS[row["case_business"]]}</p>',
              f'<p>异常与人工复核 · 原始发现 {len(row["review"]["findings"])} 次 · 证据质量 · '
              f'业务缺口 {len(evidence["gaps"])} 项 · 指定技术检查未满足 {len(evidence["technical"])} 项'
-             f' · 原件标注缺图 {len(evidence["missing_images"])} 步 · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>']
+             f' · 原件标注缺图 {len(set(evidence["missing_images"]) | set(evidence.get("repaired_images", [])))} 步'
+             f' · 原地补拍已核 {len(evidence.get("repaired_images", []))} 步 · 当前仍缺 {len(evidence["missing_images"])} 步 · 待审 {row["review"].get("pending_occurrences", "未核")} 次</p>']
     for gap in evidence["gaps"]:
         if gap.endswith(" · 缺少唯一必验整页"):
             parts.append(f'<p>{_label(gap)}</p>')
