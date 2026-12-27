@@ -384,7 +384,9 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
               if (sampleNotice && (!event.source || event.source===id) && sampleNotice(event.text)) sample??=ref;
             }
           }
-          if (sampleNotice && (sample || receipt || component)) return resolve(sample ?? receipt ?? component);
+          // An unbound, unmatched component is still recorded and classified,
+          // but must not spend the one native frame on unrelated activity.
+          if (sampleNotice && (sample || receipt)) return resolve(sample ?? receipt);
           // A generic flash can disappear before a trusted receipt arrives.
           // Start one supplemental image, leaving the main window open.
           if (notice && onNotice) {
@@ -392,7 +394,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
             onNotice=null;
             notify(notice);
           }
-          if (receipt || component) resolve(receipt ?? component);
+          if (!sampleNotice && (receipt || component)) resolve(receipt ?? component);
         };
         changed();
       });
@@ -436,7 +438,9 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       // turn those discarded matches into permission to continue.
       for (const item of events) {
         if (!item.visible || !item.text || !select(item.text)) continue;
-        if (item.source && item.source!==id || item.in_dialog ||
+        // A dismissed post-dispatch match remains part of this write's
+        // history. Only a dismissed pre-existing baseline may be replaced.
+        if (signal && item!==event || item.source && item.source!==id || item.in_dialog ||
             !(item.at_ms>start.action.at_ms) || !Number.isSafeInteger(item.wall_ms) ||
             item.wall_ms<=invoked || item.wall_ms>now) fail();
       }

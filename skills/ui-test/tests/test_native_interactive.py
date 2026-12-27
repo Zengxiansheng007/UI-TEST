@@ -887,3 +887,83 @@ def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path
     assert observed.count("E_MIDSCENE_BUSY") == 9
     assert observed.count("E_MIDSCENE_CLOSE") == 2
     assert observed.count("E_MIDSCENE_CLOSE_TIMEOUT") == 1
+
+def test_chrome_host_checks_do_not_publish_a_partial_read(tmp_path):
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_publish import reconcile, finish, verify_sealed
+    from ui_test_core.suite import selected_suite
+
+    path = Path(__file__).with_name("native_stop.test.cjs")
+    subprocess.run(["node", "--test", "--test-name-pattern=Chrome publication: .*/(close|dialog)$", str(path)],
+                   check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path)))
+    folders = list(tmp_path.glob("native-stop-*/运行/*"))
+    assert len(folders) == 8
+    dispatched = []
+    for folder in folders:
+        def load(file):
+            return json.loads((folder / file).read_bytes())
+        handoff, plan = load("interactive-reservation.json"), load("plan.json")
+        case, = plan["cases"]
+        spec, = case["steps"]
+        claim = {k: handoff[k] for k in ("plan_sha256", "request_sha256")}
+        args = (folder, plan, {"S": (case, spec)}, handoff["stage"], claim, handoff["scope"])
+        batch = reconcile(*args)
+        step, = batch["cases"][0]["steps"]
+        assert step["stop"] == "E_INTERACTIVE_PAGE_BLOCKED" and step["status"] != "passed"
+        if spec["actions"]:
+            assert not step.get("results")
+        else:
+            assert [r["status"] for r in step["results"]] == ["unreadable"]
+        assert step["dispatch_count"] == len(spec["actions"])
+        dispatched.append(step["dispatch_count"])
+        if spec["actions"]:
+            assert step["write_state"] == "unknown"
+        delivery = finish(selected_suite(), Path(handoff["project"]), *args)
+        verify_sealed(*args)
+        assert "E_INTERACTIVE_PAGE_BLOCKED" in Path(delivery["report_html"]).read_text(encoding="utf8")
+    assert sorted(dispatched) == [0] * 4 + [1] * 4
+
+
+def test_repeated_write_notice_keeps_one_unknown_action_and_reopens(tmp_path):
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_publish import reconcile, finish, verify_sealed
+    from ui_test_core.suite import selected_suite
+
+    path = Path(__file__).with_name("native_stop.test.cjs")
+    from test_interactive import pack
+    packet = pack("local", "C", [dict(step_id="S", intent="Create", expected_result="Saved", actions=["save"])])
+    packet["steps"][0]["action"] = "submit"
+    subprocess.run(["node", "--test", "--test-name-pattern=uninterrupted/repeat$", str(path)],
+                   check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path),
+                                        UI_TEST_SYNTHETIC_PACKET=json.dumps(packet)))
+    folder, = tmp_path.glob("native-stop-*/运行/*")
+
+    def load(file):
+        return json.loads((folder / file).read_bytes())
+
+    handoff, plan = load("interactive-reservation.json"), load("plan.json")
+    case, = plan["cases"]
+    spec, = case["steps"]
+    claim = {k: handoff[k] for k in ("plan_sha256", "request_sha256")}
+    packets = json.loads((Path(handoff["project"]) / "packet.json").read_bytes())
+    approved = authorized(plan, packets, handoff["scope"], "midscene", plan["run_id"])
+    assert approved == {"S": (case, spec)}
+    args = (folder, plan, approved, handoff["stage"], claim, handoff["scope"])
+    batch = reconcile(*args)
+    step, = batch["cases"][0]["steps"]
+    assert step["stop"] == "E_INTERACTIVE_RECEIPT_WINDOW" and step["status"] != "passed"
+    assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
+    assert not step.get("results")
+    delivery = finish(selected_suite(), Path(handoff["project"]), *args)
+    verify_sealed(*args)
+    raw = load(step["source_record"]["file"])
+    events = raw["signals"]["feedback"][0]["events"]
+    assert [e["visible"] for e in events] == [True, False, True]
+    assert [e["text"] for e in events if e["visible"]] == ["Saved", "Saved"]
+    assert "E_INTERACTIVE_RECEIPT_WINDOW" in Path(delivery["report_html"]).read_text(encoding="utf8")

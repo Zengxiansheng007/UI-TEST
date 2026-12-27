@@ -157,6 +157,7 @@ def test_current_web_selection():
         "execution": ["skills/ui-test/tests/test_exploration_route.py",
                       "skills/explore/tests/native_results.test.cjs",
                       "skills/ui-test/tests/test_native_interactive.py",
+                      "skills/ui-test/tests/native_stop.test.cjs",
                       "skills/ui-test/tests/native_order.test.cjs",
                       "skills/ui-test/tests/test_native_order.py",
                       "skills/explore-chrome/tests/semantic.test.cjs"],

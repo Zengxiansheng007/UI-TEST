@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-753 | safety-and-governance | fixed | 核查后同步发布 Chrome 读值并保留即时提示的完整时序。 | applied |
 | 2026-12-27 | CR-20261227-752 | safety-and-governance | fixed | 本地核验中断不得留存未核实际值、任务或据此受理写入。 | applied |
 | 2026-12-27 | CR-20261227-751 | safety-and-governance | fixed | 迟到的动作或读值不推进写入，保留未知与原停因。 | applied |
 | 2026-12-27 | CR-20261227-750 | safety-and-governance | fixed | 不以核验入口推断模型用量，拒绝错配提示和重复提交。 | applied |
@@ -252,6 +253,16 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-753 - 核查后同步发布 Chrome 读值并保留即时提示的完整时序
+
+- Section changed: safety-and-governance
+- Before: Chrome 清理或末次页面检查中断可留下孤立原生值。无关组件会提前结束采样，重复提示可能误作唯一提示。
+- After: Chrome 检查后同步登记。原窗口保留全部反馈，未归属杂音不触发即时采样，重复匹配按冲突停止。
+- Why: #117 v1.3、#140 运管端、#170 两轴复审。
+- Impact: 原停点和未知账继续可查，不放宽重开校验。execution 收录完整原生中断对照。
+- Validation: 见 checks/140/receipt-W12/result.md 的定向对照、重开与候选检查。
+- Detail record: [CR-20261227-753](../entries/2026/2026-12/CR-20261227-753-receipt-history.md)
 
 ### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
 
