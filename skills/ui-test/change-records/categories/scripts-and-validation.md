@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-757 | scripts-and-validation | fixed | 核对交互式业务操作与实际派发 | applied |
 | 2026-12-27 | CR-20261227-756 | scripts-and-validation | fixed | 固定写后核验所依据的已受理请求，按监测窗口校验时间和增量。 | applied |
 | 2026-12-27 | CR-20261227-755 | scripts-and-validation | fixed | 封窗前核对原文关系，重开复核事件及三段写入凭证。 | applied |
 | 2026-12-27 | CR-20261227-754 | scripts-and-validation | fixed | 封窗后核对写后提示的唯一性与可见时序，重开复核原件。 | applied |
@@ -1692,3 +1693,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 同一活动计划按原稿和原生证据交付。
 - Validation: bound-red.log、original-green.log、po-green.log、no-green.log
 - Detail record: [CR-20261224-738](../entries/2026/2026-12/CR-20261224-738-mixed-native.md)
+
+### CR-20261227-757 - 核对交互式业务操作与实际派发
+
+- Section changed: scripts-and-validation
+- Before: 封存记录的末个工具不能单独表明整步操作。纯认证准备与业务必验缺项未区分。
+- After: 按原稿、计划和落盘交互原件核对动作次序、派发、主体与工具。仅首步受控登录在有独立必验业务步骤时可显式声明空业务断言，保留登录检查。
+- Why: #117 v1.3 / #140 交互式步骤结果复核。
+- Impact: 保留原投影，交付与登记复用同一次评估。普通包和正式 V5 沿用既有依据。
+- Validation: test_interactive_assessment.py，详见单项记录。
+- Detail record: [CR-20261227-757](../entries/2026/2026-12/CR-20261227-757-interactive-assessment.md)

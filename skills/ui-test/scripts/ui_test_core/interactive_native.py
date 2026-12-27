@@ -44,6 +44,12 @@ def check_plan(case, executor=None):
         require([r["id"] for r in s.get("result_checks", [])] == s["checks"]
                 and bool(s["actions"]) == (s["operation"] != "read"), "NATIVE_CHECKS")
         checks = s.get("result_checks", [])
+        if "observe_if_skipped" in s or "observe_if_skipped" in req:
+            require(s.get("observe_if_skipped") is True and req.get("observe_if_skipped") is True
+                    and s["operation"] == "query" and "negative_probe" not in s
+                    and all(a.get("optional") is True and not a.get("write") for a in s["actions"])
+                    and any(c.get("kind", "business") == "business" for c in checks)
+                    and {c["id"] for c in checks} == {c["id"] for c in req["result_checks"]}, "CONDITIONAL_QUERY")
         if any(r.get("source") == "midscene-receipt" for r in checks):
             paired = (dual_checks(checks) and checks[1]["id"] in s.get("required_for_next", s["checks"])
                       and s.get("permission", {}).get("effect") != "delete" and not s.get("expected_rejection"))

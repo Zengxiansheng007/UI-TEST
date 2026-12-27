@@ -22,6 +22,18 @@ def present(x):
     return isinstance(x, str) and x.strip()
 
 
+def action_kinds(operation, *, writes, autosave):
+    """At least one of these actions must implement the business operation."""
+    allowed = {"click": {"click"}, "fill": {"fill"}, "select": {"click", "press_key"},
+               "navigate": {"click", "hover"}, "check": {"click"}, "query": {"click", "fill", "press_key"},
+               "submit": {"click"}, "publish": {"click"}, "approve": {"click"}}
+    if writes:
+        allowed.update(update={"click"}, delete={"click"})
+        if autosave:
+            allowed["update"].update({"fill", "press_key"})
+    return allowed.get(operation, set())
+
+
 def operations(step, original, scope, first):
     items, key = step["actions"], step["step_id"]
     login = original["action"] == "login"
@@ -35,15 +47,8 @@ def operations(step, original, scope, first):
         require(original["action"] == "assert", "OPERATION")
     else:
         kind = original["action"]
-        allowed = {"click": {"click"}, "fill": {"fill"}, "select": {"click", "press_key"},
-                   "navigate": {"click", "hover"}, "check": {"click"}, "query": {"click", "fill", "press_key"},
-                   "submit": {"click"}, "publish": {"click"}, "approve": {"click"}}
-        if "write_targets" in scope:
-            allowed.update(update={"click"}, delete={"click"})
-            if step.get("autosave") is True:
-                allowed["update"].update({"fill", "press_key"})
-        require(kind in allowed and any(i["kind"] in allowed[kind] for i in items)
-                and original["risk_level"] != "r0-read-only", "OPERATION")
+        allowed = action_kinds(kind, writes="write_targets" in scope, autosave=step.get("autosave") is True)
+        require(any(i["kind"] in allowed for i in items) and original["risk_level"] != "r0-read-only", "OPERATION")
         if kind in {"submit", "publish", "approve", "update", "delete"}:
             require(any(i.get("write") for i in items), "WRITE")
     writing = any(i.get("write") for i in items)

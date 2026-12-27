@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-758 | scripts-and-validation | fixed | 分列交互操作、实际工具及已核补拍 | applied |
 | 2026-12-24 | CR-20261224-166 | scripts-and-validation | changed | 两路探索按需复核并保留适用意见 | applied |
 | 2026-12-23 | CR-20261223-868 | scripts-and-validation | fixed | 同层级反证更新写入判定 | applied |
 | 2026-12-23 | CR-20261223-865 | scripts-and-validation | fixed | 按实际影响汇总四项判定 | applied |
@@ -845,3 +846,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 同一活动计划按原稿和原生证据交付。
 - Validation: order-red.log、native-green.log
 - Detail record: [CR-20261224-737](../entries/2026/2026-12/CR-20261224-737-mixed-native.md)
+
+### CR-20261227-758 - 分列交互操作、实际工具及已核补拍
+
+- Section changed: scripts-and-validation
+- Before: 末次工具与业务操作直接比较，导致多动作步骤和原生点击被误判。补图已核实仍累计首拍缺口。
+- After: 交互式步骤先核对原件与路线，再按原生证据逐项判定。受控认证不替代必验项。按图像文件、回执、归属和同状态补拍链分列历史与当前缺口。
+- Why: #117 v1.3 / #140 交互式步骤结果复核。
+- Impact: 保留原投影，交付与登记复用同一次评估。普通包和正式 V5 沿用既有依据。
+- Validation: test_interactive_assessment.py，详见单项记录。
+- Detail record: [CR-20261227-758](../entries/2026/2026-12/CR-20261227-758-interactive-assessment.md)

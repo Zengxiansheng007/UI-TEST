@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-757 | downstream-and-handoff | fixed | 核对交互式业务操作与实际派发 | applied |
 | 2026-12-27 | CR-20261227-756 | downstream-and-handoff | fixed | 首发、运行登记与封存重开使用同一份完整流量和原停点。 | applied |
 | 2026-12-27 | CR-20261227-755 | downstream-and-handoff | fixed | 首发和重开保留冲突、独立项与未知写入。 | applied |
 | 2026-12-27 | CR-20261227-754 | downstream-and-handoff | fixed | 未核实项与原始断言分列，报告重开复核同批证据。 | applied |
@@ -1419,3 +1420,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 同一活动计划按原稿和原生证据交付。
 - Validation: bound-red.log、original-green.log、po-green.log、no-green.log
 - Detail record: [CR-20261224-738](../entries/2026/2026-12/CR-20261224-738-mixed-native.md)
+
+### CR-20261227-757 - 核对交互式业务操作与实际派发
+
+- Section changed: downstream-and-handoff
+- Before: 封存记录的末个工具不能单独表明整步操作。纯认证准备与业务必验缺项未区分。
+- After: 按原稿、计划和落盘交互原件核对动作次序、派发、主体与工具。仅首步受控登录在有独立必验业务步骤时可显式声明空业务断言，保留登录检查。
+- Why: #117 v1.3 / #140 交互式步骤结果复核。
+- Impact: 保留原投影，交付与登记复用同一次评估。普通包和正式 V5 沿用既有依据。
+- Validation: test_interactive_assessment.py，详见单项记录。
+- Detail record: [CR-20261227-757](../entries/2026/2026-12/CR-20261227-757-interactive-assessment.md)
