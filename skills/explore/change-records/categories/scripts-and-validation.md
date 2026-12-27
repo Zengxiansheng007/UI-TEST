@@ -8,6 +8,9 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-742 | scripts-and-validation | fixed | 定位前固定标签页、地址和文档，逐项检查业务对象、授权及 SDK 任务。 | applied |
+| 2026-12-27 | CR-20261227-740 | scripts-and-validation | fixed | 核对本次 SDK 取图、两次原生请求的实际输入和最终解冻。 | applied |
+| 2026-12-27 | CR-20261227-140 | scripts-and-validation | fixed | 在每次原生查询及断言前核对目标视口，验证多字段、前后读和失败分支 | applied |
 | 2026-12-24 | CR-20261224-739 | scripts-and-validation | validation | 分别验证步骤许可失效与模型范围不符 | validated |
 | 2026-12-23 | CR-20261223-680 | scripts-and-validation | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
 | 2026-12-23 | CR-20261223-679 | scripts-and-validation | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
@@ -257,6 +260,26 @@ Track scripts-and-validation decisions for exploration.
 | 2026-12-24 | CR-20261224-732 | scripts-and-validation | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
+
+### CR-20261227-740 - 原生查询和断言核对同一次提示
+
+- Section changed: scripts-and-validation
+- Before: SDK 分别读取和断言时，短时提示可能已经消失。
+- After: 核对本次 SDK 取图、两次原生请求的实际输入和最终解冻。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-740](../entries/2026/2026-12/CR-20261227-740-native-receipt.md)
+
+### CR-20261227-140 - 交互式原生核验按字段准备视口
+
+- Section changed: scripts-and-validation
+- Before: 交互式回读沿用上次操作后的视口。
+- After: 在每次原生查询及断言前核对目标视口，验证多字段、前后读和失败分支。
+- Why: 同一步中的必要字段可能位于不同视口。
+- Impact: 仅 Midscene 交互式原生读值，原授权和证据要求保留。
+- Validation: 定向回归、独立离线校验和记录检查见 checks/140/false-W03。
+- Detail record: [CR-20261227-140](../entries/2026/2026-12/CR-20261227-140-native-view.md)
 
 ### CR-20261224-739 - 分别验证步骤许可失效与模型范围不符
 

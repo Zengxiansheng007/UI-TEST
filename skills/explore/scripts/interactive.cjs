@@ -134,15 +134,16 @@ function trace(added,operation,start,end,source) {
   return {execution_ref:safeRef(entry?.id),locate,execution,verified};
 }
 
-function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit,beforeVerify}) {
+function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDispatch,resolveInput,verifyHit,beforeVerify,prepareNativeView}) {
   const state=sessions.get(agent);
-  function ready() {
+  function ready(spec) {
     const opts=agent?.opts;
     if (!state || state.closed || !page || page.isClosed() || !id(runId) || typeof beforeDispatch!=='function' ||
         agentSource(agent?.constructor,midsceneRoot)!=='midscene' ||
         Object.getPrototypeOf(agent)!==agent.constructor.prototype ||
         agent.interface?.interfaceType!=='playwright' || agent.interface.underlyingPage!==page ||
-        agent.destroyed || agent.dryMode || agent.taskCache || agent.frozenUIContext ||
+        agent.destroyed || agent.dryMode || agent.taskCache ||
+        agent.frozenUIContext && (!spec || !state.model.ownsReceipt?.(agent,spec)) ||
         opts?.screenshotShrinkFactor!==1 || opts.generateReport!==false || opts.persistExecutionDump!==false ||
         opts.autoPrintReportMsg!==false || opts.forceSameTabNavigation!==false || opts.forceChromeSelectRendering!==false ||
         opts.customActions || agent.interface.onBeforeInvokeAction!==state.hook ||
@@ -256,7 +257,7 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
       try {fs.writeFileSync(join(output,ref),bytes,{flag:'wx',flush:true});} catch {reject('TRACE');}
       const receipt={...summary,ref,sha256:digest(bytes)};
       if (!returned || !evidence.verified) throw Object.assign(Error('E_MIDSCENE_UNCONFIRMED'),{receipt});
-      state.lastAction={verified:true,actor:'midscene',case_id,step_id,execution_ref:receipt.execution_ref,
+      state.lastAction={verified:true,actor:'midscene',case_id,step_id,write:!!action.write,execution_ref:receipt.execution_ref,
         action_receipt_ref:receipt.ref};
       if ((kind==='fill' && !action.write) || focused) {
         state.previous={...structuredClone(receipt),kind:focused?'enter':'fill'};
@@ -267,38 +268,58 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
         started_at:summary.started_at,ended_at:summary.ended_at};
     } finally { state.busy=false; }
   }
-  async function observe(input,preparing,baseline) {
-    ready();
+  async function observe(input,preparing,baseline,capture=false) {
+    if (!state) reject('ACTOR');
     if (state.busy || !state.model.active || typeof beforeVerify!=='function') reject('AUTHORITY');
     const spec=structuredClone({...input,run_id:runId});
     state.busy=true;
+    let held=false;
     try {
-      const check=async()=>{
-        ready();
-        state.checkPermission(spec.step_id);
-        if(await beforeVerify(structuredClone(spec))!==true) reject('AUTHORITY');
-        ready();
-      };
-      await check();
-      const {nativeBefore,nativeResults}=require('./native_results.cjs');
-      const options={agent,spec,output,actor:'midscene',model:state.model,quiet:state.quiet,poc:state.poc,check};
-      if (preparing) return await nativeBefore(options);
       const last=state.lastAction;
       const action=last?.case_id===spec.case_id && last?.step_id===spec.step_id ? last : undefined;
+      const transient=require('./native_receipt.cjs').isReceipt(spec);
+      const check=async()=>{
+        ready(spec);
+        state.checkPermission(spec.step_id);
+        if(await beforeVerify(structuredClone(spec))!==true) reject('AUTHORITY');
+        ready(spec);
+        if ((capture || transient || prepareNativeView!==undefined) && (state.lastAction!==last ||
+            (spec.action_receipt_ref??null)!==(action?.action_receipt_ref??null))) reject('AUTHORITY');
+      };
+      await check();
+      if (capture) {
+        if (!transient || !action?.write || action===state.lastCaptured ||
+            action.execution_ref!==safeRef(agent.dump.executions.at(-1)?.id)) reject('RECEIPT');
+        state.lastCaptured=action;
+        await state.quiet(()=>state.model.captureReceipt(agent,spec));
+        await check();
+        held=true;
+        return;
+      }
+      const {nativeBefore,nativeResults}=require('./native_results.cjs');
+      const options={agent,spec,output,actor:'midscene',model:state.model,quiet:state.quiet,poc:state.poc,check,prepareNativeView};
+      if (preparing) return await nativeBefore(options);
       return await nativeResults({...options,baseline,action});
-    } finally { state.busy=false; }
+    } finally {
+      try { if (!held) await state.model.releaseReceipt?.(); }
+      finally { state.busy=false; }
+    }
   }
   async function close() {
     if (!state) reject('ACTOR');
     if (state.busy) reject('BUSY');
     if (state.closed) return;
     state.closed=true;
-    try {await state.quiet(()=>agent.destroy());} catch {reject('CLOSE');}
+    try {
+      try {await state.model.releaseReceipt?.();}
+      finally {await state.quiet(()=>agent.destroy());}
+    } catch {reject('CLOSE');}
   }
-  return {executor:'midscene',ready,act,close,baseline:input=>observe(input,true),
+  return {executor:'midscene',ready:()=>ready(),act,close,baseline:input=>observe(input,true),
+    captureReceipt:input=>observe(input,false,undefined,true),
     verify:(input,baseline)=>observe(input,false,baseline)};
 }
 
-module.exports={createInteractiveAgent,createInteractiveActor};
+module.exports={createInteractiveAgent,createInteractiveActor,nativeViewVersion:1,nativeReceiptVersion:1};
 // Internal: share the SDK task verifier, not the mutable agent session.
 Object.defineProperty(module.exports,'trace',{value:trace});

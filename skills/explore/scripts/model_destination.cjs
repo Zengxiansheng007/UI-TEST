@@ -142,11 +142,20 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     stop(reason);
   }
   const view=require('./model_viewport.cjs').viewport({page,poc,active:()=>current??local,deny});
+  const receipt=require('./native_receipt.cjs').receiptFrame(page);
   // Midscene captures the current textarea even for a key-only action. Give
   // this new local capture a page guard, never a model transport owner.
   async function localEnter(step,invoke) {
-    if (current || local || !poc || step.focused!==true || step.kind!=='press_key' ||
+    if (step.focused!==true || step.kind!=='press_key' ||
         step.key!=='Enter' || step.write) stop('LOCAL_ENTER');
+    return localView(step,()=>invoke());
+  }
+  async function captureReceipt(agent,spec) {
+    return localView({step_id:spec.step_id,id:spec.action_receipt_ref,intent:spec.action_target},
+      owner=>receipt.capture(agent,spec,owner));
+  }
+  async function localView(step,invoke) {
+    if (current || local || !poc) stop('LOCAL_ENTER');
     const grant=decision?.decisions.find(d=>d.allowed && d.step_id===step.step_id);
     if (!grant) stop('SCOPE');
     stopped=undefined;
@@ -155,7 +164,7 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
       currentGrant(owner,'action');
       await validateModelPage?.();
       await view.inspect(owner);
-      const result=await invoke();
+      const result=await invoke(owner);
       if (owner.stopped) stop(owner.stopped);
       return result;
     } finally {local=undefined;}
@@ -244,9 +253,12 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
   }
   async function insight(step,method,demand,fn) {
     const proof={method};
-    const value=await run({step_id:step.step_id},fn,demand,proof);
+    const value=await run({step_id:step.step_id},()=>{
+      proof.capture=receipt.attach(step,method,current);
+      return fn();
+    },demand,proof);
     if (!proof.request_id) stop('INSIGHT_RECEIPT');
-    return {value,request_id:proof.request_id};
+    return {value,request_id:proof.request_id,...(proof.capture && {capture:proof.capture})};
   }
   async function send(owner,role,primary,suffix,input,signal) {
     if (owner.insight && (role!=='insight' || owner.received)) deny(owner,'INSIGHT_ROLE');
@@ -345,7 +357,9 @@ function connection({modelService:service,decision,page,midsceneRoot,outputRoot,
     } catch { /* Site exceptions may include business values. */ }
     deny(current,'HIT');
   }
-  return {run,insight,localEnter,bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service || requestLimit!==undefined || !!decision,get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
+  return {run,insight,localEnter,captureReceipt,ownsReceipt:receipt.matches,releaseReceipt:receipt.release,
+    bind:view.bind,checkAction:view.checkAction,verifyPoint,active:!!service || requestLimit!==undefined || !!decision,
+    get stopped(){return stopped;},options:{modelConfig,createOpenAIClient,cache:false}};
 }
 module.exports={connection};
 

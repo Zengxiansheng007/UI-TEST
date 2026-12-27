@@ -237,6 +237,32 @@ def test_native_lookup_rechecks_query_and_actor(actor, fault):
         replay(pending, row, facts)
 
 
+@pytest.mark.parametrize("fault,valid", [
+    ("before-notice", False), ("different-clock", False), ("at-notice", True), ("hidden", False),
+    ("replaced", False), ("same-ms", False), ("after", True), ("no-signal", True),
+    ("no-signal-late-notice", False), ("different-frame", False)])
+def test_deletion_readback_cannot_use_a_later_notice_for_an_earlier_frame(fault, valid):
+    source, _, apply = native_deletion("midscene", "no-request")
+    events = source["signals"]["feedback"][0]["events"]
+    at = "299" if fault in ("before-notice", "no-signal-late-notice") else "300" if fault == "at-notice" else "350"
+    frame = dict(observed_at=f"2026-12-20T09:59:59.{at}Z", image_sha256="1"*64)
+    source["native_trace"] = [
+        dict(tool=tool, receipt_frame=dict(frame), started_at="2026-12-20T09:59:59.360Z",
+             ended_at="2026-12-20T09:59:59.360Z") for tool in ("aiQuery", "aiAssert")]
+    if fault == "different-frame":
+        source["native_trace"][1]["receipt_frame"]["observed_at"] = "2026-12-20T09:59:59.351Z"
+    if fault.startswith("no-signal"):
+        events.clear()
+        source["findings"].clear()
+    if fault == "different-clock":
+        events[0]["wall_ms"] += 1
+    if fault in ("hidden", "replaced", "same-ms", "after"):
+        events.append(dict(events[0], visible=fault == "replaced", text="其他", at_ms=400,
+                           wall_ms=1797760799350 + {"same-ms": 0, "after": 1}.get(fault, -1)))
+    apply()
+    assert source["write_state"] == ("deleted" if valid else "unknown")
+
+
 def native_deletion(actor, network, *, document=True):
     from ui_test_core.interactive_projection import reconcile_readback
 

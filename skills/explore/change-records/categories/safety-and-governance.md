@@ -8,6 +8,9 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-742 | safety-and-governance | fixed | 页面或对象变更时不得发送新画面。辅助字段缺证不能变成通过。 | applied |
+| 2026-12-27 | CR-20261227-740 | safety-and-governance | fixed | 拒绝外部冻结、跨尝试替换及权限失效，原生读值和断言必须分别成立。 | applied |
+| 2026-12-27 | CR-20261227-140 | safety-and-governance | fixed | 准备前后核对有效授权和动作归属，失败停止且不记录原始输入 | applied |
 | 2026-12-24 | CR-20261224-739 | safety-and-governance | validation | 分别验证步骤许可失效与模型范围不符 | validated |
 | 2026-12-23 | CR-20261223-680 | safety-and-governance | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
 | 2026-12-23 | CR-20261223-679 | safety-and-governance | fixed | 计划修订后复核原任务的撤销和未准步骤 | validated |
@@ -224,6 +227,26 @@ Track safety-and-governance decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | safety-and-governance | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
+
+### CR-20261227-740 - 原生查询和断言核对同一次提示
+
+- Section changed: safety-and-governance
+- Before: SDK 分别读取和断言时，短时提示可能已经消失。
+- After: 拒绝外部冻结、跨尝试替换及权限失效，原生读值和断言必须分别成立。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-740](../entries/2026/2026-12/CR-20261227-740-native-receipt.md)
+
+### CR-20261227-140 - 交互式原生核验按字段准备视口
+
+- Section changed: safety-and-governance
+- Before: 交互式回读沿用上次操作后的视口。
+- After: 准备前后核对有效授权和动作归属，失败停止且不记录原始输入。
+- Why: 同一步中的必要字段可能位于不同视口。
+- Impact: 仅 Midscene 交互式原生读值，原授权和证据要求保留。
+- Validation: 定向回归、独立离线校验和记录检查见 checks/140/false-W03。
+- Detail record: [CR-20261227-140](../entries/2026/2026-12/CR-20261227-140-native-view.md)
 
 ### CR-20261224-739 - 分别验证步骤许可失效与模型范围不符
 

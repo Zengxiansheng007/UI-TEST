@@ -377,8 +377,9 @@ const candidateFaults=[...candidateCases,
 for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']]){
   for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query','stale-node','baseline-only','early','other','observer-clock','wrong-time','duplicate','new-node','wrong-subject','preexisting',
     'notification','toast','message','unbound','no-monitor','old-cross-frame','wrong-page','other-document',
-    'old-no-document','wrong-step','error','dialog','old-status','stale-reference',
-    'legacy-status','legacy-child','legacy-unproven','legacy-changed',...candidateFaults]){
+    'old-no-document','wrong-step','error','dialog','old-status','stale-reference','conflicting-sampled-notice',
+    'legacy-status','legacy-child','legacy-unproven','legacy-changed',...candidateFaults,
+    ...(stage==='midscene'?['frame-valid','frame-before','frame-late','frame-lost','frame-gone-after','frame-no-channel','frame-drift']:[])]){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
       const start=Date.parse('2026-01-01T00:00:00Z');
       const when=ms=>new Date(start+ms).toISOString();
@@ -439,6 +440,25 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
       if(fault==='early')notice.at_ms=5;
       if(fault==='other')notice.receipt_origin='other';
       if(['duplicate','new-node'].includes(fault))frame.events.push({...notice,node:2});
+      if(fault==='conflicting-sampled-notice'){
+        source.native_readback.native_trace=[{receipt_frame:{image_sha256:'1'.repeat(64)}}];
+        frame.events.push({...notice,node:2,wall_ms:start+99,at_ms:99});
+      }
+      if (fault.startsWith('frame-')) {
+        const late=fault==='frame-late';
+        const sample=fault==='frame-before'?70:202;
+        if (fault==='frame-before') action.evidence.ended_at=when(55);
+        if (late) {
+          action.evidence.started_at=when(-11800);
+          deletion.submit_ms=start-11800;
+          notice.wall_ms=deletion.notice_ms=start-11700;
+        }
+        source.native_readback.native_trace=['aiQuery','aiAssert'].map((tool,index)=>({tool,
+          receipt_frame:{image_sha256:'1'.repeat(64),observed_at:when(sample+(fault==='frame-drift'?index:0))}}));
+        if (fault==='frame-no-channel') source.signals.feedback=[];
+        if (['frame-lost','frame-gone-after'].includes(fault)) frame.events.push({...notice,
+          visible:false,wall_ms:start+(fault==='frame-lost'?198:205),at_ms:130});
+      }
       const lookup=query.lookup;
       if(fault==='filter')lookup.filters.source='Other';
       if(fault==='failed')lookup.result='failed';
@@ -517,7 +537,8 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
           object_ref:'New',binding:source.binding,actions:[{disposition:'dispatched',dispatched:true,
             evidence:{receipt:{ref:'search'},started_at:when(fault==='pre-delete-query'?10:330),ended_at:when(400)}}]});
       };
-      if(['ok','observer-clock','new-node','notification','toast','message','unbound','no-monitor','legacy-status',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
+      if(['ok','observer-clock','new-node','notification','toast','message','unbound','no-monitor','legacy-status',
+          'frame-valid','frame-gone-after','frame-no-channel',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
       else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
     });
   }

@@ -20,7 +20,7 @@ async function nativeBefore(options) {
 async function nativeResults(options) {
   return observe(options,false);
 }
-async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),baseline,action},preparing) {
+async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),baseline,action,prepareNativeView},preparing) {
   const {step_id,case_id,branch_id,attempt_id,run_id,case_binding,case_plan_sha256}=spec;
   const object_id=case_binding?.object_id??spec.object_id;
   const identity={step_id,case_id,branch_id,attempt_id,run_id,case_plan_sha256,
@@ -47,18 +47,52 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
   async function authorize() {
     if (await check()===false) throw Error('E_CONSENT_REVOKED');
   }
+  let view,original;
+  const unavailable=Symbol('unavailable technical field');
   async function inspect(tool,demand,id) {
     await authorize();
     const executions=agent.dump?.executions, index=executions?.length;
+    const immediate=require('./native_receipt.cjs').isReceipt(spec);
     if (actor!=='midscene' || agent.dump?.sdkVersion!=='1.17.7' || !Array.isArray(executions) ||
-        typeof agent[tool]!=='function' || agent.frozenUIContext || agent.dryMode) return;
+        typeof agent[tool]!=='function' || agent.dryMode ||
+        (immediate ? !model.ownsReceipt?.(agent,spec) : agent.frozenUIContext)) return;
+    if (!immediate && prepareNativeView!==undefined) {
+      // Only the host may position this field. It cannot provide a reading or perform an SDK action.
+      const last=executions.at(-1), priorId=last?.id, {aiQuery,aiAssert}=agent;
+      original??=structuredClone(spec);
+      view??=require('./model_viewport.cjs').nativeView(agent,poc);
+      await view.check();
+      if (!text(id) || typeof prepareNativeView!=='function' || !equal(spec,original))
+        throw Error('E_MIDSCENE_VIEW');
+      let missing=false;
+      try {
+        if (await prepareNativeView(Object.freeze({step_id,case_id,result_id:id,tool}))!==undefined)
+          throw Error('E_MIDSCENE_VIEW');
+      } catch (error) {
+        if (error?.message==='E_CONSENT_REVOKED') throw Error('E_CONSENT_REVOKED');
+        if (error?.message!=='E_MIDSCENE_VIEW_UNAVAILABLE') throw Error('E_MIDSCENE_VIEW');
+        missing=true;
+      }
+      await authorize();
+      await view.check();
+      if (!equal(spec,original) || agent.aiQuery!==aiQuery || agent.aiAssert!==aiAssert || agent.frozenUIContext || agent.dryMode ||
+          agent.dump?.executions!==executions || executions.length!==index ||
+          executions.at(-1)!==last || last?.id!==priorId) throw Error('E_MIDSCENE_VIEW');
+      if (missing) throw unavailable;
+    }
     const stamp={tool,result_id:id,started_at:now()};
     native_trace.push(stamp);
     const options={domIncluded:false,screenshotIncluded:true};
     const request=()=>quiet(()=>tool==='aiQuery'?agent.aiQuery(demand,options):
       agent.aiAssert(demand,undefined,{...options,keepRawResponse:true}));
-    const {value,request_id}=await model.insight(spec,tool,demand,request);
+    const insight=()=>model.insight(spec,tool,demand,request);
+    const {value,request_id,capture}=await (view?view.run(insight):insight());
     await authorize();
+    if (immediate) {
+      if (!model.ownsReceipt(agent,spec) || !capture?.image_sha256 || !capture.observed_at ||
+          executions[index]?.tasks?.[0]?.uiContext!==agent.frozenUIContext) return;
+      stamp.receipt_frame=capture;
+    }
     const created=executions[index],tasks=created?.tasks,t=tasks?.[0];
     stamp.ended_at=now();
     const result=tool==='aiQuery'?value:value?.pass;
@@ -139,6 +173,8 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
       if (typeof agent.aiAssert!=='function') {row.status='not-run';row.reason='未执行原生断言';continue;}
       const judgment=await inspect('aiAssert',prompt,id);
       if (!judgment || typeof judgment.result!=='boolean' ||
+          c.source==='midscene-receipt' && (!equal(judgment.stamp.receipt_frame,observation.stamp.receipt_frame) ||
+            judgment.stamp.request_id===observation.stamp.request_id || judgment.stamp.task_ref===observation.stamp.task_ref) ||
           old && [old.query,observation.stamp].some(s=>s.request_id===judgment.stamp.request_id ||
             s.task_ref===judgment.stamp.task_ref) ||
           compareResult(actual,expected,c.compare)!==judgment.result) {
@@ -151,7 +187,12 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
         evidence:{pointer:'/'+facts.length+'/value'}});
       facts.push(fact);
     } catch(error) {
-      row.reason='原生核验中断，未补写结果';
+      if (error===unavailable && c.kind==='technical') {
+        row.status='not-run';
+        row.reason='辅助技术字段不可见，未完成原生核验';
+        continue;
+      }
+      row.reason=error?.message==='E_MIDSCENE_VIEW'?'原生核验视口准备失败，未派发本次请求':'原生核验中断，未补写结果';
       stopped=error;
     }
   }

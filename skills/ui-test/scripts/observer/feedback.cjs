@@ -49,7 +49,7 @@ function monitor(options) {
       }
     }
     for (const [node,old] of previous) {
-      if (!current.has(node)) events.push({...old,text:'',source:null,visible:false,at_ms,
+      if (!current.has(node)) events.push({...old,text:'',source:null,visible:false,at_ms,wall_ms,
         change:node.isConnected?'unmatched':'removed'});
     }
     previous=current;

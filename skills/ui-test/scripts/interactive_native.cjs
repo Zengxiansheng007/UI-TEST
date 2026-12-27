@@ -14,6 +14,18 @@ function nativeSpec({step,row,attempt_ref,subject,chrome}) {
     action_target:last?.evidence?.basis??step.intent,object_id:subject()??step.object_id??step.case_binding?.object_id});
 }
 
+// A fallback id can name an object but cannot hide a change of live owner.
+function bindSubject(step,subject) {
+  let bound;
+  return spec=>{
+    const current=subject();
+    requireProof(equal(spec.object_id,current??step.object_id??step.case_binding?.object_id));
+    if (!bound || bound.ref!==spec.action_receipt_ref)
+      bound={ref:spec.action_receipt_ref,current};
+    requireProof(bound.current===current);
+  };
+}
+
 // Only the first non-skipped Midscene action may start a change observation.
 async function startNative(input) {
   const {step,actor,row,chrome,checkPermission}=input;
@@ -74,4 +86,4 @@ async function readNative(input) {
   return checks;
 }
 
-module.exports={readNative,startNative,nativeSpec};
+module.exports={readNative,startNative,nativeSpec,bindSubject};

@@ -35,6 +35,28 @@ function authorized(scope,poc) {
     scope.project===poc.product && scope.environment===poc.environment;
 }
 
+// Pin one native read (including its assertions) before any host positioning.
+const {AsyncLocalStorage}=require('node:async_hooks');
+const prepared=new AsyncLocalStorage();
+function nativeView(agent,poc) {
+  const view=agent.interface,page=view?.underlyingPage;
+  const url=page?.url?.();
+  let document;
+  async function check() {
+    // Offline SDK substitutes without a page never own a POC transport.
+    if (poc || page?.mainFrame || url!==undefined) {
+      const stamp=await page.mainFrame().evaluate(()=>performance.timeOrigin);
+      document??=stamp;
+      if (!url || page.url()!==url || page.isClosed?.() || !Number.isFinite(stamp) || stamp!==document)
+        throw Error('E_MIDSCENE_VIEW');
+    }
+    if (agent.interface!==view || view?.underlyingPage!==page) throw Error('E_MIDSCENE_VIEW');
+  }
+  // The model creates a fresh owner per tool. Carry the earlier binding
+  // through that call only, without adding anything to its prompt or log.
+  return {check,run:fn=>prepared.run({page,url,document},fn)};
+}
+
 // Bind a single approved page to the SDK's original sample, never to a later
 // screenshot of an animated page or to the stage's full-page report image.
 function viewport({page,poc,active,deny}) {
@@ -43,7 +65,11 @@ function viewport({page,poc,active,deny}) {
     if (!authorized(owner.scope,poc?.scope)) deny(owner,'VIEW_SCOPE');
     try {
       await poc.inspect();
+      if (owner.receipt && page.url()!==owner.receipt) throw Error('receipt page changed');
       const stamp=await page.mainFrame().evaluate(()=>performance.timeOrigin);
+      const pin=prepared.getStore();
+      if (pin && (pin.page!==page || pin.url!==page.url() || pin.document!==stamp))
+        throw Error('page changed');
       if (!Number.isFinite(stamp) || owner.document!==undefined && stamp!==owner.document)
         throw Error('page changed');
       owner.document=stamp;
@@ -58,7 +84,7 @@ function viewport({page,poc,active,deny}) {
     const screenshot=view.screenshotBase64.bind(view);
     view.screenshotBase64=async()=>{
       const owner=active();
-      if (!owner || owner.stopped) throw Error('E_MIDSCENE_MODEL_VIEWPORT');
+      if (!owner || owner.stopped || owner.receipt) throw Error('E_MIDSCENE_MODEL_VIEWPORT');
       await inspect(owner);
       const image=await screenshot();
       await inspect(owner);
@@ -200,7 +226,7 @@ function reviewPost(journal,expected) {
   } catch {throw Error('E_MIDSCENE_MODEL_SAMPLE');}
 }
 
-module.exports={viewport,checkPoint,saveInput,inspectPost,reviewPost};
+module.exports={viewport,nativeView,checkPoint,saveInput,inspectPost,reviewPost};
 
 if (require.main===module && process.argv[2]==='--review-post') {
   try {

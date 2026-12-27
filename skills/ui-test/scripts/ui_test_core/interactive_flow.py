@@ -208,7 +208,7 @@ def authorized(plan, packets, scope, executor, run):
                 and case["case_version"] == scope.get("case_version"), "IDENTITY")
         require(case["steps"] and len(case["steps"]) == len(packet["steps"]))
         from .interactive_native import check_plan
-        check_plan(case)
+        check_plan(case, executor)
         owners.add(case["case_id"])
         entries.add(case["packet_id"])
         for step, original in zip(case["steps"], packet["steps"]):

@@ -414,6 +414,71 @@ test('a typed success is only a note after same-object verification and never pr
 });
 
 
+test('native sample belongs to the live signal, not a later matching message',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  for (const mode of ['current','lost','expired','replaced','reloaded','old-node','late','no-view','stale-clock',
+      'before-reload','before-drop','blank-reload','no-arm','wrong-arm','old-unrelated','old-gone','old-visible']) {
+    const page=new EventEmitter();
+    let tick=1,send,drop,origin=1,captures=0;
+    const baseline=mode.startsWith('old-')?[{node:1,text:'Saved',visible:true,channel:1}]:[];
+    const frame={isDetached:()=>false,evaluate:async()=>origin,evaluateHandle:async()=>{
+      let drain;
+      return feedbackHandle({baseline,started_ms:0,read:()=>new Promise((resolve,reject)=>{send=drain=resolve;drop=reject;}),
+        mark:()=>['no-view','blank-reload'].includes(mode)?null:tick++,
+        stop:()=>{drain({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}});
+    }};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const step={step_id:'one',actions:[{kind:'click',write:'approve'}]};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    const invoked=Date.now()-(mode==='stale-clock'?13000:50);
+    const event=(node=1,visible=true)=>({node,text:'Saved',visible,channel:1,at_ms:tick++,wall_ms:invoked+2});
+    const settle=()=>new Promise(resolve=>setImmediate(resolve));
+    await window.mark('observe');
+    await window.mark('click',mode==='no-arm'?null:mode==='wrong-arm'?'different':'approve');
+    if (['before-reload','blank-reload'].includes(mode)) {
+      origin++;
+      page.emit('framenavigated',frame);
+      await settle();
+    } else if (mode==='before-drop') {
+      drop(Error('monitor lost'));
+      await settle();
+    } else if (mode==='old-unrelated') {
+      send({events:[{...event(2),text:'Processing'}]});
+      await settle();
+    } else if (mode==='old-visible' || mode==='old-gone') {
+      send({events:mode==='old-gone'?[event(1,false),event(2)]:[event(2)]});
+      await settle();
+    } else if (!['late','no-view'].includes(mode)) {
+      send({events:mode==='expired'?[event(),event(1,false)]:[event()]});
+      await settle();
+    }
+    const capture=async()=>{
+      captures++;
+      if (mode==='lost' || mode==='replaced')
+        send({events:mode==='lost'?[event(1,false)]:[event(1,false),event(2)]});
+      if (mode==='reloaded') origin++;
+      await settle();
+    };
+    try {
+      const ready=window.sampleReceipt('approve',invoked,null,text=>text==='Saved',capture,65);
+      if (['current','no-view','old-gone'].includes(mode)) {
+        const signal=await ready;
+        assert.deepEqual(signal,mode==='no-view'?null:{frame_index:0,event_index:mode==='old-gone'?1:0},mode);
+        assert.equal(captures,1);
+        // A message can disappear during review, after the original sample is complete.
+        send({events:[event(1,false)]});
+      } else {
+        await assert.rejects(ready,/RECEIPT/,mode);
+        if (mode==='late') send({events:[event()]});
+        await settle();
+        assert.equal(captures,['lost','replaced','reloaded'].includes(mode)?1:0,mode);
+      }
+    } finally {await window.finish(false);traffic.stop();}
+  }
+});
+
 test('receipt-window reacts to fresh visible feedback, never to old, expired or stopped signals',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
   for (const mode of ['immediate','delayed','expired','silent','late','blocked','closed','no-mark','lost']) {
@@ -461,7 +526,7 @@ test('receipt-window reacts to fresh visible feedback, never to old, expired or 
 
 test('receipt selection distinguishes modal membership and background status from write feedback',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
-  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast','simultaneous','component','rejected','unsafe','login']) {
+  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast','sample','sample-notification','sample-busy','simultaneous','component','rejected','unsafe','login']) {
     const page=new EventEmitter(),nodes=[];
     let refresh;
     const query=selector=>nodes.filter(n=>n.matches(selector));
@@ -496,19 +561,33 @@ test('receipt selection distinguishes modal membership and background status fro
         add('.next-message-error','Problem',null,dialog);
       }
       if (mode==='busy') add('[role="status"]','Working');
-      if (mode==='generic' || mode==='unbound-toast') add('.toast','Transient');
+      if (mode==='generic' || mode==='unbound-toast' || mode==='sample') add('.toast','Transient');
+      if (mode==='sample-notification') add('.notification','Transient');
+      if (mode==='sample-busy') add('[role="status"]','Working');
       if (['simultaneous','component'].includes(mode)) add('.toast','Transient');
       if (mode==='bound' || mode==='simultaneous') add('.message','Reply','approve');
       if (mode==='component') add('.next-message-success','Received');
       if (mode==='error') add('.next-message-error','Problem');
       if (cancelled) add('.next-message-error',raw);
       const candidates=[];
-      const pending=window.waitReceipt('approve',invoked,mode==='unbound-toast'?120:1500,ref=>candidates.push(ref));
+      const pending=window.waitReceipt('approve',invoked,mode==='unbound-toast'?120:1500,ref=>candidates.push(ref),
+        mode.startsWith('sample') ? text=>text==='Transient' : undefined);
       await new Promise(resolve=>setImmediate(resolve));
       if (['dialog','nested','busy','generic'].includes(mode)) add('.next-message-success','Received');
+      if (mode==='sample-busy') add('.notification','Transient');
       const ref=await pending;
+      if (mode==='sample-notification') {
+        nodes.pop();
+        refresh();
+        await new Promise(resolve=>setImmediate(resolve));
+      }
       const row=await window.finish(cancelled);
       const events=row.signals.feedback[0].events;
+      if (mode==='sample-notification') {
+        assert.equal(events.length,2);
+        assert.equal(events[1].change,'removed');
+        assert.ok(Number.isSafeInteger(events[1].wall_ms) && events[1].wall_ms>=events[0].wall_ms);
+      }
       if (cancelled) {
         assert.equal(row.signals.termination,'cancelled');
         if (mode==='rejected') assert.equal(events[0].text,raw);
@@ -517,10 +596,11 @@ test('receipt selection distinguishes modal membership and background status fro
       assert.deepEqual(candidates,['generic','unbound-toast','simultaneous','component'].includes(mode)
         ?[{frame_index:0,event_index:0}]:[],mode);
       if (mode==='unbound-toast') assert.equal(ref,null);
-      else assert.deepEqual(ref,{frame_index:0,event_index:events.length-1},mode);
+      else assert.deepEqual(ref,{frame_index:0,event_index:mode==='sample-notification'?0:events.length-1},mode);
       assert.equal(events[0].in_dialog,['dialog','nested'].includes(mode),mode);
       if (mode==='nested') assert.equal(events[1].in_dialog,true);
-      assert.equal(row.findings.length,events.length);
+      // Removal timestamps delimit a visible notice, never a second finding.
+      assert.equal(row.findings.length,events.filter(e=>e.visible).length);
       if (mode==='nested') assert.match(row.findings[1].impact,/error/);
       assert.ok(!JSON.stringify(events).includes('Confirm?'));
     } finally {

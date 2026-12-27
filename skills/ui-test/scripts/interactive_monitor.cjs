@@ -313,16 +313,28 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     safe();
     return Promise.race([fn(),wait.then(()=>{throw Error('E_INTERACTIVE_PAGE_BLOCKED');})]);
   }
-  async function mark(tool) {
+  let receiptStart;
+  async function mark(tool,receiptId=null) {
     safe();
+    const frame=receiptId && page.mainFrame(),owner=receiptId && marks.get(frame);
+    const stamp=receiptId && await frame.evaluate(()=>performance.timeOrigin);
     await Promise.all([...marks].filter(([f])=>!f.isDetached()).map(([,m])=>m.view.mark(tool)));
+    if (receiptId) {
+      if (receiptStart || !Number.isFinite(stamp) || frame!==page.mainFrame() || frame.isDetached() ||
+          owner!==marks.get(frame) || owner && owner.origin!==stamp) throw Error('E_INTERACTIVE_RECEIPT_WINDOW');
+      const data=owner?.view.current();
+      const action=data?.actions.at(-1);
+      receiptStart={id:receiptId,frame,owner,stamp,action,
+        monitored:action?.tool===tool && tick(action.at_ms) && !data.coverage.gap};
+    }
   }
   // A write mark can precede an MCP refresh or SDK location. Check the
   // actual invocation in UTC as well as the mark in this document's clock.
-  async function waitReceipt(id,invoked,timeout=4000,onNotice) {
+  async function waitReceipt(id,invoked,timeout=4000,onNotice,sampleNotice=false,selected=null) {
     const views=[...marks].filter(([frame,{view}])=>{
       const data=view.current?.();
-      return !frame.isDetached() && tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
+      return (!selected || view===selected) && !frame.isDetached() &&
+        tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
     });
     if (!views.length || !Number.isSafeInteger(invoked)) return null;
     let timer;
@@ -332,7 +344,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
         const deadline=performance.now()+timeout;
         changed=()=>{
           if (disposed || blocked || page.isClosed() || performance.now()>deadline) return resolve(null);
-          let receipt=null,component=null,notice=null;
+          let receipt=null,component=null,notice=null,sample=null;
           for (const [frame,{view}] of views) {
             const data=view.current();
             if (frame.isDetached() || marks.get(frame)?.view!==view || data.coverage.gap) continue;
@@ -351,10 +363,13 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
               // Keep it in the monitor without consuming the one write's receipt window.
               if (!event.source && (kind==='success' || kind==='error')) component??=ref;
               if (!event.source && (kind==='toast' || kind==='message')) notice??=ref;
+              if (sampleNotice && !event.source && ['toast','message','notification'].includes(kind) &&
+                  sampleNotice(event.text)) sample??=ref;
             }
           }
           // A generic flash can disappear before a trusted receipt arrives.
           // Start one supplemental image, leaving the main window open.
+          if (sampleNotice && (receipt || component || sample)) return resolve(receipt ?? component ?? sample);
           if (notice && onNotice) {
             const notify=onNotice;
             onNotice=null;
@@ -369,6 +384,47 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       clearTimeout(timer);
       changed=null;
     }
+  }
+
+  // Only absence of a monitor at dispatch permits an immediate independent
+  // sample. A timeout or a lost signal cannot grant another sampling window.
+  async function sampleReceipt(id,invoked,onNotice,select,capture,timeout=4000) {
+    // Pin the document and monitoring availability before the write, not
+    // when the SDK returns. A missing mark in a new document is not an opt-out.
+    const start=receiptStart;
+    receiptStart=undefined;
+    const fail=()=>{throw Error('E_INTERACTIVE_RECEIPT_WINDOW');};
+    if (!start || start.id!==id || !Number.isSafeInteger(invoked)) fail();
+    const {frame,owner,monitored}=start;
+    const signal=monitored?await waitReceipt(id,invoked,timeout,onNotice,select,owner.view):null;
+    if (monitored && !signal) fail();
+    async function current() {
+      safe();
+      const stamp=await frame.evaluate(()=>performance.timeOrigin);
+      const now=Date.now();
+      if (disposed || stamp!==start.stamp || frame!==page.mainFrame() ||
+          frame.isDetached() || owner!==marks.get(frame) ||
+          invoked>=now || now>invoked+12000) fail();
+      if (!owner) return;
+      const {events,baseline,coverage,actions}=owner.view.current();
+      const event=signal && events[signal.event_index];
+      // A second toast must not cause a still-visible earlier success to
+      // become the new observation. A dismissed node and a fresh one differ.
+      const visible=new Map();
+      for (const item of [...baseline,...events]) visible.set(item.node,item);
+      for (const item of visible.values())
+        if (item!==event && item.visible && item.text && select(item.text)) fail();
+      if (!monitored) return;
+      if (owner.view!==records[signal.frame_index] || start.action!==actions.at(-1)) fail();
+      if (!event?.visible || coverage.gap || event.wall_ms<=invoked || event.wall_ms>now ||
+          baseline.some(e=>e.visible && e.node===event.node && e.text===event.text) ||
+          events.some((e,i)=>e.node===event.node && (i>signal.event_index ||
+            i<signal.event_index && e.visible && e.text===event.text && e.wall_ms<=invoked))) fail();
+    }
+    await current();
+    await capture();
+    await current();
+    return signal;
   }
 
   async function visibleReceipt(signal,phase,point='receipt') {
@@ -476,7 +532,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   function currentFeedback() {
     return records.map(view=>view.current());
   }
-  return {mark,guard,finish,traffic,waitReceipt,visibleReceipt,mainDocument,currentFeedback,blocked:()=>blocked};
+  return {mark,guard,finish,traffic,waitReceipt,sampleReceipt,visibleReceipt,mainDocument,currentFeedback,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.

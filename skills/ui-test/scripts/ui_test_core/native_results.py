@@ -1,4 +1,7 @@
 """Verify each native assertion against its original, route-specific observed fact."""
+import re
+from datetime import datetime
+
 from .case_results import _check_criteria, _check_reference, _require, _matches, same_value
 
 TOOLS = {"midscene": ("midscene", "explore", {"aiAssert"}),
@@ -25,6 +28,99 @@ def _owns(fact, spec, ownership):
         return target.startswith(("#", ".")) and target == fact.get("text_selector")
     return bool(ownership == "same-row" and same_value(fact.get("field"), target) and fact.get("row")
                 and same_value(fact["row"], fact.get("field_row")))
+
+
+def receipt_times(trace):
+    """Return the SDK capture and final assertion times only for one ordered frame."""
+    try:
+        query, assertion = trace
+        frame = query["receipt_frame"]
+        if (not same_value(frame, assertion["receipt_frame"]) or not re.fullmatch("[a-f0-9]{64}", frame["image_sha256"])
+                or query["tool"] != "aiQuery"
+                or assertion["tool"] != "aiAssert"):
+            return None
+        times = (frame["observed_at"], query["started_at"], query["ended_at"],
+                 assertion["started_at"], assertion["ended_at"])
+        if not all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", t) for t in times):
+            return None
+        ticks = [round(datetime.fromisoformat(t).timestamp() * 1000) for t in times]
+    except (KeyError, ValueError, TypeError, OSError, OverflowError):
+        return None
+    return (ticks[0], ticks[-1]) if ticks == sorted(ticks) else None
+
+
+def visible_at_capture(events, index, observed):
+    """A change in the same millisecond cannot reliably be ordered after the capture."""
+    node = events[index].get("node")
+    return type(node) is int and all(
+        event.get("node") != node or type(event.get("wall_ms")) is int and event["wall_ms"] > observed
+        for event in events[index+1:])
+
+
+def receipt_after_write(times, evidence, receipt, step, message):
+    """The SDK action begins after locating. Its outer wrapper starts too early."""
+    proof = evidence.get("receipt") or {}
+    invoked = (proof.get("execution") or {}).get("start_ms")
+    if not times or proof.get("ref") != receipt or type(invoked) is not int:
+        return False
+    try:
+        returned = round(datetime.fromisoformat(evidence["ended_at"]).timestamp() * 1000)
+    except (KeyError, ValueError, TypeError, OSError, OverflowError):
+        return False
+    observed = times[0]
+    if not (invoked < observed <= invoked + 12000 and invoked <= returned <= observed):
+        return False
+    # The deletion reconciliation separately resolves document, notice clock and legacy baselines.
+    pending = (step.get("write") or {}).get("pending_readback") or {}
+    if "deletion" in pending.get("expected", {}):
+        return True
+    found = False
+    prior = False
+    for frame in step.get("signals", {}).get("feedback", []):
+        events = frame["events"]
+        previous = {entry.get("node") for entry in frame.get("baseline", [])
+                    if entry.get("visible") and entry.get("text") == message}
+        prior |= bool(previous)
+        # A distinct fresh node must be distinguishable from a previous
+        # message that was still on screen. A missing clock proves no change.
+        for node in previous:
+            if not any(event.get("node") == node and type(event.get("wall_ms")) is int
+                       and event["wall_ms"] < observed
+                       and (not event.get("visible") or event.get("text") != message)
+                       for event in events):
+                return False
+        for index, event in enumerate(events):
+            if not event.get("visible") or event.get("text") != message:
+                continue
+            wall = event.get("wall_ms")
+            if (found or event.get("node") in previous or frame.get("frame") is not None
+                    or type(wall) is not int or not invoked < wall <= observed
+                    or event.get("receipt_origin") == "other" or event.get("in_dialog")
+                    or not visible_at_capture(events, index, observed)):
+                return False
+            found = True
+    return found or not prior
+
+
+def _receipt_pair(step, fact, name):
+    """A later page reading or a different action cannot stand in for an immediate result."""
+    query, assertion = fact.get("query"), fact.get("assertion")
+    if not isinstance(query, dict) or not isinstance(assertion, dict):
+        return False
+    receipt = step.get("action_receipt_ref")
+    if not (receipt and receipt == fact.get("action_receipt_ref")
+            and query.get("result_id") == assertion.get("result_id") == name
+            and same_value(step.get("native_trace"), [query, assertion])):
+        return False
+    for field in ("request_id", "task_ref", "execution_ref"):
+        if not all(isinstance(t.get(field), str) and t[field].strip() for t in (query, assertion)) or query[field] == assertion[field]:
+            return False
+    times = receipt_times(step["native_trace"])
+    actions = step.get("subactions")
+    return bool(times and isinstance(actions, list) and actions and isinstance(actions[-1], dict)
+                and actions[-1].get("dispatched") is True
+                and actions[-1].get("action_receipt_ref") == receipt
+                and receipt_after_write(times, actions[-1].get("evidence") or {}, receipt, step, fact.get("value")))
 
 
 def verify_native(stage, case, step, plan, spec, row, project):
@@ -55,6 +151,9 @@ def verify_native(stage, case, step, plan, spec, row, project):
     _require(isinstance(fact, dict) and _owns(fact, spec, row.get("ownership"))
              and same_value(fact.get("assertion"), aid),
              sid, "native fact")
+    if spec.get("source") == "midscene-receipt":
+        _require(actor == "midscene" and spec.get("wait") == "receipt" and _receipt_pair(step, fact, spec["id"]),
+                 sid, "native receipt frame")
     actual, expected = row["actual"], spec["expected"]
     _require(actual is not None and same_value(row["expected"], expected)
              and all(same_value(row.get(k), spec[k]) for k in ("source", "wait") if k in spec),

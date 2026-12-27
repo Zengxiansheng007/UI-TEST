@@ -8,6 +8,9 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-742 | references-and-assets | fixed | 说明准备前后的页面及时间约束。 | applied |
+| 2026-12-27 | CR-20261227-740 | references-and-assets | fixed | 说明同帧适用范围、证据及中断处理。 | applied |
+| 2026-12-27 | CR-20261227-140 | references-and-assets | fixed | 说明回调参数、成功返回和受信宿主的操作限制 | applied |
 | 2026-12-24 | CR-20261224-725 | references-and-assets | fixed | Midscene 原生断言与页面绑定分别核对 | applied |
 | 2026-12-23 | CR-20261223-891 | references-and-assets | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-680 | references-and-assets | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
@@ -209,6 +212,26 @@ Track references-and-assets decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | references-and-assets | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
+
+### CR-20261227-740 - 原生查询和断言核对同一次提示
+
+- Section changed: references-and-assets
+- Before: SDK 分别读取和断言时，短时提示可能已经消失。
+- After: 说明同帧适用范围、证据及中断处理。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-740](../entries/2026/2026-12/CR-20261227-740-native-receipt.md)
+
+### CR-20261227-140 - 交互式原生核验按字段准备视口
+
+- Section changed: references-and-assets
+- Before: 交互式回读沿用上次操作后的视口。
+- After: 说明回调参数、成功返回和受信宿主的操作限制。
+- Why: 同一步中的必要字段可能位于不同视口。
+- Impact: 仅 Midscene 交互式原生读值，原授权和证据要求保留。
+- Validation: 定向回归、独立离线校验和记录检查见 checks/140/false-W03。
+- Detail record: [CR-20261227-140](../entries/2026/2026-12/CR-20261227-140-native-view.md)
 
 ### CR-20261223-674 - 变更业务效果时单独确认新动作与写入次数
 

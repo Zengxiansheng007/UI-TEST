@@ -975,11 +975,21 @@ def deletion_document(pending, binding, index, frame):
 
 def current_deletion_notice(pending, deletion, binding):
     """Recheck original signals, including baseline-only nodes absent from findings."""
+    from .native_results import receipt_times, visible_at_capture
+
     source = pending["source"]
     if source.get("object_id", source["object_ref"]) != source["object_ref"]:
         return False, None
     observed = False
     matches = []
+    trace = source.get("native_trace") or (source.get("native_readback") or {}).get("native_trace") or ()
+    sampled = any("receipt_frame" in item for item in trace)
+    if sampled:
+        times = receipt_times(trace)
+        start, shown = deletion.get("submit_ms"), deletion.get("notice_ms")
+        if (not times or type(start) is not int or type(shown) is not int
+                or not start < shown <= times[0] <= start + 12000):
+            return False, None
     for fi, frame in enumerate(source["signals"].get("feedback", [])):
         old = {item.get("node") for item in frame.get("baseline", [])
                if item.get("visible") and item.get("text") == deletion["message"]}
@@ -996,9 +1006,12 @@ def current_deletion_notice(pending, deletion, binding):
                     and deletion_document(pending, binding, fi, frame)
                     and frame["channels"][event["channel"]]["kind"] in ("success", "notification", "toast", "message")
                     and event.get("receipt_origin") in ("action", "unbound") and event.get("in_dialog") is False
-                    and event.get("wall_ms") == deletion["notice_ms"]
+                    and (sampled or event.get("wall_ms") == deletion["notice_ms"])
                     and actions and tick(event.get("at_ms")) and tick(actions[-1].get("at_ms"))
                     and event["at_ms"] > actions[-1]["at_ms"]):
+                if (event.get("wall_ms") != deletion["notice_ms"]
+                        or sampled and not visible_at_capture(frame["events"], ei, times[0])):
+                    return False, None
                 matches.append((fi, ei))
     return not observed or len(matches) == 1, matches[0] if len(matches) == 1 else None
 

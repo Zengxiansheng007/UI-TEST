@@ -89,3 +89,29 @@ test('loss of the approved surface stops a model call before the first transmiss
     assert.equal(s.actions.length,0);
   }
 });
+
+test('the first model inspection still belongs to the document prepared for this native read',async()=>{
+  const {viewport}=require('../scripts/model_viewport.cjs');
+  const {nativeResults}=require('../scripts/native_results.cjs');
+  for (const fault of ['document','url']) {
+    let time=1,url='https://sample.invalid/#A',queries=0;
+    const page={url:()=>url,mainFrame:()=>({evaluate:async()=>time})};
+    const scope={product:'sample',environment:'test',source:'confirmed-test-data'};
+    const poc={scope,inspect:async()=>{},clean:async()=>{}};
+    const owner={insight:{method:'aiQuery'},scope:{project:'sample',environment:'test',
+      viewport:'poc-business-viewport+adjacent-rows+display-names',data:'inspect A'}};
+    const view=viewport({page,poc,deny:()=>{throw Error('E_MIDSCENE_MODEL_SURFACE');}});
+    const agent={interface:{underlyingPage:page},dump:{executions:[],sdkVersion:'1.17.7'},aiQuery(){queries++;}};
+    const spec={step_id:'read',case_id:'sample',run_id:'local',branch_id:'main',attempt_id:'1',
+      result_checks:[{id:'title',area:'首行',target:'标题',expected:'A'}]};
+    const model={async insight(s,tool,demand,request){
+      if (fault==='document') time++;
+      else url='https://sample.invalid/#B';
+      await view.inspect(owner);
+      return {value:await request()};
+    }};
+    await assert.rejects(nativeResults({spec,agent,actor:'midscene',model,poc,
+      prepareNativeView(){},check:()=>true}),/E_MIDSCENE_MODEL_SURFACE/);
+    assert.equal(queries,0);
+  }
+});
