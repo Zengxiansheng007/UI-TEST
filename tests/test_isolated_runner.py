@@ -122,6 +122,7 @@ def test_checked_selection():
         "skills/ui-test/tests/interactive_resume.test.cjs",
         "skills/explore/tests/interactive.test.cjs",
         "skills/explore-chrome/tests/interactive_actor.test.cjs",
+        "skills/explore-chrome/tests/interactive_navigation.test.cjs",
         "skills/explore-chrome/tests/interactive.test.cjs",
         "skills/explore-chrome/tests/test_interactive.py",
     } <= set(manifest["execution"])

@@ -8,6 +8,7 @@ Track scripts and validation changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-172 | scripts-and-validation | validation | 隔离回归纳入同文档导航并逐项断言拒绝原因 | applied |
 | 2026-12-27 | CR-20261227-171 | scripts-and-validation | fixed | 预先绑定同一文档内的目标路由 | applied |
 | 2026-12-23 | CR-20261223-779 | scripts-and-validation | fixed | Chrome 复核同对象原图、页面受理和未派发证明 | applied |
 | 2026-12-19 | CR-20261219-902 | scripts-and-validation | fixed | 取图前后按两轴核实整页覆盖 | applied |
@@ -1037,3 +1038,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: 交互式 Chrome 的动作与原生结果核验，以及宿主对接约定。无目标声明的动作沿用原检查。
 - Validation: 26 项导航用例及 321 项联合离线检查通过。现场另验。
 - Detail record: [CR-20261227-171](../entries/2026/2026-12/CR-20261227-171-navigation.md)
+
+### CR-20261227-172 - 隔离回归纳入同文档导航并逐项断言拒绝原因
+
+- Section changed: scripts-and-validation
+- Before: 导航样本未被隔离清单选择，部分反例允许三个错误码互换。
+- After: execution 组和防漏断言固定完整路径，反例精确匹配错误消息。
+- Why: #171 导航修复的联合回归须包含本次新增用例并识别错误拒绝原因。
+- Impact: 仓库的隔离测试清单、清单校验及 Chrome 导航用例。运行代码不变。
+- Validation: 见 checks/171/fix-v7/selection 的漏选复现、错码对照、逐文件结果及 Skill 检查。
+- Detail record: [CR-20261227-172](../entries/2026/2026-12/CR-20261227-172-navigation-selection.md)
