@@ -379,7 +379,8 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
     'notification','toast','message','unbound','no-monitor','old-cross-frame','wrong-page','other-document',
     'old-no-document','wrong-step','error','dialog','old-status','stale-reference','conflicting-sampled-notice',
     'legacy-status','legacy-child','legacy-unproven','legacy-changed',...candidateFaults,
-    ...(stage==='midscene'?['frame-valid','frame-before','frame-late','frame-lost','frame-gone-after','frame-no-channel','frame-drift']:[])]){
+    ...(stage==='midscene'?['frame-valid','frame-before','frame-late','frame-lost','frame-gone-after','frame-no-channel','frame-drift',
+      'frame-extra-error','frame-rollback']:[])]){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
       const start=Date.parse('2026-01-01T00:00:00Z');
       const when=ms=>new Date(start+ms).toISOString();
@@ -456,6 +457,12 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
         source.native_readback.native_trace=['aiQuery','aiAssert'].map((tool,index)=>({tool,
           receipt_frame:{image_sha256:'1'.repeat(64),observed_at:when(sample+(fault==='frame-drift'?index:0))}}));
         if (fault==='frame-no-channel') source.signals.feedback=[];
+        if (fault==='frame-extra-error' || fault==='frame-rollback') {
+          const rollback=fault==='frame-rollback';
+          frame.channels=[{kind:'toast'},{kind:'error'}];
+          frame.events.push({...notice,node:2,channel:1,receipt_origin:rollback?'action':'unbound',
+            text:rollback?'删除已回滚':'侧栏刷新失败'});
+        }
         if (['frame-lost','frame-gone-after'].includes(fault)) frame.events.push({...notice,
           visible:false,wall_ms:start+(fault==='frame-lost'?198:205),at_ms:130});
       }
@@ -538,7 +545,7 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
             evidence:{receipt:{ref:'search'},started_at:when(fault==='pre-delete-query'?10:330),ended_at:when(400)}}]});
       };
       if(['ok','observer-clock','new-node','notification','toast','message','unbound','no-monitor','legacy-status',
-          'frame-valid','frame-gone-after','frame-no-channel',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
+          'frame-valid','frame-gone-after','frame-no-channel','frame-extra-error',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
       else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
     });
   }

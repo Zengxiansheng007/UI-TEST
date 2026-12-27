@@ -414,6 +414,54 @@ test('a typed success is only a note after same-object verification and never pr
 });
 
 
+for (const order of ['toast first','error first']) {
+  test('native sample keeps the unique new toast and independent error: '+order,async()=>{
+    const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+    for (const mode of ['ordinary','forbidden','duplicate','foreign','before','dialog','bound','refusal']) {
+      const page=new EventEmitter();
+      let tick=1,send,captures=0;
+      const monitor={baseline:[],started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
+        mark:()=>tick++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}};
+      const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(monitor)};
+      Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+      const traffic=observeTraffic(page);
+      const h={observer:join(__dirname,'../../explore-chrome/scripts'),
+        required_steps:mode==='forbidden'?{one:'no errors'}:{}};
+      const step={step_id:'one',actions:[{id:'approve',kind:'click',write:'delete'}]};
+      const window=await beginWindow(h,page,{},step,{describeFeedback:text=>text},traffic);
+      await window.mark('observe');
+      await window.mark('click','approve');
+      const invoked=Date.now()-50;
+      const toast={node:1,text:'删除成功',channel:2,in_dialog:mode==='dialog',
+        source:mode==='foreign'?'another':null};
+      const error={node:2,text:mode==='refusal'?'删除已回滚':'侧栏刷新失败',channel:0,in_dialog:false,
+        source:['bound','refusal'].includes(mode)?'approve':null};
+      const batch=order==='toast first'?[toast,error]:[error,toast];
+      if (mode==='duplicate') batch.push({...toast,node:3,channel:1});
+      const events=batch.map(item=>({...item,visible:true,at_ms:tick++,
+        wall_ms:item===toast && mode==='before'?invoked-1:invoked+tick}));
+      send({events});
+      await new Promise(resolve=>setImmediate(resolve));
+      let row;
+      try {
+        const ready=window.sampleReceipt('approve',invoked,null,text=>text==='删除成功',async()=>{captures++;},65);
+        if (['duplicate','foreign','before','dialog'].includes(mode)) {
+          await assert.rejects(ready,/E_INTERACTIVE_RECEIPT_WINDOW/,mode);
+          assert.equal(captures,0,mode);
+        } else {
+          assert.deepEqual(await ready,{frame_index:0,event_index:batch.indexOf(toast)},mode);
+          assert.equal(captures,1,mode);
+        }
+      } finally {row=await window.finish(false);traffic.stop();}
+      const index=batch.indexOf(error),observed=row.signals.feedback[0].events[index];
+      assert.equal(observed.text,error.text);
+      assert.equal(observed.wall_ms,events[index].wall_ms);
+      assert.equal(observed.receipt_origin,error.source?'action':'unbound');
+      assert.equal(row.findings.find(f=>f.event_index===index).status,mode==='forbidden'?'failed':'pending');
+    }
+  });
+}
+
 test('native sample belongs to the live signal, not a later matching message',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
   for (const mode of ['current','lost','expired','replaced','reloaded','old-node','late','no-view','stale-clock',

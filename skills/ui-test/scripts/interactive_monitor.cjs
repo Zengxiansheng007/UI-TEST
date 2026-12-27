@@ -363,13 +363,14 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
               // Keep it in the monitor without consuming the one write's receipt window.
               if (!event.source && (kind==='success' || kind==='error')) component??=ref;
               if (!event.source && (kind==='toast' || kind==='message')) notice??=ref;
-              if (sampleNotice && !event.source && ['toast','message','notification'].includes(kind) &&
-                  sampleNotice(event.text)) sample??=ref;
+              // In a native sample the text match selects the frame trigger only.
+              // sampleReceipt checks uniqueness and freshness around capture.
+              if (sampleNotice && (!event.source || event.source===id) && sampleNotice(event.text)) sample??=ref;
             }
           }
+          if (sampleNotice && (sample || receipt || component)) return resolve(sample ?? receipt ?? component);
           // A generic flash can disappear before a trusted receipt arrives.
           // Start one supplemental image, leaving the main window open.
-          if (sampleNotice && (receipt || component || sample)) return resolve(receipt ?? component ?? sample);
           if (notice && onNotice) {
             const notify=onNotice;
             onNotice=null;
