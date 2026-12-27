@@ -55,7 +55,40 @@ def invoke(argv, project, env):
     return subprocess.run(argv, cwd=project, env=env, stdout=sys.stderr, check=False).returncode
 
 
-def reopening_chrome(layout, trace, approval, claim, *, alternate=None):
+def check_recorded_batch_approval(layout, approval_ref):
+    """An original reservation can veto a new handoff, never authorize one."""
+    from .path_planner import validate_existing_path_containment
+    from .strict_json import load_strict_json, loads_strict
+
+    # Never follow paths from previous commands or inspect business evidence.
+    for folder in layout.stage_folders("explore-chrome"):
+        for name in (".chrome-plan-approval.json", "interactive-reservation.json"):
+            source = folder / name
+            validate_existing_path_containment(layout.root, source)
+            if not source.is_file():
+                continue
+            reservation = load_strict_json(source)
+            standard = name == ".chrome-plan-approval.json"
+            scope = reservation if standard else reservation["scope"]
+            if scope["approval_ref"] != approval_ref:
+                continue
+            if folder != layout.run_dir("explore-chrome", reservation["run_id"]):
+                raise ValueError("E_WORKFLOW_PREVIOUS_ATTEMPT: inconsistent reservation")
+            if standard:
+                # Standard single-case plans did not reserve batch approvals.
+                plan = folder / "chrome-plan.json"
+                validate_existing_path_containment(layout.root, plan)
+                raw = plan.read_bytes()
+                if digest(raw) == reservation["plan_sha256"]:
+                    original = loads_strict(raw.decode("utf-8-sig"))
+                    if (isinstance(original, dict) and "case_id" in original and "cases" not in original
+                            and original.get("run_id") == reservation["run_id"]
+                            and original.get("approval_ref") == approval_ref):
+                        continue
+            raise ValueError("E_WORKFLOW_PREVIOUS_ATTEMPT: recorded batch approval")
+
+
+def reopening_chrome(layout, trace, approval, claim, *, batch_ref=None):
     """A bound attempt can only finish or reopen. Never create missing claims on that path."""
     from .path_planner import validate_existing_path_containment
     from .strict_json import load_strict_json
@@ -71,11 +104,17 @@ def reopening_chrome(layout, trace, approval, claim, *, alternate=None):
         return True
     # The serial batch entry can change, but the concrete approval cannot
     # fund a second run. Existing deliveries use only their original claims.
-    if alternate is not None:
-        validate_existing_path_containment(layout.root, alternate)
-    if (layout.run_dir("explore-chrome", trace.name).exists()
-            or any(path is not None and path.exists() for path in (approval, alternate))):
+    folder = layout.run_dir("explore-chrome", trace.name)
+    if folder.exists() or (approval is not None and approval.exists()):
         raise ValueError("E_WORKFLOW_PREVIOUS_ATTEMPT: incomplete reservation")
+    if batch_ref is not None:
+        other = "interactive" if approval.name.startswith("chrome-") else "chrome"
+        alternate = trace.parent / (other + "-" + digest(batch_ref.encode("utf8")) + ".json")
+        validate_existing_path_containment(layout.root, alternate)
+        if alternate.exists():
+            raise ValueError("E_WORKFLOW_PREVIOUS_ATTEMPT: incomplete reservation")
+        layout.check_stage_id("explore-chrome", trace.name)
+        check_recorded_batch_approval(layout, batch_ref)
     return False
 
 
@@ -455,10 +494,9 @@ def workflow(suite, request_path, approved_sha256):
                 raise ValueError("E_WORKFLOW_AUTHORIZATION_SCOPE")
             approval = digest(approval_ref.encode("utf8"))
             reservation = trace.parent / ("chrome-" + approval + ".json")
-            alternate = trace.parent / ("interactive-" + approval + ".json") if batch else None
             if not batch and not reservation.exists():
                 reservation = None  # Standard single-case runs have no batch approval file.
-            reopen = reopening_chrome(layout, trace, reservation, claim, alternate=alternate)
+            reopen = reopening_chrome(layout, trace, reservation, claim, batch_ref=approval_ref if batch else None)
             validate = chrome.validate_recorded_plan if batch and reopen else chrome.validate_plan
             confirmed = validate(chrome_plan.read_bytes(), chrome_sha)
             if batch:

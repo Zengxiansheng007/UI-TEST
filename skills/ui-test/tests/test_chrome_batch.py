@@ -96,6 +96,104 @@ def test_batch_original_hint_rejects_before_claiming_approval_or_run(tmp_path):
     assert start()["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED"
 
 
+def request_batch(root, entry, run, approval):
+    if entry == "standard":
+        plan, packets, start = manifest(root)
+        plan.update(run_id=run, approval_ref=approval)
+        for row, item in zip(plan["cases"], packets):
+            row["approval_ref"] = item["approval_ref"] = approval
+            item["packet"]["run"]["run_id"] = run
+        return start()
+
+    import runpy
+    fixture = runpy.run_path(str(ROOT / "tests/test_interactive.py"))
+    plan, packets, scope = fixture["example"](root)
+    plan.update(run_id=run, approval_ref=approval)
+    scope["approval_ref"] = approval
+    for packet in packets:
+        packet["run"]["run_id"] = run
+    return fixture["execute"](root, (plan, packets, scope))
+
+
+@pytest.mark.parametrize("entry", ["standard", "interactive"])
+@pytest.mark.parametrize("stage", ["playwright", "midscene"])
+def test_other_stage_run_collision_preserves_unspent_approval(tmp_path, entry, stage):
+    from ui_test_core.artifact_layout import ProjectLayout
+
+    prior = ProjectLayout(tmp_path).reserve_run(stage, "prior", exclusive=True)
+    refused = request_batch(tmp_path, entry, "prior", "new")
+    assert refused["reason"] == "E_CATALOG_STAGE_ID_COLLISION" and "exploration_handoff" not in refused
+    assert prior.is_dir() and not list((tmp_path / "临时").rglob("*.json"))
+    assert "exploration_handoff" in request_batch(tmp_path, entry, "fresh", "new")
+    assert "exploration_handoff" not in request_batch(tmp_path, entry, "third", "new")
+    assert len(list(tmp_path.glob("运行/*/chrome-plan.json"))) == 1
+
+
+@pytest.mark.parametrize("first", ["standard", "interactive"])
+@pytest.mark.parametrize("second", ["standard", "interactive"])
+@pytest.mark.parametrize("sealed", [False, True])
+def test_lost_temporary_approval_does_not_renew_a_batch(tmp_path, first, second, sealed):
+    import runpy
+
+    run, ref = ("batch", "local-one") if first == "standard" else ("unit-run", "isolated")
+    if not sealed:
+        assert "exploration_handoff" in request_batch(tmp_path, first, run, ref)
+    else:
+        if first == "standard":
+            reopen, _, _ = completed_standard(tmp_path)
+        else:
+            fixture = runpy.run_path(str(ROOT / "tests/test_interactive_publish.py"))
+            items, _ = fixture["sample"](tmp_path)
+
+            def reopen():
+                return fixture["execute"](tmp_path, items)
+
+        original = reopen()["deliveries"]["explore"]
+
+    trace = tmp_path / "临时" / "workflow"
+    marker, = trace.glob("*.json")
+    held = marker.rename(tmp_path / "held.json")
+
+    def snapshot():
+        return {p: sha(p) for base in (trace, tmp_path / "运行") for p in base.rglob("*") if p.is_file()}
+
+    before = snapshot()
+    if sealed:
+        missing = reopen()
+        assert "exploration_handoff" not in missing and "explore" not in missing["deliveries"]
+        assert snapshot() == before
+    for retry in (run, "fresh"):
+        refused = request_batch(tmp_path, second, retry, ref)
+        assert "exploration_handoff" not in refused and "E_WORKFLOW_PREVIOUS_ATTEMPT" in refused["reason"]
+        assert snapshot() == before
+    assert "exploration_handoff" in request_batch(tmp_path, second, "fresh", "independent")
+    held.rename(marker)
+    if sealed:
+        recovered = reopen()
+        assert "exploration_handoff" not in recovered and recovered["deliveries"]["explore"] == original
+    else:
+        assert "exploration_handoff" not in request_batch(tmp_path, first, run, ref)
+
+
+def test_batch_lookup_ignores_unrelated_files_and_standard_single_case(tmp_path):
+    plan, entries, _ = manifest(tmp_path)
+    single = dict(plan["cases"][0], run_id="single")
+    packet = entries[0]["packet"]
+    packet["run"]["run_id"] = single["run_id"]
+    write(tmp_path / "single.json", single)
+    write(tmp_path / "packet.json", packet)
+    files = {name: sha(tmp_path / name) for name in ("single.json", "packet.json")}
+    request = dict(suite=str(ROOT), project=str(tmp_path), scope=dict(approval_ref=plan["approval_ref"], writes=0),
+                   plan=dict(kind="packet", file="packet.json"),
+                   explore=dict(run_id="single", executor="chrome", steps="single.json", files=files))
+    assert "exploration_handoff" in call(tmp_path, request)
+    for folder in ("p0123456789abcdef", "x-other", "x0123456789abcdef/nested"):
+        other = tmp_path / "运行" / folder
+        other.mkdir(parents=True)
+        (other / ".chrome-plan-approval.json").write_bytes(b"unrelated")
+    assert "exploration_handoff" in request_batch(tmp_path, "standard", "fresh", plan["approval_ref"])
+
+
 def test_another_run_cannot_extend_a_reserved_approval(tmp_path):
     plan, packets, start = manifest(tmp_path)
     assert "exploration_handoff" in start()
@@ -185,7 +283,7 @@ def test_end_of_batch_routes_only_open_groups_without_overriding_unknown_writes(
         assert "review_handoff" not in delivery
 
 
-def test_versioned_review_does_not_block_completed_exploration(tmp_path):
+def completed_standard(tmp_path):
     from hashlib import sha256
     from pathlib import Path
 
@@ -212,6 +310,11 @@ def test_versioned_review_does_not_block_completed_exploration(tmp_path):
     batch = dict(stage="explore-chrome", run_id="batch", cases=cases, plan_sha256=handoff["plan_sha256"])
     (folder / ".chrome-projection.sha256").write_text(sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest())
     result = suite.load_package("execution-report").deliver_observations(suite, batch, folder)
+    return start, result, folder
+
+
+def test_versioned_review_does_not_block_completed_exploration(tmp_path):
+    start, result, folder = completed_standard(tmp_path)
     completed = start()
     delivery = completed["deliveries"]["explore"]
     assert delivery["summary"]["passed"] == 2

@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261228-829 · 核对 Chrome 批量批准原件并提前检查跨阶段占号](entries/2026/2026-12/CR-20261228-829-chrome-approval.md)
+
 - [CR-20261228-828 · 按原请求收尾并防止错占 Chrome 批量审批](entries/2026/2026-12/CR-20261228-828-chrome-receipt.md)
 
 - [CR-20261228-826 · 在交接前检查 Chrome 顶层读法并保留封存重开](entries/2026/2026-12/CR-20261228-826-chrome-reservation.md)

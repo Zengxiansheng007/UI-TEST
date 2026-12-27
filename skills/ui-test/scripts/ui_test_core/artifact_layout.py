@@ -54,14 +54,32 @@ class ProjectLayout:
     def run_dir(self, stage, run_id):
         return self._path("运行", run_leaf(stage, run_id), 55)
 
+    def stage_folders(self, stage):
+        """Yield only the direct project folders for this stage."""
+        import re
+        runs = self.root / "运行"
+        validate_existing_path_containment(self.root, runs)
+        if not runs.exists():
+            return
+        pattern = RUN_PREFIXES[stage] + r"[0-9a-f]{16}"
+        for folder in runs.iterdir():
+            if re.fullmatch(pattern, folder.name):
+                validate_existing_path_containment(self.root, folder)
+                if folder.is_dir():
+                    yield folder
+
+    def check_stage_id(self, stage, run_id):
+        """Preflight only. reserve_run repeats this check under the allocation lock."""
+        if any(self.run_dir(other, run_id).exists() for other in RUN_PREFIXES if other != stage):
+            raise ValueError("E_CATALOG_STAGE_ID_COLLISION")
+
     def reserve_run(self, stage, run_id, *, exclusive=False):
         """Claim the project-wide ID before UI actions."""
         folder = self.run_dir(stage, run_id)
         guard = folder.parent / ".stage-allocation.lock"
         validate_existing_path_containment(self.root, guard)
         with exclusive_file_lock(guard):
-            if any(self.run_dir(other, run_id).exists() for other in RUN_PREFIXES if other != stage):
-                raise ValueError("E_CATALOG_STAGE_ID_COLLISION")
+            self.check_stage_id(stage, run_id)
             folder.mkdir(exist_ok=not exclusive)
         return folder
 

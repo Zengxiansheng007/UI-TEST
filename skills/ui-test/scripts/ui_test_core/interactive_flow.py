@@ -336,7 +336,7 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     reservation = trace.parent / ("interactive-" + approval + ".json")
     new = False
     if executor != "chrome" or not reopening_chrome(
-            layout, trace, reservation, claim, alternate=trace.parent / ("chrome-" + approval + ".json")):
+            layout, trace, reservation, claim, batch_ref=scope["approval_ref"]):
         if executor == "chrome":
             from .case_results import validate_chrome_checks
             validate_chrome_checks(plan)
