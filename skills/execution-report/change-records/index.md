@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261228-821 · 验证依赖中断时的业务判定和负向尝试缺口](entries/2026/2026-12/CR-20261228-821-dependency-read.md)
+
 - [CR-20261228-818 · 保留负向尝试缺口和独立观察](entries/2026/2026-12/CR-20261228-818-native-observation.md)
 
 - [CR-20261227-758 · 分列交互操作、实际工具及已核补拍](entries/2026/2026-12/CR-20261227-758-interactive-assessment.md)

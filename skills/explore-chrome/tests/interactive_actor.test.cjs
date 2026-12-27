@@ -363,3 +363,12 @@ test('capture one short-lived receipt on the same action and verify it even afte
   assert.equal(read.native_trace.execution_ref,'receipt-snapshot');
   assert.equal(events.filter(e=>e==='click').length,1);
 });
+
+test('an action carrying read_hint cannot dispatch before native verification',async()=>{
+  const {actor,events}=host();
+  await actor.ready();
+  const previous=events.slice();
+  await assert.rejects(actor.act({...task,result_checks:[{id:'row',read_hint:'Only first'}]}),/read_hint/);
+  assert.deepEqual(events,previous);
+  await actor.close();
+});

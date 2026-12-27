@@ -97,12 +97,15 @@ async function chooseCurrent({step,bound,call,chooseTarget,row}) {
 const {runReserved,observationDigest,isCompound,runActions} = require('./step_actions.cjs');
 
 async function runChromeCase(options) {
-  if (options.plan?.read_guard && !options.output && !options.plan.steps?.some(s=>s.verify?.write))
+  if (options.plan?.read_guard && !options.output && !options.plan.steps?.some(s=>s.verify?.write)) {
+    require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromePlan(options.plan);
     return runGuardedReads(options);
+  }
   return runReserved(options,execute,runGuardedReads);
 }
 
 async function runChromeStep(options) {
+  require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromeStep(options.step);
   const {step}=options;
   if ((step.verify?.write || step.verify?.native || step.target?.name_prefix) && !step.write_guard && !step.native_dialog && !isCompound(step)
       && options.output && options.plan_sha256) {

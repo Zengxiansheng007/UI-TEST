@@ -48,6 +48,7 @@ function fixture(stage) {
     step.operation='click';
     step.checks=['title'];
     step.result_checks.shift();
+    if(stage==='chrome-hint') step.result_checks[0].read_hint='Only the first result';
     if(stage==='chrome-read') {
       scope.writes=[];
       step.operation='read';
@@ -516,3 +517,13 @@ for(const event of ['close','dialog','normal']) {
     assert.equal(digest(fs.readFileSync(file)),end.records[0].sha256);
   });
 }
+
+test('Chrome interactive read_hint stops before page access or write',async t=>{
+  const handoff=fixture('chrome-hint');
+  t.after(()=>fs.rmSync(handoff.project,{recursive:true,force:true}));
+  let calls=0;
+  await assert.rejects(runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,
+    validatePage(){calls++;}}),/read_hint/);
+  assert.equal(calls,0);
+  assert.equal(fs.existsSync(join(handoff.output,'interactive-start.json')),false);
+});

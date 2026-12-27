@@ -299,3 +299,23 @@ for (const hidden of ['field','region','value','option','disabled']) {
     assert.equal(f.actions.length,1);
   });
 }
+
+for (const source of ['codex-snapshot','field']) {
+  test('unsupported read_hint in a later '+source+' check blocks the first call',async t=>{
+    const check={...step.result_checks[0],source,read_hint:'Read only the selected item.'};
+    const f=fixture(t,{steps:[step,{...step,step_id:'later',result_checks:[check]}]});
+    let calls=0;
+    f.options.call=async()=>{calls++;throw Error('unexpected call');};
+    await assert.rejects(f.run(),/read_hint/);
+    assert.equal(calls,0);
+  });
+}
+
+test('unreserved Chrome step cannot consume read_hint',async t=>{
+  const {runChromeStep}=require('../scripts/chrome_step.cjs');
+  const f=fixture(t);
+  const rule={...step.result_checks[0],read_hint:'Only first row'};
+  await assert.rejects(runChromeStep({...f.options,output:undefined,step:{...step,result_checks:[rule]}}),/read_hint/);
+  assert.equal(f.views.length,3);
+  assert.deepEqual(f.actions,[]);
+});

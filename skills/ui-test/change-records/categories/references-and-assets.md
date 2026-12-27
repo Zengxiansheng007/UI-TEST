@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-820 | references-and-assets | fixed | 校验依赖停点并在派发前检查 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-817 | references-and-assets | fixed | 复核原稿读法、可选操作及快照归属 | applied |
 | 2026-12-27 | CR-20261227-756 | references-and-assets | fixed | 说明自然请求追加、归属撤回与旧记录的核验方式。 | applied |
 | 2026-12-27 | CR-20261227-755 | references-and-assets | fixed | 明确文字隔离、监测缺口与接续降级的判据。 | applied |
@@ -970,3 +971,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
 - Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-817-native-observation.md)。
 - Detail record: [CR-20261228-817](../entries/2026/2026-12/CR-20261228-817-native-observation.md)
+
+### CR-20261228-820 - 校验依赖停点并在派发前检查 Chrome 读法
+
+- Section changed: references-and-assets
+- Before: 未区分完成原生读值后的依赖中断和动作截断。预检允许 Chrome 收到只适用于 Midscene 的读法。
+- After: 首发按批准动作总数、实际处置和未通过的依赖项核对停点。重开核原始检查、时序、末步和观察者。仅复用可核实的事实。交互和批量入口提前检查整份 Chrome 原稿与计划。
+- Why: #140 运管端 W17 双轴复核。
+- Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
+- Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)及 receipt-W18/result.md。
+- Detail record: [CR-20261228-820](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)

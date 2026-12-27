@@ -4,6 +4,12 @@ Use this path for a single test-environment case or one caller with one linked c
 
 ## Before any page action
 
+An optional `result_checks[].read_hint` is a Midscene-only reading constraint.
+Use the same text, area and target in the original and the plan. Chrome cannot
+verify this text from structured fields or `codex-snapshot`. Reject such a
+Chrome plan before dispatch, including a hint on a later step or in the
+original alone. Never omit the constraint or supply a synthetic digest.
+
 1. Resolve the selected suite and the round's exploration child. Check the real actor, page ownership, guards, observations, full-page review, controlled inputs, raw model visibility where applicable and the report entry. Consult [the traffic boundary](browser-traffic.md). Keep the ordinary read-only reference path for zero-action reviews.
 2. Use the [workflow request](selected-workflow.md). Keep the original packets in the approved `plan.file` array with `kind: packets`. Set `explore.mode` to `interactive`, specify `executor` for this round, and bind the step plan, actual Node runner, packets and all project adapters by SHA-256 in `explore.files`. Keep credential values out of every file. Use a unique approval reference per authorized attempt.
 3. Bind `scope.environment` to `test`, `target_ref` to the approved project entry, `case_version`, `disclosure`, the ordered `writes` identifiers and any explicit model request ceiling in `model_calls` (zero for Chrome, omit for unlimited Midscene). Only an explicitly authorized first-step `credential_entry` can use the controlled Chrome login in either route. Use two local credential references and a login click. Report that step's actual actor. Do not expose login images or credentials to a model.
@@ -48,6 +54,12 @@ Do not use this for a required attempt, a change or a write receipt. A skipped
 negative probe leaves a gap even when another field matches. An independently
 verified mismatch still fails the step. A Chrome deletion snapshot uses the
 current page and action receipt. Only a Midscene frame has an SDK sample time.
+
+At `E_INTERACTIVE_DEPENDENCY`, retain the interrupted attempt and do not run
+dependent actions. Check the full ordered action list and the unmet required
+condition against the reserved plan. A verified mismatch still fails the case
+even if a different check is missing. Report every missing item and untried
+probe. A stop alone supplies no business verdict.
 
 ## Run and return
 

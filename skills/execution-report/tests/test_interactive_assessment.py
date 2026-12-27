@@ -205,13 +205,13 @@ def test_interactive_delivery_and_catalog(assess, stage):
         verify_delivery(assess, Path(work), stage)
 
 
-def verify_delivery(assess, tmp_path, stage, *, skipped=None, actual=0):
+def verify_delivery(assess, tmp_path, stage, *, skipped=None, actual=0, dependency=None):
     from importlib import import_module
     from pathlib import Path
     from ui_test_core.artifact_layout import ProjectLayout
     from ui_test_core.suite import selected_suite
 
-    path, batch, step = interactive(tmp_path, stage, "click" if skipped else "query",
+    path, batch, step = interactive(tmp_path, stage, "click" if skipped in ("all", "partial") else "query",
                                     ("click",) * (2 if skipped == "partial" else 1), actual=actual)
     folder = ProjectLayout(tmp_path).reserve_run(stage, "R", exclusive=True)
     case, = batch["cases"]
@@ -229,6 +229,8 @@ def verify_delivery(assess, tmp_path, stage, *, skipped=None, actual=0):
     step["results"][0]["evidence"]["sha256"] = sha256(raw.read_bytes()).hexdigest()
     if skipped:
         skip_last(path, case, batch, step)
+    if dependency:
+        dependency_row(path, batch, step, skipped, dependency)
     filename = step["source_record"]["file"]
     (folder / filename).write_bytes((path / filename).read_bytes())
     outcome(assess, folder, batch)
@@ -241,6 +243,23 @@ def verify_delivery(assess, tmp_path, stage, *, skipped=None, actual=0):
     assessment = summary["cases"][0]["assessment"]
     assert match["attempts"][0]["assessment"] == assessment
     assert match["assessment_summary"] == summary["assessment_summary"]
+    if dependency:
+        expected = "failed" if actual else "undetermined"
+        row, = assessment["steps"]
+        assert assessment["progress"] == "interrupted" and row["reason"] == "E_INTERACTIVE_DEPENDENCY"
+        assert assessment["business"] == row["business"] == expected
+        assert row["checks"][0]["actual"] == actual
+        assert row["disposition"] == ("observed" if skipped == "selected" else "executed")
+        assert ("负向操作未执行" in html) == (skipped == "partial")
+        assert ("本步业务必验 · 失败" in html) == bool(actual)
+        assert any("missing" in gap for gap in assessment["evidence"]["gaps"]) == (dependency != "mismatch")
+        reopened = assess(json.loads((folder / "observations.json").read_bytes()), folder)[0]["assessment"]
+        for key in ("progress", "business", "steps", "evidence"):
+            assert reopened[key] == assessment[key]
+        assert reopened["review"]["findings"] == assessment["review"]["findings"]
+        raw.write_bytes(b"[]")
+        assert assess(batch, folder)[0]["assessment"]["business"] == "undetermined"
+        return
     if skipped:
         expected = "failed" if actual else "undetermined"
         row, = assessment["steps"]
@@ -379,7 +398,11 @@ def test_hint_is_bound_to_each_native_result(assess, tmp_path, stage, variant):
     plan = dict(step_id="s", operation="query", intent=req["action"], expected_result=req["expected_result"],
                 checks=["count"], actions=[dict(kind="click")], result_checks=[planned])
     packet = dict(case_id="C", original_case=case["original_requirements"], steps=[plan])
-    if variant in ("old", "valid", "wrong-fact", "absent-fact", "extra-fact"):
+    if stage == "explore-chrome" and variant in ("valid", "wrong-fact", "absent-fact"):
+        for executor in ("chrome", stage):
+            with pytest.raises(ValueError, match="read_hint"):
+                check_plan(packet, executor)
+    elif variant in ("old", "valid", "wrong-fact", "absent-fact", "extra-fact"):
         check_plan(packet, stage)
     else:
         with pytest.raises(ValueError, match="read_hint"):
@@ -439,6 +462,114 @@ def test_missing_probe_cannot_validate_corrupt_or_unrelated_reads(assess, tmp_pa
     assert outcome(assess, path, batch)["business"] == "undetermined"
 
 
+def dependency_row(path, batch, step, skipped, variant):
+    from copy import deepcopy
+    case, = batch["cases"]
+    plan, = case["planned_steps"]
+    source, = case["original_requirements"]["steps"]
+    file = path / step["source_record"]["file"]
+    row = json.loads(file.read_bytes())
+    start, end = "2026-12-10T12:00:00.000Z", "2026-12-10T12:00:01.000Z"
+    if skipped == "selected":
+        del plan["negative_probe"]
+        plan["observe_if_skipped"] = source["observe_if_skipped"] = True
+        step["findings"] = []
+    else:
+        row["actions"][0]["evidence"]["ended_at"] = step["subactions"][0]["evidence"]["ended_at"] = start
+    if variant != "mismatch":
+        source["result_checks"].append(dict(id="missing", expected=True, target="Other", area="review"))
+    stop = "E_INTERACTIVE_DEPENDENCY"
+    row.update(stop=stop, signals=dict(started_at=start, ended_at=end), write=None, checks=[])
+    for i, check in enumerate(plan["result_checks"]):
+        value = step["results"][0]["actual"] if i == 0 else None
+        row["checks"].append(dict(id=check["id"], label=check["target"], phase="after", kind="native",
+                                  actor=step["verification_actor"], private=False, at=end, expected=check["expected"],
+                                  actual=value, passed=value == check["expected"]))
+    step.update(status="blocked" if variant == "missing" else "failed", reason=stop, stop=stop,
+                checks=deepcopy(row["checks"]))
+    case.update(status="blocked", attempt_progress="interrupted", reason=stop)
+    batch["stop"] = stop
+    file.write_text(json.dumps(row), "utf8")
+    step["source_record"]["sha256"] = batch["source_files"][file.name] = sha256(file.read_bytes()).hexdigest()
+    return row
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("skipped", ["selected", "partial"])
+@pytest.mark.parametrize("variant", ["mismatch", "mixed", "missing"])
+def test_stop_delivery(assess, stage, skipped, variant):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as work:
+        verify_delivery(assess, Path(work), stage, skipped=skipped, actual=int(variant != "missing"), dependency=variant)
+
+
+@pytest.mark.parametrize("defect", ["short", "wrong-id", "no-dependency", "all-passed", "unknown"])
+def test_dependency_can_only_stop_after_the_full_sequence_and_an_unmet_condition(tmp_path, defect):
+    from ui_test_core.interactive_projection import checks
+    path, batch, step = interactive(tmp_path, "midscene", "query", ("click",), actual=int(defect != "all-passed"))
+    case, = batch["cases"]
+    skip_last(path, case, batch, step)
+    row = dependency_row(path, batch, step, "selected", "mismatch")
+    plan = dict(case["planned_steps"][0], checks=["count"], actions=list(row["actions"]),
+                required_for_next=["count"])
+    if defect == "short":
+        plan["actions"].append(dict(id="second", kind="click"))
+    if defect == "wrong-id":
+        plan["required_for_next"] = ["other"]
+    if defect == "no-dependency":
+        plan.pop("required_for_next")
+    if defect == "unknown":
+        row["actions"][0]["disposition"] = "unknown"
+    with pytest.raises(ValueError, match="DEPENDENCY"):
+        checks(row, plan)
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("defect", ["other", "stop", "complete", "later", "reason", "checks", "time", "empty", "write",
+                                    "other-receipt", "actor", "observer", "object", "projection", "raw"])
+def test_dependency_stop_cannot_recover_unrelated_or_incomplete_records(assess, tmp_path, stage, defect):
+    path, batch, step = interactive(tmp_path, stage, "query", ("click",), actual=1)
+    case, = batch["cases"]
+    skip_last(path, case, batch, step)
+    row = dependency_row(path, batch, step, "selected", "mismatch")
+    if defect == "other":
+        row["stop"] = step["stop"] = step["reason"] = batch["stop"] = "E_INTERACTIVE_TIMEOUT"
+    if defect == "stop":
+        step["stop"] = None
+    if defect == "complete":
+        case["attempt_progress"] = "complete"
+    if defect == "later":
+        batch["timeline"] = [dict(sequence=2, step_id="other")]
+    if defect == "reason":
+        row["actions"][0]["reason"] = ""
+    if defect == "checks":
+        step["checks"] = []
+    if defect == "time":
+        row["checks"][0]["at"] = step["checks"][0]["at"] = "2026-12-10T11:59:00.000Z"
+    if defect == "empty":
+        row["actions"] = step["subactions"] = []
+    if defect == "write":
+        row["actions"][0]["write"] = "delete"
+    if defect == "other-receipt":
+        row["native_readback"]["action_receipt_ref"] = "other"
+    if defect == "actor":
+        row["native_readback"]["verification_actor"] = "other"
+    if defect == "observer":
+        step["observation_actor"] = "other"
+    if defect == "object":
+        row["native_readback"]["object_id"] = "other"
+    if defect == "projection":
+        step["results"] = []
+    file = path / step["source_record"]["file"]
+    file.write_text(json.dumps(row), "utf8")
+    if defect == "raw":
+        file.write_bytes(b"{}")
+    else:
+        step["source_record"]["sha256"] = batch["source_files"][file.name] = sha256(file.read_bytes()).hexdigest()
+    assert outcome(assess, path, batch)["business"] == "undetermined"
+
+
 if __name__ == "__main__":
     # Candidate-bound offline check. Keep the fixture for independent review.
     import sys
@@ -447,7 +578,20 @@ if __name__ == "__main__":
 
     root = Path(sys.argv[1])
     for route in ("midscene", "explore-chrome"):
-        probe = sys.argv[2] in ("mismatch", "skipped")
+        mode = sys.argv[2]
+        if mode in ("stopped-state", "stopped-probe", "stopped-gap"):
+            state = mode == "stopped-state"
+            gap = mode == "stopped-gap"
+            run, observations, step = interactive(root / route, route, "query" if state else "click",
+                                                  ("click",) if state else ("click", "click"), actual=int(not gap))
+            skip_last(run, observations["cases"][0], observations, step)
+            dependency_row(run, observations, step, "selected" if state else "partial", "missing" if gap else "mixed")
+            verdict = outcome(selected_suite().load_package("execution-report").assess_batch, run, observations)
+            row, = verdict["steps"]
+            print(route, verdict["progress"], verdict["business"], row["disposition"],
+                  row["checks"][0]["actual"], row["checks"][1]["status"], row.get("operation_gap"))
+            continue
+        probe = mode in ("mismatch", "skipped")
         run, observations, actual_step = interactive(root / route, route, "click" if probe else "query",
                                                       ("click", "click"), actual=int(sys.argv[2] == "mismatch"))
         if probe:

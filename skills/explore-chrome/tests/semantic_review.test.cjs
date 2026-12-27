@@ -29,3 +29,7 @@ test('host cannot swap snapshots, invent values, choose foreign candidates or ov
   for(const item of [{snapshot:'prev'},{pageId:1},{id:'x'},{uids:['2_3']},{observed:'Example'},{verdict:'confirmed'}])
     await assert.rejects(trial('mismatch',item));
 });
+
+test('snapshot review cannot certify a Midscene read_hint', async()=>{
+  await assert.rejects(trial('confirmed',{}, {compare:'contains',read_hint:'Only the selected item.'}),/read_hint/);
+});

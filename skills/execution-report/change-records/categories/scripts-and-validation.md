@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-821 | scripts-and-validation | fixed | 验证依赖中断时的业务判定和负向尝试缺口 | applied |
 | 2026-12-28 | CR-20261228-818 | scripts-and-validation | fixed | 保留负向尝试缺口和独立观察 | applied |
 | 2026-12-27 | CR-20261227-758 | scripts-and-validation | fixed | 分列交互操作、实际工具及已核补拍 | applied |
 | 2026-12-24 | CR-20261224-166 | scripts-and-validation | changed | 两路探索按需复核并保留适用意见 | applied |
@@ -867,3 +868,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
 - Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-818-native-observation.md)。
 - Detail record: [CR-20261228-818](../entries/2026/2026-12/CR-20261228-818-native-observation.md)
+
+### CR-20261228-821 - 验证依赖中断时的业务判定和负向尝试缺口
+
+- Section changed: scripts-and-validation
+- Before: 此前交付回归缺少依赖中断，读不到可靠不符，且把负向未尝试降为一般缺口。
+- After: 在两条路线上检验首发报告、原件重开与只读登记。覆盖单项不符、另项缺失、只有缺失、停止位置与原件反例。保留真实执行者和负向缺口。
+- Why: #140 运管端 W17 双轴复核。
+- Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
+- Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-821-dependency-read.md)及 receipt-W18/result.md。
+- Detail record: [CR-20261228-821](../entries/2026/2026-12/CR-20261228-821-dependency-read.md)

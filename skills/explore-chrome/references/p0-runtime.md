@@ -2,6 +2,14 @@
 
 ## Native snapshot checks
 
+Chrome supports structured checks and `codex-snapshot`. Only Midscene can
+apply and attest to `result_checks[].read_hint`. Check the complete original
+and execution plan before opening a case or dispatching any action. If a
+hint is present, stop and report the unsupported constraint. Do not strip it,
+switch routes automatically or create a digest from the requested text.
+Hosts calling the actor directly must check the whole plan before `act`.
+A later `verify` cannot inspect future checks at the time of a prior action.
+
 For a reserved, same-document click, a reviewed host may supply the synchronous
 `navigationHash({pageId, actionId, stepId, caseId, write, fromHash})` callback.
 Bind the exact destination fragment to that action **before dispatch**. Resolve

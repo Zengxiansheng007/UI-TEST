@@ -170,6 +170,7 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const approved=read(plan);
   requireFact(fileHash(plan)===files[exp.steps] && files[exp.steps]===h.plan_sha256 &&
     approved.executor===exp.executor && approved.run_id===run_id,'PLAN');
+  if (chrome) require('./observer/chrome_checks.cjs').checkChromePlan(approved);
   for (const item of approved.cases) {
     requireFact(text(h.scope.case_version) && item.case_version===h.scope.case_version,'IDENTITY');
     for (const step of item.steps) {
