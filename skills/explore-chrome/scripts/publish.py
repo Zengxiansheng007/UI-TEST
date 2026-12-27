@@ -1589,7 +1589,10 @@ def seal(suite, project, receipt_path):
         if not isinstance(authority, dict) or authority.get("run_id") != receipt["run_id"]:
             raise ValueError("E_CHROME_PLAN_APPROVAL")
         plan_sha256 = authority["plan_sha256"]
-        plan = validate_plan((output / "chrome-plan.json").read_bytes(), plan_sha256, archived=archived is not None)
+        # Even the first seal reads a bound receipt. Only prepare/check-plan
+        # authorize a new handoff. Keep first-seal origin checks strict.
+        plan = validate_recorded_plan((output / "chrome-plan.json").read_bytes(), plan_sha256,
+                                      archived=archived is not None)
         if (plan["run_id"] != receipt["run_id"] or
                 approved is not None and plan["approval_ref"] != approved.get("approval_ref")):
             raise ValueError("E_CHROME_RECEIPT_IDENTITY")

@@ -316,9 +316,6 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     source = path_in(project, exp["steps"])
     plan = load_strict_json(source)
     steps = authorized(plan, packets, scope, executor, run)
-    if executor == "chrome" and not reopening_chrome(layout, run):
-        from .case_results import validate_chrome_checks
-        validate_chrome_checks(plan)
     from .case_delivery import validate_case_sources
     validate_case_sources(project, stage, run, plan["cases"])
     if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or
@@ -335,11 +332,18 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         require(attempt["files"] == files, "RESUME_BINDING")
     trace = project / "临时" / "workflow" / run
     validate_existing_path_containment(project, trace)
-    trace.mkdir(parents=True, exist_ok=True)
     approval = digest((attempt["dispatch_ref"] if attempt else scope["approval_ref"]).encode())
-    take_claim(trace.parent / ("interactive-" + approval + ".json"), claim)
+    reservation = trace.parent / ("interactive-" + approval + ".json")
+    new = False
+    if executor != "chrome" or not reopening_chrome(
+            layout, trace, reservation, claim, alternate=trace.parent / ("chrome-" + approval + ".json")):
+        if executor == "chrome":
+            from .case_results import validate_chrome_checks
+            validate_chrome_checks(plan)
+        trace.mkdir(parents=True, exist_ok=True)
+        take_claim(reservation, claim)
+        new = take_claim(trace / "explore-claim.json", claim)
     result["deliveries"]["plan"] = str(trace / "packet.json")
-    new = take_claim(trace / "explore-claim.json", claim)
     output = layout.run_dir(stage, run)
     target = output / ("chrome-plan.json" if executor == "chrome" else "midscene-plan.json")
     observer = suite.root / "scripts/observer"
