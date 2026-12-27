@@ -2,6 +2,22 @@
 
 ## Native snapshot checks
 
+For a reserved, same-document click, a reviewed host may supply the synchronous
+`navigationHash({pageId, actionId, stepId, caseId, write, fromHash})` callback.
+Bind the exact destination fragment to that action **before dispatch**. Resolve
+dynamic IDs only from previously verified object evidence. Return `undefined`
+for an ordinary click. Never approve an arbitrary observed URL or derive the
+destination from the post-click location. Keep these rules in the approved host
+files. They grant no additional write, redirect or independent navigation.
+
+Wait for the destination's business controls within a deadline in the host's
+`afterAction`, keeping the current account and project verified. The actor checks
+the same page, document time origin and full URL including the declared fragment
+before collecting results and around snapshot review. With no declaration the
+original URL must still match. Immediate receipt capture retains the original
+document and URL. A wrong destination, drift, revocation or unknown write stops
+dependent work without replay.
+
 For Chrome P0, the ordered case and interactive route can work without a second business verifier. Keep browser identity, monitoring, approval, write accounting and original-page protection active. Use only the actual official MCP from the authorized host. The runner validates declared host, capabilities and returned identifiers. The host must preserve the real tool call log. A self-declared source cannot establish tool provenance.
 
 1. From the original business step and a current snapshot, identify a named region, field, complete row, dialog or owned option. Record the business reasoning. Use `target: {strategy:"semantic",area:"Filter",role:"button",name:"Search"}`, `verify: {native:true}`, the approved `risk_level` and `result_checks: [{id:"site",area:"Result",target:"Site",expected:"天津"}]`. Use the original expected value and source. Bind any same-version case as usual. Keep the original action, timing and number of searches. Do not invent a query to obtain a second observation.

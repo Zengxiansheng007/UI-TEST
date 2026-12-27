@@ -60,7 +60,7 @@ function targetIdentity(snapshot,uid,tool) {
 // The workflow owns the live Playwright page, authorization, monitors and
 // durable effect budget. This adapter never opens, navigates or closes a tab.
 function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,beforeDispatch,resolveInput,reviewSnapshot,
-    beforeVerify,host,project,output}) {
+    beforeVerify,navigationHash,host,project,output}) {
   const {assertions,resolveTarget,checkHit}=require('./semantic.cjs');
   let last;
   const capabilities=new Set((tools??[]).map(t=>typeof t==='string'?t:t.name));
@@ -68,6 +68,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
   const spent=new Set();
   async function inspect(tool,args) {
     const result=await call(tool,{...args,pageId});
+    requireFact(result?.pageId===undefined || result.pageId===pageId,'PAGE');
     requireFact(!result?.error && reference(result?.ref) && text(result.text),'OBSERVATION');
     return {ref:result.ref,text:result.text};
   }
@@ -100,7 +101,22 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
         value===undefined && value_ref===undefined) &&
       (press ? text(key) : key===undefined),'ACTION');
 
-    const original=await current();
+    const original=await current(last?.destination);
+    // A protected host may bind this particular click to one exact in-document
+    // destination before dispatch. No post-action URL is used to grant permission.
+    let destination;
+    if (navigationHash && tool==='click' && !secret && text(action.step_id)) {
+      const from=new URL(original.url);
+      const hash=navigationHash({pageId,actionId:id,stepId:action.step_id,caseId:action.case_id,
+        write:action.write,fromHash:from.hash});
+      if (hash!==undefined) {
+        requireFact(typeof hash==='string' && /^#\/[^#\s]+$/.test(hash) &&
+          ['http:','https:'].includes(from.protocol) && !from.username && !from.password,'PAGE');
+        from.hash=hash;
+        requireFact(from.hash===hash,'PAGE');
+        destination={...original,url:from.href};
+      }
+    }
     const snapshot=await inspect('take_snapshot',{verbose:true});
     const selection={...action};
     delete selection.value;
@@ -159,7 +175,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       closed=true;
       throw new InteractionError(receipt && result?.outcome==='not-dispatched'?'NOT_DISPATCHED':'UNKNOWN',evidence);
     }
-    last=secret?null:{selection_ref:snapshot.ref,before:fresh,original,actionRef:receipt.ref};
+    last=secret?null:{selection_ref:snapshot.ref,before:fresh,original,destination,stepId:action.step_id,caseId:action.case_id,actionRef:receipt.ref};
     return evidence;
   }
   async function act(action) {
@@ -195,11 +211,15 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       requireFact(host?.source==='chrome-devtools-mcp' && text(host.version) && output && project &&
         [step_id,case_id,branch_id,attempt_id].every(text) && step.result_checks?.length &&
         (read?!action_receipt_ref:last && action_receipt_ref===last.actionRef),'ASSERTION');
-      const expected=await current(read?null:last.original);
+      if (last?.destination) {
+        requireFact(!read && !last.receipt && step_id===last.stepId && (!last.caseId || case_id===last.caseId),'PAGE');
+      }
+      const expected=await current(read?null:(last.destination??last.original));
       requireFact(await beforeVerify(structuredClone(step))===true && !closed,'DENIED');
       const receipt=!read && last.receipt;
       const immediate=step.result_checks.some(c=>c.wait==='receipt' && c.source==='codex-snapshot');
       requireFact(immediate?receipt && equal(receipt.spec,step):!receipt,'SCOPE');
+      if (!read && last.destination) await current(expected);
       const after=immediate?receipt.snapshot:await inspect('take_snapshot',{verbose:true});
       await current(expected);
       requireFact(read || after.ref!==last.selection_ref,'ASSERTION');
