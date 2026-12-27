@@ -39,6 +39,16 @@ page reading. A visible disabled state cannot prove the attempted behavior.
 This flag permits no extra action or retry. Ordinary optional actions retain
 their existing semantics.
 
+For a query, check or select step whose approved goal is **only the state**,
+set `observe_if_skipped: true` in both the original and the plan. Every action
+must be optional, non-writing and explicitly skipped with a reason. Only then
+may a fresh native observation supply the result without a dispatch. Retain
+the original operation, verify all required fields and report zero actions.
+Do not use this for a required attempt, a change or a write receipt. A skipped
+negative probe leaves a gap even when another field matches. An independently
+verified mismatch still fails the step. A Chrome deletion snapshot uses the
+current page and action receipt. Only a Midscene frame has an SDK sample time.
+
 ## Run and return
 
 Use the approved `workflow` command to reserve the stage. Only `E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED` supplies an actionable `exploration_handoff`. Pass that unchanged to the frozen runner.

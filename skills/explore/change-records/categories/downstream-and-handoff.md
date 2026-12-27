@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-819 | downstream-and-handoff | fixed | 保留原生观察读法摘要 | applied |
 | 2026-12-28 | CR-20261228-816 | downstream-and-handoff | fixed | 交接可选 read_hint，共享原有结果与追踪结构。 | applied |
 | 2026-12-27 | CR-20261227-747 | downstream-and-handoff | fixed | 即时与实时两项保留同一动作回执和各自的实际任务。 | applied |
 | 2026-12-27 | CR-20261227-742 | downstream-and-handoff | fixed | 仅在明确缺少辅助技术项且所有保护有效时继续。 | applied |
@@ -975,3 +976,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: 保留原判，并按同一来源复核交付。
 - Validation: partial-green.log、technical-green.log、p1-green.log
 - Detail record: [CR-20261224-732](../entries/2026/2026-12/CR-20261224-732-review-repair.md)
+
+### CR-20261228-819 - 保留原生观察读法摘要
+
+- Section changed: downstream-and-handoff
+- Before: 查询和断言虽共用读法，复开时缺少可核对的实际依据。
+- After: 同一项只取一次原始读法，查询和断言共用，原生事实保留该段 UTF-8 字节摘要。
+- Why: #140 运管端 W16 评审及 Chrome 组件复现。
+- Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
+- Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-819-native-observation.md)。
+- Detail record: [CR-20261228-819](../entries/2026/2026-12/CR-20261228-819-native-observation.md)

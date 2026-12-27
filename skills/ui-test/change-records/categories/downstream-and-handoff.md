@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-817 | downstream-and-handoff | fixed | 复核原稿读法、可选操作及快照归属 | applied |
 | 2026-12-27 | CR-20261227-757 | downstream-and-handoff | fixed | 核对交互式业务操作与实际派发 | applied |
 | 2026-12-27 | CR-20261227-756 | downstream-and-handoff | fixed | 首发、运行登记与封存重开使用同一份完整流量和原停点。 | applied |
 | 2026-12-27 | CR-20261227-755 | downstream-and-handoff | fixed | 首发和重开保留冲突、独立项与未知写入。 | applied |
@@ -1430,3 +1431,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 保留原投影，交付与登记复用同一次评估。普通包和正式 V5 沿用既有依据。
 - Validation: test_interactive_assessment.py，详见单项记录。
 - Detail record: [CR-20261227-757](../entries/2026/2026-12/CR-20261227-757-interactive-assessment.md)
+
+### CR-20261228-817 - 复核原稿读法、可选操作及快照归属
+
+- Section changed: downstream-and-handoff
+- Before: 读法未纳入逐项判据。部分负向交互抹掉独立观察。无派发仍要求回执，删除核验把 Chrome 快照当成 SDK 数组。
+- After: 按原稿逐项核对读法与原生摘要。条件观察只认双侧声明和完整跳过记录。保留真实派发、负向未尝试与观察主体。按路线核对删除追踪。
+- Why: #140 运管端 W16 评审及 Chrome 组件复现。
+- Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
+- Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-817-native-observation.md)。
+- Detail record: [CR-20261228-817](../entries/2026/2026-12/CR-20261228-817-native-observation.md)

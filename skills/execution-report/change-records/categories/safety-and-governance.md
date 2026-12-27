@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-818 | safety-and-governance | fixed | 保留负向尝试缺口和独立观察 | applied |
 | 2026-12-27 | CR-20261227-758 | safety-and-governance | fixed | 分列交互操作、实际工具及已核补拍 | applied |
 | 2026-12-23 | CR-20261223-987 | safety-and-governance | fixed | 保留辅助图警示和缺图结论，防止将相同像素当成同一业务状态 | applied |
 | 2026-12-23 | CR-20261223-780 | safety-and-governance | fixed | 校验整页及补拍的现场复核依据 | applied |
@@ -440,3 +441,13 @@ Record changes to safety-and-governance.
 - Impact: 保留原投影，交付与登记复用同一次评估。普通包和正式 V5 沿用既有依据。
 - Validation: test_interactive_assessment.py，详见单项记录。
 - Detail record: [CR-20261227-758](../entries/2026/2026-12/CR-20261227-758-interactive-assessment.md)
+
+### CR-20261228-818 - 保留负向尝试缺口和独立观察
+
+- Section changed: safety-and-governance
+- Before: 漏做负向尝试会把独立原生不符改作未判定。
+- After: 分列动作是否完整、实际派发与独立观察。可靠不符优先，符合也不补过必要操作。
+- Why: #140 运管端 W16 评审及 Chrome 组件复现。
+- Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
+- Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-818-native-observation.md)。
+- Detail record: [CR-20261228-818](../entries/2026/2026-12/CR-20261228-818-native-observation.md)

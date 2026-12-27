@@ -3,13 +3,36 @@
 const {isDeepStrictEqual:equal}=require('node:util');
 const requireProof=ok=>{ if (!ok) throw Error('E_INTERACTIVE_NATIVE'); };
 
-function nativeSpec({step,row,attempt_ref,subject,chrome}) {
+// An optional selection may already hold. The route still owes a fresh,
+// independent observation. Never pass a previous action as its receipt.
+function skippedObservation(step,row,source) {
+  if (!step.actions?.length || !row.actions.length || row.actions.some(a=>a.dispatched)) return false;
+  if (step.observe_if_skipped!==true && source?.observe_if_skipped!==true) return false;
+  requireProof(step.observe_if_skipped===true && source?.observe_if_skipped===true &&
+    source.step_id===row.step_id && step.step_id===row.step_id && step.operation===source.operation &&
+    source.action===step.intent && ['query','check','select'].includes(step.operation) &&
+    !('negative_probe' in step) && !('negative_probe' in source) && !row.write && !row.stop &&
+    (step.permission?.effect??'read')==='read' && row.actions.length===step.actions.length &&
+    row.actions.every((entry,i)=>{
+      const {evidence,dispatched,disposition,reason,...actual}=entry;
+      const action=step.actions[i];
+      return action.optional===true && !action.write && evidence===null && dispatched===false &&
+        disposition==='skipped' && typeof reason==='string' && reason.trim() &&
+        equal(actual,{...action,step_id:row.step_id});
+    }) && step.result_checks.some(c=>(c.kind??'business')==='business') &&
+    step.result_checks.length===source.result_checks?.length &&
+    step.result_checks.every(c=>!c.require_change && c.wait!=='receipt' &&
+      source.result_checks.some(s=>s.id===c.id && s.read_hint===c.read_hint)));
+  return true;
+}
+
+function nativeSpec({step,row,attempt_ref,subject,chrome,source}) {
   const last=row.actions.filter(a=>a.dispatched).at(-1);
   const action_receipt_ref=last?.evidence?.receipt?.ref??null;
   requireProof(!last || action_receipt_ref);
   return structuredClone({step_id:row.step_id,case_id:row.case_id,branch_id:row.branch_id,
     attempt_id:attempt_ref,case_plan_sha256:step.case_plan_sha256,case_binding:step.case_binding,
-    operation:step.operation,result_checks:step.result_checks,action_receipt_ref,
+    operation:skippedObservation(step,row,source)?'read':step.operation,result_checks:step.result_checks,action_receipt_ref,
     ...(!chrome && {change_target:step.intent}),
     action_target:last?.evidence?.basis??step.intent,object_id:subject()??step.object_id??step.case_binding?.object_id});
 }

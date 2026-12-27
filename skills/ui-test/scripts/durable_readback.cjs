@@ -73,7 +73,21 @@ function deletionEvents(row,message,feedback,live=false) {
 }
 
 function sampledAt(row) {
-  const trace=row.native_readback?.native_trace??[];
+  const native=row.native_readback;
+  if (!native || !Object.hasOwn(native,'native_trace')) return null;
+  const trace=native.native_trace;
+  if (native.verification_actor==='codex') {
+    check(row.stage==='explore-chrome' && trace?.native_version===2 && trace.tool==='take_snapshot' &&
+      Number.isSafeInteger(trace.pageId) && trace.pageId===row.binding?.pageId &&
+      trace.host?.source==='chrome-devtools-mcp' && text(trace.host.version) &&
+      /^[a-f0-9]{64}$/.test(trace.snapshot_sha256) && !('receipt_frame' in trace) &&
+      text(trace.before_ref) && text(trace.execution_ref) && text(trace.action_receipt_ref) &&
+      trace.action_receipt_ref===native.action_receipt_ref &&
+      new Set([trace.before_ref,trace.execution_ref,trace.action_receipt_ref]).size===3);
+    return null;
+  }
+  check(native.verification_actor==='midscene' && Array.isArray(trace) &&
+    trace.every(t=>t && typeof t==='object' && !Array.isArray(t)));
   if (!trace.some(t=>t.receipt_frame)) return null;
   const [query,assertion]=trace;
   const frame=query.receipt_frame;

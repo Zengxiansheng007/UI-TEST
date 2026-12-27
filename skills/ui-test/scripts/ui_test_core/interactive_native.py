@@ -31,6 +31,18 @@ def native_case(case):
     return (case.get("original_case") or {}).get("version") == "1.3"
 
 
+def conditional_observation(req, plan, actions):
+    """Only a jointly declared state check may waive the interaction itself."""
+    return (req.get("observe_if_skipped") is True and plan.get("observe_if_skipped") is True
+            and req["operation"] == plan["operation"] and plan["operation"] in ("query", "check", "select")
+            and not any(c.get("require_change") or c.get("wait") == "receipt" for c in plan["result_checks"])
+            and "negative_probe" not in plan and "negative_probe" not in req
+            and plan.get("permission", {}).get("effect", "read") == "read"
+            and bool(actions) and all(a.get("optional") is True and not a.get("write") for a in actions)
+            and any(c.get("kind", "business") == "business" for c in plan["result_checks"])
+            and {c["id"] for c in plan["result_checks"]} == {c["id"] for c in req["result_checks"]})
+
+
 def check_plan(case, executor=None):
     if not native_case(case):
         require(not any(s.get("verify", {}).get("native") for s in case["steps"]), "NATIVE_SOURCE")
@@ -45,11 +57,7 @@ def check_plan(case, executor=None):
                 and bool(s["actions"]) == (s["operation"] != "read"), "NATIVE_CHECKS")
         checks = s.get("result_checks", [])
         if "observe_if_skipped" in s or "observe_if_skipped" in req:
-            require(s.get("observe_if_skipped") is True and req.get("observe_if_skipped") is True
-                    and s["operation"] == "query" and "negative_probe" not in s
-                    and all(a.get("optional") is True and not a.get("write") for a in s["actions"])
-                    and any(c.get("kind", "business") == "business" for c in checks)
-                    and {c["id"] for c in checks} == {c["id"] for c in req["result_checks"]}, "CONDITIONAL_QUERY")
+            require(conditional_observation(req, s, s["actions"]), "CONDITIONAL_QUERY")
         if any(r.get("source") == "midscene-receipt" for r in checks):
             paired = (dual_checks(checks) and checks[1]["id"] in s.get("required_for_next", s["checks"])
                       and s.get("permission", {}).get("effect") != "delete" and not s.get("expected_rejection"))

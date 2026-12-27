@@ -311,10 +311,12 @@ test('interactive actor binds preparation to its receipt and rechecks the page b
   };
   agent.aiAssert=async demand=>{observe('Assert',demand,true);return {pass:true};};
   let valid=true;
-  const actor=stage.createInteractiveActor({...config,beforeVerify:s=>valid&&s.case_id==='C'&&s.step_id==='open',
+  let observing=false;
+  const actor=stage.createInteractiveActor({...config,beforeVerify:s=>valid&&s.case_id==='C'&&
+    (observing?s.step_id==='selected' && s.operation==='read' && !s.action_receipt_ref:s.step_id==='open'),
     prepareNativeView:request=>{
       views.push(request);
-      if(request.tool==='aiAssert') valid=false;
+      if(request.tool==='aiAssert' && !observing) valid=false;
     }});
   const {receipt}=await actor.act({step_id:'open',case_id:'C',id:'show',kind:'click',intent:'view'});
   const spec={case_id:'C',step_id:'open',branch_id:'b',attempt_id:'1',action_receipt_ref:receipt.ref,
@@ -326,6 +328,19 @@ test('interactive actor binds preparation to its receipt and rechecks the page b
   assert.deepEqual(views.map(v=>v.tool),['aiQuery','aiAssert']);
   assert.deepEqual(sends,['aiQuery']);
   assert.equal(agent.invoked,1);
+  valid=observing=true;
+  const {readNative}=require('../../ui-test/scripts/interactive_native.cjs');
+  const action={id:'a',kind:'click',optional:true,intent:'If necessary'};
+  const step={step_id:'selected',operation:'check',intent:'Review selection',checks:['title'],
+    actions:[action],observe_if_skipped:true,result_checks:spec.result_checks};
+  const row={step_id:'selected',case_id:'C',branch_id:'b',checks:[],actions:[{...action,step_id:'selected',
+    evidence:null,dispatched:false,disposition:'skipped',reason:'already selected'}]};
+  const checks=await readNative({actor,step,row,source:{...step,action:step.intent},
+    attempt_ref:'1',subject:()=>null,chrome:false,checkPermission(){}});
+  assert.equal(checks[0].passed,true);
+  assert.equal(row.native_readback.action_receipt_ref,null);
+  assert.equal(agent.invoked,1);
+  assert.deepEqual(sends,['aiQuery','aiQuery','aiAssert']);
   await actor.close();
 });
 

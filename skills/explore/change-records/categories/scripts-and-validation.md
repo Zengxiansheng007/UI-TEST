@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-819 | scripts-and-validation | fixed | 保留原生观察读法摘要 | applied |
 | 2026-12-28 | CR-20261228-816 | scripts-and-validation | fixed | 验证读法与短名独立、原生来源、准确拒绝及读值不符。 | applied |
 | 2026-12-27 | CR-20261227-747 | scripts-and-validation | fixed | 放弃已失效的即时采样时释放冻结帧 | applied |
 | 2026-12-27 | CR-20261227-742 | scripts-and-validation | fixed | 定位前固定标签页、地址和文档，逐项检查业务对象、授权及 SDK 任务。 | applied |
@@ -1085,3 +1086,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 保留原判，并按同一来源复核交付。
 - Validation: partial-green.log、technical-green.log、p1-green.log
 - Detail record: [CR-20261224-732](../entries/2026/2026-12/CR-20261224-732-review-repair.md)
+
+### CR-20261228-819 - 保留原生观察读法摘要
+
+- Section changed: scripts-and-validation
+- Before: 查询和断言虽共用读法，复开时缺少可核对的实际依据。
+- After: 同一项只取一次原始读法，查询和断言共用，原生事实保留该段 UTF-8 字节摘要。
+- Why: #140 运管端 W16 评审及 Chrome 组件复现。
+- Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
+- Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-819-native-observation.md)。
+- Detail record: [CR-20261228-819](../entries/2026/2026-12/CR-20261228-819-native-observation.md)

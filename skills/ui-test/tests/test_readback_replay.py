@@ -660,3 +660,30 @@ def test_stopped_native_lookup_uses_its_actual_dispatch_without_claiming_verific
         late_responses(row, state)
         assert source["write_state"] == source["write_result"]["acceptance"] == "unknown"
         assert "native_readback" not in row and "reconciliation" not in source
+
+
+@pytest.mark.parametrize("change", ["valid", "page", "host", "owner", "old", "frame", "shape", "actor"])
+def test_deletion_replay_checks_chrome_snapshot_identity(change):
+    from ui_test_core.interactive_projection import current_deletion_notice
+    pending, row, _ = sample("delete")
+    source = pending["source"]
+    deletion = source["write"]["pending_readback"]["expected"]["deletion"]
+    trace = dict(native_version=2, tool="take_snapshot", pageId=1, before_ref="before", execution_ref="new",
+                 action_receipt_ref="tool.json", host=dict(source="chrome-devtools-mcp", version="test"),
+                 snapshot_sha256="a"*64)
+    source.update(object_ref="Original", verification_actor="codex", action_receipt_ref="tool.json", native_trace=trace)
+    if change == "page":
+        trace["pageId"] = 2
+    if change == "host":
+        trace["host"]["source"] = "other"
+    if change == "owner":
+        trace["action_receipt_ref"] = "other"
+    if change == "old":
+        trace["execution_ref"] = "before"
+    if change == "frame":
+        trace["receipt_frame"] = {}
+    if change == "shape":
+        source["native_trace"] = []
+    if change == "actor":
+        source["verification_actor"] = "midscene"
+    assert current_deletion_notice(pending, deletion, row["binding"]) == (change == "valid", None)

@@ -121,11 +121,16 @@ def _attempt(case, batch, trusted, index, folder):
             action = step.get("observation_actor") == actor
         interactive = not read and ("source_record" in step or "interactive-start.json" in batch.get("source_files", {}))
         preparation = interactive and req["operation"] == "login"
+        operation_gap = None
         if preparation:
             same = action = source_ok and completed_login(case, step, req)
         elif interactive:
             from ui_test_core.interactive_projection import verified_interaction
-            same = source_ok and verified_interaction(batch, case, step, req, folder)
+            interaction = source_ok and verified_interaction(batch, case, step, req, folder)
+            same = bool(interaction)
+            if same:
+                operation_gap = interaction["gap"]
+                actor = "chrome-devtools-mcp" if stage == "explore-chrome" else "midscene"
             read = same and step["dispatch_count"] == 0
             action = same and not read
         eligible = source_ok and same and not step.get("reference_only")
@@ -158,6 +163,8 @@ def _attempt(case, batch, trusted, index, folder):
                 checks.append(check)
         if unresolved:
             gaps.append(sid + " · " + unresolved)
+        if operation_gap:
+            gaps.append(sid + " · " + operation_gap)
         if not step or not same or not source_ok or (not read and not action):
             gaps.append(sid + " · 未核实原步骤")
         if (not any(c["kind"] == "business" for c in checks) and (read or req.get("expected_result"))
@@ -180,6 +187,7 @@ def _attempt(case, batch, trusted, index, folder):
         business = ("failed" if step_failed else "undetermined" if len(gaps) > prior_gaps else
                     "passed" if any(c["kind"] == "business" for c in checks) else None)
         steps.append(dict(step_id=sid, action=req["action"], operation=req.get("operation"), business=business,
+                          **({"operation_gap": operation_gap} if operation_gap else {}),
                           **({"action_tool": step["action_tool"]} if interactive and not preparation and action else {}),
                           missing_auxiliary_images=(0 if any(s.get("evidence_required") == "original-page"
                                                              for s in (req, step)) else
@@ -385,6 +393,8 @@ def business_checks(step):
             for check in step["checks"] if check["kind"] == "business"]
     if not rows and step.get("business") == "undetermined":
         rows.append("<dt>业务缺口</dt><dd>原预期无对应业务断言 · 未判定</dd>")
+    if step.get("operation_gap"):
+        rows.append(f'<dt>操作缺口</dt><dd>{_label(step["operation_gap"])}</dd>')
     if order := step.get("order_comparison"):
         rows.append(f'<dt>首次返回 · 列表原值</dt><dd>{_label(order.get("observed"))}</dd>')
         if "local_clock" in order:

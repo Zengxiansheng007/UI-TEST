@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261228-817 · 复核原稿读法、可选操作及快照归属](entries/2026/2026-12/CR-20261228-817-native-observation.md)
+
 - [CR-20261227-757 · 核对交互式业务操作与实际派发](entries/2026/2026-12/CR-20261227-757-interactive-assessment.md)
 
 - [CR-20261227-756 · 按接续创建的初判与封窗顺序复核写后凭证](entries/2026/2026-12/CR-20261227-756-resumed-create-basis.md)

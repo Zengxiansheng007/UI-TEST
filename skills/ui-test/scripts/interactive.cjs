@@ -528,7 +528,7 @@ async function runInteractive(host) {
         // has no partial result contract. Stage it until host checks finish.
         const target=chrome?{...row,checks:row.checks.slice()}:row;
         const results=await track(actor,require('./interactive_native.cjs').readNative({
-          actor,row:target,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
+          actor,row:target,step,source,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
           readOrder:host.readOrder?.bind(host),
           async checkPartial(items,before=row.checks) {
             if (poc) await poc.clean(items);

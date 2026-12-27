@@ -71,6 +71,11 @@ for(const actor of ['midscene','codex']) for(const late of ['rejected','conflict
     };
     const gate=durableReadback({serial_batch:true,order:['commit','verify']},
       {write_targets:{remove:{effect:'delete',object:'obj'}}},host,()=>({file:'proof'}));
+    if(actor==='codex'){
+      source.native_readback.native_trace={native_version:2,tool:'take_snapshot',pageId:3,
+        execution_ref:'after',action_receipt_ref:'click',snapshot_sha256:'a'.repeat(64),
+        before_ref:'prior',host:{source:'chrome-devtools-mcp',version:'fixture'}};
+    }
     gate.begin(source,{actions:[action],readonly_steps},{actual:'submitted',expected,object_id:'4',readonly_steps},
       action,[original]);
     gate.anchor(source);
@@ -404,6 +409,7 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
     'notification','toast','message','unbound','no-monitor','old-cross-frame','wrong-page','other-document',
     'old-no-document','wrong-step','error','dialog','old-status','stale-reference','conflicting-sampled-notice',
     'legacy-status','legacy-child','legacy-unproven','legacy-changed',...candidateFaults,
+    ...(stage==='explore-chrome'?['trace-owner','trace-tool','trace-ref','trace-host','trace-page','trace-frame','trace-before']:[]),
     ...(stage==='midscene'?['frame-valid','frame-before','frame-late','frame-lost','frame-gone-after','frame-no-channel','frame-drift',
       'frame-extra-error','frame-rollback']:[])]){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
@@ -424,6 +430,18 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
       const query={...peers[0],step_id:'verify',complete:true,lookup:{actor,operation_ref:'search',
         completed_at:when(410),result:'success',filters:{title:'New',published:['',''],source:'',effective:['','']},
         total:0,page_size:10,pages:[{number:1,ids:[]}]}};
+      if(stage==='explore-chrome'){
+        const trace=source.native_readback.native_trace={native_version:2,tool:'take_snapshot',pageId:3,
+          execution_ref:'after',action_receipt_ref:'click',snapshot_sha256:'a'.repeat(64),
+          before_ref:'prior',host:{source:'chrome-devtools-mcp',version:'fixture'}};
+        if(fault==='trace-owner')source.native_readback.verification_actor='midscene';
+        if(fault==='trace-tool')trace.tool='click';
+        if(fault==='trace-ref')trace.action_receipt_ref='unrelated';
+        if(fault==='trace-host')trace.host.source='other';
+        if(fault==='trace-page')trace.pageId=4;
+        if(fault==='trace-frame')trace.receipt_frame={};
+        if(fault==='trace-before')trace.before_ref=trace.execution_ref;
+      }
       if(fault==='stale-notice')source.checks.push({phase:'before',actual:'删除成功'});
       const notice={node:1,channel:0,text:'删除成功',visible:true,receipt_origin:'unbound',
         at_ms:90,wall_ms:start+90,in_dialog:false};

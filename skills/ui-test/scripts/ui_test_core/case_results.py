@@ -70,6 +70,13 @@ def _index(rows, key, step):
     return indexed
 
 
+def _validate_hint(check, sid):
+    if "read_hint" in check:
+        _require(all(isinstance(check.get(k), str) and check[k].replace("\ufeff", "").strip()
+                     for k in ("read_hint", "area", "target")), sid, "invalid read_hint")
+        _require(not any(0xD800 <= ord(char) <= 0xDFFF for char in check["read_hint"]), sid, "invalid read_hint")
+
+
 def validate_checks(plan):
     step = plan["step_id"]
     if "case_binding" in plan:
@@ -80,17 +87,27 @@ def validate_checks(plan):
                  step, "missing digest")
     checks = _index(plan["result_checks"], "id", step)
     for check in checks.values():
+        _validate_hint(check, step)
         comparator = check.get("compare", "equal")
         _require(isinstance(comparator, str) and comparator in _COMPARATORS, step, "invalid comparator")
     return checks
 
 
 def _check_criteria(original, planned, sid):
+    _validate_hint(original, sid)
+    _validate_hint(planned, sid)
     defaults = {"compare": "equal", "kind": "business", "require_change": False}
-    for field in ("expected", "source", "wait", "compare", "kind", "selector", "target", "area",
+    for field in ("expected", "source", "wait", "compare", "kind", "selector", "target", "area", "read_hint",
                   "label", "row", "dialog", "role", "attribute", "require_change", "write_level"):
         default = defaults.get(field)
         _require(same_value(original.get(field, default), planned.get(field, default)), sid, "changed " + field)
+
+
+def login_actions(actions):
+    """Only the two controlled fills followed by a mandatory login click."""
+    return ([a.get("kind") for a in actions] == ["fill", "fill", "click"]
+            and all(a.get("secret") is True for a in actions[:2])
+            and not any(a.get("optional") or a.get("write") for a in actions))
 
 
 def _preparation_only(plan, original, generated):
@@ -100,10 +117,7 @@ def _preparation_only(plan, original, generated):
             or not generated.get("checks") or "result_checks" in generated
             or "case_binding" in generated or "case_binding" in original):
         return False
-    actions = generated.get("actions") or []
-    if ([a.get("kind") for a in actions] != ["fill", "fill", "click"]
-            or not all(a.get("secret") is True for a in actions[:2])
-            or any(a.get("optional") or a.get("write") for a in actions)):
+    if not login_actions(generated.get("actions") or []):
         return False
     return any(s.get("operation") != "login" and not s.get("credential_entry")
                and any(c.get("kind", "business") == "business" for c in s.get("result_checks", []))

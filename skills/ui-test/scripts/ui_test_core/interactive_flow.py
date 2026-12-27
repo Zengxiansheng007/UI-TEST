@@ -40,9 +40,8 @@ def operations(step, original, scope, first):
     require(type(step.get("credential_entry", False)) is bool and login == step.get("credential_entry", False)
             and login == (key == scope.get("credential_entry")), "LOGIN")
     if login:
-        require(first and [i["kind"] for i in items] == ["fill", "fill", "click"]
-                and all(i.get("secret") is True for i in items[:2])
-                and all(not i.get("write") and not i.get("optional") for i in items), "LOGIN")
+        from .case_results import login_actions
+        require(first and login_actions(items), "LOGIN")
     elif not items:
         require(original["action"] == "assert", "OPERATION")
     else:
