@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-829 | scripts-and-validation | fixed | 核对 Chrome 批量批准原件并提前检查跨阶段占号 | applied |
 | 2026-12-28 | CR-20261228-828 | scripts-and-validation | fixed | 按原请求收尾并防止错占 Chrome 批量审批 | applied |
 | 2026-12-28 | CR-20261228-826 | scripts-and-validation | fixed | 在交接前检查 Chrome 顶层读法并保留封存重开 | applied |
 | 2026-12-28 | CR-20261228-823 | scripts-and-validation | fixed | 同时校验 Chrome 计划顶层和批量用例 | applied |
@@ -1758,3 +1759,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 既有交付不派发操作，原计划和批准不得改写。
 - Validation: 本地合成回执与串行入口验证见 receipt-W21/result.md。
 - Detail record: [CR-20261228-828](../entries/2026/2026-12/CR-20261228-828-chrome-receipt.md)
+
+### CR-20261228-829 - 核对 Chrome 批量批准原件并提前检查跨阶段占号
+
+- Section changed: scripts-and-validation
+- Before: 缺少临时批准文件时，即使旧运行已封存，换号仍能再次取得交接。其他阶段已占号时，拒绝前会先占用新批准。
+- After: 新批量交接在写声明前核对项目其他阶段的运行号及本项目两种 Chrome 预约原件。原请求仍须完整原绑定，保留最终锁内预约。
+- Why: #117 运管端 W21 规格复核的两项实际复现。
+- Impact: 拒绝原批准重复交接，改正冲突运行号后保留未交接批准。
+- Validation: 本地合成回执与串行入口验证见 receipt-W22/result.md。
+- Detail record: [CR-20261228-829](../entries/2026/2026-12/CR-20261228-829-chrome-approval.md)
