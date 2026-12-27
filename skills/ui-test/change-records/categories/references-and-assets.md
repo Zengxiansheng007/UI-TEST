@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-756 | references-and-assets | fixed | 说明自然请求追加、归属撤回与旧记录的核验方式。 | applied |
 | 2026-12-27 | CR-20261227-755 | references-and-assets | fixed | 明确文字隔离、监测缺口与接续降级的判据。 | applied |
 | 2026-12-27 | CR-20261227-754 | references-and-assets | fixed | 说明采样结束和监测结束之间的事件如何影响结果。 | applied |
 | 2026-12-27 | CR-20261227-751 | references-and-assets | fixed | 说明窗口被打断后的资源释放与报告边界。 | applied |
@@ -195,6 +196,16 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
+
+### CR-20261227-756 - 按接续创建的初判与封窗顺序复核写后凭证
+
+- Section changed: references-and-assets
+- Before: 封窗后的流量可能覆盖早先的核验条件，字段时点可能晚于封窗。
+- After: 说明自然请求追加、归属撤回与旧记录的核验方式。
+- Why: 保留同一次创建的实际先后及最终未知结论。
+- Impact: 接续批次的写后凭证复核，无新增业务动作。
+- Validation: 真实执行器使用本地合成替身，检查初判、追加、受损记录与重开。
+- Detail record: [CR-20261227-756](../entries/2026/2026-12/CR-20261227-756-resumed-create-basis.md)
 
 ### CR-20261227-755 - 在提示文字隔离前核对归属并保留接续创建的核验记录
 

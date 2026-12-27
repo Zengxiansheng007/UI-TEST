@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-756 | downstream-and-handoff | fixed | 首发、运行登记与封存重开使用同一份完整流量和原停点。 | applied |
 | 2026-12-27 | CR-20261227-755 | downstream-and-handoff | fixed | 首发和重开保留冲突、独立项与未知写入。 | applied |
 | 2026-12-27 | CR-20261227-754 | downstream-and-handoff | fixed | 未核实项与原始断言分列，报告重开复核同批证据。 | applied |
 | 2026-12-27 | CR-20261227-753 | downstream-and-handoff | fixed | 核查后同步发布 Chrome 读值并保留即时提示的完整时序。 | applied |
@@ -330,6 +331,16 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-756 - 按接续创建的初判与封窗顺序复核写后凭证
+
+- Section changed: downstream-and-handoff
+- Before: 封窗后的流量可能覆盖早先的核验条件，字段时点可能晚于封窗。
+- After: 首发、运行登记与封存重开使用同一份完整流量和原停点。
+- Why: 保留同一次创建的实际先后及最终未知结论。
+- Impact: 接续批次的写后凭证复核，无新增业务动作。
+- Validation: 真实执行器使用本地合成替身，检查初判、追加、受损记录与重开。
+- Detail record: [CR-20261227-756](../entries/2026/2026-12/CR-20261227-756-resumed-create-basis.md)
 
 ### CR-20261227-755 - 在提示文字隔离前核对归属并保留接续创建的核验记录
 

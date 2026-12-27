@@ -650,9 +650,62 @@ def guard_fields(row, step, proof, phase, remaining, expected, lower, upper, *, 
             require(epoch_ms(at) <= hit_window[1], "RESUME_EFFECT")
 
 
+def provisional_creation(row, step, entry, after):
+    """Replay what was known before writeProof, then account for the closed window."""
+    write = row["write"]
+    events = row["signals"]["traffic"]
+    matched = [t for t in events if t.get("write")]
+    candidates = [t for t in events if t.get("receipt_state") == "unattributed"]
+    extra = len(matched) > 1 or bool(candidates)
+    require(matched and same(matched, write["traffic"]) and all(t["write"] == write["id"] for t in matched)
+            and all(t.get("write") is None for t in candidates)
+            and extra == (row["stop"] == "E_INTERACTIVE_EXTRA_WRITE_REQUEST"), "RESUME_EFFECT")
+
+    initial = [dict(c) for c in row["checks"] if c["phase"] == "after"]
+    observation = row.get("native_readback", {}).get("receipt_conflict")
+    require(bool(initial) and (observation is not None) == (initial[0].get("receipt_conflict") is True),
+            "RESUME_EFFECT")
+    if observation is not None:
+        require(isinstance(observation, dict) and observation.get("status") in ("passed", "mismatch")
+                and initial[0]["id"] == observation["result_id"], "RESUME_EFFECT")
+        initial[0].update(actual=observation["actual"], passed=observation["status"] == "passed")
+    require(observation or extra or "readonly_steps" in step and row["stop"] == "E_INTERACTIVE_READBACK",
+            "RESUME_EFFECT")
+
+    if "accepted_basis" in after:
+        basis = after["accepted_basis"]
+        require(isinstance(basis, dict) and set(basis) == {"at", "through", "request"}
+                and type(basis["through"]) is int and isinstance(basis["request"], dict), "RESUME_EFFECT")
+        at, through, request = basis["at"], basis["through"], basis["request"]
+        within(row["signals"]["started_at"], at, row["signals"]["ended_at"])
+        # Request sequence disambiguates arrivals in the same millisecond.
+        require(0 < through <= len(events) and matched[0]["index"] <= through
+                and all(t["index"] > through for t in matched[1:] + candidates)
+                and all(t["started_at"] <= at for t in events[:through])
+                and all(t["started_at"] >= at for t in events[through:]), "RESUME_EFFECT")
+        expected = dict(request, receipt_state="ambiguous", accepted=False) if candidates else request
+        require(same(expected, matched[0]), "RESUME_EFFECT")
+    else:
+        # Older rows only proved a single, unchanged acceptance and a late notice conflict.
+        require(observation and not extra and "readonly_steps" not in step, "RESUME_EFFECT")
+        at, request = after["at"], matched[0]
+    require(request.get("accepted") is True and request.get("receipt_state", "accepted") == "accepted"
+            and request["transport"] == "finished" and type(request.get("http_status")) is int
+            and 200 <= request["http_status"] < 300
+            and epoch_ms(request["started_at"]) >= entry["evidence"]["receipt"]["execution"]["start_ms"]
+            and request["ended_at"] <= at <= after["at"] <= row["signals"]["ended_at"]
+            and all(c["at"] <= at for c in initial), "RESUME_EFFECT")
+    accepted_checks(step, write, entry, initial)
+
+
 def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
     """Bind each write to its verified creation and both sides of the single claim."""
     prior = scope["resume_create"]
+    write = row["write"]
+    withdrawn = "provisional_create_at" in write
+    if withdrawn:
+        require(scope.get("resume_cancelled", {}).get("write") == write["id"]
+                and scope["write_targets"][write["id"]] == target, "RESUME_EFFECT")
     original = target["object"] == prior["object"]
     require(not ("resume_second" in scope and "resume_cancelled" in scope), "RESUME_EFFECT")
     if original:
@@ -675,35 +728,24 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
     start = next((i for i, p in enumerate(proofs) if p.get("action") not in prefix), len(proofs))
     require(all(p.get("phase") == "before" for p in proofs[:start]), "RESUME_EFFECT")
     proofs = proofs[start:]
-    created = target["effect"] == "create" and (row["write"]["outcome"] == "accepted" or
-                                               "pending_readback" in row["write"])
+    pending = "pending_readback" in write
+    if pending:
+        request = write["pending_readback"]
+        require(isinstance(request, dict) and request.get("steps") and request["steps"] == step.get("readonly_steps")
+                and write["outcome"] == "unknown" and entry["disposition"] == "dispatched", "RESUME_EFFECT")
+    created = target["effect"] == "create" and (write["outcome"] == "accepted" or pending)
     evidence = entry["evidence"]
     receipt = (evidence or {}).get("receipt") or {}
     hit = entry["disposition"] == "dispatched" or (receipt.get("hit") or {}).get("approved") is True
-    # An accepted creation may have completed its after-check before
-    # closeReceipt withdrew attribution. This proof cannot authorize reuse.
-    withdrawn = "provisional_create_at" in row["write"]
+    guards = row.get("effect_checks", [])
+    require(all("accepted_basis" not in p for p in (guards[:-1] if withdrawn else guards)), "RESUME_EFFECT")
     if withdrawn:
-        write = row["write"]
-        traffic = write["traffic"]
-        observation = row.get("native_readback", {}).get("receipt_conflict")
         require(source is scope.get("resume_cancelled") and source["write"] == write["id"]
-                and target["effect"] == "create" and not created and row.get("stop")
-                and "readonly_steps" not in step and not step.get("expected_rejection")
+                and source["step_id"] == row["step_id"] and target["effect"] == "create" and not created
+                and row.get("stop") and not step.get("expected_rejection")
                 and write["outcome"] == "unknown" and entry["disposition"] == "dispatched"
-                and len(proofs) == 3 and proofs[-1].get("at") == write["provisional_create_at"]
-                and isinstance(observation, dict) and observation.get("status") in ("passed", "mismatch")
-                and len(traffic) == 1 and traffic[0].get("accepted") is True
-                and traffic[0].get("receipt_state", "accepted") == "accepted"
-                and traffic[0]["write"] == write["id"] and traffic[0]["transport"] == "finished"
-                and 200 <= traffic[0]["http_status"] < 300
-                and epoch_ms(traffic[0]["started_at"]) >= evidence["receipt"]["execution"]["start_ms"]
-                and traffic[0]["ended_at"] <= proofs[-1]["at"] <= row["signals"]["ended_at"], "RESUME_EFFECT")
-        initial = [dict(c) for c in row["checks"] if c["phase"] == "after"]
-        require(initial and initial[0]["id"] == observation["result_id"]
-                and all(c["at"] <= proofs[-1]["at"] for c in initial), "RESUME_EFFECT")
-        initial[0].update(actual=observation["actual"], passed=observation["status"] == "passed")
-        accepted_checks(step, write, entry, initial)
+                and len(proofs) == 3 and proofs[-1].get("at") == write["provisional_create_at"], "RESUME_EFFECT")
+        provisional_creation(row, step, entry, proofs[-1])
     require(len(proofs) == 1 + hit + created + withdrawn, "RESUME_EFFECT")
     number = state["writes"]
     displayed = source["subject"]
@@ -731,8 +773,8 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
         after = proofs[-1]
         identity = after["fields"].get("identity", {}).get("actual")
         guard_fields(row, step, after, "after", scope["writes"][number:], dict(object=displayed, identity=identity),
-                     row["actions"][-1]["evidence"]["ended_at"], finished_at)
-        if not withdrawn:
+                     row["actions"][-1]["evidence"]["ended_at"], min(row["signals"]["ended_at"], finished_at))
+        if write["outcome"] == "accepted":
             state["current_identity"] = identity
 
 
@@ -1230,6 +1272,8 @@ def reconcile_readback(row, step, item, scope, state, read):
     state.pop("selection_reads", None)
     identities[target["object"]] = stable
     state["subjects"][target["object"]] = original["subject"]
+    if target["effect"] == "create" and scope.get("resume_cancelled", {}).get("write") == original["id"]:
+        state["current_identity"] = state["readback_visible"][target["object"]]
     source["reconciliation"] = dict(closure, final_record=item["source_record"])
     no_receipt = deletion and request["expected"]["deletion"]["network"] == "unattributed"
     if deletion:

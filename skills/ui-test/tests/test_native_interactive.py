@@ -1080,7 +1080,11 @@ def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path, filter
     assert stops.count("E_INTERACTIVE_WRITE_UNKNOWN") == 5
 
 
-def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path):
+@pytest.mark.parametrize("extra", ["", "match/close/repeat", "candidate/close/single",
+                                    "match/await/single", "candidate/await/repeat",
+                                    "match/early/repeat", "candidate/early/single", "match/verify/repeat",
+                                    "candidate/await/pending", "match/close/pending"])
+def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra):
     import json
     import os
     import subprocess
@@ -1095,6 +1099,9 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path):
                                   for k, i, a in [("S", "Create", "save"), ("E", "Edit prior", "revise")]])
     packet["steps"][0]["action"] = "submit"
     packet["steps"][1]["action"] = "update"
+    if extra.endswith("/pending"):
+        lookup = dict(step_id="Lookup", intent="Lookup", expected_result="Saved", actions=[])
+        packet["steps"].insert(1, pack("local", "C", [lookup])["steps"][0])
     poc = {k: packet["scope"][k] for k in ("project_group", "product", "system", "environment")}
     poc["source"] = "confirmed-test-data"
     packet["scope"]["poc"] = poc
@@ -1104,6 +1111,7 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path):
     subprocess.run(["node", "--test", "--test-name-pattern=uninterrupted/late-accepted", str(path)],
                    check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path),
                                         UI_TEST_SAMPLE_POC=json.dumps(poc), UI_TEST_SAMPLE_RESUME="yes",
+                                        UI_TEST_SAMPLE_EXTRA=extra,
                                         UI_TEST_SYNTHETIC_PACKET=json.dumps(packet)))
     folder, = tmp_path.glob("native-stop-*/运行/*")
 
@@ -1118,7 +1126,7 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path):
     batch = reconcile(*args)
     step, = batch["cases"][0]["steps"]
     assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
-    assert step["stop"] == "E_INTERACTIVE_RECEIPT_WINDOW"
+    assert step["stop"] == ("E_INTERACTIVE_EXTRA_WRITE_REQUEST" if extra else "E_INTERACTIVE_RECEIPT_WINDOW")
     assert not (folder / "interactive-write-02.json").exists()
     assert load("interactive-result-01.json")["outcome"] == "unknown"
     delivery = finish(selected_suite(), Path(h["project"]), *args)
@@ -1127,13 +1135,78 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path):
     raw = load("interactive-01.json")
     spec = approved["S"][1]
 
-    def verify(row):
+    def verify(row, final=None):
         state = {"writes": 1}
         resume_effect(row, spec, scope, scope["write_targets"]["save"], state,
-                      load("interactive-write-01.json")["at"], load("interactive-result-01.json")["at"])
+                      load("interactive-write-01.json")["at"], final or load("interactive-result-01.json")["at"])
         assert "current_identity" not in state
 
     verify(raw)
+    if "/early/" in extra:
+        assert len(raw["effect_checks"]) == 2 and "provisional_create_at" not in raw["write"]
+        return
+    if extra.endswith("/pending"):
+        assert raw["write"]["pending_readback"]["steps"] == ["Lookup"]
+        assert "provisional_create_at" not in raw["write"]
+        return
+    from datetime import datetime, timedelta
+    end = raw["signals"]["ended_at"]
+
+    def later(ms):
+        at = datetime.fromisoformat(end) + timedelta(milliseconds=ms)
+        return at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    edge = deepcopy(raw)
+    edge["effect_checks"][-1]["fields"]["identity"]["at"] = end
+    verify(edge)
+    edge["effect_checks"][-1]["fields"]["identity"]["at"] = later(1)
+    with pytest.raises(ValueError, match="TIME|RESUME_EFFECT"):
+        verify(edge, later(2))
+    legacy = deepcopy(raw)
+    del legacy["effect_checks"][-1]["accepted_basis"]
+    if extra:
+        assert len(raw["signals"]["traffic"]) == 2
+        with pytest.raises(ValueError, match="RESUME_EFFECT"):
+            verify(legacy)
+        assert raw["signals"]["traffic"][1]["transport"] == ("finished" if "/verify/" in extra else "pending")
+        for fault in ("index", "initial", "stamp", "write", "late", "early", "stop", "moved", "state"):
+            damaged = deepcopy(raw)
+            after = damaged["effect_checks"][-1]
+            basis = after["accepted_basis"]
+            request = basis["request"]
+            if fault == "index":
+                request["index"] = 2
+            elif fault == "initial":
+                request["accepted"] = False
+            elif fault == "stamp":
+                request["ended_at"] = damaged["started_at"]
+            elif fault == "write":
+                request["write"] = "revise"
+            elif fault == "late":
+                basis["at"] = later(1)
+            elif fault == "early":
+                damaged["signals"]["traffic"][1]["started_at"] = damaged["started_at"]
+            elif fault == "stop":
+                damaged["stop"] = "E_INTERACTIVE_RECEIPT_WINDOW"
+            elif fault == "moved":
+                basis["through"] = 2
+            else:
+                damaged["write"]["traffic"][0]["accepted"] = extra.startswith("candidate")
+            error = "E_INTERACTIVE_TIME" if fault == "late" else "E_INTERACTIVE_RESUME_EFFECT"
+            with pytest.raises(ValueError, match=error):
+                verify(damaged)
+        return
+    verify(legacy)
+    pending = deepcopy(legacy)
+    del pending["write"]["provisional_create_at"]
+    pending["write"]["pending_readback"] = {"steps": ["lookup"], "title": "A"}
+    with pytest.raises(ValueError, match="RESUME_EFFECT"):
+        verify(pending)
+    pending_step = dict(spec, readonly_steps=["lookup"])
+    pending_state = {"writes": 1}
+    resume_effect(pending, pending_step, scope, scope["write_targets"]["save"], pending_state,
+                  load("interactive-write-01.json")["at"], load("interactive-result-01.json")["at"])
+    assert "current_identity" not in pending_state
     ordinary = deepcopy(raw)
     del ordinary["write"]["provisional_create_at"]
     ordinary["effect_checks"].pop()

@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-756 | scripts-and-validation | fixed | 固定写后核验所依据的已受理请求，按监测窗口校验时间和增量。 | applied |
 | 2026-12-27 | CR-20261227-755 | scripts-and-validation | fixed | 封窗前核对原文关系，重开复核事件及三段写入凭证。 | applied |
 | 2026-12-27 | CR-20261227-754 | scripts-and-validation | fixed | 封窗后核对写后提示的唯一性与可见时序，重开复核原件。 | applied |
 | 2026-12-27 | CR-20261227-753 | scripts-and-validation | fixed | 核查后同步发布 Chrome 读值并保留即时提示的完整时序。 | applied |
@@ -360,6 +361,16 @@ See the linked change records.
 | 2026-12-24 | CR-20261224-738 | scripts-and-validation | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-756 - 按接续创建的初判与封窗顺序复核写后凭证
+
+- Section changed: scripts-and-validation
+- Before: 封窗后的流量可能覆盖早先的核验条件，字段时点可能晚于封窗。
+- After: 固定写后核验所依据的已受理请求，按监测窗口校验时间和增量。
+- Why: 保留同一次创建的实际先后及最终未知结论。
+- Impact: 接续批次的写后凭证复核，无新增业务动作。
+- Validation: 真实执行器使用本地合成替身，检查初判、追加、受损记录与重开。
+- Detail record: [CR-20261227-756](../entries/2026/2026-12/CR-20261227-756-resumed-create-basis.md)
 
 ### CR-20261227-755 - 在提示文字隔离前核对归属并保留接续创建的核验记录
 
