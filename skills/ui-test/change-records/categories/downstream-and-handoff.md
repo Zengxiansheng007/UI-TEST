@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-749 | downstream-and-handoff | fixed | 只读查回和重开沿用本项完整声明。已核任务与原件可查。 | applied |
 | 2026-12-27 | CR-20261227-748 | downstream-and-handoff | fixed | 阶段投影与原件回查保留已完成项和未核实项。 | applied |
 | 2026-12-27 | CR-20261227-746 | downstream-and-handoff | fixed | 即时与实时两项保留同一动作回执和各自的实际任务。 | applied |
 | 2026-12-27 | CR-20261227-744 | downstream-and-handoff | fixed | 回放时以最后动作原件和实际调用时刻为依据。 | applied |
@@ -323,6 +324,16 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
+
+- Section changed: downstream-and-handoff
+- Before: 部分命中可能被当作写入成功。窗口先结束时已核读值可能未随步骤保存。
+- After: 只读查回和重开沿用本项完整声明。已核任务与原件可查。
+- Why: #117 v1.3，#140 W07 两轴复核。
+- Impact: 仅影响指定 Midscene 提示、双项核验及对应重放，不增加业务动作。
+- Validation: 见 CR-20261227-749 详情的定向红绿、隔离回归和技能校验。
+- Detail record: [CR-20261227-749](../entries/2026/2026-12/CR-20261227-749-receipt-freeze.md)
 
 ### CR-20261227-741 - 将即时回执绑定到本步末次写入
 

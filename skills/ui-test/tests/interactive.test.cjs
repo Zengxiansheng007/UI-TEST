@@ -462,6 +462,62 @@ for (const order of ['toast first','error first']) {
   });
 }
 
+for (const event of ['close','dialog']) for (const late of ['error','success','local-check']) {
+  test('window freezes the verified receipt before a late title: '+event+'/'+late,async()=>{
+    const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+    const {pairedRead,readNative}=require('../scripts/interactive_native.cjs');
+    const page=Object.assign(new EventEmitter(),{frames:()=>[],isClosed:()=>false});
+    const traffic=observeTraffic(page),calls=[];
+    const step={step_id:'S',actions:[{id:'tap',write:'save'}],checks:['notice','title'],
+      result_checks:[{id:'notice',expected:'Saved',wait:'receipt',source:'midscene-receipt'},
+        {id:'title',expected:'A',wait:'direct'}]};
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    const pair=pairedRead(step,()=>{},async()=>{});
+    const before={phase:'before',id:'ready',passed:true};
+    const row={step_id:'S',object_ref:'A',checks:[before],actions:[{...step.actions[0],
+      dispatched:true,evidence:{receipt:{ref:'write-A'}}}]};
+    let release,read;
+    const interrupt=()=>new Promise(resolve=>{
+      release=resolve;
+      page.emit(event,{type:()=>'alert'});
+    });
+    const actor={async captureReceipt(){calls.push('capture');},async verify(spec){
+      const [c]=spec.result_checks;
+      calls.push(c.id);
+      if(c.id==='title' && late!=='local-check'){
+        await interrupt();
+        if(late==='error')throw Error('E_MIDSCENE_AUTHORITY');
+      }
+      return {object_id:'A',verification_actor:'midscene',results:[{result_id:c.id,expected:c.expected,
+        actual:c.expected,status:'passed',evidence:{file:c.id+'.json'}}],
+        native_trace:['aiQuery','aiAssert'].map(tool=>({result_id:c.id,tool}))};
+    }};
+    const input={step,row,pair,actor,subject:()=>'A',checkPermission(){},signal:window.signal,
+      async checkPartial(items){if(late==='local-check' && items[1].actual!==null)await interrupt();}};
+    await pair.capture(input);
+    await assert.rejects(window.guard(()=>read=readNative(input)),/E_INTERACTIVE_PAGE_BLOCKED/);
+    await window.finish(true,null,row.actions,false);
+    traffic.stop();
+    const file=join(mkdtempSync(join(tmpdir(),'interrupted-')),'step.json');
+    const fs=require('node:fs');
+    fs.writeFileSync(file,JSON.stringify(row));
+    const sealed=JSON.parse(fs.readFileSync(file,'utf8'));
+    release();
+    await read.catch(()=>{});
+    assert.deepEqual(sealed.checks.map(c=>c.id),['ready','notice','title']);
+    assert.equal(sealed.checks[1].actual,'Saved');
+    assert.equal(sealed.checks[2].actual,null);
+    const proof=sealed.native_readback;
+    assert.equal(proof.results[0].evidence.file,'notice.json');
+    assert.equal(proof.results[1].status,'unreadable');
+    assert.equal(proof.action_receipt_ref,'write-A');
+    assert.deepEqual(proof.native_trace.map(t=>t.result_id),['notice','notice']);
+    assert.deepEqual(calls,['capture','notice','title']);
+    assert.deepEqual(JSON.parse(JSON.stringify(row)),sealed);
+  });
+}
+
 test('paired dispatch tolerates a missed prompt but stops on conflicting ownership or timing',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
   const {pairedRead,readNative}=require('../scripts/interactive_native.cjs');

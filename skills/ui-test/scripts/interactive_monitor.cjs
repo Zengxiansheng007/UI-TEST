@@ -282,13 +282,15 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   const marks=new Map(),records=[],tasks=[];
   const started_at=new Date().toISOString();
   let blocked=false,gap=false,disposed=false;
+  const stop=new AbortController();
+  const interrupt=()=>stop.abort(Error('E_INTERACTIVE_PAGE_BLOCKED'));
   const error=()=>{gap=true;};
   let release,changed;
   const wait=new Promise(resolve=>{release=resolve;});
   // An unexpected native prompt is evidence. Do not answer it.
   let native=null;
-  const dialog=d=>{native={type:d.type(),at:new Date().toISOString()};blocked=true;release('dialog');};
-  const close=()=>{gap=true;release('closed');};
+  const dialog=d=>{native={type:d.type(),at:new Date().toISOString()};blocked=true;interrupt();release('dialog');};
+  const close=()=>{gap=true;interrupt();release('closed');};
   const listen=frame=>{
     if (disposed || blocked || !frame || frame.isDetached()) return;
     const old=marks.get(frame);
@@ -313,6 +315,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     await Promise.all(page.frames().map(listen));
   }
   function safe() {
+    stop.signal.throwIfAborted();
     if (blocked || page.isClosed()) throw Error('E_INTERACTIVE_PAGE_BLOCKED');
   }
   async function guard(fn) {
@@ -561,7 +564,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     return records.map(view=>view.current());
   }
   return {mark,guard,finish,traffic,waitReceipt,sampleReceipt,visibleReceipt,mainDocument,currentFeedback,
-    checkReceiptDocument,blocked:()=>blocked};
+    checkReceiptDocument,signal:stop.signal,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.

@@ -226,11 +226,12 @@ function settleWrite(requests,checks,proof,step={},action,h) {
       !['accepted','rejected'].includes(state) || requests[0].accepted!==(state==='accepted'))) return 'unknown';
   if (proof.outcome==='rejected') return requests[0]?.accepted===true?'unknown':'rejected';
   const proves=id=>checks.some(c=>c.id===id && c.passed);
-  if (step.result_checks?.length===2 && step.result_checks[0].source==='midscene-receipt') {
+  if (step.result_checks?.[0]?.source==='midscene-receipt') {
     const [first,last]=step.result_checks;
     const notice=checks.find(c=>c.id===first.id);
-    if (!proves(last.id) || !require('./interactive_native.cjs').compatibleNotice(notice) ||
-        !notice.passed && !step.required_for_next?.every(id=>id===last.id)) return 'unknown';
+    if (!require('./interactive_native.cjs').compatibleNotice(notice,first.expected) ||
+        last && !proves(last.id) ||
+        !notice.passed && (!last || !equal(step.required_for_next,[last.id]))) return 'unknown';
   }
   const decisive=proof.transition?[proof.transition]:step.required_for_next;
   if (proof.outcome!=='accepted' || (decisive?.length?!decisive.every(proves):checks.some(c=>!c.passed)))
@@ -488,17 +489,15 @@ async function runInteractive(host) {
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
         const results=await require('./interactive_native.cjs').readNative({
-          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,
+          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
           readOrder:host.readOrder?.bind(host),
-          async checkPartial(items) {
+          async checkPartial(items,before=row.checks) {
             if (poc) await poc.clean(items);
-            requireFact(orderedReadbacks(row.actions,[...row.checks,...items],false),'CHECK_TIME');
+            requireFact(orderedReadbacks(row.actions,[...before,...items],false),'CHECK_TIME');
           },
           cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
         });
-        // The pair has already passed the local privacy and timing checks.
-        // Keep both observations if the final environment check now stops us.
-        if (pair) row.checks.push(...results);
+        if (pair) window.signal.throwIfAborted();
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) row.native_readback.feedback_document=stable;
         row.native_readback.notice_document=stable;
@@ -796,6 +795,7 @@ async function runInteractive(host) {
           if (error && !ended) throw error;
         }
       }
+      if (pair) window.signal.throwIfAborted();
       const confirmed=await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
       if (poc && !login && !ended && action.write && step.readonly_steps?.length &&
           Number.isSafeInteger(confirmed?.first_return_ms) &&
@@ -827,11 +827,14 @@ async function runInteractive(host) {
         if (step.actions.length && !step.credential_entry)
           await picture('locator',poc?'本步操作前的业务视口，仅用于辅助定位':'本步操作前的脱敏视口，仅用于辅助定位');
         for (const action of step.actions) await dispatch(action);
+        if (pair) window.signal.throwIfAborted();
         const observations=await checks('after');
+        if (pair) window.signal.throwIfAborted();
         if (!pair) row.checks.push(...observations);
         row.actual_result=reportText(observations);
         if (claimed) {
           await window.traffic.flush();
+          if (pair) window.signal.throwIfAborted();
           const traffic=window.traffic.writes(claimed.write);
           const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
           const captured=deletion && nativeReceipt &&
@@ -841,6 +844,7 @@ async function runInteractive(host) {
             structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]),
             ...(pair?[undefined,structuredClone(row.native_readback.native_trace)]:
               captured?[structuredClone(row.native_readback.native_trace)]:[]));
+          if (pair) window.signal.throwIfAborted();
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           if (proof?.outcome==='pending') {
@@ -850,6 +854,7 @@ async function runInteractive(host) {
               requireFact(pending.expected.deletion.submit_ms===writeInvocation(writeAction().evidence,h),'WRITE_TIME');
             if (h.scope.write_targets[claimed.write].effect==='create')
               await effects.verify(row,step,claimed,'after');
+            if (pair) window.signal.throwIfAborted();
             result('unknown',proof.actual+'，待独立查回，禁止重复提交');
             row.write.pending_readback=pending;
           } else if (effects && (plan.linked_call || plan.serial_batch) && outcome==='accepted') {
@@ -859,6 +864,7 @@ async function runInteractive(host) {
                      h.scope.writes.indexOf(claimed.write)===0)
               await effects.verify(row,step,claimed,'after');
           }
+          if (pair) window.signal.throwIfAborted();
           if (!row.write) result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
             proof?.actual||'缺少写入结果的独立证明',proof?.transition);
           if (outcome==='accepted' && step.readonly_steps) {

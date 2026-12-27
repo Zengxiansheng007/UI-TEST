@@ -245,8 +245,9 @@ function durableReadback(plan,scope,host,saveEvidence) {
     const [first,last]=step.result_checks??[];
     const paired=row.native_readback?.verification_actor==='midscene' && target?.effect!=='delete' &&
       step.result_checks?.length===2 && first.source==='midscene-receipt' && last.wait==='direct';
-    if (paired) check(require('./interactive_native.cjs').compatibleNotice(
-      row.checks.find(c=>c.phase==='after' && c.id===first.id)));
+    if (first?.source==='midscene-receipt' && target?.effect!=='delete')
+      check(require('./interactive_native.cjs').compatibleNotice(
+        row.checks.find(c=>c.phase==='after' && c.id===first.id),first.expected));
     const missed=c=>paired && c.phase==='after' && c.id===first.id && c.actual===null;
     check(plan.serial_batch===true && !plan.linked_call && !step.expected_rejection && !step.autosave &&
       target && typeof host.readbackProof==='function' && text(proof.actual) &&

@@ -74,7 +74,7 @@ function pairedRead(step,select,guard) {
       captured=false;
       await guard();
     },
-    async verify(spec,actor,permission,seal=()=>{}) {
+    async verify(spec,actor,permission,seal=()=>{},started=()=>{}) {
       requireProof(!consumed && spec.action_receipt_ref && (!owner || equal(owner,spec)));
       consumed=true;
       const combined={verification_actor:'midscene',object_id:spec.object_id,results:[],native_trace:[]};
@@ -87,6 +87,7 @@ function pairedRead(step,select,guard) {
           continue;
         }
         let part,stop;
+        started(check);
         try {part=await actor.verify(project(spec,check));}
         catch(error) {
           if (!error?.nativeProof) throw error;
@@ -135,23 +136,41 @@ async function readNative(input) {
     row.display_order=facts;
   }
   if (input.pair) {
-    let sealed;
-    try {
-      await input.pair.verify(spec,actor,checkPermission,async snapshot=>{
-        const checks=projectChecks(step,snapshot,expected,true);
-        // Local only. The SDK has already bound and saved each completed fact.
-        await input.checkPartial?.(checks);
-        sealed={checks,proof:{...snapshot,action_receipt_ref}};
-      });
-    } catch(error) {
-      if (sealed) {
-        row.checks.push(...sealed.checks);
-        row.native_readback=sealed.proof;
+    const before=row.checks.slice(),{signal}=input;
+    let current,completed;
+    function interrupted() {
+      // Preserve the difference between an unstarted check and a read that
+      // was in flight when the window stopped. Never await a late response.
+      const pending=row.native_readback?.results.find(r=>r.result_id===current);
+      if (pending?.status==='not-run') {
+        pending.status='unreadable';
+        pending.reason='已请求原生核验，窗口中断前未取得可核实的结果';
       }
-      throw error;
     }
-    row.native_readback=sealed.proof;
-    return sealed.checks;
+    signal?.addEventListener('abort',interrupted,{once:true});
+    try {
+      await input.pair.verify(spec,actor,()=>{
+        signal?.throwIfAborted();
+        checkPermission();
+      },async snapshot=>{
+        signal?.throwIfAborted();
+        const checks=projectChecks(step,snapshot,expected,true);
+        await input.checkPartial?.(checks,before);
+        signal?.throwIfAborted();
+        // Publish both views together before the next asynchronous check.
+        row.checks=[...before,...checks];
+        row.native_readback={...snapshot,action_receipt_ref};
+        current=undefined;
+        completed=checks;
+      },check=>{
+        signal?.throwIfAborted();
+        current=check.id;
+      });
+      signal?.throwIfAborted();
+      return completed;
+    } finally {
+      signal?.removeEventListener('abort',interrupted);
+    }
   }
   let observation,interruption;
   try { observation=await actor.verify(spec,baseline); }
@@ -188,15 +207,21 @@ function projectChecks(step,observation,expected,paired) {
   });
 }
 
-// A substring assertion can match 'Saved, rolled back'. Do not let
-// transition or title-only dependencies erase that part of the observation.
-function compatibleNotice(item) {
+// The native assertion can use contains. Write settlement needs the whole
+// planned success notice. Only presentation characters may surround it.
+function noticeText(value) {
+  if (typeof value!=='string') return '';
+  return value.replace(/^[ \t\r\n　]+|[ \t\r\n　]+$/gu,'').replace(/[。.!！]$/u,'');
+}
+
+function compatibleNotice(item,expected) {
   if (!item) return false;
   if (item.actual===null) return !item.passed;
-  if (typeof item.actual!=='string') return item.passed;
-  if (/拒绝|回滚|撤销|失败|未成功|未生效|无权|未授权|\b(?:reject(?:ed)?|denied|refused|failed|rolled\s+back|rollback|reversed)\b/i.test(item.actual))
-    return false;
-  return item.passed || /^(?:(?:保存|提交|创建|新增|发布|修改|编辑|更新|操作)(?:已)?成功|成功|saved|created|updated|submitted|published)[。.!！]?$/i.test(item.actual.trim());
+  const actual=noticeText(item.actual),planned=noticeText(expected);
+  // Retain the existing bilingual Saved fixture only as a title-only fallback.
+  if (!item.passed && planned==='Saved' && actual==='保存成功') return true;
+  return actual===planned &&
+    /^(?:(?:保存|提交|创建|新增|新建|发布|修改|编辑|更新|操作|删除)(?:已)?成功|成功|saved|created|updated|submitted|published|deleted|removed)$/i.test(actual);
 }
 
 module.exports={compatibleNotice,readNative,startNative,nativeSpec,bindSubject,pairedRead};

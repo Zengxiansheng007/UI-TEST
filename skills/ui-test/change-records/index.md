@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261227-749 · 核实完整写入提示并冻结窗口中断前的已核读值](entries/2026/2026-12/CR-20261227-749-receipt-freeze.md)
+
 - [CR-20261227-748 · 保留中断前的原生读值并拦截同次写入反证](entries/2026/2026-12/CR-20261227-748-interrupted-receipt.md)
 
 - [CR-20261227-746 · 同次写入分别核实即时提示与实时结果](entries/2026/2026-12/CR-20261227-746-paired-receipt.md)

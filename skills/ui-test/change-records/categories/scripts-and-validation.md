@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-749 | scripts-and-validation | fixed | 写入和重放核完整文案。窗口中断立即保留已核项，迟到结果不回写。 | applied |
 | 2026-12-27 | CR-20261227-748 | scripts-and-validation | fixed | 双项核验逐项保存，采样和直接受理分别验证反例。 | applied |
 | 2026-12-27 | CR-20261227-746 | scripts-and-validation | fixed | 同次写入分别核实即时提示与实时结果 | applied |
 | 2026-12-27 | CR-20261227-745 | scripts-and-validation | fixed | 同批双向顺序、禁错、归属及反证回归。 | applied |
@@ -353,6 +354,16 @@ See the linked change records.
 | 2026-12-24 | CR-20261224-738 | scripts-and-validation | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
+
+- Section changed: scripts-and-validation
+- Before: 部分命中可能被当作写入成功。窗口先结束时已核读值可能未随步骤保存。
+- After: 写入和重放核完整文案。窗口中断立即保留已核项，迟到结果不回写。
+- Why: #117 v1.3，#140 W07 两轴复核。
+- Impact: 仅影响指定 Midscene 提示、双项核验及对应重放，不增加业务动作。
+- Validation: 见 CR-20261227-749 详情的定向红绿、隔离回归和技能校验。
+- Detail record: [CR-20261227-749](../entries/2026/2026-12/CR-20261227-749-receipt-freeze.md)
 
 ### CR-20261227-741 - 将即时回执绑定到本步末次写入
 

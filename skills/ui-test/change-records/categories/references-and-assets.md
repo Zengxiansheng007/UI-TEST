@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-749 | references-and-assets | fixed | 约定原判据、写入事实、在途与未开始项的区分。 | applied |
 | 2026-12-27 | CR-20261227-748 | references-and-assets | fixed | 区分无信号、归属冲突、展示差异与明确回滚。 | applied |
 | 2026-12-27 | CR-20261227-746 | references-and-assets | fixed | 说明原生同帧和实时读取的顺序与适用条件。 | applied |
 | 2026-12-27 | CR-20261227-745 | references-and-assets | fixed | 区分即时信号选择、实际断言和其他事件的处理。 | applied |
@@ -190,6 +191,16 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
+
+### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
+
+- Section changed: references-and-assets
+- Before: 部分命中可能被当作写入成功。窗口先结束时已核读值可能未随步骤保存。
+- After: 约定原判据、写入事实、在途与未开始项的区分。
+- Why: #117 v1.3，#140 W07 两轴复核。
+- Impact: 仅影响指定 Midscene 提示、双项核验及对应重放，不增加业务动作。
+- Validation: 见 CR-20261227-749 详情的定向红绿、隔离回归和技能校验。
+- Detail record: [CR-20261227-749](../entries/2026/2026-12/CR-20261227-749-receipt-freeze.md)
 
 ### CR-20261227-741 - 将即时回执绑定到本步末次写入
 

@@ -711,21 +711,22 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
         state["current_identity"] = identity
 
 
-def compatible_notice(item):
-    """Match the collector, including a rollback after a partial success match."""
+def compatible_notice(item, expected):
+    """A passing substring assertion alone cannot confirm the complete notice."""
     if not item:
         return False
-    value = item["actual"]
-    if value is None:
+    if item["actual"] is None:
         return not item["passed"]
-    if not isinstance(value, str):
-        return item["passed"]
-    if re.search(r"拒绝|回滚|撤销|失败|未成功|未生效|无权|未授权|"
-                 r"\b(?:reject(?:ed)?|denied|refused|failed|rolled\s+back|rollback|reversed)\b", value, re.I | re.A):
-        return False
-    return item["passed"] or bool(re.fullmatch(
-        r"(?:(?:保存|提交|创建|新增|发布|修改|编辑|更新|操作)(?:已)?成功|成功|saved|created|updated|submitted|published)[。.!！]?",
-        value.strip(), re.I | re.A))
+
+    def notice_text(value):
+        return re.sub(r"[。.!！]\Z", "", value.strip(" \t\r\n　")) if isinstance(value, str) else ""
+
+    actual, planned = notice_text(item["actual"]), notice_text(expected)
+    if not item["passed"] and planned == "Saved" and actual == "保存成功":
+        return True
+    return actual == planned and bool(re.fullmatch(
+        r"(?:(?:保存|提交|创建|新增|新建|发布|修改|编辑|更新|操作|删除)(?:已)?成功|成功|"
+        r"saved|created|updated|submitted|published|deleted|removed)", actual, re.I | re.A))
 
 
 def verify_write(row, step, state, scope, read, write_start):
@@ -801,12 +802,12 @@ def verify_write(row, step, state, scope, read, write_start):
         if "result_checks" in step:
             business = {c["id"] for c in step["result_checks"] if c.get("kind", "business") == "business"}
             after = [c for c in after if c["id"] in business]
-        from .native_results import dual_checks
-        if dual_checks(step.get("result_checks")):
-            first, last = step["result_checks"]
+        if step.get("result_checks") and step["result_checks"][0].get("source") == "midscene-receipt":
+            first, *others = step["result_checks"]
             notice = next((c for c in after if c["id"] == first["id"]), None)
-            require(compatible_notice(notice) and any(c["id"] == last["id"] and c["passed"] for c in after)
-                    and (notice["passed"] or step.get("required_for_next") == [last["id"]]), "RESULT")
+            require(compatible_notice(notice, first.get("expected")) and
+                    (not others or any(c["id"] == others[0]["id"] and c["passed"] for c in after)) and
+                    (notice["passed"] or others and step.get("required_for_next") == [others[0]["id"]]), "RESULT")
         decisive = [write["transition"]] if write.get("transition") else step.get("required_for_next")
         require(after and all(c["at"] >= entry["evidence"]["ended_at"] for c in after)
                 and (set(decisive) <= {c["id"] for c in after if c["passed"]}
@@ -1096,9 +1097,11 @@ def reconcile_readback(row, step, item, scope, state, read):
         from .native_results import dual_checks
         paired = (target["effect"] != "delete" and row.get("native_readback", {}).get("verification_actor") == "midscene"
                   and dual_checks(step.get("result_checks")))
-        if paired:
-            require(compatible_notice(next((c for c in row["checks"] if c["phase"] == "after"
-                                            and c["id"] == step["checks"][0]), None)), "READBACK")
+        if (target["effect"] != "delete" and step.get("result_checks")
+                and step["result_checks"][0].get("source") == "midscene-receipt"):
+            first = step["result_checks"][0]
+            notice = next((c for c in row["checks"] if c["phase"] == "after" and c["id"] == first["id"]), None)
+            require(compatible_notice(notice, first.get("expected")), "READBACK")
         missed = paired and any(c["phase"] == "after" and c["id"] == step["checks"][0] and c["actual"] is None
                                 for c in row["checks"])
         require(text(title) and title == expected and all(c["passed"] or
