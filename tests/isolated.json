@@ -23,6 +23,7 @@
     "skills/explore/tests/model_destination.test.cjs",
     "skills/explore/tests/model_priority.test.cjs",
     "skills/explore-chrome/tests/interactive_actor.test.cjs",
+    "skills/explore-chrome/tests/interactive_navigation.test.cjs",
     "skills/explore/tests/serial_attempt.test.cjs",
     "skills/explore/tests/local_enter.test.cjs",
     "skills/ui-test/tests/test_exploration_route.py",
