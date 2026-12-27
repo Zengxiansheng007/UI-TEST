@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-742 | scripts-and-validation | fixed | 定位前固定标签页、地址和文档，逐项检查业务对象、授权及 SDK 任务。 | applied |
 | 2026-12-27 | CR-20261227-740 | scripts-and-validation | fixed | 核对本次 SDK 取图、两次原生请求的实际输入和最终解冻。 | applied |
 | 2026-12-27 | CR-20261227-140 | scripts-and-validation | fixed | 在每次原生查询及断言前核对目标视口，验证多字段、前后读和失败分支 | applied |
 | 2026-12-24 | CR-20261224-739 | scripts-and-validation | validation | 分别验证步骤许可失效与模型范围不符 | validated |

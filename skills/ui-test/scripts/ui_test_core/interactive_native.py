@@ -28,7 +28,8 @@ def check_plan(case, executor=None):
 
 
 def native_items(row, step):
-    from .interactive_projection import same
+    from .interactive_projection import epoch_ms, same
+    from .native_results import receipt_after_write, receipt_times
     response = row.get("native_readback")
     require(isinstance(response, dict) and not step.get("credential_entry"), "NATIVE_READ")
     actor = "codex" if row["stage"] == "explore-chrome" else "midscene"
@@ -50,4 +51,11 @@ def native_items(row, step):
         require(reading.get("verification_actor",actor) == actor and same(item["actual"],reading.get("actual"))
                 and same(item["expected"],reading["expected"])
                 and item["passed"] is (reading["status"] == "passed"), "NATIVE_VALUE")
+        if spec.get("source") == "midscene-receipt" and reading["status"] in ("passed", "mismatch"):
+            trace = response.get("native_trace")
+            times = receipt_times(trace)
+            require(actor == "midscene" and last and last is row["actions"][-1] and last.get("write")
+                    and receipt and receipt_after_write(times, last["evidence"], receipt, row, item["actual"])
+                    and times[1] <= epoch_ms(item["at"]) and same(trace[1], reading.get("assertion"))
+                    and all(task.get("result_id") == spec["id"] for task in trace), "NATIVE_RECEIPT")
     return response

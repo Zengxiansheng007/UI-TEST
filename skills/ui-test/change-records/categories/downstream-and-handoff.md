@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-743 | downstream-and-handoff | fixed | 核对实时对象、原生采样和删除回放的一致性。 | applied |
 | 2026-12-27 | CR-20261227-741 | downstream-and-handoff | fixed | 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。 | applied |
 | 2026-12-24 | CR-20261224-168 | downstream-and-handoff | changed | 主入口区分请求范围与批末异常 | applied |
 | 2026-12-23 | CR-20261223-871 | downstream-and-handoff | fixed | 区分错误否定范围与跨帧资源归属 | applied |

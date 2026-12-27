@@ -411,7 +411,10 @@ async function runInteractive(host) {
       const api=require(entry);
       const agent=useChrome?null:api.createInteractiveAgent({page,midsceneRoot:host.midsceneRoot,
         modelService:host.modelService,decision:h.model_decision,outputRoot:h.project,
-        poc,requestLimit:h.scope.model_calls,validateModelPage:validate});
+        poc,requestLimit:h.scope.model_calls,validateModelPage:async()=>{
+          await validate();
+          context?.checkReadSubject();
+        }});
       const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
         project:h.project,beforeVerify:spec=>context.permitRead(spec),
         beforeDispatch:action=>context.permit(action),
@@ -447,6 +450,9 @@ async function runInteractive(host) {
     const row={...ids,plan_sha256,request_sha256,sequence:index+1,started_at:now(),binding,
       actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
     const login=!!step.credential_entry;
+    const nativeReceipt=!chrome && !login && owner.original_case?.version==='1.3' &&
+      step.result_checks?.length===1 && step.result_checks[0].wait==='receipt' &&
+      step.result_checks[0].source==='midscene-receipt';
     const source=owner.original_case?.steps?.find(s=>s.step_id===key);
     const visual=[step,source].some(s=>s?.evidence_required==='original-page');
     let denied;
@@ -617,13 +623,20 @@ async function runInteractive(host) {
         !matched.some(r=>['ambiguous','duplicate','conflict','invalid','late'].includes(r.receipt_state)),
         'WRITE_UNKNOWN');
     }
-    let blockedBeforeTool=false;
-    context={guard,async permitRead(spec){
+    const verifySubject=!chrome && (host.prepareNativeView!==undefined || nativeReceipt) ?
+      require('./interactive_native.cjs').bindSubject(step,subject):null;
+    let blockedBeforeTool=false,reading;
+    context={guard,checkReadSubject(){
+      if (!active && reading) verifySubject?.(reading);
+    },async permitRead(spec){
       requireFact(!ended && !login && !active && !window.blocked() &&
         spec.step_id===key && spec.case_id===case_id && spec.branch_id===branch_id &&
         spec.attempt_id===attempt_ref && equal(spec.result_checks,step.result_checks),'NATIVE_SCOPE');
+      verifySubject?.(spec);
       checkPermission();
       await validate();
+      verifySubject?.(spec);
+      reading=spec;
       checkPermission();
       return !ended && !window.blocked();
     },beforeTool(){
@@ -734,22 +747,26 @@ async function runInteractive(host) {
           }).catch(error=>error);
         };
         try {
-          const nativeReceipt=!chrome && !login && owner.original_case?.version==='1.3' &&
-            step.result_checks?.some(c=>c.wait==='receipt' && c.source==='midscene-receipt');
-          // A notification may disappear during the image review. Bind the SDK's
-          // own viewport immediately, without attributing a generic toast here.
-          const selectNotice=nativeReceipt && (text=>{
-            const c=step.result_checks[0];
-            return require('./observer/result_comparison.cjs').compareResult(text,c.expected,c.compare)===true;
-          });
-          const signal=await window.waitReceipt(action.id,invoked,4000,supplement,selectNotice);
-          requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
-          if (nativeReceipt || chrome && !login && step.result_checks?.some(c=>c.wait==='receipt' && c.source==='codex-snapshot')) {
-            const spec=require('./interactive_native.cjs').nativeSpec({step,row,attempt_ref,subject,chrome});
-            // Keep the original image even if the independent read fails.
-            try {await actor.captureReceipt(spec);}
-            finally {await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);}
-          } else await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+          const capture=()=>{
+            requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
+            return actor.captureReceipt(require('./interactive_native.cjs').nativeSpec({step,row,attempt_ref,subject,chrome}));
+          };
+          let signal;
+          try {
+            if (nativeReceipt) {
+              const c=step.result_checks[0];
+              const {compareResult}=require('./observer/result_comparison.cjs');
+              signal=await window.sampleReceipt(action.id,invoked,supplement,
+                text=>compareResult(text,c.expected,c.compare)===true,capture);
+            } else {
+              signal=await window.waitReceipt(action.id,invoked,4000,supplement);
+              requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
+              if (chrome && !login && step.result_checks?.some(c=>c.wait==='receipt' && c.source==='codex-snapshot'))
+                await capture();
+            }
+          } finally {
+            await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+          }
         } finally {
           release();
           const error=await extra;
@@ -794,8 +811,7 @@ async function runInteractive(host) {
           await window.traffic.flush();
           const traffic=window.traffic.writes(claimed.write);
           const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
-          const captured=deletion && !chrome && step.result_checks?.length===1 &&
-            step.result_checks[0].source==='midscene-receipt' && step.result_checks[0].wait==='receipt' &&
+          const captured=deletion && nativeReceipt &&
             row.native_readback.native_trace?.length===2 &&
             row.native_readback.native_trace.every(task=>task.receipt_frame?.image_sha256);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic),

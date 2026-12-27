@@ -72,12 +72,32 @@ function deletionEvents(row,message,feedback,live=false) {
   return {observed,matches};
 }
 
+function sampledAt(row) {
+  const trace=row.native_readback?.native_trace??[];
+  if (!trace.some(t=>t.receipt_frame)) return null;
+  const [query,assertion]=trace;
+  const frame=query.receipt_frame;
+  check(row.native_readback.verification_actor==='midscene' && trace.length===2 && frame &&
+    query.tool==='aiQuery' && assertion.tool==='aiAssert' && equal(frame,assertion.receipt_frame));
+  const at=Date.parse(frame.observed_at);
+  check(Number.isSafeInteger(at) && new Date(at).toISOString()===frame.observed_at &&
+    at>=Date.parse(row.actions.at(-1).evidence.ended_at));
+  return at;
+}
+
 function currentDeletionNotice(row,d) {
-  const {observed,matches}=deletionEvents(row,d.message,row.signals.feedback??[]);
+  const feedback=row.signals.feedback??[];
+  const {observed,matches}=deletionEvents(row,d.message,feedback);
   // For an immediate SDK frame a clock match cannot disambiguate two
   // distinct notices. Missing auxiliary telemetry is still not a refusal.
-  if (observed && row.native_readback?.native_trace?.some(t=>t.receipt_frame))
-    return matches.length===1 && matches[0].wall_ms===d.notice_ms;
+  const at=sampledAt(row);
+  if (at!==null && observed) {
+    if (matches.length!==1 || matches[0].wall_ms!==d.notice_ms) return false;
+    const [notice]=matches;
+    const events=feedback.find(view=>view.events.includes(notice)).events;
+    return events.slice(events.indexOf(notice)+1).every(e=>e.node!==notice.node ||
+      Number.isSafeInteger(e.wall_ms) && e.wall_ms>at);
+  }
   return !observed || matches.filter(e=>e.wall_ms===d.notice_ms).length===1;
 }
 
@@ -94,6 +114,8 @@ function notice(row,feedback) {
   const {matches}=deletionEvents(row,message,feedback,true);
   if (matches.length!==1) return null;
   const [{wall_ms}]=matches;
+  const sample=sampledAt(row);
+  if (sample!==null && wall_ms>sample) return null;
   return Number.isSafeInteger(wall_ms) && Date.parse(action.evidence.started_at)<wall_ms &&
     wall_ms<=Date.parse(at) ? {message,at:wall_ms} : null;
 }
@@ -110,10 +132,12 @@ function deleteProof(proof,row,action,title,traffic) {
     /^删除成功[!！。]?$/u.test(d.message) && text(d.message) &&
     d.network===(traffic[0]?.accepted===true?'accepted':'unattributed'));
   if (row.native_readback) {
+    const sample=sampledAt(row);
+    if (sample!==null) check(d.notice_ms<=sample && sample<=d.submit_ms+12000);
     check(row.native_readback.action_receipt_ref===d.operation_ref &&
       !row.checks.some(c=>c.phase==='before' && c.actual===d.message) &&
       row.checks.some(c=>c.phase==='after' && c.actor===row.native_readback.verification_actor &&
-        c.passed && c.actual===d.message && Date.parse(c.at)>=d.notice_ms));
+        c.passed && c.actual===d.message && Date.parse(c.at)>=(sample??d.notice_ms)));
   }
   const titles=[...new Set([row.object_ref,title])];
   const seen=new Set([d.object_id]);

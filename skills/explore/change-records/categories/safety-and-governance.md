@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-742 | safety-and-governance | fixed | 页面或对象变更时不得发送新画面。辅助字段缺证不能变成通过。 | applied |
 | 2026-12-27 | CR-20261227-740 | safety-and-governance | fixed | 拒绝外部冻结、跨尝试替换及权限失效，原生读值和断言必须分别成立。 | applied |
 | 2026-12-27 | CR-20261227-140 | safety-and-governance | fixed | 准备前后核对有效授权和动作归属，失败停止且不记录原始输入 | applied |
 | 2026-12-24 | CR-20261224-739 | safety-and-governance | validation | 分别验证步骤许可失效与模型范围不符 | validated |

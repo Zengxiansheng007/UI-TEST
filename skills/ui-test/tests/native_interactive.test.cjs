@@ -1,6 +1,19 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {readNative}=require('../scripts/interactive_native.cjs');
+test('a prepared field cannot inherit an old object or a fallback with the same name',()=>{
+  const {bindSubject}=require('../scripts/interactive_native.cjs');
+  const spec={action_receipt_ref:'click',object_id:'A'};
+  for(const [first,next] of [['A','B'],['A',null],[null,'A']]) {
+    let current=first;
+    const check=bindSubject({case_binding:{object_id:'A'}},()=>current);
+    check(spec);
+    check(structuredClone(spec));
+    current=next;
+    assert.throws(()=>check(spec),/NATIVE/);
+  }
+  assert.throws(()=>bindSubject({},()=>'B')(spec),/NATIVE/);
+});
 for(const chrome of [true,false]) {
   test('no synthetic second read, zero and absent values stay distinct: '+chrome,async()=>{
     let called=0;

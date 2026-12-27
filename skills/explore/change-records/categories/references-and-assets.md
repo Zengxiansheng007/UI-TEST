@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-742 | references-and-assets | fixed | 说明准备前后的页面及时间约束。 | applied |
 | 2026-12-27 | CR-20261227-740 | references-and-assets | fixed | 说明同帧适用范围、证据及中断处理。 | applied |
 | 2026-12-27 | CR-20261227-140 | references-and-assets | fixed | 说明回调参数、成功返回和受信宿主的操作限制 | applied |
 | 2026-12-24 | CR-20261224-725 | references-and-assets | fixed | Midscene 原生断言与页面绑定分别核对 | applied |

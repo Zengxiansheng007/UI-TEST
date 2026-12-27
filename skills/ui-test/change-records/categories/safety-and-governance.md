@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-743 | safety-and-governance | fixed | 清理仍需唯一对象、一次确认、新提示、独立查无及无可靠反证。网络仅作被动辅助，未知写入禁止重提。 | applied |
 | 2026-12-27 | CR-20261227-741 | safety-and-governance | fixed | 核对末项真实写入及唯一必验项，拒绝旧帧或错误动作归属，保留未知写入防重。 | applied |
 | 2026-12-23 | CR-20261223-871 | safety-and-governance | fixed | 区分错误否定范围与跨帧资源归属 | applied |
 | 2026-12-23 | CR-20261223-870 | safety-and-governance | fixed | 验证本步提示与同一写入断连 | applied |

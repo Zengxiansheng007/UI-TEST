@@ -27,7 +27,7 @@ def test_immediate_result_replay_checks_both_native_tasks_and_the_source_action(
                 value="Removed", query=query, assertion=assertion)
     original = tmp_path / "fact.json"
 
-    def verify(f, receipt="write-A", trace=None):
+    def verify(f, receipt="write-A", trace=None, action=None):
         raw = json.dumps([f]).encode()
         original.write_bytes(raw)
         evidence = dict(pointer="/0/value", file=original.name, sha256=hashlib.sha256(raw).hexdigest())
@@ -36,6 +36,8 @@ def test_immediate_result_replay_checks_both_native_tasks_and_the_source_action(
                    source="midscene-receipt", wait="receipt")
         step = dict(step_id="C3", object_id="A", action_receipt_ref=receipt, verification_actor="midscene",
                     native_trace=trace if trace is not None else [f["query"], f["assertion"]])
+        if action:
+            step["subactions"] = [action]
         verify_native("midscene", case, step, {}, spec, row, tmp_path)
 
     verify(fact)
@@ -50,23 +52,95 @@ def test_immediate_result_replay_checks_both_native_tasks_and_the_source_action(
     with pytest.raises(ValueError):
         verify(fact, trace=[query])
 
+    action = dict(dispatched=True, action_receipt_ref="write-A",
+                  evidence=dict(started_at="2026-12-01T00:00:00.000Z", ended_at="2026-12-01T00:00:00.900Z",
+                                receipt=dict(ref="write-A", execution=dict(start_ms=1796083200800))))
+    verify(fact, action=action)
+    for old in ("00.700", "00.800", "00.899"):
+        damaged = deepcopy(fact)
+        for task in ("query", "assertion"):
+            damaged[task]["receipt_frame"]["observed_at"] = f"2026-12-01T00:00:{old}Z"
+        with pytest.raises(ValueError, match="native receipt frame"):
+            verify(damaged, action=action)
+
+
+def receipt_trace(at):
+    frame = dict(observed_at=at, image_sha256="1"*64)
+    return [dict(tool=tool, result_id="seen", receipt_frame=dict(frame),
+                 started_at="2026-12-01T00:00:13.000Z", ended_at="2026-12-01T00:00:13.000Z")
+            for tool in ("aiQuery", "aiAssert")]
+
+
+@pytest.mark.parametrize("at,valid", [
+    ("00.100", False), ("00.500", False), ("00.699", False), ("00.700", True),
+    ("12.500", True), ("12.501", False), ("13.001", False)])
+def test_interactive_frame_uses_real_action_space_and_capture_window(at, valid):
+    row, step = sampled_write(at)
+    if valid:
+        assert checks(row, step)[0] is False
+    else:
+        with pytest.raises(ValueError, match="NATIVE_RECEIPT"):
+            checks(row, step)
+
+
+def sampled_write(at="01.000"):
+    row, step = issued("midscene")
+    step["result_checks"][0].update(source="midscene-receipt", wait="receipt", expected="Saved")
+    proof = dict(started_at="2026-12-01T00:00:00.000Z", ended_at="2026-12-01T00:00:00.700Z",
+                 receipt=dict(ref="write-A", execution=dict(start_ms=1796083200500)))
+    row["actions"] = [dict(dispatched=True, write="save", evidence=proof)]
+    trace = receipt_trace(f"2026-12-01T00:00:{at}Z")
+    row["native_readback"].update(action_receipt_ref="write-A", native_trace=trace)
+    row["native_readback"]["results"][0].update(assertion=trace[1], expected="Saved", actual="Saved")
+    row["checks"][0].update(at="2026-12-01T00:00:14.000Z", expected="Saved", actual="Saved")
+    row["signals"].update(ended_at="2026-12-01T00:00:15.000Z", feedback=[])
+    return row, step
+
 
 def test_sampled_deletion_requires_one_distinct_signal_even_if_only_one_clock_matches():
     from ui_test_core.interactive_projection import current_deletion_notice
 
-    event = dict(visible=True, text="删除成功", at_ms=16, wall_ms=23, channel=0, node=1,
+    event = dict(visible=True, text="删除成功", at_ms=16, wall_ms=1796083200900, channel=0, node=1,
                  receipt_origin="action", in_dialog=False)
     frame = dict(frame=None, binding={"doc": "A"}, document={"timeOrigin": 111},
                  step_id="C3", channels=[{"kind": "message"}], actions=[{"at_ms": 10}], events=[event])
     source = dict(step_id="C3", object_ref="A", object_id="A", signals={"feedback": [frame]},
-                  native_trace=[dict(receipt_frame={"image_sha256": "1"*64})])
+                  native_trace=receipt_trace("2026-12-01T00:00:01.000Z"))
     pending = dict(source=source, feedback_document=dict(frame_index=0, timeOrigin=111))
-    deletion = dict(message="删除成功", notice_ms=23)
+    deletion = dict(message="删除成功", submit_ms=1796083200500, notice_ms=1796083200900)
     assert current_deletion_notice(pending, deletion, frame["binding"]) == (True, (0, 0))
-    frame["events"].append(dict(event, wall_ms=27, at_ms=20, node=2))
+    frame["events"].append(dict(event, wall_ms=1796083200950, at_ms=20, node=2))
     assert current_deletion_notice(pending, deletion, frame["binding"]) == (False, None)
     frame["events"].clear()
     assert current_deletion_notice(pending, deletion, frame["binding"]) == (True, None)
+
+
+@pytest.mark.parametrize("fault,valid", [
+    ("earlier", True), ("equal", True), ("later", False), ("other-clock", False),
+    ("hidden", False), ("replaced", False), ("same-ms", False), ("after", True),
+    ("no-signal", True), ("duplicate", False)])
+def test_interactive_receipt_rechecks_visible_signal_at_capture(fault, valid):
+    row, step = sampled_write()
+    observed = 1796083201000
+    event = dict(node=1, visible=True, text="Saved", at_ms=50, wall_ms=observed-10,
+                 receipt_origin="action", in_dialog=False, channel=0)
+    events = [event]
+    row["signals"]["feedback"] = [dict(frame=None, channels=[dict(kind="success")],
+                                        actions=[dict(at_ms=5)], events=events)]
+    if fault == "no-signal":
+        events.clear()
+    if fault in ("equal", "later", "other-clock"):
+        event["wall_ms"] = observed + {"equal": 0, "later": 1, "other-clock": -550}[fault]
+    if fault == "duplicate":
+        events.append(dict(event, node=2))
+    if fault in ("hidden", "replaced", "same-ms", "after"):
+        events.append(dict(event, visible=fault == "replaced", text="Other", at_ms=55,
+                           wall_ms=observed + {"same-ms": 0, "after": 1}.get(fault, -1)))
+    if valid:
+        assert checks(row, step)[0] is False
+    else:
+        with pytest.raises(ValueError, match="NATIVE_RECEIPT"):
+            checks(row, step)
 
 
 def plan_data(tmp_path, executor):

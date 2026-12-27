@@ -319,12 +319,13 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   }
   // A write mark can precede an MCP refresh or SDK location. Check the
   // actual invocation in UTC as well as the mark in this document's clock.
-  async function waitReceipt(id,invoked,timeout=4000,onNotice,sampleNotice=false) {
+  async function waitReceipt(id,invoked,timeout=4000,onNotice,sampleNotice=false,noCoverage=null) {
     const views=[...marks].filter(([frame,{view}])=>{
       const data=view.current?.();
       return !frame.isDetached() && tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
     });
-    if (!views.length || !Number.isSafeInteger(invoked)) return null;
+    if (!Number.isSafeInteger(invoked)) return null;
+    if (!views.length) return noCoverage;
     let timer;
     try {
       const visible=new Promise(resolve=>{
@@ -372,6 +373,39 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       clearTimeout(timer);
       changed=null;
     }
+  }
+
+  // Only absence of a monitor at dispatch permits an immediate independent
+  // sample. A timeout or a lost signal cannot grant another sampling window.
+  async function sampleReceipt(id,invoked,onNotice,select,capture,timeout=4000) {
+    const unavailable=Symbol();
+    const signal=await waitReceipt(id,invoked,timeout,onNotice,select,unavailable);
+    const frame=page.mainFrame(),owner=marks.get(frame);
+    const fail=()=>{throw Error('E_INTERACTIVE_RECEIPT_WINDOW');};
+    if (!signal || !owner && signal!==unavailable) fail();
+    let document;
+    async function current() {
+      safe();
+      const stamp=await frame.evaluate(()=>performance.timeOrigin);
+      document??=stamp;
+      const now=Date.now();
+      if (disposed || !Number.isFinite(stamp) || stamp!==document || frame!==page.mainFrame() ||
+          frame.isDetached() || owner!==marks.get(frame) || owner && stamp!==owner.origin ||
+          invoked>=now || now>invoked+12000) fail();
+      if (signal===unavailable) return;
+      const view=records[signal.frame_index];
+      if (owner.view!==view) fail();
+      const {events,baseline,coverage}=view.current();
+      const event=events[signal.event_index];
+      if (!event?.visible || coverage.gap || event.wall_ms<=invoked || event.wall_ms>now ||
+          baseline.some(e=>e.visible && e.node===event.node && e.text===event.text) ||
+          events.some((e,i)=>e.node===event.node && (i>signal.event_index ||
+            i<signal.event_index && e.visible && e.text===event.text && e.wall_ms<=invoked))) fail();
+    }
+    await current();
+    await capture();
+    await current();
+    return signal===unavailable?null:signal;
   }
 
   async function visibleReceipt(signal,phase,point='receipt') {
@@ -479,7 +513,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   function currentFeedback() {
     return records.map(view=>view.current());
   }
-  return {mark,guard,finish,traffic,waitReceipt,visibleReceipt,mainDocument,currentFeedback,blocked:()=>blocked};
+  return {mark,guard,finish,traffic,waitReceipt,sampleReceipt,visibleReceipt,mainDocument,currentFeedback,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.

@@ -30,29 +30,85 @@ def _owns(fact, spec, ownership):
                 and same_value(fact["row"], fact.get("field_row")))
 
 
+def receipt_times(trace):
+    """Return the SDK capture and final assertion times only for one ordered frame."""
+    try:
+        query, assertion = trace
+        frame = query["receipt_frame"]
+        if (not same_value(frame, assertion["receipt_frame"]) or not re.fullmatch("[a-f0-9]{64}", frame["image_sha256"])
+                or query["tool"] != "aiQuery"
+                or assertion["tool"] != "aiAssert"):
+            return None
+        times = (frame["observed_at"], query["started_at"], query["ended_at"],
+                 assertion["started_at"], assertion["ended_at"])
+        if not all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", t) for t in times):
+            return None
+        ticks = [round(datetime.fromisoformat(t).timestamp() * 1000) for t in times]
+    except (KeyError, ValueError, TypeError, OSError, OverflowError):
+        return None
+    return (ticks[0], ticks[-1]) if ticks == sorted(ticks) else None
+
+
+def visible_at_capture(events, index, observed):
+    """A change in the same millisecond cannot reliably be ordered after the capture."""
+    node = events[index].get("node")
+    return type(node) is int and all(
+        event.get("node") != node or type(event.get("wall_ms")) is int and event["wall_ms"] > observed
+        for event in events[index+1:])
+
+
+def receipt_after_write(times, evidence, receipt, step, message):
+    """The SDK action begins after locating. Its outer wrapper starts too early."""
+    proof = evidence.get("receipt") or {}
+    invoked = (proof.get("execution") or {}).get("start_ms")
+    if not times or proof.get("ref") != receipt or type(invoked) is not int:
+        return False
+    try:
+        returned = round(datetime.fromisoformat(evidence["ended_at"]).timestamp() * 1000)
+    except (KeyError, ValueError, TypeError, OSError, OverflowError):
+        return False
+    observed = times[0]
+    if not (invoked < observed <= invoked + 12000 and invoked <= returned <= observed):
+        return False
+    # The deletion reconciliation separately resolves document, notice clock and legacy baselines.
+    pending = (step.get("write") or {}).get("pending_readback") or {}
+    if "deletion" in pending.get("expected", {}):
+        return True
+    found = False
+    for frame in step.get("signals", {}).get("feedback", []):
+        events = frame["events"]
+        for index, event in enumerate(events):
+            if not event.get("visible") or event.get("text") != message:
+                continue
+            wall = event.get("wall_ms")
+            if (found or type(wall) is not int or not invoked < wall <= observed
+                    or event.get("receipt_origin") == "other" or event.get("in_dialog")
+                    or not visible_at_capture(events, index, observed)):
+                return False
+            found = True
+    return True
+
+
 def _receipt_pair(step, fact, name):
     """A later page reading or a different action cannot stand in for an immediate result."""
     query, assertion = fact.get("query"), fact.get("assertion")
     if not isinstance(query, dict) or not isinstance(assertion, dict):
         return False
     receipt = step.get("action_receipt_ref")
-    frame = query.get("receipt_frame")
-    if not (receipt and receipt == fact.get("action_receipt_ref") and isinstance(frame, dict)
-            and same_value(frame, assertion.get("receipt_frame"))
-            and isinstance(frame.get("image_sha256"), str) and re.fullmatch("[a-f0-9]{64}", frame["image_sha256"])
-            and query.get("tool") == "aiQuery" and assertion.get("tool") == "aiAssert"
+    if not (receipt and receipt == fact.get("action_receipt_ref")
             and query.get("result_id") == assertion.get("result_id") == name
             and same_value(step.get("native_trace"), [query, assertion])):
         return False
     for field in ("request_id", "task_ref", "execution_ref"):
         if not all(isinstance(t.get(field), str) and t[field].strip() for t in (query, assertion)) or query[field] == assertion[field]:
             return False
-    try:
-        ticks = [datetime.strptime(item, "%Y-%m-%dT%H:%M:%S.%fZ") for item in (
-            frame["observed_at"], query["started_at"], query["ended_at"], assertion["started_at"], assertion["ended_at"])]
-    except (KeyError, ValueError, TypeError):
-        return False
-    return ticks == sorted(ticks)
+    times = receipt_times(step["native_trace"])
+    if not times or "subactions" not in step:
+        return bool(times)
+    actions = step["subactions"]
+    return bool(actions and actions[-1].get("dispatched") is True
+                and actions[-1].get("action_receipt_ref") == receipt
+                and receipt_after_write(times, actions[-1].get("evidence") or {}, receipt, step, fact.get("value")))
 
 
 def verify_native(stage, case, step, plan, spec, row, project):

@@ -47,6 +47,8 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
   async function authorize() {
     if (await check()===false) throw Error('E_CONSENT_REVOKED');
   }
+  let view,original;
+  const unavailable=Symbol('unavailable technical field');
   async function inspect(tool,demand,id) {
     await authorize();
     const executions=agent.dump?.executions, index=executions?.length;
@@ -57,24 +59,34 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
     if (!immediate && prepareNativeView!==undefined) {
       // Only the host may position this field. It cannot provide a reading or perform an SDK action.
       const last=executions.at(-1), priorId=last?.id, {aiQuery,aiAssert}=agent;
+      original??=structuredClone(spec);
+      view??=require('./model_viewport.cjs').nativeView(agent,poc);
+      await view.check();
+      if (!text(id) || typeof prepareNativeView!=='function' || !equal(spec,original))
+        throw Error('E_MIDSCENE_VIEW');
+      let missing=false;
       try {
-        if (!text(id) || typeof prepareNativeView!=='function' ||
-            await prepareNativeView(Object.freeze({step_id,case_id,result_id:id,tool}))!==undefined)
+        if (await prepareNativeView(Object.freeze({step_id,case_id,result_id:id,tool}))!==undefined)
           throw Error('E_MIDSCENE_VIEW');
       } catch (error) {
-        throw Error(error?.message==='E_CONSENT_REVOKED'?'E_CONSENT_REVOKED':'E_MIDSCENE_VIEW');
+        if (error?.message==='E_CONSENT_REVOKED') throw Error('E_CONSENT_REVOKED');
+        if (error?.message!=='E_MIDSCENE_VIEW_UNAVAILABLE') throw Error('E_MIDSCENE_VIEW');
+        missing=true;
       }
       await authorize();
-      if (agent.aiQuery!==aiQuery || agent.aiAssert!==aiAssert || agent.frozenUIContext || agent.dryMode ||
+      await view.check();
+      if (!equal(spec,original) || agent.aiQuery!==aiQuery || agent.aiAssert!==aiAssert || agent.frozenUIContext || agent.dryMode ||
           agent.dump?.executions!==executions || executions.length!==index ||
           executions.at(-1)!==last || last?.id!==priorId) throw Error('E_MIDSCENE_VIEW');
+      if (missing) throw unavailable;
     }
     const stamp={tool,result_id:id,started_at:now()};
     native_trace.push(stamp);
     const options={domIncluded:false,screenshotIncluded:true};
     const request=()=>quiet(()=>tool==='aiQuery'?agent.aiQuery(demand,options):
       agent.aiAssert(demand,undefined,{...options,keepRawResponse:true}));
-    const {value,request_id,capture}=await model.insight(spec,tool,demand,request);
+    const insight=()=>model.insight(spec,tool,demand,request);
+    const {value,request_id,capture}=await (view?view.run(insight):insight());
     await authorize();
     if (immediate) {
       if (!model.ownsReceipt(agent,spec) || !capture?.image_sha256 || !capture.observed_at ||
@@ -175,6 +187,11 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
         evidence:{pointer:'/'+facts.length+'/value'}});
       facts.push(fact);
     } catch(error) {
+      if (error===unavailable && c.kind==='technical') {
+        row.status='not-run';
+        row.reason='辅助技术字段不可见，未完成原生核验';
+        continue;
+      }
       row.reason=error?.message==='E_MIDSCENE_VIEW'?'原生核验视口准备失败，未派发本次请求':'原生核验中断，未补写结果';
       stopped=error;
     }
