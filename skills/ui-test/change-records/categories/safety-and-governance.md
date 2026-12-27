@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-826 | safety-and-governance | fixed | 在交接前检查 Chrome 顶层读法并保留封存重开 | applied |
 | 2026-12-28 | CR-20261228-823 | safety-and-governance | fixed | 同时校验 Chrome 计划顶层和批量用例 | applied |
 | 2026-12-28 | CR-20261228-820 | safety-and-governance | fixed | 校验依赖停点并在派发前检查 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-817 | safety-and-governance | fixed | 复核原稿读法、可选操作及快照归属 | applied |
@@ -1147,3 +1148,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 对照主入口与独立调用的计划、原稿和评审交接。沿用原审批、原始摘要与重复写入限制。
 - Validation: [变更明细](../entries/2026/2026-12/CR-20261228-823-chrome-scope.md) 与 receipt-W19/result.md。
 - Detail record: [CR-20261228-823](../entries/2026/2026-12/CR-20261228-823-chrome-scope.md)
+
+### CR-20261228-826 - 在交接前检查 Chrome 顶层读法并保留封存重开
+
+- Section changed: safety-and-governance
+- Before: 交互式预约仅检查子项。主流程重读封存批量时会受新增的派发限制影响。
+- After: 标准和交互式新预约均在占用审批和运行号前核对顶层。已有登记和预约的重开保留原校验。
+- Why: #117 运管端 W19 规范复核。
+- Impact: 只读历史保留原核对条件。不得删提示、改路线或追加派发。
+- Validation: 定向回归、同号命令行验证和合成封存重开见 receipt-W20/result.md。
+- Detail record: [CR-20261228-826](../entries/2026/2026-12/CR-20261228-826-chrome-reservation.md)

@@ -84,6 +84,18 @@ def test_invalid_later_case_does_not_reserve_even_the_first(tmp_path, change):
     assert not list(tmp_path.rglob("explore-claim.json"))
 
 
+def test_batch_original_hint_rejects_before_claiming_approval_or_run(tmp_path):
+    plan, _, start = manifest(tmp_path)
+    original = dict(step_id="query", result_checks=[dict(id="row", expected="B")])
+    plan["original_case"] = dict(steps=[dict(original, result_checks=[
+        dict(id="row", expected="B", read_hint="First row")])])
+    assert "read_hint" in start()["reason"]
+    assert not (tmp_path / "运行").exists()
+    assert not list(tmp_path.rglob("explore-claim.json"))
+    plan["original_case"] = dict(steps=[original])
+    assert start()["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED"
+
+
 def test_another_run_cannot_extend_a_reserved_approval(tmp_path):
     plan, packets, start = manifest(tmp_path)
     assert "exploration_handoff" in start()
