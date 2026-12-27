@@ -506,7 +506,6 @@ function prepare(project, request, approvedSha256, {suite,python}={}) {
   const approvedUrl = businessUrl(target_url);
   if (!approvedUrl) throw new Error('Invalid P1 target URL');
   validateDraft(draft);
-  require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromePlan(draft);
   sourceCase(draft,draft.steps);
   businessSteps(p0.steps);
   const context = {...checkedAttempt(p0, approvedUrl), suite, python, observations_sha256:p0.observations_sha256};
@@ -537,14 +536,16 @@ function prepare(project, request, approvedSha256, {suite,python}={}) {
   }
   const stop = unsafeStep(draft.steps,selected,context,approval_ref) ||
     priorClaim(root,draft.steps,selected,approvedUrl,{suite,python});
-  fs.mkdirSync(directory);
   for (const entry of entries) {
     const requiredBy = draft.steps.filter(s=>selected.has(s.step_id) && s.requires?.includes(entry.step_id));
     if (requiredBy.length) entry.required_by = requiredBy.map(s=>s.step_id);
   }
   const source = {id: p0.id, version:p0.version ?? p0.case_version, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations_sha256:p0.observations_sha256, observations: observations ?? null};
   const selection = {draft, p0: source, entries, approval, stop, request_sha256:approvedSha256};
-  if (stop || review_only || !selected.size) return deliver(directory, selection);
+  if (stop || review_only || !selected.size) {
+    fs.mkdirSync(directory);
+    return deliver(directory, selection);
+  }
 
   const subset=draft.steps.filter(step=>selected.has(step.step_id)).map(s=>
     gapStep(s,entries.find(e=>e.step_id===s.step_id)));
@@ -558,7 +559,13 @@ function prepare(project, request, approvedSha256, {suite,python}={}) {
   const p1 = {actions, handoff:path.relative(root,handoffPath(directory)).split(path.sep).join('/'),
     source:{case_id:p0.id,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
       observations_sha256:p0.observations_sha256}};
-  write(planPath, {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps, p1,...(original_case && {original_case})});
+  const plan = {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps, p1,
+    ...(original_case && {original_case})};
+  // Check the exact gap and arrival plan before reserving this run. Historical
+  // Midscene evidence can remain in the full draft without being dispatched.
+  require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromePlan(plan);
+  fs.mkdirSync(directory);
+  write(planPath, plan);
   const planDigest = hash(fs.readFileSync(planPath));
   write(path.join(directory, 'p1-selection.json'), {...selection, plan_sha256: planDigest});
   return {next_action: 'explore', execution_method: CHROME, review_id: run_id, chrome_plan: planPath,

@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-823 | downstream-and-handoff | fixed | 同时校验 Chrome 计划顶层和批量用例 | applied |
 | 2026-12-28 | CR-20261228-820 | downstream-and-handoff | fixed | 校验依赖停点并在派发前检查 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-817 | downstream-and-handoff | fixed | 复核原稿读法、可选操作及快照归属 | applied |
 | 2026-12-27 | CR-20261227-757 | downstream-and-handoff | fixed | 核对交互式业务操作与实际派发 | applied |
@@ -1452,3 +1453,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
 - Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)及 receipt-W18/result.md。
 - Detail record: [CR-20261228-820](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)
+
+### CR-20261228-823 - 同时校验 Chrome 计划顶层和批量用例
+
+- Section changed: downstream-and-handoff
+- Before: 计划包含 cases 时遗漏独立入口实际使用的顶层步骤与原稿。
+- After: 在完整计划和每个用例分别核对执行步骤与原稿。混合输入中的空或非空用例数组不再遮蔽顶层读法。
+- Why: #117 运管端 W18 双轴复核。
+- Impact: 对照主入口与独立调用的计划、原稿和评审交接。沿用原审批、原始摘要与重复写入限制。
+- Validation: [变更明细](../entries/2026/2026-12/CR-20261228-823-chrome-scope.md) 与 receipt-W19/result.md。
+- Detail record: [CR-20261228-823](../entries/2026/2026-12/CR-20261228-823-chrome-scope.md)

@@ -19,12 +19,14 @@ def save(file, payload):
     return hashlib.sha256(data).hexdigest()
 
 
-def sample(project, stage, consumer, *, sibling="mismatch", technical=False):
+def sample(project, stage, consumer, *, sibling="mismatch", technical=False, hinted=False):
     chrome = stage == "explore-chrome"
     actor = "codex" if chrome else "midscene"
     folder = project / "运行" / "batch"
     identity = dict(case_id="C", branch_id="main", attempt_ref="A", run_id="R")
     checks = [dict(id=name, area="Panel", target=name, expected=0) for name in ("Count", "Errors")]
+    if hinted:
+        checks[0]["read_hint"] = "Read the selected count"
     if technical:
         checks.append(dict(id="Trace", kind="technical", area="Panel", target="Trace", expected=0))
     source = dict(step_id="s", action="Read summary", operation="read",
@@ -62,6 +64,8 @@ def sample(project, stage, consumer, *, sibling="mismatch", technical=False):
         fact = dict(id=name, value=actual, case_id="C", step_id="s", run_id="R", attempt_id="A",
                     branch_id="main", area="Panel", controls=1, label=name, ready=True,
                     strategy="explore-chrome" if chrome else "explore", verification_actor=actor, assertion=assertion)
+        if "read_hint" in check:
+            fact["read_hint_sha256"] = hashlib.sha256(check["read_hint"].encode()).hexdigest()
         evidence = dict(file=name+".json", sha256=save(project / (name+".json"), [fact]), pointer="/0/value")
         step["results"].append(dict(result_id=name, actual=actual, expected=0, assertion=assertion, ownership="label",
                                     verification_actor=actor, evidence=evidence, status="mismatch" if actual else "passed"))
@@ -117,8 +121,9 @@ def test_reuse_passed_sibling_only(tmp_path, source, consumer):
     assert not (tmp_path / "report").exists()
 
 
-def test_approved_chrome_plan_reads_only_missing_item(tmp_path):
-    request = sample(tmp_path, "midscene", "chrome", sibling="missing")
+@pytest.mark.parametrize("hinted", [False, True])
+def test_approved_chrome_plan_reads_only_missing_item(tmp_path, hinted):
+    request = sample(tmp_path, "midscene", "chrome", sibling="missing", hinted=hinted)
     request["approved_step_ids"] = ["next"]
     result = run(tmp_path, "chrome", request)
     plan = json.loads(Path(result["chrome_plan"]).read_bytes())
@@ -126,6 +131,23 @@ def test_approved_chrome_plan_reads_only_missing_item(tmp_path):
     assert [c["id"] for c in plan["steps"][0]["result_checks"]] == ["Errors"]
     assert plan["original_case"]["steps"][0]["result_checks"] == plan["steps"][0]["result_checks"]
     assert result["entries"][0]["prior_ref"]["scope"]["native"]["results"][0]["result_id"] == "Count"
+
+
+def test_chrome_reopens_proven_midscene_hint_without_dispatch(tmp_path):
+    request = sample(tmp_path, "midscene", "chrome", sibling="passed", hinted=True)
+    for _ in range(2):
+        result = run(tmp_path, "chrome", request)
+        assert result["next_action"] == "review"
+        path = Path(result["p1_handoff"])
+        handoff = json.loads(path.read_bytes())
+        assert handoff["draft"] == request["draft"]
+        entry, = handoff["entries"]
+        assert entry["classification"] == "reference" and entry["execution"] == "not-executed"
+        assert entry["p0_ref"]["scope"]["native"]["results"][0]["result_id"] == "Count"
+        assert not (path.parent / "chrome-plan.json").exists()
+    assert list((tmp_path / "运行").iterdir()) == [tmp_path / "运行" / "batch"]
+    assert not (tmp_path / "report").exists()
+
 
 def test_new_chrome_points_share_one_choice_and_do_not_borrow_review(tmp_path):
     request = sample(tmp_path, "midscene", "chrome")

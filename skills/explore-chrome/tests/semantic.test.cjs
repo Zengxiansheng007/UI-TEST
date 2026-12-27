@@ -319,3 +319,23 @@ test('unreserved Chrome step cannot consume read_hint',async t=>{
   assert.equal(f.views.length,3);
   assert.deepEqual(f.actions,[]);
 });
+
+for (const cases of [[], [{steps:[{step_id:'other'}]}]]) {
+  for (const side of ['steps','original_case']) {
+    test('mixed Chrome plan with '+cases.length+' cases checks top-level '+side+' before read guard',async()=>{
+      const target_url='http://127.0.0.1:8000/';
+      const read={step_id:'probe',action:'read',target:{strategy:'snapshot'},verify:{visible:{selector:'#test',text:'T'}}};
+      const plan={target_url,read_guard:{selector:'#item',text:'X'},cases,steps:[read],
+        original_case:{steps:[{step_id:'probe'}]}};
+      let touches=0;
+      const bound={binding:{url:target_url},assertBefore(){touches++; throw Error('offline stop');}};
+      await runChromeCase({plan,bound});
+      assert.equal(touches,1);
+      touches=0;
+      const target=side==='steps'?read:plan.original_case.steps[0];
+      target.result_checks=[{id:'site',read_hint:'Only selected'}];
+      await assert.rejects(runChromeCase({plan,bound}),/read_hint/);
+      assert.equal(touches,0);
+    });
+  }
+}

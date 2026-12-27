@@ -277,12 +277,95 @@ for (const standard of [true,false]) test('the selected gap uses the publisher a
     [['reference', 'reference', 'not-executed'], ['gap', 'insufficient-evidence', 'gap']]);
 });
 
-test('Chrome P1 cannot prepare a gap plan with read_hint',t=>{
-  const draft={...business('probe'),business_object:'Pickup',result_checks:[
-      {id:'site',target:'Site',area:'Filter',expected:'B',source:'codex-snapshot',read_hint:'Only selected'}],
+function nativeRead(id, hint=false) {
+  const check={id:'site',target:'Site',area:'Filter',expected:'B',source:'codex-snapshot'};
+  if (hint) check.read_hint='Only selected';
+  return {...business(id,'Site list open'),business_object:'Pickup',result_checks:[check],
     chrome:{action:'read',risk_level:'r0-read-only',verify:{native:true},
       target:{strategy:'semantic',role:'textbox',name:'Site'}}};
-  const {root,request}=fixture(t,[draft],{approved_step_ids:['probe']});
+}
+
+test('Chrome P1 cannot prepare a gap plan with read_hint',t=>{
+  const {root,request}=fixture(t,[nativeRead('probe',true)],{approved_step_ids:['probe']});
   assert.throws(()=>require(entry).prepare(root,request,sha(request)),/read_hint/);
-  assert.equal(fs.existsSync(path.join(root,'P1评审','ROUND','chrome-plan.json')),false);
+  assert.equal(fs.existsSync(path.join(root,'P1评审','ROUND')),false);
+  const input=read(request);
+  input.draft.steps[0]=nativeRead('probe');
+  write(request,input);
+  assert.equal(require(entry).prepare(root,request,sha(request)).next_action,'explore');
+});
+
+test('Chrome P1 keeps a hinted but unavailable prior intent out of the approved plan',t=>{
+  const draft={...nativeRead('probe',true),...business('probe')};
+  const {root,request}=fixture(t,[draft],{approved_step_ids:['probe']});
+  const result=require(entry).prepare(root,request,sha(request));
+  assert.equal(result.next_action,'review');
+  const handoff=read(result.p1_handoff);
+  assert.equal(handoff.entries[0].unavailable,true);
+  assert.equal(handoff.entries[0].execution,'not-executed');
+  assert.deepEqual(handoff.approval.step_ids,[]);
+  assert.deepEqual(handoff.draft.steps,[draft]);
+  assert.deepEqual(fs.readdirSync(path.dirname(result.p1_handoff)),['p1-handoff.json']);
+});
+
+for (const mode of ['compare_only','review_only','unapproved']) {
+  test('Chrome P1 keeps a hinted draft for '+mode+' without a new plan',t=>{
+    const probe=nativeRead('probe',true);
+    const {root,request}=fixture(t,[probe],{approved_step_ids:[]});
+    const input=read(request);
+    input.p0={id:'P0',steps:[business('source',probe.condition)],observations:null};
+    if (mode!=='unapproved') input[mode]=true;
+    write(request,input);
+    const prepare=()=>require(entry).prepare(root,request,sha(request));
+    const result=prepare();
+    const dir=path.join(root,'P1评审','ROUND');
+    if (mode==='compare_only') {
+      assert.equal(result.next_action,'compare');
+      assert.equal(result.entries[0].classification,'insufficient-evidence');
+      assert.equal(fs.existsSync(dir),false);
+      return;
+    }
+    assert.equal(result.next_action,'review');
+    const handoff=read(result.p1_handoff);
+    assert.deepEqual(handoff.draft,input.draft);
+    assert.equal(handoff.entries[0].classification,'insufficient-evidence');
+    assert.equal(handoff.entries[0].execution,'not-executed');
+    const digest=sha(result.p1_handoff);
+    assert.deepEqual(prepare(),result);
+    assert.equal(sha(result.p1_handoff),digest);
+    assert.deepEqual(fs.readdirSync(dir),['p1-handoff.json']);
+    assert.deepEqual(fs.readdirSync(path.join(root,'运行')),['original']);
+    assert.equal(fs.existsSync(path.join(root,'report')),false);
+  });
+}
+
+test('Chrome P1 selects only approved checks, including any necessary arrival',t=>{
+  const arrive=nativeRead('arrive',true), gap=nativeRead('gap');
+  const {root,request}=fixture(t,[arrive,{...gap,requires:['arrive']}],{approved_step_ids:['arrive','gap']});
+  const input=read(request), dir=path.join(root,'P1评审','ROUND');
+  for (const cases of [[],[{steps:[gap]}]]) {
+    input.draft.cases=cases;
+    write(request,input);
+    assert.throws(()=>require(entry).prepare(root,request,sha(request)),/read_hint/);
+    assert.equal(fs.existsSync(dir),false);
+  }
+  input.approved_step_ids=['gap'];
+  input.draft.steps[1]=gap;
+  write(request,input);
+  const result=require(entry).prepare(root,request,sha(request));
+  assert.equal(result.next_action,'explore');
+  const plan=read(result.chrome_plan);
+  for (const owner of [plan,plan.original_case]) {
+    assert.deepEqual(owner.steps.map(s=>s.step_id),['gap']);
+    assert.deepEqual(owner.steps[0].result_checks,gap.result_checks);
+  }
+  assert.deepEqual(read(path.join(dir,'p1-selection.json')).draft,input.draft);
+});
+
+test('Chrome P1 checks the final nested Chrome action before reserving a run',t=>{
+  const nested=step('extra','New site');
+  nested.chrome.result_checks=nativeRead('extra',true).result_checks;
+  const {root,request}=fixture(t,[nested],{approved_step_ids:['extra']});
+  assert.throws(()=>require(entry).prepare(root,request,sha(request)),/read_hint/);
+  assert.equal(fs.existsSync(path.join(root,'P1评审','ROUND')),false);
 });

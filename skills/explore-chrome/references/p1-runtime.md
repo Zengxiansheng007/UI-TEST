@@ -1,6 +1,6 @@
 # Compare and deliver a Chrome P1 round
 
-Chrome P1 rejects a draft with `result_checks[].read_hint` before preparing a new plan. Preserve the Midscene source evidence and report the incompatible criterion. Continue to support structured checks and `codex-snapshot` without a hint.
+Keep the complete draft and any Midscene `result_checks[].read_hint` for comparison, review and reopening. Reference only verified original facts. Before reserving a new run, check the final approved gaps and necessary arrivals, including both the executable steps and their original criteria. If any of these still require a Midscene hint, stop without saving the plan and report the unsupported criterion. Never remove a requirement to make a Chrome action executable.
 
 From `$ui-test`, choose Chrome for the current exploration round using `route PACKET.json --executor chrome`. Invoke the resolved `explore-chrome` package. For an independent `$explore-chrome` request, start here with its selected suite and project. Use the normal P0 execution contract only after the offline comparison identifies actions.
 
