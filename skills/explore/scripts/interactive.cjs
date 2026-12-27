@@ -316,6 +316,12 @@ function createInteractiveActor({page,agent,midsceneRoot,output,runId,beforeDisp
     } catch {reject('CLOSE');}
   }
   return {executor:'midscene',ready:()=>ready(),act,close,baseline:input=>observe(input,true),
+    async discardReceipt(){
+      if (!state || state.busy || state.closed) reject('ACTOR');
+      state.busy=true;
+      try {await state.model.releaseReceipt();}
+      finally {state.busy=false;}
+    },
     captureReceipt:input=>observe(input,false,undefined,true),
     verify:(input,baseline)=>observe(input,false,baseline)};
 }

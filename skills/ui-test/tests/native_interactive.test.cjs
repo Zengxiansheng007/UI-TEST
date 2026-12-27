@@ -1,6 +1,80 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {readNative}=require('../scripts/interactive_native.cjs');
+test('one write reads the approved native frame then a live title, keeping either gap',async()=>{
+  const {pairedRead}=require('../scripts/interactive_native.cjs');
+  for(const mode of ['ok','missing','unreadable','mismatch','no-title','revoked','wrong-document','failed-capture','authority','final-document','other-object','wrong-task','late-revoked','unsafe-title']) {
+    const calls=[];
+    let frozen=false,active;
+    const actor={
+      async captureReceipt(s){assert.deepEqual(s.result_checks,[notice]);frozen=true;calls.push('freeze');},
+      async discardReceipt(){frozen=false;calls.push('discard');},
+      async verify(s){
+        assert.deepEqual(s.result_checks,active);
+        const [c]=s.result_checks;
+        const immediate=c.id==='notice';
+        assert.equal(frozen,immediate);
+        assert.equal(s.action_receipt_ref,'write-A');
+        calls.push(c.id);
+        frozen=false;
+        if(!immediate && mode==='authority')throw Error('E_MIDSCENE_AUTHORITY');
+        const gap=immediate?mode==='unreadable':mode==='no-title';
+        const wrong=immediate && mode==='mismatch';
+        const actual=wrong?'Rejected':immediate?'Saved':'Current';
+        const trace=['aiQuery','aiAssert'].map((tool,i)=>({result_id:c.id,tool,request_id:c.id+i,
+          ...(immediate && {receipt_frame:{observed_at:'2026-12-01T00:00:01.000Z'}})}));
+        if(mode==='wrong-task' && !immediate)trace[0].result_id='notice';
+        return {object_id:mode==='other-object'&&!immediate?'B':'A',verification_actor:'midscene',native_trace:gap?[]:trace,results:[
+          {result_id:c.id,expected:c.expected,evidence:{file:c.id+'.json'},status:gap?'unreadable':wrong?'mismatch':'passed',...(!gap&&{actual})}]};
+      }
+    };
+    const notice={id:'notice',source:'midscene-receipt',wait:'receipt',expected:'Saved'};
+    const title={id:'actual',wait:'direct',expected:'Current'};
+    const step={intent:'Create',operation:'aiTap',checks:['notice','actual'],result_checks:[notice,title]};
+    const row={step_id:'S',case_id:'C',branch_id:'main',object_ref:'A',checks:[],actions:[{write:'save',dispatched:true,evidence:{receipt:{ref:'write-A'}}}]};
+    const input={actor,step,row,attempt_ref:'a',subject:()=>'A',chrome:false,checkPermission:()=>{
+      if(mode==='revoked' && calls.includes('notice') || mode==='late-revoked' && calls.includes('actual'))
+        throw Error('E_CONSENT_REVOKED');
+    },checkPartial:items=>{
+      if(mode==='unsafe-title' && items[1].actual!==null)throw Error('E_INTERACTIVE_SENSITIVE');
+    }};
+    const pair=pairedRead(step,checks=>{active=checks;},async()=>{
+      if(mode==='wrong-document' && calls.includes('notice') || mode==='final-document' && calls.includes('actual'))
+        throw Error('E_INTERACTIVE_RECEIPT_DOCUMENT');
+    });
+    if(mode!=='missing')await pair.capture(input);
+    if(['failed-capture','missing'].includes(mode))await pair.missed(actor);
+    const read=readNative({...input,pair});
+    const stops={revoked:'E_CONSENT_REVOKED','wrong-document':'E_INTERACTIVE_RECEIPT_DOCUMENT',
+      authority:'E_MIDSCENE_AUTHORITY','final-document':'E_INTERACTIVE_RECEIPT_DOCUMENT',
+      'other-object':'E_INTERACTIVE_NATIVE','wrong-task':'E_INTERACTIVE_NATIVE',
+      'late-revoked':'E_CONSENT_REVOKED','unsafe-title':'E_INTERACTIVE_SENSITIVE'};
+    if(stops[mode]){
+      await assert.rejects(read,{message:stops[mode]});
+      assert.equal(calls.includes('actual'),!['revoked','wrong-document'].includes(mode));
+      const both=mode==='final-document'||mode==='late-revoked';
+      const stored=JSON.parse(JSON.stringify(row));
+      assert.deepEqual(stored.checks.map(c=>[c.id,c.actual,c.passed]),[['notice','Saved',true],['actual',both?'Current':null,both]],mode);
+      const proof=stored.native_readback;
+      assert.equal(proof.action_receipt_ref,'write-A');
+      assert.equal(proof.object_id,'A');
+      assert.equal(proof.results[0].evidence.file,'notice.json');
+      assert.equal(proof.results[1].status,both?'passed':calls.includes('actual')?'unreadable':'not-run');
+      assert.deepEqual(proof.native_trace.map(t=>t.result_id),both?['notice','notice','actual','actual']:['notice','notice']);
+      assert.equal(row.actions.length,1);
+      continue;
+    }
+    const [first,second]=await read;
+    const skipped=['missing','failed-capture'].includes(mode);
+    assert.deepEqual(calls.filter(c=>['notice','actual'].includes(c)),skipped?['actual']:['notice','actual']);
+    assert.equal(first.actual,skipped||mode==='unreadable'?null:mode==='mismatch'?'Rejected':'Saved');
+    assert.equal(first.passed,['ok','no-title'].includes(mode));
+    assert.equal(second.actual,mode==='no-title'?null:'Current');
+    assert.equal(second.passed,mode!=='no-title');
+    assert.equal(row.native_readback.results.length,2);
+    assert.ok(row.native_readback.native_trace.every(t=>!!t.receipt_frame===(t.result_id==='notice')));
+  }
+});
 test('a prepared field cannot inherit an old object or a fallback with the same name',()=>{
   const {bindSubject}=require('../scripts/interactive_native.cjs');
   const spec={action_receipt_ref:'click',object_id:'A'};

@@ -185,6 +185,26 @@ def test_validate_immediate_capture_before_any_dispatch(tmp_path, executor, idx,
             authorized(plan, packets, scope, executor, plan["run_id"])
 
 
+@pytest.mark.parametrize("effect,notice,valid", [
+    ("edit", "删除成功", False), ("edit", "Created", False), ("edit", "编辑成功", True),
+    ("create", "修改已成功！", False), ("create", "Removed", False), ("create", "新建成功", True),
+    ("delete", "删除成功", True), ("delete", "Edited", False), ("delete", "新增成功", False),
+])
+def test_misconfigured_success_is_rejected_before_dispatch(tmp_path, effect, notice, valid):
+    from ui_test_core.interactive_native import check_plan
+
+    plan, _, _ = plan_data(tmp_path, "midscene")
+    case = plan["cases"][0]
+    case["steps"][1]["permission"] = dict(effect=effect)
+    for owner in (case, case["original_case"]):
+        owner["steps"][1]["result_checks"][0].update(source="midscene-receipt", wait="receipt", expected=notice)
+    if valid:
+        check_plan(case, "midscene")
+    else:
+        with pytest.raises(ValueError, match="NATIVE_RECEIPT"):
+            check_plan(case, "midscene")
+
+
 @pytest.mark.parametrize("executor", ["chrome","midscene"])
 def test_interactive_native_cannot_drop_bindings(tmp_path, executor):
     plan, packets, scope = plan_data(tmp_path, executor)
@@ -192,6 +212,440 @@ def test_interactive_native_cannot_drop_bindings(tmp_path, executor):
     plan["cases"][0]["steps"][0]["result_checks"][0]["expected"]=1
     with pytest.raises(ValueError):
         authorized(plan,packets,scope,executor,plan["run_id"])
+
+
+@pytest.mark.parametrize("fault", ["ok", "swapped", "repeated", "unfrozen", "source", "extra", "change"])
+def test_write_receipt_then_live_result(tmp_path, fault):
+    plan, packets, scope = plan_data(tmp_path, "midscene")
+    case = plan["cases"][0]
+    step = case["steps"][1]
+    checks = [dict(id="notice", area="Page", target="Notice", expected="Saved", wait="receipt", source="midscene-receipt"),
+              dict(id="actual", area="List", target="Title", expected="Current", wait="direct")]
+    if fault == "swapped":
+        checks.reverse()
+    if fault == "repeated":
+        checks[1].update(wait="receipt", source="midscene-receipt")
+    if fault == "unfrozen":
+        checks[0]["wait"] = "direct"
+    if fault == "source":
+        checks[1]["source"] = "midscene-receipt"
+    if fault == "extra":
+        checks.append(dict(checks[-1], id="extra"))
+    if fault == "change":
+        checks[1]["require_change"] = True
+    step.update(result_checks=checks, checks=[c["id"] for c in checks], required_for_next=["actual"])
+    case["original_case"]["steps"][1].update(result_checks=checks)
+    if fault == "ok":
+        authorized(plan, packets, scope, "midscene", plan["run_id"])
+    else:
+        with pytest.raises(ValueError):
+            authorized(plan, packets, scope, "midscene", plan["run_id"])
+
+
+def paired_write():
+    row, step = sampled_write()
+    step["checks"].append("title")
+    step["result_checks"].append(dict(id="title", expected="A", wait="direct", area="List", target="Heading"))
+    row["checks"].append(dict(row["checks"][0], id="title", label="Heading", expected="A", actual="A"))
+    native = row["native_readback"]
+    native["object_id"] = row["object_ref"] = "A"
+    tasks = native["native_trace"]
+    tasks.extend([dict(tool=tool, result_id="title", started_at="2026-12-01T00:00:13.500Z",
+                       ended_at="2026-12-01T00:00:13.900Z") for tool in ("aiQuery", "aiAssert")])
+    tasks[3]["started_at"] = tasks[2]["ended_at"]
+    for index, task in enumerate(tasks):
+        task.update(request_id=f"req-{index}", task_ref=f"t-{index}", execution_ref=f"e-{index}")
+    native["results"].append(dict(native["results"][0], result_id="title", expected="A", actual="A",
+                                  assertion=tasks[3], wait="direct"))
+    return row, step
+
+
+@pytest.mark.parametrize("fault", ["ok", "live-frozen", "mix", "swapped", "reuse", "early", "gap"])
+def test_two_result_trace_is_separate_ordered_and_bound(fault):
+    row, step = paired_write()
+    native = row["native_readback"]
+    tasks = native["native_trace"]
+    if fault == "live-frozen":
+        tasks[-1]["receipt_frame"] = tasks[0]["receipt_frame"]
+    if fault == "mix":
+        tasks[1]["result_id"] = "title"
+    if fault == "swapped":
+        tasks[:] = tasks[2:] + tasks[:2]
+    if fault == "reuse":
+        tasks[-1]["request_id"] = tasks[1]["request_id"]
+    if fault == "early":
+        tasks[2]["started_at"] = "2026-12-01T00:00:12.000Z"
+    if fault == "gap":
+        del tasks[:2]
+        native["results"][0].update(status="not-run", actual=None, assertion=None)
+        row["checks"][0].update(actual=None, passed=False)
+    if fault in ("ok", "gap"):
+        assert checks(row, step)[0] is False
+    else:
+        with pytest.raises(ValueError, match="NATIVE_RECEIPT"):
+            checks(row, step)
+
+
+
+def receipt_cases(effect="edit"):
+    for actual in ("本次保存已被拒绝", "保存已回滚", "Rejected", "保存成功，但本次提交已撤销",
+                   "Saved, rolled back", "Not Saved", "Saved, but transaction was reverted"):
+        yield "Saved", actual, False
+    for actual in ("未保存成功", "保存成功后系统已撤回本次写入，数据未写入", "保存成功，但本次提交被驳回，未写入",
+                   "保存成功，但本次提交已取消，数据已还原", "保存成功，状态待核实", "自动草稿保存成功", "发布成功"):
+        yield "保存成功", actual, False
+    for actual in (None, "Saved", "保存成功！"):
+        yield "Saved", actual, True
+    examples = {
+        "common": ("保存成功", "提交成功", "操作成功"),
+        "create": ("创建成功", "新建成功", "新增已成功", "Created"),
+        "edit": ("修改成功", "编辑成功", "更新已成功", "Updated"),
+        "delete": ("删除成功", "删除已成功", "Deleted", "Removed"),
+    }
+    for actual in sum(examples.values(), ()):
+        valid = actual in examples["common"] + examples[effect]
+        yield actual, actual, valid
+        yield actual, actual + "！", valid
+        yield actual, "  " + actual + "!　", valid
+        if not valid:
+            yield actual, None, False
+        yield actual, actual + "，状态未确认", False
+
+
+def test_pending_notice_replays_the_same_read_only_boundary():
+    import json
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_projection import reconcile_readback
+
+    cases, decisions = [], []
+    for expected, value, accepted in receipt_cases():
+        row, step = paired_write()
+        entry = row["actions"][0]
+        entry.update(id="tap", disposition="dispatched")
+        step.update(actions=[entry], required_for_next=["title"], readonly_steps=["F"], effect_guard=dict(state="open"),
+                    permission=dict(effect="edit", object="item", account="user"))
+        step["result_checks"][0].update(compare="contains", expected=expected)
+        passed = bool(value and expected in value)
+        row["checks"][0].update(expected=expected, actual=value, passed=passed)
+        start = row["signals"]["started_at"]
+        fields = {key: dict(id=key, actual=val, expected=val, phase="before", actor="playwright", kind="text",
+                            passed=True, private=False, count=1, at=start, ref=step["permission"].get(key))
+                  for key, val in dict(object="A", account="local", state="open").items()}
+        row.update(sequence=1, effect_checks=[dict(verified=True, phase="before", step_id="S", action="tap",
+                                                  write="save", remaining=["save"], fields=fields, at=start)])
+        row["signals"]["traffic"] = [dict(write="save", transport="finished", accepted=True, http_status=200,
+                                          started_at="2026-12-01T00:00:00.510Z")]
+        details = dict(source="Local", type="Post", published="10", body_sha256="a"*64, query_steps=["F"], form_step="F")
+        row["write"] = dict(id="save", action_id="tap", subject="A", outcome="unknown",
+                            pending_readback=dict(steps=["F"], title="A", expected=details))
+        scope = dict(writes=["save"], write_targets={"save": step["permission"]})
+        cases.append([row, step, scope])
+        state = dict(writes=1)
+        try:
+            reconcile_readback(row, step, dict(source_record="source"), scope, state, None)
+        except ValueError as error:
+            assert "READBACK" in str(error) and "readback" not in state
+        assert state["writes"] == 1 and row["write"]["outcome"] == "unknown"
+        decisions.append((accepted and (value is None or passed), "readback" in state))
+    source = Path(__file__).resolve().parents[1] / "scripts/durable_readback.cjs"
+    script = """
+const {durableReadback}=require(process.argv[1]);
+const samples=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+process.stdout.write(JSON.stringify(samples.map(([row,step,scope])=>{
+  const gate=durableReadback({serial_batch:true,order:['S','F']},scope,{subject:()=>'A',readbackProof(){}});
+  try {
+    gate.begin(row,step,{actual:'A',readonly_steps:['F'],expected:row.write.pending_readback.expected},
+      row.actions[0],row.signals.traffic);
+  } catch(e) {
+    if(e.message!=='E_INTERACTIVE_READBACK') throw e;
+    return false;
+  }
+  gate.seal(row,{file:'source',sha256:'1'.repeat(64)});
+  gate.before({step_id:'F',actions:[]});
+  return true;
+})));
+"""
+    live = json.loads(subprocess.check_output(["node", "-e", script, str(source)], input=json.dumps(cases).encode()))
+    for (expected, actual, _), js, (allowed, replay) in zip(receipt_cases(), live, decisions, strict=True):
+        assert (js, replay) == (allowed, allowed), (expected, actual)
+
+
+@pytest.mark.parametrize("compare", ["equal", "contains"])
+@pytest.mark.parametrize("single", [False, True])
+@pytest.mark.parametrize("effect", ["create", "edit"])
+def test_paired_direct_settlement_and_replay_agree_even_with_a_transition(effect, single, compare):
+    import json
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_projection import verify_write
+
+    cases, decisions = [], []
+    for expected, value, accepted in receipt_cases(effect):
+        for transition in (None, "title"):
+            row, step = paired_write()
+            row["actions"][0].update(id="tap", disposition="dispatched")
+            step.update(required_for_next=["title"], permission=dict(effect=effect, object="item"))
+            step["result_checks"][0].update(compare=compare, expected=expected)
+            passed = bool(value and expected in value) if compare == "contains" else value == expected
+            row["checks"][0].update(expected=expected, actual=value, passed=passed)
+            traffic = [dict(write="save", transport="finished", accepted=True, http_status=200,
+                            started_at="2026-12-01T00:00:00.510Z", ended_at="2026-12-01T00:00:00.600Z")]
+            row["signals"]["traffic"] = traffic
+            identity = dict(id="save", action_id="tap", subject="A")
+            proof = dict(identity, outcome="accepted", actual="reported", traffic=traffic)
+            if transition:
+                proof["transition"] = transition
+            row.update(run_id="run", write=proof, ended_at="2026-12-01T00:00:16.000Z")
+            records = {"interactive-write-01.json": dict(identity, run_id="run", at="2026-12-01T00:00:00.000Z"),
+                       "interactive-result-01.json": dict(identity, run_id="run", at=row["ended_at"], outcome="accepted")}
+            state = dict(writes=0, subjects={} if effect == "create" else {"item": "A"})
+            scope = dict(writes=["save"], write_targets={"save": step["permission"]})
+            if single:
+                step["result_checks"].pop()
+                step["checks"].pop()
+                row["checks"].pop()
+                step["required_for_next"] = ["seen"]
+                if transition:
+                    proof["transition"] = "seen"
+            cases.append([traffic, row["checks"], proof, step])
+            try:
+                verify_write(row, step, state, scope, records.__getitem__, 1796083200500)
+            except ValueError as error:
+                assert "RESULT" in str(error)
+                replay = False
+            else:
+                replay = True
+            decisions.append((accepted and (not single or passed), replay))
+    source = Path(__file__).resolve().parents[1] / "scripts/interactive.cjs"
+    script = """
+const {settleWrite}=require(process.argv[1]);
+const samples=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const {compareResult}=require(require('node:path').join(require('node:path').dirname(process.argv[1]),'observer/result_comparison.cjs'));
+process.stdout.write(JSON.stringify(samples.map(args=>{
+  const [notice]=args[1];
+  if (notice.actual!==null && notice.passed!==compareResult(notice.actual,notice.expected,args[3].result_checks[0].compare))
+    throw Error('assertion mismatch');
+  return settleWrite(...args)==='accepted';
+})));
+"""
+    live = json.loads(subprocess.check_output(["node", "-e", script, str(source)], input=json.dumps(cases).encode()))
+    assert [(a, r) for a, (_, r) in zip(live, decisions, strict=True)] == [(v, v) for v, _ in decisions]
+
+
+def test_dual_native_clock_requires_both_results_and_real_first_return():
+    from ui_test_core.interactive_projection import first_return
+
+    row, step = paired_write()
+    submit = 1796083200500
+    row.update(first_return_ms=submit+200, monitoring={}, findings=[], stop=None,
+               effect_checks=[dict(phase="after", verified=True, at="2026-12-01T00:00:15.000Z",
+                                   fields=dict(identity=dict(actual="10:21")))])
+    expected = dict(submit_ms=submit, return_ms=submit+200, identity="10:21")
+    assert first_return(row, submit, step) == expected
+    assert first_return(dict(row, first_return_ms=submit-2), submit, step) is None
+    assert first_return(dict(row, stop="stopped"), submit, step) is None
+    assert first_return(dict(row, findings=[dict(status="failed")]), submit, step) is None
+    for index in (0, 1):
+        row["checks"][index]["passed"] = False
+        assert first_return(row, submit, step) is None
+        row["checks"][index]["passed"] = True
+    del row["native_readback"]["native_trace"][0]["receipt_frame"]
+    assert first_return(row, submit, step) is None
+
+
+def window_interruption(row, step, mode, event):
+    """Use the collector's serialized prefix in the replay fixture on the same synthetic clock."""
+    import json
+    from pathlib import Path
+    import subprocess
+
+    script = """
+const {join}=require('node:path');
+const {EventEmitter}=require('node:events');
+const {mock}=require('node:test');
+const base=process.argv[1];
+const {beginWindow,observeTraffic}=require(join(base,'interactive_monitor.cjs'));
+const {pairedRead,readNative}=require(join(base,'interactive_native.cjs'));
+const [row,step,mode,event]=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+(async()=>{
+  mock.timers.enable({apis:['Date'],now:Date.parse(row.ended_at)});
+  const page=Object.assign(new EventEmitter(),{frames:()=>[],isClosed:()=>false});
+  const traffic=observeTraffic(page);
+  const h={observer:join(base,'../../explore-chrome/scripts'),required_steps:{}};
+  const window=await beginWindow(h,page,{},step,{},traffic);
+  const interrupt=()=>{
+    page.emit(event,{type:()=>'alert'});
+    return new Promise(()=>{});
+  };
+  const missing=mode.startsWith('missing');
+  let guards=0;
+  const pair=pairedRead(step,()=>{},async()=>{
+    guards++;
+    if(guards===({before:2,'missing-before':2,'missing-complete':3})[mode])await interrupt();
+  });
+  const {results,native_trace}=row.native_readback;
+  delete row.native_readback;
+  row.checks=row.checks.filter(c=>c.phase==='before');
+  const actor={async captureReceipt(){},async verify(spec){
+    const id=spec.result_checks[0].id;
+    if(mode===id || mode==='missing-title' && id==='title') return interrupt();
+    return {verification_actor:'midscene',object_id:'A',results:results.filter(r=>r.result_id===id),
+      native_trace:native_trace.filter(t=>t.result_id===id)};
+  }};
+  const input={pair,signal:window.signal,actor,row,step,subject:()=>'A',checkPermission(){}};
+  if(!missing)await pair.capture(input);
+  await require('node:assert/strict').rejects(window.guard(()=>readNative(input)),/E_INTERACTIVE_PAGE_BLOCKED/);
+  await window.finish(true,null,row.actions,false);
+  traffic.stop();
+  process.stdout.write(JSON.stringify(row));
+})();
+"""
+    return json.loads(subprocess.check_output(["node", "-e", script, str(Path(__file__).resolve().parents[1] / "scripts")],
+                                              input=json.dumps([row, step, mode, event]).encode()))
+
+
+@pytest.mark.parametrize("stop,both,mode,event", [
+    ("E_CONSENT_REVOKED", False, None, None), ("E_INTERACTIVE_RECEIPT_DOCUMENT", False, None, None),
+    ("E_MIDSCENE_AUTHORITY", False, None, None), ("E_INTERACTIVE_RECEIPT_DOCUMENT", True, None, None),
+    *(("E_INTERACTIVE_PAGE_BLOCKED", False, mode, event) for event in ("close", "dialog")
+      for mode in ("before", "seen", "title", "missing-before", "missing-title", "missing-complete"))])
+def test_interrupted_receipt_projects_one_unknown_write_and_reopens_originals(tmp_path, stop, both, mode, event):
+    """Local originals, action, ledger and projection. No page, model or new write."""
+    from ui_test_core.case_results import validate_results
+    import hashlib
+    import json
+    from ui_test_core.interactive_projection import project
+    from ui_test_core.native_results import verify_native
+
+    row, step = paired_write()
+    case = dict(case_id="C", branch_id="b", attempt_ref="try", run_id="run", case_version="v1",
+                original_case=dict(version="1.3", steps=[]))
+    action = dict(kind="click", intent="Save", id="tap", write="save")
+    step.update(intent="Save", expected_result="Saved", actions=[action], before_checks=["ready"],
+                required_for_next=["title"])
+    start, end = row["signals"]["started_at"], row["signals"]["ended_at"]
+    row.update(started_at=start, ended_at=end, stop=stop, sequence=1, actual_result="Interrupted", findings=[],
+               monitoring=dict(source="standard", kind="action", required=False, verdict="note",
+                               feedback=dict(events=None, status="missing", reason="stopped"),
+                               technical=dict(events=0, status="clear", reason="passive")))
+    row.update({key: case[key] for key in ("run_id", "case_id", "branch_id", "attempt_ref")})
+    row["signals"].update(termination="cancelled", traffic=[], technical=dict(
+        signals=[], coverage=dict(script="page", network="status-only")))
+    row["checks"].insert(0, dict(actor="playwright", kind="text", phase="before", label="Ready", id="ready",
+                                  private=False, actual="A", expected="A", passed=True, at=start))
+    # The pre-submit image gap is independent of the saved native observation.
+    image = {key: row[key] for key in ("run_id", "case_id", "branch_id", "attempt_ref", "stage", "step_id")}
+    row["images"] = [dict(image, full_page=True, point="pre_submit", object_ref="A", requested_at=start,
+                          captured_at=start, document_time_origin=1, missing_reason="timeout", request_id="image",
+                          moment_ref="pre_submit", onsite=dict(at=start, auxiliary=True, decision="missing",
+                                                             checked_origin=1, reason="timeout"))]
+    identity = dict(run_id="run", id="save", action_id="tap", subject="A")
+    records = {"interactive-write-01.json": dict(identity, at=start),
+               "interactive-result-01.json": dict(identity, at=end, outcome="unknown")}
+    row["write"] = dict(identity, actual="Unconfirmed", outcome="unknown", traffic=[])
+    entry = row["actions"][0]
+    entry.update(action, step_id="S", disposition="dispatched")
+    proof = entry["evidence"]
+    proof.update(actor="midscene", tool="aiTap", basis="Locate")
+    records["write-A"] = dict(actor="midscene", tool="aiTap", run_id="run", step_id="S", action_id="tap",
+                              sdk_version="1.17.7", sequence=1, started_at=start, ended_at=proof["ended_at"],
+                              verified=True, returned=True, execution_ref="1"*64, hit=dict(approved=True, x=1, y=2),
+                              locate=dict(task_ref="2"*64, start_ms=1796083200000, end_ms=1796083200100, status="finished"),
+                              execution=dict(task_ref="3"*64, start_ms=1796083200500, end_ms=1796083200600,
+                                             status="finished", operation="Tap"))
+    proof["receipt"] = dict(records["write-A"], ref="write-A", sha256="4"*64)
+    native = row["native_readback"]
+    if not both and stop != "E_INTERACTIVE_PAGE_BLOCKED":
+        del native["native_trace"][2:]
+        native["results"][1] = dict(result_id="title", expected="A", status="not-run", wait="direct", reason="Interrupted")
+        row["checks"][-1].update(passed=False, actual=None)
+    statuses = {
+        "before": ("not-run", "not-run"), "seen": ("unreadable", "not-run"),
+        "title": ("passed", "unreadable"), "missing-before": ("not-run", "not-run"),
+        "missing-title": ("not-run", "unreadable"), "missing-complete": ("not-run", "passed"),
+        None: ("passed", "passed" if both else "not-run"),
+    }[mode]
+    for i, spec in enumerate(step["result_checks"]):
+        if statuses[i] != "passed":
+            continue
+        query, assertion = native["native_trace"][2*i:2*i+2]
+        assertion["passed"] = True
+        fact = dict(step_id="S", case_id="C", branch_id="b", attempt_id="try", run_id="run", id=spec["id"],
+                    object_id="A", controls=1, ready=True, label=spec["target"], area=spec["area"], value=spec["expected"],
+                    action_receipt_ref="write-A", verification_actor="midscene", strategy="explore",
+                    query=query, assertion=assertion)
+        raw = json.dumps([fact]).encode()
+        file = tmp_path / (spec["id"] + ".json")
+        file.write_bytes(raw)
+        native["results"][i].update(assertion=assertion, ownership="label", wait=spec["wait"], source=spec.get("source"),
+                                    evidence=dict(pointer="/0/value", file=file.name, sha256=hashlib.sha256(raw).hexdigest()))
+    if stop == "E_INTERACTIVE_PAGE_BLOCKED":
+        row = window_interruption(row, step, mode, event)
+    sealed = tmp_path / "interactive-01.json"
+    sealed.write_text(json.dumps(row), encoding="utf8")
+    state = dict(writes=0, sdk=0, tasks=set(), files={"write-a": "4"*64})
+    result = project(tmp_path, json.loads(sealed.read_text(encoding="utf8")), case, step, dict(writes=["save"]),
+                     None, state, records.__getitem__)
+    validate_results(step, result, tmp_path, case, versioned=True)
+    assert state["writes"] == result["dispatch_count"] == 1
+    assert result["reason"] == stop and result["status"] == result["write_state"] == "unknown"
+    assert result["object_id"] == "A" and result["action_receipt_ref"] == "write-A"
+    assert len(result["native_trace"]) == 2 * statuses.count("passed")
+    if mode and mode.startswith("missing"):
+        assert "即时帧" in result["results"][0]["reason"]
+    for i, spec in enumerate(step["result_checks"]):
+        item = result["results"][i]
+        assert item["status"] == statuses[i]
+        if statuses[i] != "passed":
+            assert item["reason"] and "evidence" not in item and "assertion" not in item
+            assert not any(t["result_id"] == spec["id"] for t in result["native_trace"])
+            continue
+        verify_native("midscene", case, result, step, spec, item, tmp_path)
+        (tmp_path / item["evidence"]["file"]).write_text("[]")
+        with pytest.raises(ValueError):
+            verify_native("midscene", case, result, step, spec, item, tmp_path)
+
+
+def test_paired_originals_are_checked_independently_on_reopen(tmp_path):
+    import json
+    import hashlib
+    from ui_test_core.native_results import verify_native
+
+    row, plan = paired_write()
+    native = row["native_readback"]
+    trace = native["native_trace"]
+    case = dict(case_id="C", branch_id="b", attempt_ref="try", run_id="run")
+    step = dict(step_id="S", object_id="A", verification_actor="midscene", action_receipt_ref="write-A",
+                native_trace=trace, subactions=[dict(row["actions"][0], action_receipt_ref="write-A")])
+    for index, check in enumerate(plan["result_checks"]):
+        name = check["id"]
+        query, assertion = trace[2*index:2*index+2]
+        assertion["passed"] = True
+        fact = dict(step_id="S", case_id="C", branch_id="b", attempt_id="try", run_id="run",
+                    id=name, object_id="A", controls=1, ready=True, label=check["target"], area=check["area"],
+                    value=check["expected"], action_receipt_ref="write-A", verification_actor="midscene",
+                    strategy="explore", query=query, assertion=assertion)
+        def verify():
+            raw = json.dumps([fact]).encode()
+            (tmp_path / "fact.json").write_bytes(raw)
+            result = dict(status="passed", verification_actor="midscene", assertion=assertion, actual=fact["value"],
+                          expected=check["expected"], ownership="label", result_id=name, wait=check["wait"],
+                          source=check.get("source"), evidence=dict(pointer="/0/value", file="fact.json",
+                                                                   sha256=hashlib.sha256(raw).hexdigest()))
+            verify_native("midscene", case, step, plan, check, result, tmp_path)
+        verify()
+        fact["action_receipt_ref"] = "other"
+        with pytest.raises(ValueError):
+            verify()
+        fact["action_receipt_ref"] = "write-A"
+        fact["query"] = dict(query, task_ref="another-task")
+        with pytest.raises(ValueError):
+            verify()
+    trace[-1]["receipt_frame"] = trace[0]["receipt_frame"]
+    fact["query"] = query
+    with pytest.raises(ValueError):
+        verify()
 
 
 def issued(actor):
@@ -382,3 +836,54 @@ def test_technical_mismatch_remains_separate(actor):
     assert checks(row, step)[0] is False
     step["result_checks"][-1]["kind"] = "business"
     assert checks(row, step)[0] is True
+
+
+def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path):
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_publish import reconcile, finish, verify_sealed
+    from ui_test_core.suite import selected_suite
+
+    path = Path(__file__).with_name("native_stop.test.cjs")
+    subprocess.run(["node", "--test", "--test-name-pattern=close/(title|notice|single|ordinary|capture|before-capture|discard|close-hang|cleanup-error|local-single|local-ordinary|local-group)$", str(path)],
+                   check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path)))
+    folders = list(tmp_path.glob("native-stop-*/运行/*"))
+    assert len(folders) == 12
+    observed = []
+    for folder in folders:
+        def load(file):
+            return json.loads((folder / file).read_bytes())
+        handoff, plan = load("interactive-reservation.json"), load("plan.json")
+        case, = plan["cases"]
+        spec, = case["steps"]
+        claim = {k: handoff[k] for k in ("plan_sha256", "request_sha256")}
+        args = (folder, plan, {"S": (case, spec)}, "midscene", claim, handoff["scope"])
+        batch = reconcile(*args)
+        step, = batch["cases"][0]["steps"]
+        assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
+        assert step["stop"] == "E_INTERACTIVE_PAGE_BLOCKED"
+        end = load("interactive-end.json")
+        cleanup = end["actor_cleanup"]
+        assert cleanup in ("E_MIDSCENE_BUSY", "E_MIDSCENE_CLOSE", "E_MIDSCENE_CLOSE_TIMEOUT")
+        assert cleanup in step["decision_reason"]
+        observed.append(cleanup)
+        progress = load(end["records"][0]["file"]).get("native_readback")
+        if progress:
+            grouped = len(spec["checks"]) == 2 and spec["result_checks"][0]["wait"] == "direct"
+            reason = "已调用本组原生核验，单项进度未核实" if grouped else "已调用原生核验，未取得可核实的结果"
+            assert reason in step["decision_reason"]
+            assert step["results"] == progress["results"]
+        else:
+            assert "已调用原生核验" not in step["decision_reason"]
+        delivery = finish(selected_suite(), Path(handoff["project"]), *args)
+        verify_sealed(*args)
+        report = Path(delivery["report_html"])
+        html = report.read_text(encoding="utf8")
+        assert cleanup in html and "E_INTERACTIVE_PAGE_BLOCKED" in html
+        if progress:
+            assert reason in html
+    assert observed.count("E_MIDSCENE_BUSY") == 9
+    assert observed.count("E_MIDSCENE_CLOSE") == 2
+    assert observed.count("E_MIDSCENE_CLOSE_TIMEOUT") == 1

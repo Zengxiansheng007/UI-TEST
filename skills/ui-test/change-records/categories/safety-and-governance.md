@@ -10,6 +10,13 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-752 | safety-and-governance | fixed | 本地核验中断不得留存未核实际值、任务或据此受理写入。 | applied |
+| 2026-12-27 | CR-20261227-751 | safety-and-governance | fixed | 迟到的动作或读值不推进写入，保留未知与原停因。 | applied |
+| 2026-12-27 | CR-20261227-750 | safety-and-governance | fixed | 不以核验入口推断模型用量，拒绝错配提示和重复提交。 | applied |
+| 2026-12-27 | CR-20261227-749 | safety-and-governance | fixed | 存疑提示、窗口关闭和原生弹框不放行后续依赖。 | applied |
+| 2026-12-27 | CR-20261227-748 | safety-and-governance | fixed | 撤销后停止，写入未知不重提。 | applied |
+| 2026-12-27 | CR-20261227-746 | safety-and-governance | fixed | 失效采样不可用于后续断言，保留已发生的写入。 | applied |
+| 2026-12-27 | CR-20261227-745 | safety-and-governance | fixed | 仅调整同批信号选择，保留多匹配、旧文案和反证拦截。 | applied |
 | 2026-12-27 | CR-20261227-744 | safety-and-governance | fixed | 已启动的监听失联或换页后不能退回初始无监听路径。 | applied |
 | 2026-12-27 | CR-20261227-743 | safety-and-governance | fixed | 清理仍需唯一对象、一次确认、新提示、独立查无及无可靠反证。网络仅作被动辅助，未知写入禁止重提。 | applied |
 | 2026-12-27 | CR-20261227-741 | safety-and-governance | fixed | 核对末项真实写入及唯一必验项，拒绝旧帧或错误动作归属，保留未知写入防重。 | applied |
@@ -245,6 +252,46 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
+
+- Section changed: safety-and-governance
+- Before: SDK 返回即撤销监听，本地检查期间窗口关闭或弹框会丢失调用进度。
+- After: 本地核验中断不得留存未核实际值、任务或据此受理写入。
+- Why: 运管 #140 W10 规范复审。
+- Impact: 延用原始停因、未知写入与分路判据，保持 Chrome 路径。
+- Validation: 见 checks/140/receipt-W11/result.md 中的中断样本、重开和候选检查。
+- Detail record: [CR-20261227-752](../entries/2026/2026-12/CR-20261227-752-native-publication.md)
+
+### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
+
+- Section changed: safety-and-governance
+- Before: 收尾只关联双项核验和捕帧，漏掉其他调用及丢帧释放。
+- After: 迟到的动作或读值不推进写入，保留未知与原停因。
+- Why: #140 W09 两轴独立复审。
+- Impact: 交互式 Midscene 窗口中断和封存报告，保留正常路径错误。
+- Validation: checks/140/receipt-W10/result.md
+- Detail record: [CR-20261227-751](../entries/2026/2026-12/CR-20261227-751-actor-cleanup.md)
+
+### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
+
+- Section changed: safety-and-governance
+- Before: 首次核验结果前的中断缺少逐项状态，忙态关闭可能中止交付，提示未区分写入效果。
+- After: 不以核验入口推断模型用量，拒绝错配提示和重复提交。
+- Why: #140 W08 两轴发现。
+- Impact: 限交互式原生回执、收尾和重开。既有删除查回保留。
+- Validation: checks/140/receipt-W09/result.md
+- Detail record: [CR-20261227-750](../entries/2026/2026-12/CR-20261227-750-native-stop.md)
+
+### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
+
+- Section changed: safety-and-governance
+- Before: 部分命中可能被当作写入成功。窗口先结束时已核读值可能未随步骤保存。
+- After: 存疑提示、窗口关闭和原生弹框不放行后续依赖。
+- Why: #117 v1.3，#140 W07 两轴复核。
+- Impact: 仅影响指定 Midscene 提示、双项核验及对应重放，不增加业务动作。
+- Validation: 见 CR-20261227-749 详情的定向红绿、隔离回归和技能校验。
+- Detail record: [CR-20261227-749](../entries/2026/2026-12/CR-20261227-749-receipt-freeze.md)
 
 ### CR-20261227-741 - 将即时回执绑定到本步末次写入
 

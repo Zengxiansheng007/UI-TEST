@@ -10,6 +10,12 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-752 | downstream-and-handoff | fixed | 离线重开可见单项与普通成组的已调用缺口。 | applied |
+| 2026-12-27 | CR-20261227-751 | downstream-and-handoff | fixed | 在重开投影和报告中分开显示原始中断及清理未确认。 | applied |
+| 2026-12-27 | CR-20261227-750 | downstream-and-handoff | fixed | 中断时保留索引，投影展示清理风险，迟到结果不覆盖已存步骤。 | applied |
+| 2026-12-27 | CR-20261227-749 | downstream-and-handoff | fixed | 只读查回和重开沿用本项完整声明。已核任务与原件可查。 | applied |
+| 2026-12-27 | CR-20261227-748 | downstream-and-handoff | fixed | 阶段投影与原件回查保留已完成项和未核实项。 | applied |
+| 2026-12-27 | CR-20261227-746 | downstream-and-handoff | fixed | 即时与实时两项保留同一动作回执和各自的实际任务。 | applied |
 | 2026-12-27 | CR-20261227-744 | downstream-and-handoff | fixed | 回放时以最后动作原件和实际调用时刻为依据。 | applied |
 | 2026-12-27 | CR-20261227-743 | downstream-and-handoff | fixed | 核对实时对象、原生采样和删除回放的一致性。 | applied |
 | 2026-12-27 | CR-20261227-741 | downstream-and-handoff | fixed | 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。 | applied |
@@ -321,6 +327,46 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
+
+- Section changed: downstream-and-handoff
+- Before: SDK 返回即撤销监听，本地检查期间窗口关闭或弹框会丢失调用进度。
+- After: 离线重开可见单项与普通成组的已调用缺口。
+- Why: 运管 #140 W10 规范复审。
+- Impact: 延用原始停因、未知写入与分路判据，保持 Chrome 路径。
+- Validation: 见 checks/140/receipt-W11/result.md 中的中断样本、重开和候选检查。
+- Detail record: [CR-20261227-752](../entries/2026/2026-12/CR-20261227-752-native-publication.md)
+
+### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
+
+- Section changed: downstream-and-handoff
+- Before: 收尾只关联双项核验和捕帧，漏掉其他调用及丢帧释放。
+- After: 在重开投影和报告中分开显示原始中断及清理未确认。
+- Why: #140 W09 两轴独立复审。
+- Impact: 交互式 Midscene 窗口中断和封存报告，保留正常路径错误。
+- Validation: checks/140/receipt-W10/result.md
+- Detail record: [CR-20261227-751](../entries/2026/2026-12/CR-20261227-751-actor-cleanup.md)
+
+### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
+
+- Section changed: downstream-and-handoff
+- Before: 首次核验结果前的中断缺少逐项状态，忙态关闭可能中止交付，提示未区分写入效果。
+- After: 中断时保留索引，投影展示清理风险，迟到结果不覆盖已存步骤。
+- Why: #140 W08 两轴发现。
+- Impact: 限交互式原生回执、收尾和重开。既有删除查回保留。
+- Validation: checks/140/receipt-W09/result.md
+- Detail record: [CR-20261227-750](../entries/2026/2026-12/CR-20261227-750-native-stop.md)
+
+### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
+
+- Section changed: downstream-and-handoff
+- Before: 部分命中可能被当作写入成功。窗口先结束时已核读值可能未随步骤保存。
+- After: 只读查回和重开沿用本项完整声明。已核任务与原件可查。
+- Why: #117 v1.3，#140 W07 两轴复核。
+- Impact: 仅影响指定 Midscene 提示、双项核验及对应重放，不增加业务动作。
+- Validation: 见 CR-20261227-749 详情的定向红绿、隔离回归和技能校验。
+- Detail record: [CR-20261227-749](../entries/2026/2026-12/CR-20261227-749-receipt-freeze.md)
 
 ### CR-20261227-741 - 将即时回执绑定到本步末次写入
 

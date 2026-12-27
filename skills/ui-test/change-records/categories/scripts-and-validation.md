@@ -10,6 +10,13 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-752 | scripts-and-validation | fixed | 中断监听覆盖异步本地检查和原生结果发布。 | applied |
+| 2026-12-27 | CR-20261227-751 | scripts-and-validation | fixed | 按当前步骤跟踪在途调用，区分忙、关闭失败及关闭超时。 | applied |
+| 2026-12-27 | CR-20261227-750 | scripts-and-validation | fixed | 中断保存每项状态和原件，按动作检查成功提示。 | applied |
+| 2026-12-27 | CR-20261227-749 | scripts-and-validation | fixed | 写入和重放核完整文案。窗口中断立即保留已核项，迟到结果不回写。 | applied |
+| 2026-12-27 | CR-20261227-748 | scripts-and-validation | fixed | 双项核验逐项保存，采样和直接受理分别验证反例。 | applied |
+| 2026-12-27 | CR-20261227-746 | scripts-and-validation | fixed | 同次写入分别核实即时提示与实时结果 | applied |
+| 2026-12-27 | CR-20261227-745 | scripts-and-validation | fixed | 同批双向顺序、禁错、归属及反证回归。 | applied |
 | 2026-12-27 | CR-20261227-744 | scripts-and-validation | fixed | 写入前记录文档和监听状态，区分相同文字的新旧提示。 | applied |
 | 2026-12-27 | CR-20261227-743 | scripts-and-validation | fixed | 采样前后核对同一文档和可见节点，回放时交叉核对业务动作、原件和消失时间。 | applied |
 | 2026-12-27 | CR-20261227-741 | scripts-and-validation | fixed | 从真实写入的观察窗口交接本次即时提示，沿用原有归属与查回要求。 | applied |
@@ -350,6 +357,46 @@ See the linked change records.
 | 2026-12-24 | CR-20261224-738 | scripts-and-validation | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
+
+- Section changed: scripts-and-validation
+- Before: SDK 返回即撤销监听，本地检查期间窗口关闭或弹框会丢失调用进度。
+- After: 中断监听覆盖异步本地检查和原生结果发布。
+- Why: 运管 #140 W10 规范复审。
+- Impact: 延用原始停因、未知写入与分路判据，保持 Chrome 路径。
+- Validation: 见 checks/140/receipt-W11/result.md 中的中断样本、重开和候选检查。
+- Detail record: [CR-20261227-752](../entries/2026/2026-12/CR-20261227-752-native-publication.md)
+
+### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
+
+- Section changed: scripts-and-validation
+- Before: 收尾只关联双项核验和捕帧，漏掉其他调用及丢帧释放。
+- After: 按当前步骤跟踪在途调用，区分忙、关闭失败及关闭超时。
+- Why: #140 W09 两轴独立复审。
+- Impact: 交互式 Midscene 窗口中断和封存报告，保留正常路径错误。
+- Validation: checks/140/receipt-W10/result.md
+- Detail record: [CR-20261227-751](../entries/2026/2026-12/CR-20261227-751-actor-cleanup.md)
+
+### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
+
+- Section changed: scripts-and-validation
+- Before: 首次核验结果前的中断缺少逐项状态，忙态关闭可能中止交付，提示未区分写入效果。
+- After: 中断保存每项状态和原件，按动作检查成功提示。
+- Why: #140 W08 两轴发现。
+- Impact: 限交互式原生回执、收尾和重开。既有删除查回保留。
+- Validation: checks/140/receipt-W09/result.md
+- Detail record: [CR-20261227-750](../entries/2026/2026-12/CR-20261227-750-native-stop.md)
+
+### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
+
+- Section changed: scripts-and-validation
+- Before: 部分命中可能被当作写入成功。窗口先结束时已核读值可能未随步骤保存。
+- After: 写入和重放核完整文案。窗口中断立即保留已核项，迟到结果不回写。
+- Why: #117 v1.3，#140 W07 两轴复核。
+- Impact: 仅影响指定 Midscene 提示、双项核验及对应重放，不增加业务动作。
+- Validation: 见 CR-20261227-749 详情的定向红绿、隔离回归和技能校验。
+- Detail record: [CR-20261227-749](../entries/2026/2026-12/CR-20261227-749-receipt-freeze.md)
 
 ### CR-20261227-741 - 将即时回执绑定到本步末次写入
 

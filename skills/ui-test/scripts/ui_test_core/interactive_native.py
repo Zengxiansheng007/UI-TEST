@@ -1,6 +1,30 @@
 """Bind interactive reads to the approved packet before and after execution."""
+import re
+
 from .case_results import original_requirements
 from .interactive_flow import require
+from .native_results import dual_checks, dual_trace, complete_tasks
+
+
+def notice_text(value):
+    return re.sub(r"[。.!！]\Z", "", value.strip(" \t\r\n　")) if isinstance(value, str) else ""
+
+
+def notice_fits(value, effect):
+    """An explicit effect in a planned notice must agree with the approved write."""
+    if not effect:
+        return True
+    text = notice_text(value)
+    for pattern, allowed in (
+        (r"(?:创建|新增|新建)(?:已)?成功|created", ("create",)),
+        (r"(?:修改|编辑|更新)(?:已)?成功|edited|updated", ("edit",)),
+        (r"删除(?:已)?成功|deleted|removed", ("delete",)),
+        (r"发布(?:已)?成功|published", ("publish",)),
+        (r"保存(?:已)?成功|saved", ("create", "edit")),
+    ):
+        if re.fullmatch(pattern, text, re.I | re.A):
+            return effect in allowed
+    return True
 
 
 def native_case(case):
@@ -21,7 +45,11 @@ def check_plan(case, executor=None):
                 and bool(s["actions"]) == (s["operation"] != "read"), "NATIVE_CHECKS")
         checks = s.get("result_checks", [])
         if any(r.get("source") == "midscene-receipt" for r in checks):
-            require(executor == "midscene" and len(checks) == 1 and checks[0].get("wait") == "receipt"
+            paired = (dual_checks(checks) and checks[1]["id"] in s.get("required_for_next", s["checks"])
+                      and s.get("permission", {}).get("effect") != "delete" and not s.get("expected_rejection"))
+            require(executor == "midscene" and (len(checks) == 1 or paired)
+                    and notice_fits(checks[0].get("expected"), s.get("permission", {}).get("effect"))
+                    and checks[0].get("source") == "midscene-receipt" and checks[0].get("wait") == "receipt"
                     and checks[0].get("kind", "business") == "business" and not checks[0].get("require_change")
                     and s["actions"] and s["actions"][-1].get("write")
                     and sum(bool(a.get("write")) for a in s["actions"]) == 1, "NATIVE_RECEIPT")
@@ -40,6 +68,13 @@ def native_items(row, step):
     require(len(rows)==len(response["results"]) and rows.keys() <= set(step["checks"]), "NATIVE_SET")
     after = [item for item in row["checks"] if item["phase"] == "after"]
     require(len(after) == len(step["result_checks"]), "NATIVE_SET")
+    pairs = None
+    if dual_checks(step["result_checks"]):
+        require(actor == "midscene" and receipt and last is row["actions"][-1] and last.get("write")
+                and (not row.get("object_ref") or response.get("object_id") == row["object_ref"]),
+                "NATIVE_RECEIPT")
+        pairs = dual_trace(response.get("native_trace"), step["result_checks"], last["evidence"])
+        require(pairs, "NATIVE_RECEIPT")
     for item, spec in zip(after, step["result_checks"], strict=True):
         reading = rows.get(spec["id"])
         require(item["actor"] == actor and item["kind"] == "native" and item["private"] is False
@@ -51,8 +86,15 @@ def native_items(row, step):
         require(reading.get("verification_actor",actor) == actor and same(item["actual"],reading.get("actual"))
                 and same(item["expected"],reading["expected"])
                 and item["passed"] is (reading["status"] == "passed"), "NATIVE_VALUE")
-        if spec.get("source") == "midscene-receipt" and reading["status"] in ("passed", "mismatch"):
-            trace = response.get("native_trace")
+        if reading["status"] not in ("passed", "mismatch"):
+            if pairs:
+                require(item["actual"] is None, "NATIVE_GAP")
+            continue
+        trace = pairs[spec["id"]] if pairs else response.get("native_trace")
+        if pairs:
+            require(complete_tasks(trace) and same(trace[1], reading.get("assertion"))
+                    and trace[1]["ended_at"] <= item["at"], "NATIVE_RECEIPT")
+        if spec.get("source") == "midscene-receipt":
             times = receipt_times(trace)
             require(actor == "midscene" and last and last is row["actions"][-1] and last.get("write")
                     and receipt and receipt_after_write(times, last["evidence"], receipt, row, item["actual"])

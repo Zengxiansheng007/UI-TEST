@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-747 | downstream-and-handoff | fixed | 即时与实时两项保留同一动作回执和各自的实际任务。 | applied |
 | 2026-12-27 | CR-20261227-742 | downstream-and-handoff | fixed | 仅在明确缺少辅助技术项且所有保护有效时继续。 | applied |
 | 2026-12-27 | CR-20261227-740 | downstream-and-handoff | fixed | 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。 | applied |
 | 2026-12-27 | CR-20261227-140 | downstream-and-handoff | fixed | 主入口可传入字段视口准备函数，未配置沿用已有接口 | applied |

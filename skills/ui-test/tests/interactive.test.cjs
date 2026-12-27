@@ -414,6 +414,184 @@ test('a typed success is only a note after same-object verification and never pr
 });
 
 
+for (const order of ['toast first','error first']) {
+  test('native sample keeps the unique new toast and independent error: '+order,async()=>{
+    const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+    for (const mode of ['ordinary','forbidden','duplicate','foreign','before','dialog','bound','refusal']) {
+      const page=new EventEmitter();
+      let tick=1,send,captures=0;
+      const monitor={baseline:[],started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
+        mark:()=>tick++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}};
+      const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(monitor)};
+      Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+      const traffic=observeTraffic(page);
+      const h={observer:join(__dirname,'../../explore-chrome/scripts'),
+        required_steps:mode==='forbidden'?{one:'no errors'}:{}};
+      const step={step_id:'one',actions:[{id:'approve',kind:'click',write:'delete'}]};
+      const window=await beginWindow(h,page,{},step,{describeFeedback:text=>text},traffic);
+      await window.mark('observe');
+      await window.mark('click','approve');
+      const invoked=Date.now()-50;
+      const toast={node:1,text:'删除成功',channel:2,in_dialog:mode==='dialog',
+        source:mode==='foreign'?'another':null};
+      const error={node:2,text:mode==='refusal'?'删除已回滚':'侧栏刷新失败',channel:0,in_dialog:false,
+        source:['bound','refusal'].includes(mode)?'approve':null};
+      const batch=order==='toast first'?[toast,error]:[error,toast];
+      if (mode==='duplicate') batch.push({...toast,node:3,channel:1});
+      const events=batch.map(item=>({...item,visible:true,at_ms:tick++,
+        wall_ms:item===toast && mode==='before'?invoked-1:invoked+tick}));
+      send({events});
+      await new Promise(resolve=>setImmediate(resolve));
+      let row;
+      try {
+        const ready=window.sampleReceipt('approve',invoked,null,text=>text==='删除成功',async()=>{captures++;},65);
+        if (['duplicate','foreign','before','dialog'].includes(mode)) {
+          await assert.rejects(ready,/E_INTERACTIVE_RECEIPT_WINDOW/,mode);
+          assert.equal(captures,0,mode);
+        } else {
+          assert.deepEqual(await ready,{frame_index:0,event_index:batch.indexOf(toast)},mode);
+          assert.equal(captures,1,mode);
+        }
+      } finally {row=await window.finish(false);traffic.stop();}
+      const index=batch.indexOf(error),observed=row.signals.feedback[0].events[index];
+      assert.equal(observed.text,error.text);
+      assert.equal(observed.wall_ms,events[index].wall_ms);
+      assert.equal(observed.receipt_origin,error.source?'action':'unbound');
+      assert.equal(row.findings.find(f=>f.event_index===index).status,mode==='forbidden'?'failed':'pending');
+    }
+  });
+}
+
+for (const event of ['close','dialog']) for (const mode of ['before','notice','missing','gap','conflict','passed','complete'])
+for (const late of ['error','success','local-check']) {
+  test('window freezes the native prefix: '+event+'/'+mode+'/'+late,async()=>{
+    const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+    const {pairedRead,readNative}=require('../scripts/interactive_native.cjs');
+    const page=Object.assign(new EventEmitter(),{frames:()=>[],isClosed:()=>false});
+    const traffic=observeTraffic(page),calls=[];
+    const step={step_id:'S',actions:[{id:'tap',write:'save'}],checks:['notice','title'],
+      result_checks:[{id:'notice',expected:'Saved',wait:'receipt',source:'midscene-receipt'},
+        {id:'title',expected:'A',wait:'direct'}]};
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    let guard=0;
+    const pair=pairedRead(step,()=>{},async()=>{
+      ++guard;
+      if ((mode==='before' && guard===2) || (mode==='complete' && guard===4)) await interrupt();
+    });
+    const before={phase:'before',id:'ready',passed:true};
+    const row={step_id:'S',object_ref:'A',checks:[before],actions:[{...step.actions[0],
+      dispatched:true,evidence:{receipt:{ref:'write-A'}}}]};
+    let release,read;
+    const interrupt=()=>new Promise(resolve=>{
+      release=resolve;
+      page.emit(event,{type:()=>'alert'});
+    });
+    const pending=mode==='notice'?'notice':mode==='complete'?null:'title';
+    const actor={async captureReceipt(){calls.push('capture');},async verify(spec){
+      const [c]=spec.result_checks;
+      calls.push(c.id);
+      if(c.id===pending && late!=='local-check'){
+        await interrupt();
+        if(late==='error')throw Error('E_MIDSCENE_AUTHORITY');
+      }
+      const base={result_id:c.id,expected:c.expected};
+      const gap=c.id==='notice' && mode==='gap', conflict=c.id==='notice' && mode==='conflict';
+      return {object_id:'A',verification_actor:'midscene',
+        results:[gap?{...base,status:'unreadable',reason:'no value'}:{...base,
+          actual:conflict?'Rejected':c.expected,status:conflict?'mismatch':'passed',evidence:{file:c.id+'.json'}}],
+        native_trace:gap?[]:['aiQuery','aiAssert'].map(tool=>({result_id:c.id,tool}))};
+    }};
+    const input={step,row,pair,actor,subject:()=>'A',checkPermission(){},signal:window.signal,
+      async checkPartial(items){if(late==='local-check' && items.some(c=>c.id===pending && c.actual!==null))await interrupt();}};
+    if(mode!=='missing') await pair.capture(input);
+    await assert.rejects(window.guard(()=>read=readNative(input)),/E_INTERACTIVE_PAGE_BLOCKED/);
+    await window.finish(true,null,row.actions,false);
+    traffic.stop();
+    const file=join(mkdtempSync(join(tmpdir(),'interrupted-')),'step.json');
+    const fs=require('node:fs');
+    fs.writeFileSync(file,JSON.stringify(row));
+    const sealed=JSON.parse(fs.readFileSync(file,'utf8'));
+    release();
+    await read.catch(()=>{});
+    assert.deepEqual(sealed.checks.map(c=>c.id),['ready','notice','title']);
+    const proof=sealed.native_readback;
+    const [notice,title]=proof.results;
+    const expected={
+      before:['not-run','not-run',null,['capture']],
+      notice:['unreadable','not-run',null,['capture','notice']],
+      missing:['not-run','unreadable',null,['title']],
+      gap:['unreadable','unreadable',null],
+      conflict:['mismatch','unreadable','Rejected'],
+      passed:['passed','unreadable','Saved'],
+      complete:['passed','passed','Saved']
+    }[mode];
+    assert.deepEqual([notice.status,title.status,sealed.checks[1].actual],expected.slice(0,3));
+    assert.deepEqual(calls,expected[3]??['capture','notice','title']);
+    assert.equal(sealed.checks[2].actual,mode==='complete'?'A':null);
+    if(mode==='missing') assert.match(notice.reason,/即时帧/);
+    if(mode==='gap') assert.equal(notice.reason,'no value');
+    if(expected[2]) assert.equal(notice.evidence.file,'notice.json');
+    else assert.equal(notice.evidence,undefined);
+    if(mode!=='complete') assert.equal(title.evidence,undefined);
+    assert.equal(proof.action_receipt_ref,'write-A');
+    assert.deepEqual(proof.native_trace.map(t=>t.result_id),mode==='complete'?['notice','notice','title','title']:
+      expected[2]?['notice','notice']:[]);
+    assert.deepEqual(JSON.parse(JSON.stringify(row)),sealed);
+  });
+}
+
+test('paired dispatch tolerates a missed prompt but stops on conflicting ownership or timing',async()=>{
+  const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+  const {pairedRead,readNative}=require('../scripts/interactive_native.cjs');
+  for(const mode of ['duplicate','after','action','foreign','early','future','lost','timeout','normal']){
+    const page=new EventEmitter(),calls=[];
+    let now=1,send;
+    const monitor={baseline:[],started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
+      mark:()=>now++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++now,limits:[]};}};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(monitor)};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
+    const step={step_id:'one',actions:[{id:'tap',kind:'click',write:'save'}],checks:['notice','title'],
+      result_checks:[{id:'notice',expected:'Saved',wait:'receipt',source:'midscene-receipt'},
+        {id:'title',expected:'A',wait:'direct'}]};
+    const window=await beginWindow(h,page,{},step,{},traffic);
+    await window.mark('observe');
+    await window.mark('click','tap');
+    const invoked=Date.now()-50;
+    const event=(node,visible=true)=>({node,text:'Saved',visible,channel:1,at_ms:now++,
+      source:mode==='foreign'?'other':null,wall_ms:invoked+(mode==='early'?-1:mode==='future'?5000:1)});
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    if(mode!=='timeout')send({events:mode==='duplicate'?[event(1),event(2)]:[event(1)]});
+    await flush();
+    if(mode==='action')await window.mark('other');
+    const actor={async captureReceipt(){
+      calls.push('capture');
+      if(mode==='after'||mode==='lost')send({events:[mode==='lost'?event(1,false):event(2)]});
+      await flush();
+    },async discardReceipt(){calls.push('discard');},async verify(spec){
+      const [c]=spec.result_checks;
+      calls.push(c.id);
+      return {verification_actor:'midscene',object_id:'A',native_trace:[],
+        results:[{result_id:c.id,expected:c.expected,status:'not-run'}]};
+    }};
+    const pair=pairedRead(step,()=>{},window.checkReceiptDocument);
+    const row={step_id:'one',object_ref:'A',checks:[],actions:[{...step.actions[0],dispatched:true,evidence:{receipt:{ref:'write-A'}}}]};
+    const input={actor,step,row,subject:()=>'A',checkPermission:()=>{},pair};
+    try {
+      const run=async()=>{
+        await pair.sample(()=>window.sampleReceipt('tap',invoked,null,t=>t==='Saved',()=>pair.capture(input),40),actor,input.checkPermission);
+        await readNative(input);
+      };
+      if(['timeout','lost','normal'].includes(mode))await run();
+      else await assert.rejects(run,/E_INTERACTIVE_RECEIPT_WINDOW/,mode);
+      assert.deepEqual(calls,({normal:['capture','notice','title'],timeout:['title'],lost:['capture','discard','title'],
+        after:['capture','discard']})[mode]??[],mode);
+    } finally {await window.finish(false);traffic.stop();}
+  }
+});
+
 test('native sample belongs to the live signal, not a later matching message',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
   for (const mode of ['current','lost','expired','replaced','reloaded','old-node','late','no-view','stale-clock',

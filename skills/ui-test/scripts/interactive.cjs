@@ -226,6 +226,13 @@ function settleWrite(requests,checks,proof,step={},action,h) {
       !['accepted','rejected'].includes(state) || requests[0].accepted!==(state==='accepted'))) return 'unknown';
   if (proof.outcome==='rejected') return requests[0]?.accepted===true?'unknown':'rejected';
   const proves=id=>checks.some(c=>c.id===id && c.passed);
+  if (step.result_checks?.[0]?.source==='midscene-receipt') {
+    const [first,last]=step.result_checks;
+    const notice=checks.find(c=>c.id===first.id);
+    if (!require('./interactive_native.cjs').compatibleNotice(notice,first.expected,step.permission?.effect) ||
+        last && !proves(last.id) ||
+        !notice.passed && (!last || !equal(step.required_for_next,[last.id]))) return 'unknown';
+  }
   const decisive=proof.transition?[proof.transition]:step.required_for_next;
   if (proof.outcome!=='accepted' || (decisive?.length?!decisive.every(proves):checks.some(c=>!c.passed)))
     return 'unknown';
@@ -316,6 +323,27 @@ function finalGutterGap(image) {
     image.width===a.width && image.height===a.height && image.sha256===fileHash(image.path);
 }
 
+// Only a window interruption can leave an actor running behind the guard.
+// Closing an idle actor can itself stall in releaseReceipt or destroy.
+async function closeInterrupted(actor,task) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(()=>actor.close()).then(()=>undefined),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve('E_MIDSCENE_CLOSE_TIMEOUT'),1000);})
+    ]);
+  } catch (error) {
+    if (error?.message==='E_MIDSCENE_BUSY' && task) {
+      const close=()=>actor.close();
+      void task.then(close,close).catch(()=>process.emitWarning('E_MIDSCENE_CLOSE'));
+      return 'E_MIDSCENE_BUSY';
+    }
+    // The adapter normalises release and destroy failures. Never export
+    // arbitrary SDK messages or retry a close that may already have run.
+    return error?.message==='E_MIDSCENE_BUSY'?'E_MIDSCENE_BUSY':'E_MIDSCENE_CLOSE';
+  } finally { clearTimeout(timer); }
+}
+
 async function runInteractive(host) {
   const plan=reservation(host),h=structuredClone(host.handoff);
   const {page,pageId}=host;
@@ -403,7 +431,9 @@ async function runInteractive(host) {
       }
     };
   }
+  let midsceneActor,windowSignal,actorTask;
   async function actorFor(step) {
+    windowSignal.throwIfAborted();
     const useChrome=chrome || step.credential_entry;
     const entry=join(useChrome?resolve(h.suite,'..','explore-chrome','scripts'):join(h.child_skill,'scripts'),'interactive.cjs');
     const login=!!step.credential_entry, actorKey=login && poc?'local-credentials':entry;
@@ -425,13 +455,19 @@ async function runInteractive(host) {
           return verified;
         }});
       actors.set(actorKey,actor);
-      await actor.ready();
+      if (!useChrome) midsceneActor=actor;
+      await track(actor,actor.ready());
     }
+    windowSignal.throwIfAborted();
     return actors.get(actorKey);
+  }
+  function track(actor,task) {
+    if (actor===midsceneActor) actorTask=Promise.resolve(task);
+    return task;
   }
 
   const session=observeTraffic(page,host.matchTraffic,readback.permitsPending);
-  let tail;
+  let tail,cleanup;
   try {
     for (const [index,key] of plan.order.entries()) {
       await runStep(index,key);
@@ -440,7 +476,11 @@ async function runInteractive(host) {
   } finally {
     liveReadbacks.delete(h);
     session.stop();
-    for (const actor of actors.values()) await actor.close();
+    for (const actor of actors.values()) {
+      if (stop && actor===midsceneActor && windowSignal?.aborted)
+        cleanup=await closeInterrupted(actor,actorTask);
+      else await actor.close();
+    }
   }
   async function runStep(index,key) {
     const owner=plan.cases.find(c=>c.steps.some(s=>s.step_id===key));
@@ -451,13 +491,19 @@ async function runInteractive(host) {
       actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
     const login=!!step.credential_entry;
     const nativeReceipt=!chrome && !login && owner.original_case?.version==='1.3' &&
-      step.result_checks?.length===1 && step.result_checks[0].wait==='receipt' &&
+      [1,2].includes(step.result_checks?.length) && step.result_checks[0].wait==='receipt' &&
       step.result_checks[0].source==='midscene-receipt';
+    let activeChecks=step.result_checks;
     const source=owner.original_case?.steps?.find(s=>s.step_id===key);
     const visual=[step,source].some(s=>s?.evidence_required==='original-page');
     let denied;
     try { checkPermission(); } catch (error) { denied=error; }
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
+    windowSignal=window.signal;
+    actorTask=undefined;
+    const nativeRead=!chrome && !login && owner.original_case?.version==='1.3' && !!step.result_checks;
+    const pair=nativeReceipt && activeChecks.length===2 ?
+      require('./interactive_native.cjs').pairedRead(step,checks=>{activeChecks=checks;},()=>window.checkReceiptDocument()):null;
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
     let active=null,claimed=null,armed=false,ended=false,nativeBaseline;
@@ -478,20 +524,23 @@ async function runInteractive(host) {
         const actor=await actorFor(step);
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
-        const results=await require('./interactive_native.cjs').readNative({
-          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,
+        const results=await track(actor,require('./interactive_native.cjs').readNative({
+          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
           readOrder:host.readOrder?.bind(host),
-          async checkPartial(items) {
+          async checkPartial(items,before=row.checks) {
             if (poc) await poc.clean(items);
-            requireFact(orderedReadbacks(row.actions,[...row.checks,...items],false),'CHECK_TIME');
+            requireFact(orderedReadbacks(row.actions,[...before,...items],false),'CHECK_TIME');
           },
           cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
-        });
+        }));
+        window.signal.throwIfAborted();
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) row.native_readback.feedback_document=stable;
         row.native_readback.notice_document=stable;
-        if (poc) await poc.clean(results);
-        requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
+        if (!nativeRead) {
+          if (poc) await poc.clean(results);
+          requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
+        }
         await validate();
         return results;
       }
@@ -517,14 +566,15 @@ async function runInteractive(host) {
     }
     let invoked;
     async function picture(point,observation,signal,reviewPage=host.reviewPage) {
-      if (!denied) checkRead();
-      const object_ref=denied?row.object_ref:subject()||row.object_ref;
-      const masks=denied || poc || window.blocked()?[]:await host.masks?.(key,point)??[];
+      const halted=ended && (pair || window.signal.aborted);
+      if (!denied && !halted) checkRead();
+      const object_ref=denied || halted?row.object_ref:subject()||row.object_ref;
+      const masks=denied || halted || poc || window.blocked()?[]:await host.masks?.(key,point)??[];
       const image={...ids,point,object_ref,full_page:point!=='locator',moment_ref:point,observation,
         ...(['receipt','notice'].includes(point) && {moment_ref:point+':'+key+':'+claimed.id,feedback_ref:null}),
         support:point==='locator'?'context':'direct',role:['locator','ordinary'].includes(point)?'ordinary':'key',
         caption:[object_ref,point,observation].join(' · ')};
-      const missing=denied?'本步许可已失效，未取图':poc?.stopped()?'未能核实测试项目或隔离认证画面，未保存或传输，缺少本步原图':
+      const missing=denied?'本步许可已失效，未取图':halted?'本次写入核验已停止，未再访问页面取图':poc?.stopped()?'未能核实测试项目或隔离认证画面，未保存或传输，缺少本步原图':
         window.blocked()?'原生弹框尚在，停止依赖动作':undefined;
       if (!missing) await window.mark('take_screenshot');
       // Bracket capture itself, not the potentially lengthy human review.
@@ -627,19 +677,24 @@ async function runInteractive(host) {
       require('./interactive_native.cjs').bindSubject(step,subject):null;
     let blockedBeforeTool=false,reading;
     context={guard,checkReadSubject(){
+      window.signal.throwIfAborted();
       if (!active && reading) verifySubject?.(reading);
     },async permitRead(spec){
+      window.signal.throwIfAborted();
       requireFact(!ended && !login && !active && !window.blocked() &&
         spec.step_id===key && spec.case_id===case_id && spec.branch_id===branch_id &&
-        spec.attempt_id===attempt_ref && equal(spec.result_checks,step.result_checks),'NATIVE_SCOPE');
+        spec.attempt_id===attempt_ref && equal(spec.result_checks,activeChecks),'NATIVE_SCOPE');
       verifySubject?.(spec);
       checkPermission();
       await validate();
+      if (pair) await window.checkReceiptDocument();
+      window.signal.throwIfAborted();
       verifySubject?.(spec);
       reading=spec;
       checkPermission();
       return !ended && !window.blocked();
     },beforeTool(){
+      window.signal.throwIfAborted();
       try { checkFollowUp(active); }
       catch (error) { blockedBeforeTool=true; throw error; }
     },revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){
@@ -649,12 +704,14 @@ async function runInteractive(host) {
     },resolved(ref,value){
       if (active && active.value_ref===ref && !active.secret) context.input=value;
     },async permit(action){
+      window.signal.throwIfAborted();
       requireFact(!armed,'REPEATED_ACTION');
       await guard(action);
       checkFollowUp(action);
       if (!chrome && !step.credential_entry && !action.focused) modelActions++;
       if (action.write) {
         await session.flush();
+        window.signal.throwIfAborted();
         requireFact(session.safe(),'LATE_RESPONSE');
         checkPermission();
         claimWrite(h,action,row.object_ref,proof);
@@ -666,6 +723,7 @@ async function runInteractive(host) {
       requireFact(!ended,'STOPPED');
       requireFact(session.safe(!action.write),'LATE_RESPONSE');
       if (poc) await validate(login);
+      window.signal.throwIfAborted();
       checkPermission();
       readback.before(step);
       checkFollowUp(action);
@@ -698,9 +756,10 @@ async function runInteractive(host) {
       const actor=await actorFor(step);
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
       const nativeHit=!chrome && !login && owner.original_case?.version==='1.3';
-      if (nativeHit && !nativeBaseline) nativeBaseline=await require('./interactive_native.cjs').startNative({
+      if (nativeHit && !nativeBaseline) nativeBaseline=await track(actor,require('./interactive_native.cjs').startNative({
         actor,row,step,attempt_ref,subject,chrome,checkPermission
-      });
+      }));
+      window.signal.throwIfAborted();
       active={...action,...((nativeHit || guarding(action) || claimed && !chrome) && {require_hit:true}),
         case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;
@@ -711,11 +770,15 @@ async function runInteractive(host) {
       try {
         readback.before(step);
         checkFollowUp(action);
-        record.evidence=await actor.act(active);
+        window.signal.throwIfAborted();
+        const evidence=await track(actor,actor.act(active));
+        window.signal.throwIfAborted();
+        record.evidence=evidence;
         requireFact(armed && record.evidence?.receipt?.ref,'RECEIPT');
         record.dispatched=true;
         record.disposition='dispatched';
       } catch (error) {
+        window.signal.throwIfAborted();
         if (blockedBeforeTool && chrome) {
           record.disposition='not-dispatched';
           checkFollowUp(action);
@@ -742,6 +805,7 @@ async function runInteractive(host) {
         const supplement=ref=>{
           extra=picture('notice','未归属提示在取图期间无法确认，仅保留当时页面',ref,async input=>{
             await ready;
+            if (ended) return;
             if (poc) await validate();
             if (!ended && !window.blocked()) return host.reviewPage?.(input);
           }).catch(error=>error);
@@ -749,15 +813,23 @@ async function runInteractive(host) {
         try {
           const capture=()=>{
             requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
-            return actor.captureReceipt(require('./interactive_native.cjs').nativeSpec({step,row,attempt_ref,subject,chrome}));
+            const input={actor,step,row,attempt_ref,subject,chrome};
+            window.signal.throwIfAborted();
+            return pair?pair.capture(input):actor.captureReceipt(require('./interactive_native.cjs').nativeSpec(input));
           };
           let signal;
           try {
             if (nativeReceipt) {
               const c=step.result_checks[0];
               const {compareResult}=require('./observer/result_comparison.cjs');
-              signal=await window.sampleReceipt(action.id,invoked,supplement,
+              const sample=()=>window.sampleReceipt(action.id,invoked,supplement,
                 text=>compareResult(text,c.expected,c.compare)===true,capture);
+              // The whole sample owns capture, revalidation and any slow discard.
+              try { signal=await track(actor,pair?pair.sample(sample,actor,checkPermission):sample()); }
+              catch (error) {
+                if (pair) ended=true;
+                throw error;
+              }
             } else {
               signal=await window.waitReceipt(action.id,invoked,4000,supplement);
               requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
@@ -765,15 +837,17 @@ async function runInteractive(host) {
                 await capture();
             }
           } finally {
-            await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+            if (!ended && !window.signal.aborted) await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
           }
         } finally {
           release();
           const error=await extra;
-          if (error) throw error;
+          if (error && !ended) throw error;
         }
       }
+      window.signal.throwIfAborted();
       const confirmed=await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
+      window.signal.throwIfAborted();
       if (poc && !login && !ended && action.write && step.readonly_steps?.length &&
           Number.isSafeInteger(confirmed?.first_return_ms) &&
           plan.cases.some(c=>c.steps.some(s=>s.step_id===step.readonly_steps[0] && s.display_order?.local_clock)))
@@ -803,12 +877,18 @@ async function runInteractive(host) {
         row.object_ref=subject()||step.intent;
         if (step.actions.length && !step.credential_entry)
           await picture('locator',poc?'本步操作前的业务视口，仅用于辅助定位':'本步操作前的脱敏视口，仅用于辅助定位');
-        for (const action of step.actions) await dispatch(action);
+        for (const action of step.actions) {
+          window.signal.throwIfAborted();
+          await dispatch(action);
+        }
+        window.signal.throwIfAborted();
         const observations=await checks('after');
-        row.checks.push(...observations);
+        window.signal.throwIfAborted();
+        if (!nativeRead) row.checks.push(...observations);
         row.actual_result=reportText(observations);
         if (claimed) {
           await window.traffic.flush();
+          window.signal.throwIfAborted();
           const traffic=window.traffic.writes(claimed.write);
           const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
           const captured=deletion && nativeReceipt &&
@@ -816,7 +896,9 @@ async function runInteractive(host) {
             row.native_readback.native_trace.every(task=>task.receipt_frame?.image_sha256);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic),
             structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]),
-            ...(captured?[structuredClone(row.native_readback.native_trace)]:[]));
+            ...(pair?[undefined,structuredClone(row.native_readback.native_trace)]:
+              captured?[structuredClone(row.native_readback.native_trace)]:[]));
+          window.signal.throwIfAborted();
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           if (proof?.outcome==='pending') {
@@ -826,6 +908,7 @@ async function runInteractive(host) {
               requireFact(pending.expected.deletion.submit_ms===writeInvocation(writeAction().evidence,h),'WRITE_TIME');
             if (h.scope.write_targets[claimed.write].effect==='create')
               await effects.verify(row,step,claimed,'after');
+            window.signal.throwIfAborted();
             result('unknown',proof.actual+'，待独立查回，禁止重复提交');
             row.write.pending_readback=pending;
           } else if (effects && (plan.linked_call || plan.serial_batch) && outcome==='accepted') {
@@ -835,6 +918,7 @@ async function runInteractive(host) {
                      h.scope.writes.indexOf(claimed.write)===0)
               await effects.verify(row,step,claimed,'after');
           }
+          window.signal.throwIfAborted();
           if (!row.write) result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
             proof?.actual||'缺少写入结果的独立证明',proof?.transition);
           if (outcome==='accepted' && step.readonly_steps) {
@@ -865,7 +949,7 @@ async function runInteractive(host) {
     ended=true;
     const refusal=traffic=>expectedRejection(step,row.checks,row.write && {...row.write,traffic})?
       {action:row.write.action_id,check:row.checks.find(c=>c.phase==='after' && c.id===step.expected_rejection.rejected)}:null;
-    Object.assign(row,await window.finish(!!stop,refusal,row.actions));
+    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!window.signal.aborted && !(pair && stop)));
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
@@ -909,7 +993,7 @@ async function runInteractive(host) {
           recommendation:'仅按原计划独立查回，不重复提交，不用后续图替代原图'});
       if (image.point==='receipt' && image.onsite?.decision==='missing')
         row.findings.push({source:'回执取证',status:'insufficient',occurrence_id:image.request_id,
-          observed_step_id:key,impact:'即时回执缺图，无法核实当时提示',
+          observed_step_id:key,impact:pair?'即时回执缺少整页图，原生核验单列':'即时回执缺图，无法核实当时提示',
           recommendation:'保留首次采集故障，单独核对同页业务结果，不重办写入'});
     }
     reviewSuccess(row,invoked);
@@ -927,6 +1011,7 @@ async function runInteractive(host) {
   }
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
   if (tail?.length) end.late_responses=tail;
+  if (cleanup) end.actor_cleanup=cleanup;
   emit(join(output,'interactive-end.json'),end);
   return end;
 }

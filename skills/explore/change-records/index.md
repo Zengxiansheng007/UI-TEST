@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261227-747 · 放弃已失效的即时采样时释放冻结帧](entries/2026/2026-12/CR-20261227-747-paired-receipt.md)
+
 - [CR-20261227-742 · 准备视口时固定业务页面和对象](entries/2026/2026-12/CR-20261227-742-sampling-guard.md)
 
 - [CR-20261227-740 · 原生查询和断言核对同一次提示](entries/2026/2026-12/CR-20261227-740-native-receipt.md)

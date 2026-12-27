@@ -268,6 +268,12 @@ function completeFrame(view,tools) {
 
 const markedActions=actions=>actions.filter(a=>a.evidence || !['skipped','not-dispatched'].includes(a.disposition));
 
+// Keep the public stop code. Only this collector may classify a lost sample
+// as a gap after excluding ownership, clock and duplicate-node conflicts.
+class ReceiptGap extends Error {
+  constructor() { super('E_INTERACTIVE_RECEIPT_WINDOW'); }
+}
+
 async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   const {watchFeedback}=require(join(h.observer,'feedback.cjs'));
   const {beginSignals}=require(join(h.observer,'technical.cjs'));
@@ -276,13 +282,15 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   const marks=new Map(),records=[],tasks=[];
   const started_at=new Date().toISOString();
   let blocked=false,gap=false,disposed=false;
+  const stop=new AbortController();
+  const interrupt=()=>stop.abort(Error('E_INTERACTIVE_PAGE_BLOCKED'));
   const error=()=>{gap=true;};
   let release,changed;
   const wait=new Promise(resolve=>{release=resolve;});
   // An unexpected native prompt is evidence. Do not answer it.
   let native=null;
-  const dialog=d=>{native={type:d.type(),at:new Date().toISOString()};blocked=true;release('dialog');};
-  const close=()=>{gap=true;release('closed');};
+  const dialog=d=>{native={type:d.type(),at:new Date().toISOString()};blocked=true;interrupt();release('dialog');};
+  const close=()=>{gap=true;interrupt();release('closed');};
   const listen=frame=>{
     if (disposed || blocked || !frame || frame.isDetached()) return;
     const old=marks.get(frame);
@@ -307,13 +315,20 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     await Promise.all(page.frames().map(listen));
   }
   function safe() {
+    stop.signal.throwIfAborted();
     if (blocked || page.isClosed()) throw Error('E_INTERACTIVE_PAGE_BLOCKED');
   }
   async function guard(fn) {
     safe();
     return Promise.race([fn(),wait.then(()=>{throw Error('E_INTERACTIVE_PAGE_BLOCKED');})]);
   }
-  let receiptStart;
+  let receiptStart,receiptDocument;
+  async function checkReceiptDocument() {
+    safe();
+    const {frame,stamp}=receiptDocument??{};
+    if (!frame || frame!==page.mainFrame() || frame.isDetached() ||
+        stamp!==await frame.evaluate(()=>performance.timeOrigin)) throw Error('E_INTERACTIVE_RECEIPT_DOCUMENT');
+  }
   async function mark(tool,receiptId=null) {
     safe();
     const frame=receiptId && page.mainFrame(),owner=receiptId && marks.get(frame);
@@ -324,6 +339,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
           owner!==marks.get(frame) || owner && owner.origin!==stamp) throw Error('E_INTERACTIVE_RECEIPT_WINDOW');
       const data=owner?.view.current();
       const action=data?.actions.at(-1);
+      receiptDocument={frame,stamp};
       receiptStart={id:receiptId,frame,owner,stamp,action,
         monitored:action?.tool===tool && tick(action.at_ms) && !data.coverage.gap};
     }
@@ -363,13 +379,14 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
               // Keep it in the monitor without consuming the one write's receipt window.
               if (!event.source && (kind==='success' || kind==='error')) component??=ref;
               if (!event.source && (kind==='toast' || kind==='message')) notice??=ref;
-              if (sampleNotice && !event.source && ['toast','message','notification'].includes(kind) &&
-                  sampleNotice(event.text)) sample??=ref;
+              // In a native sample the text match selects the frame trigger only.
+              // sampleReceipt checks uniqueness and freshness around capture.
+              if (sampleNotice && (!event.source || event.source===id) && sampleNotice(event.text)) sample??=ref;
             }
           }
+          if (sampleNotice && (sample || receipt || component)) return resolve(sample ?? receipt ?? component);
           // A generic flash can disappear before a trusted receipt arrives.
           // Start one supplemental image, leaving the main window open.
-          if (sampleNotice && (receipt || component || sample)) return resolve(receipt ?? component ?? sample);
           if (notice && onNotice) {
             const notify=onNotice;
             onNotice=null;
@@ -397,7 +414,6 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     if (!start || start.id!==id || !Number.isSafeInteger(invoked)) fail();
     const {frame,owner,monitored}=start;
     const signal=monitored?await waitReceipt(id,invoked,timeout,onNotice,select,owner.view):null;
-    if (monitored && !signal) fail();
     async function current() {
       safe();
       const stamp=await frame.evaluate(()=>performance.timeOrigin);
@@ -414,12 +430,27 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       for (const item of [...baseline,...events]) visible.set(item.node,item);
       for (const item of visible.values())
         if (item!==event && item.visible && item.text && select(item.text)) fail();
+      if (start.action!==actions.at(-1)) fail();
       if (!monitored) return;
-      if (owner.view!==records[signal.frame_index] || start.action!==actions.at(-1)) fail();
-      if (!event?.visible || coverage.gap || event.wall_ms<=invoked || event.wall_ms>now ||
+      // waitReceipt filters foreign and early events. A timeout must not
+      // turn those discarded matches into permission to continue.
+      for (const item of events) {
+        if (!item.visible || !item.text || !select(item.text)) continue;
+        if (item.source && item.source!==id || item.in_dialog ||
+            !(item.at_ms>start.action.at_ms) || !Number.isSafeInteger(item.wall_ms) ||
+            item.wall_ms<=invoked || item.wall_ms>now) fail();
+      }
+      if (!signal) throw new ReceiptGap();
+      if (owner.view!==records[signal.frame_index]) fail();
+      if (!event?.visible || event.wall_ms<=invoked || event.wall_ms>now ||
           baseline.some(e=>e.visible && e.node===event.node && e.text===event.text) ||
-          events.some((e,i)=>e.node===event.node && (i>signal.event_index ||
-            i<signal.event_index && e.visible && e.text===event.text && e.wall_ms<=invoked))) fail();
+          events.some((e,i)=>e.node===event.node && i<signal.event_index &&
+            e.visible && e.text===event.text && e.wall_ms<=invoked)) fail();
+      if (events.slice(signal.event_index+1).some(e=>e.node===event.node)) {
+        if (visible.get(event.node)?.visible) fail();
+        throw new ReceiptGap();
+      }
+      if (coverage.gap) throw new ReceiptGap();
     }
     await current();
     await capture();
@@ -437,14 +468,14 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       !data.events.slice(signal.event_index+1).some(item=>item.node===event.node);
   }
 
-  async function finish(cancelled,resolveRefusal,actions=step.actions) {
+  async function finish(cancelled,resolveRefusal,actions=step.actions,finalScan=true) {
     disposed=true;
     changed?.();
     for (const pair of Object.entries(listeners)) page.off(...pair);
     if (!blocked) await Promise.allSettled(tasks);
 
     const feedback=await Promise.all(records.map(async view=>blocked?
-      view.interrupt(new Promise(resolve=>page.once('close',resolve))):await view.close()));
+      view.interrupt(new Promise(resolve=>page.once('close',resolve))):await view.close(finalScan)));
     const {late_responses,requests,ended_at}=await traffic.snapshot();
     const technical=stopTech();
     const refusal=resolveRefusal?.(requests.filter(r=>r.write));
@@ -532,7 +563,8 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   function currentFeedback() {
     return records.map(view=>view.current());
   }
-  return {mark,guard,finish,traffic,waitReceipt,sampleReceipt,visibleReceipt,mainDocument,currentFeedback,blocked:()=>blocked};
+  return {mark,guard,finish,traffic,waitReceipt,sampleReceipt,visibleReceipt,mainDocument,currentFeedback,
+    checkReceiptDocument,signal:stop.signal,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.
@@ -677,4 +709,4 @@ function reviewSuccess(row,invoked) {
   const remaining=findings.some(item=>['网页提示','原生弹框'].includes(item.source) && item.status!=='note');
   if (!remaining && row.monitoring.feedback.status==='detected') row.monitoring.feedback.status='clear';
 }
-module.exports={observeTraffic,feedbackFindings,beginWindow,orderedReadbacks,reviewSuccess};
+module.exports={ReceiptGap,observeTraffic,feedbackFindings,beginWindow,orderedReadbacks,reviewSuccess};

@@ -215,6 +215,31 @@ test('window snapshot waits for classifications enqueued while an earlier body s
   tap.stop();
 });
 
+test('only the approved title permits the read-only suffix after a missed native notice',()=>{
+  for (const mode of ['gap','wrong-title','wrong-notice','matched-rollback','old','precondition']) {
+    const gate=durableReadback({serial_batch:true,order:['A','F']},
+      {write_targets:{save:{effect:'create',object:'generated.A'}}},
+      {subject:()=> 'Title',readbackProof:()=>{}});
+    const action={id:'submit',write:'save',disposition:'dispatched',dispatched:true,evidence:{receipt:{ref:'call'}}};
+    const source={sequence:1,object_ref:'Title',native_readback:{verification_actor:'midscene'},
+      checks:[{phase:'before',passed:mode!=='precondition'},
+        {id:'notice',phase:'after',actual:mode==='wrong-notice'?'Refused':mode==='matched-rollback'?'Saved, rolled back':null,
+          passed:mode==='matched-rollback'},
+        {id:'title',phase:'after',actual:mode==='wrong-title'?'Other':'Title',passed:true}],
+      effect_checks:[{verified:true,phase:'before',action:'submit',fields:{object:{actual:'Title'}}}]};
+    const step={actions:[action],readonly_steps:['F'],required_for_next:['title'],
+      result_checks:[{id:'notice',source:'midscene-receipt',wait:'receipt'},{id:'title',wait:'direct'}]};
+    if(mode==='old') delete step.result_checks;
+    const begin=()=>gate.begin(source,step,{actual:'Title',readonly_steps:['F'],
+      expected:{query_steps:['F'],type:'Post',source:'Local',published:'10',body_sha256:'1'.repeat(64)}},action,[]);
+    if(mode!=='gap'){assert.throws(begin,/READBACK/);continue;}
+    begin();
+    gate.seal(source,{file:'source',sha256:'1'.repeat(64)});
+    gate.before({step_id:'F',actions:[]});
+    assert.throws(()=>gate.before({step_id:'F',actions:[{write:'again'}]}),/READBACK/);
+  }
+});
+
 test('wrong declared or live subject cannot start the suffix',()=>{
   let subject='Title';
   const gate=durableReadback({serial_batch:true,order:['A','F']},
@@ -379,7 +404,8 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
     'notification','toast','message','unbound','no-monitor','old-cross-frame','wrong-page','other-document',
     'old-no-document','wrong-step','error','dialog','old-status','stale-reference','conflicting-sampled-notice',
     'legacy-status','legacy-child','legacy-unproven','legacy-changed',...candidateFaults,
-    ...(stage==='midscene'?['frame-valid','frame-before','frame-late','frame-lost','frame-gone-after','frame-no-channel','frame-drift']:[])]){
+    ...(stage==='midscene'?['frame-valid','frame-before','frame-late','frame-lost','frame-gone-after','frame-no-channel','frame-drift',
+      'frame-extra-error','frame-rollback']:[])]){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
       const start=Date.parse('2026-01-01T00:00:00Z');
       const when=ms=>new Date(start+ms).toISOString();
@@ -456,6 +482,12 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
         source.native_readback.native_trace=['aiQuery','aiAssert'].map((tool,index)=>({tool,
           receipt_frame:{image_sha256:'1'.repeat(64),observed_at:when(sample+(fault==='frame-drift'?index:0))}}));
         if (fault==='frame-no-channel') source.signals.feedback=[];
+        if (fault==='frame-extra-error' || fault==='frame-rollback') {
+          const rollback=fault==='frame-rollback';
+          frame.channels=[{kind:'toast'},{kind:'error'}];
+          frame.events.push({...notice,node:2,channel:1,receipt_origin:rollback?'action':'unbound',
+            text:rollback?'删除已回滚':'侧栏刷新失败'});
+        }
         if (['frame-lost','frame-gone-after'].includes(fault)) frame.events.push({...notice,
           visible:false,wall_ms:start+(fault==='frame-lost'?198:205),at_ms:130});
       }
@@ -538,7 +570,7 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
             evidence:{receipt:{ref:'search'},started_at:when(fault==='pre-delete-query'?10:330),ended_at:when(400)}}]});
       };
       if(['ok','observer-clock','new-node','notification','toast','message','unbound','no-monitor','legacy-status',
-          'frame-valid','frame-gone-after','frame-no-channel',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
+          'frame-valid','frame-gone-after','frame-no-channel','frame-extra-error',...candidateCases].includes(fault)){await attempt();assert.deepEqual(saved.queries,[query]);}
       else {await assert.rejects(attempt(),/READBACK/);assert.equal(saved,undefined);}
     });
   }

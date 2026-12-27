@@ -240,17 +240,26 @@ function durableReadback(plan,scope,host,saveEvidence) {
   let active;
   function begin(row,step,proof,action,traffic) {
     const ids=step.readonly_steps, target=scope.write_targets?.[action.write];
+    // A missed transient cannot stand in for a title or prevent the planned
+    // read-only lookup of the same object. A contradiction is not a gap.
+    const [first,last]=step.result_checks??[];
+    const paired=row.native_readback?.verification_actor==='midscene' && target?.effect!=='delete' &&
+      step.result_checks?.length===2 && first.source==='midscene-receipt' && last.wait==='direct';
+    if (first?.source==='midscene-receipt' && target?.effect!=='delete')
+      check(require('./interactive_native.cjs').compatibleNotice(
+        row.checks.find(c=>c.phase==='after' && c.id===first.id),first.expected,target?.effect));
+    const missed=c=>paired && c.phase==='after' && c.id===first.id && c.actual===null;
     check(plan.serial_batch===true && !plan.linked_call && !step.expected_rejection && !step.autosave &&
       target && typeof host.readbackProof==='function' && text(proof.actual) &&
       Array.isArray(ids) && ids.length && equal(ids,proof.readonly_steps) &&
       equal(ids,plan.order.slice(row.sequence,row.sequence+ids.length)) &&
       action.disposition==='dispatched' && action.dispatched && action.evidence &&
       step.actions.at(-1).write===action.write && !active &&
-      trafficPermits(traffic,action.write,target.effect,row.native_readback) && row.checks.every(c=>c.passed));
+      trafficPermits(traffic,action.write,target.effect,row.native_readback) && row.checks.every(c=>c.passed || missed(c)));
     const before=row.effect_checks.find(c=>c.verified && c.phase==='before' && c.action===action.id);
     const title=before?.fields.object.actual;
     check(text(title) && (proof.object_id==null || text(proof.object_id)) &&
-      (target.effect==='delete' || row.checks.some(c=>c.phase==='after' && c.actual===title)));
+      (target.effect==='delete' || row.checks.some(c=>c.phase==='after' && c.actual===title && (!paired || c.id===last.id))));
     validExpected(proof.expected,ids,target.effect);
     const identity=proof.object_id??null;
     const {source,type,published,query_steps,form_step,body_sha256}=proof.expected;
