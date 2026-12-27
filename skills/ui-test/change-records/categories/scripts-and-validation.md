@@ -10,6 +10,8 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-754 | scripts-and-validation | fixed | 封窗后核对写后提示的唯一性与可见时序，重开复核原件。 | applied |
+| 2026-12-27 | CR-20261227-753 | scripts-and-validation | fixed | 核查后同步发布 Chrome 读值并保留即时提示的完整时序。 | applied |
 | 2026-12-27 | CR-20261227-752 | scripts-and-validation | fixed | 中断监听覆盖异步本地检查和原生结果发布。 | applied |
 | 2026-12-27 | CR-20261227-751 | scripts-and-validation | fixed | 按当前步骤跟踪在途调用，区分忙、关闭失败及关闭超时。 | applied |
 | 2026-12-27 | CR-20261227-750 | scripts-and-validation | fixed | 中断保存每项状态和原件，按动作检查成功提示。 | applied |
@@ -357,6 +359,26 @@ See the linked change records.
 | 2026-12-24 | CR-20261224-738 | scripts-and-validation | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-754 - 按监测结束时的完整历史核对即时回执
+
+- Section changed: scripts-and-validation
+- Before: 采样后新增的同文提示可能使交付拒绝已登记的回执。
+- After: 封窗后核对写后提示的唯一性与可见时序，重开复核原件。
+- Why: #117 v1.3，#140 W12 规格复审。
+- Impact: 保留单项、双项、原始观察及既有重开限制。
+- Validation: checks/140/receipt-W13/result.md
+- Detail record: [CR-20261227-754](../entries/2026/2026-12/CR-20261227-754-receipt-close.md)
+
+### CR-20261227-753 - 核查后同步发布 Chrome 读值并保留即时提示的完整时序
+
+- Section changed: scripts-and-validation
+- Before: Chrome 清理或末次页面检查中断可留下孤立原生值。无关组件会提前结束采样，重复提示可能误作唯一提示。
+- After: Chrome 检查后同步登记。原窗口保留全部反馈，未归属杂音不触发即时采样，重复匹配按冲突停止。
+- Why: #117 v1.3、#140 运管端、#170 两轴复审。
+- Impact: 原停点和未知账继续可查，不放宽重开校验。execution 收录完整原生中断对照。
+- Validation: 见 checks/140/receipt-W12/result.md 的定向对照、重开与候选检查。
+- Detail record: [CR-20261227-753](../entries/2026/2026-12/CR-20261227-753-receipt-history.md)
 
 ### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
 

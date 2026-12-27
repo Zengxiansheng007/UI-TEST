@@ -6,6 +6,10 @@
 
 ## Latest Changes
 
+- [CR-20261227-754 · 按监测结束时的完整历史核对即时回执](entries/2026/2026-12/CR-20261227-754-receipt-close.md)
+
+- [CR-20261227-753 · 核查后同步发布 Chrome 读值并保留即时提示的完整时序](entries/2026/2026-12/CR-20261227-753-receipt-history.md)
+
 - [CR-20261227-752 · 原生回读在本地检查期间中断时保留调用缺口](entries/2026/2026-12/CR-20261227-752-native-publication.md)
 
 - [CR-20261227-751 · 保留中断索引并按当前调用释放执行器](entries/2026/2026-12/CR-20261227-751-actor-cleanup.md)

@@ -1024,3 +1024,55 @@ test('a separate technical check cannot prove or cancel a business write',()=>{
   const reversed=checks.map(c=>({...c,passed:!c.passed}));
   assert.equal(settleWrite(traffic,reversed,{...proof,transition:'count'},plan),'unknown');
 });
+for (const mode of ['single','same batch','early error','noise only','old hidden','repeated','during capture']) {
+  test('native receipt history: '+mode,async()=>{
+    const {beginWindow}=require('../scripts/interactive_monitor.cjs');
+    const page=new EventEmitter();
+    let tick=1,send,captures=0;
+    const toast={node:1,text:'Saved',channel:2,in_dialog:false,source:null,visible:true};
+    const error={...toast,node:2,channel:0,text:'Sidebar refresh failed'};
+    const hidden={...toast,text:'',visible:false};
+    const fresh={...toast,node:3};
+    const monitor={baseline:mode==='old hidden'?[toast]:[],started_ms:0,
+      read:()=>new Promise(resolve=>{send=resolve;}),mark:()=>tick++,
+      stop:()=>{send({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}};
+    const frame={isDetached:()=>false,evaluate:async()=>1,evaluateHandle:async()=>feedbackHandle(monitor)};
+    Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
+    const traffic=observeTraffic(page);
+    const h={observer:join(__dirname,'../scripts/observer'),required_steps:{}};
+    const step={step_id:'one',actions:[{id:'save',kind:'click',write:'create'}]};
+    const window=await beginWindow(h,page,{},step,{describeFeedback:text=>text},traffic);
+    await window.mark('observe');
+    await window.mark('click','save');
+    const invoked=Date.now()-100;
+    async function publish(...items) {
+      send({events:items.map(item=>({...item,at_ms:tick++,wall_ms:invoked+tick}))});
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    const initial={'single':[toast],'same batch':[error,toast],'early error':[error],'noise only':[error],
+      'old hidden':[hidden,fresh],'repeated':[toast,hidden,fresh],'during capture':[toast]}[mode];
+    await publish(...initial);
+    let row;
+    try {
+      const ready=window.sampleReceipt('save',invoked,null,text=>text==='Saved',async()=>{
+        captures++;
+        if(mode==='during capture') await publish(hidden,fresh);
+      },mode==='noise only'?60:650);
+      if(mode==='early error') setImmediate(()=>publish(toast));
+      if(['repeated','during capture','noise only'].includes(mode)) {
+        await assert.rejects(ready,mode==='noise only'?require('../scripts/interactive_monitor.cjs').ReceiptGap:/E_INTERACTIVE_RECEIPT_WINDOW/);
+        assert.equal(captures,mode==='during capture'?1:0);
+      } else {
+        assert.deepEqual(await ready,{frame_index:0,event_index:mode==='single'?0:1});
+        assert.equal(captures,1);
+      }
+    } finally {row=await window.finish(false);traffic.stop();}
+    const events=row.signals.feedback[0].events;
+    if(initial[0]===error) {
+      assert.equal(events[0].text,error.text);
+      assert.equal(row.findings.find(f=>f.event_index===0).status,'pending');
+    }
+    if(['repeated','during capture'].includes(mode))
+      assert.deepEqual(events.map(item=>item.visible),[true,false,true]);
+  });
+}

@@ -501,7 +501,7 @@ async function runInteractive(host) {
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
     windowSignal=window.signal;
     actorTask=undefined;
-    const nativeRead=!chrome && !login && owner.original_case?.version==='1.3' && !!step.result_checks;
+    const nativeRead=!login && owner.original_case?.version==='1.3' && !!step.result_checks;
     const pair=nativeReceipt && activeChecks.length===2 ?
       require('./interactive_native.cjs').pairedRead(step,checks=>{activeChecks=checks;},()=>window.checkReceiptDocument()):null;
     const {savePage}=require(join(observer,'page_evidence.cjs'));
@@ -520,12 +520,15 @@ async function runInteractive(host) {
       checkRead();
       await validate();
       checkRead();
-      if (phase==='after' && !login && owner.original_case?.version==='1.3' && step.result_checks) {
+      if (phase==='after' && nativeRead) {
         const actor=await actorFor(step);
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
+        // Midscene publishes the verified prefix while it runs. Chrome
+        // has no partial result contract. Stage it until host checks finish.
+        const target=chrome?{...row,checks:row.checks.slice()}:row;
         const results=await track(actor,require('./interactive_native.cjs').readNative({
-          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
+          actor,row:target,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
           readOrder:host.readOrder?.bind(host),
           async checkPartial(items,before=row.checks) {
             if (poc) await poc.clean(items);
@@ -535,13 +538,20 @@ async function runInteractive(host) {
         }));
         window.signal.throwIfAborted();
         const stable=equal(document,window.mainDocument())?document:null;
-        if (deletion) row.native_readback.feedback_document=stable;
-        row.native_readback.notice_document=stable;
-        if (!nativeRead) {
+        if (deletion) target.native_readback.feedback_document=stable;
+        target.native_readback.notice_document=stable;
+        if (chrome) {
+          require('./interactive_native.cjs').stageSnapshot(row,step,pageId,target.native_readback);
           if (poc) await poc.clean(results);
-          requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
+          requireFact(orderedReadbacks(row.actions,[...target.checks,...results],false),'CHECK_TIME');
         }
         await validate();
+        window.signal.throwIfAborted();
+        if (chrome) {
+          row.checks=[...target.checks,...results];
+          row.native_readback=target.native_readback;
+          if (step.display_order) row.display_order=target.display_order;
+        }
         return results;
       }
       const items=await host.read(key,phase);
@@ -953,6 +963,10 @@ async function runInteractive(host) {
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
+    if (nativeReceipt && row.write && require('./interactive_native.cjs').closeReceipt(row,step,invoked)) {
+      if (row.write.outcome==='accepted') row.write.outcome='unknown';
+      if (!stop) stop=row.stop='E_INTERACTIVE_RECEIPT_WINDOW';
+    }
     if (!stop) {
       try {
         if (row.write) {

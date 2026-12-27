@@ -31,6 +31,7 @@
     "skills/ui-test/tests/test_native_inputs.py",
     "skills/ui-test/tests/test_native_interactive.py",
     "skills/ui-test/tests/native_interactive.test.cjs",
+    "skills/ui-test/tests/native_stop.test.cjs",
     "skills/explore/tests/native_consent.test.cjs",
     "skills/explore/tests/native_results.test.cjs",
     "skills/explore/tests/standalone.test.cjs",

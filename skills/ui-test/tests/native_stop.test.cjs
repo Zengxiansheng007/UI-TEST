@@ -17,7 +17,9 @@ const load=file=>JSON.parse(fs.readFileSync(file));
 function fixture(stage) {
   const project=fs.mkdtempSync(join(tmpdir(),'native-stop-')),suite=resolve(__dirname,'..');
   const run_id='local',scope={writes:['save'],approval_ref:'local',case_version:'v1',environment:'sample'};
-  const output=join(project,'运行','m'+digest(JSON.stringify([run_id])).slice(0,16));
+  const chrome=stage.startsWith('chrome');
+  if(chrome) scope.poc={project_group:'test',product:'test',system:'sample',environment:'test',source:'confirmed-test-data'};
+  const output=join(project,'运行',(chrome?'x':'m')+digest(JSON.stringify([run_id])).slice(0,16));
   const trace=join(project,'临时','workflow');
   fs.mkdirSync(output,{recursive:true});
   fs.mkdirSync(join(trace,run_id),{recursive:true});
@@ -33,20 +35,41 @@ function fixture(stage) {
     delete step.result_checks[0].source;
     step.result_checks[0].wait='direct';
   }
+  if(stage==='repeat' || stage.startsWith('late-')) {
+    Object.assign(scope,{environment:'test',target_ref:'sample',disclosure:'local',model_calls:1});
+    step.permission={effect:stage.endsWith('-edit')?'edit':'create'};
+    if(stage.endsWith('-edit')) {
+      step.intent='Edit';
+      step.checks.pop();
+      step.result_checks.pop();
+    } else step.required_for_next=['title'];
+  }
+  if(chrome) {
+    step.operation='click';
+    step.checks=['title'];
+    step.result_checks.shift();
+    if(stage==='chrome-read') {
+      scope.writes=[];
+      step.operation='read';
+      step.actions=[];
+      delete step.before_checks;
+    }
+  }
   const plan=join(output,'plan.json');
   const original_case={version:'1.3',source:'sample.md',case_id:'C',steps:[{...step,action:step.intent}]};
-  const cases=[{case_version:'v1',packet_id:'packet',start_module:'Sample',case_id:'C',attempt_ref:'try',branch_id:'main',steps:[step],original_case}];
-  const executor='midscene',runner=join(project,'runner.cjs'),request=join(project,'request.json');
-  emit(plan,{run_id,executor,cases,order:['S']});
+  const cases=[{case_version:'v1',packet_id:'p-C',start_module:'Sample',case_id:'C',attempt_ref:'try',branch_id:'main',steps:[step],original_case}];
+  const executor=chrome?'chrome':'midscene',runner=join(project,'runner.cjs'),request=join(project,'request.json');
+  emit(plan,{run_id,executor,cases,approval_ref:scope.approval_ref,order:['S']});
   fs.copyFileSync(plan,join(project,'steps.json'));
   fs.writeFileSync(runner,'');
-  emit(join(project,'packet.json'),{});
+  emit(join(project,'packet.json'),(stage==='repeat' || stage.startsWith('late-')) && process.env.UI_TEST_SYNTHETIC_PACKET?
+    [JSON.parse(stage==='late-edit'?process.env.UI_TEST_SYNTHETIC_EDIT_PACKET:process.env.UI_TEST_SYNTHETIC_PACKET)]:{});
   const files=Object.fromEntries(['steps.json','runner.cjs','packet.json'].map(k=>[k,digest(fs.readFileSync(join(project,k)))]));
   emit(request,{suite,project,scope,plan:{kind:'packets',file:'packet.json'},
     explore:{executor,mode:'interactive',run_id,runner:'runner.cjs',steps:'steps.json',files}});
   const claim={request_sha256:digest(fs.readFileSync(request)),plan_sha256:files['steps.json']};
-  const handoff={...claim,suite,project,scope,request,plan,files,output,runner,stage:executor,run_id,
-    child_skill:resolve(suite,'../explore'),entry:join(suite,'scripts','interactive.cjs'),
+  const handoff={...claim,suite,project,scope,request,plan,files,output,runner,stage:chrome?'explore-chrome':executor,run_id,
+    child_skill:resolve(suite,chrome?'../explore-chrome':'../explore'),entry:join(suite,'scripts','interactive.cjs'),
     observer:join(suite,'scripts','observer'),required_steps:{}};
   emit(join(output,'interactive-reservation.json'),handoff);
   emit(join(trace,run_id,'explore-claim.json'),claim);
@@ -56,7 +79,9 @@ function fixture(stage) {
 
 const stages=['notice','title','cleanup-error','single','ordinary','action','capture','before-capture','discard','close-hang',
   'local-single','local-ordinary','local-group'];
-for(const event of ['close','dialog','uninterrupted'])for(const stage of event==='uninterrupted'?['normal-error']:stages) {
+for(const event of ['close','dialog','uninterrupted'])for(const stage of event==='uninterrupted'?
+    ['normal-error','repeat','late-create','late-edit','late-hidden','late-accepted',
+      'late-unrelated','late-failure','late-blocked','late-same-ms']:stages) {
   test('a stopped write retains its index: '+event+'/'+stage,{timeout:8000},async t=>{
     const handoff=fixture(stage),{output,runner,child_skill}=handoff;
     const page=new EventEmitter();
@@ -85,6 +110,19 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
         return stage==='discard' && captured ? 2 : 1;
       }};
     Object.assign(page,{frames:()=>[],mainFrame:()=>frame,url:()=>'https://local.invalid/',isClosed:()=>false,screenshot:()=>png});
+    let send,drain=[];
+    const late=stage.startsWith('late-');
+    const notice=(node,visible)=>({node,visible,text:visible?'Saved':'',channel:2,source:null,
+      at_ms:performance.now(),wall_ms:Date.now(),in_dialog:false,change:visible?'added':'hidden'});
+    if(stage==='repeat' || late) {
+      const {feedbackHandle}=require('./feedback_handle.cjs');
+      const clock=()=>performance.now();
+      frame.evaluateHandle=async()=>feedbackHandle({started_ms:clock(),baseline:[],mark:clock,
+        read:()=>new Promise(resolve=>{send=resolve;}),
+        stop(){send({closed:true,events:drain});return {ended_ms:clock(),limits:[]};}});
+      frame.locator=()=>locator;
+      page.frames=()=>[frame];
+    }
     const actor=require(join(child_skill,'scripts','interactive.cjs'));
     let release,busy=false,closed=0,tries=0,captured;
     const calls=[];
@@ -103,6 +141,10 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
         if(stage==='action') await hold();
         const ms=Date.now(),at=new Date(ms).toISOString();
         await new Promise(resolve=>setTimeout(resolve,8));
+        if(stage==='repeat' || late) {
+          send({events:late?[notice(1,true)]:[notice(1,true),notice(1,false),notice(3,true)]});
+          await new Promise(resolve=>setImmediate(resolve));
+        }
         const proof={run_id:handoff.run_id,case_id:'C',step_id:'S',sequence:1,action_id:action.id,
           actor:'midscene',tool:'aiTap',started_at:at,ended_at:at,sdk_version:'1.17.7',
           verified:true,returned:true,execution_ref:digest('tap'),hit:{approved:true,x:1,y:2},
@@ -129,26 +171,43 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
           results:spec.result_checks.map(({id,expected})=>({result_id:id,expected,actual:expected,status:'passed'}))};
         if(['cleanup-error','close-hang'].includes(stage)) stop();
         else if(check.id===stage || ['single','ordinary'].includes(stage)) await hold();
-        if (check.id!== 'notice' || stage!=='title') throw Error('late result');
+        if (!late && (check.id!== 'notice' || stage!=='title')) throw Error('late result');
+        const mismatch=stage==='late-failure' && check.id==='title';
+        const actual=mismatch?'Foreign':check.expected;
         const at=new Date().toISOString();
         const native_trace=['aiQuery','aiAssert'].map(tool=>({result_id:check.id,tool,
-          started_at:at,ended_at:at,request_id:tool,task_ref:digest(tool),execution_ref:digest('exec'+tool),
-          receipt_frame:{observed_at:captured,image_sha256:digest(png)},...(tool==='aiAssert' && {passed:true})}));
+          started_at:at,ended_at:at,request_id:check.id+tool,task_ref:digest(check.id+tool),execution_ref:digest('exec'+check.id+tool),
+          ...(check.id==='notice' && {receipt_frame:{observed_at:captured,image_sha256:digest(png)}}),
+          ...(tool==='aiAssert' && {passed:!mismatch})}));
         const [query,assertion]=native_trace;
-        const file='notice.json';
+        const file=check.id+'.json';
         emit(join(output,file),[{step_id:'S',case_id:'C',branch_id:'main',attempt_id:'try',run_id:'local',id:check.id,
           area:check.area,label:check.target,ready:true,controls:1,object_id:'A',verification_actor:'midscene',
-          action_receipt_ref:spec.action_receipt_ref,strategy:'explore',value:check.expected,query,assertion}]);
+          action_receipt_ref:spec.action_receipt_ref,strategy:'explore',value:actual,query,assertion}]);
         return {object_id:'A',verification_actor:'midscene',native_trace,results:[{
-          result_id:check.id,expected:check.expected,actual:check.expected,status:'passed',ownership:'label',
+          result_id:check.id,expected:check.expected,actual,status:mismatch?'mismatch':'passed',ownership:'label',
           source:check.source,wait:check.wait,assertion,verification_actor:'midscene',
           evidence:{file:relative(handoff.project,join(output,file)),pointer:'/0/value',sha256:digest(fs.readFileSync(join(output,file)))}}]};
       }
     }));
     const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'A'};
     const running=runInteractive({handoff,runner,approvedSha256:handoff.request_sha256,page,subject:()=>'A',
-      afterAction:()=>{calls.push('after');},
-      validatePage:()=>true,guard:()=>true,matchTraffic:()=>null,writeProof:()=>assert.fail('late settlement'),
+      describeFeedback:text=>text,afterAction:()=>{calls.push('after');},
+      validatePage:()=>true,guard:()=>true,matchTraffic:()=>null,writeProof:async()=>{
+        if (!late) assert.fail('late settlement');
+        await new Promise(resolve=>setTimeout(resolve,8));
+        const events=[notice(1,false)];
+        if(stage==='late-same-ms') events[0].wall_ms=Date.parse(captured);
+        else if(stage==='late-unrelated') events.push({...notice(3,true),text:'Sidebar failed',channel:0,source:'sidebar'});
+        else if(stage!=='late-hidden') events.push(notice(3,true));
+        // A provisional acceptance must also see the last close() drain.
+        if(stage==='late-accepted') drain=events;
+        else send({events});
+        if(stage==='late-blocked') throw Error('E_INTERACTIVE_PAGE_BLOCKED');
+        if(['late-accepted','late-unrelated'].includes(stage))
+          return {outcome:'accepted',transition:'title',actual:'Title A'};
+        return {outcome:'unknown'};
+      },
       read:()=>[{id:'ready',label:'Ready',kind:'text',expected:'A',locator}],
       reviewPage:({image})=>({...image,readable:true,context:'sample'})});
     if(stage==='normal-error') {
@@ -158,6 +217,35 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
       return;
     }
     const end=await running;
+    if(late) {
+      const row=load(join(output,end.records[0].file));
+      const hidden=['late-hidden','late-same-ms'].includes(stage);
+      const conflict=!['late-hidden','late-unrelated'].includes(stage);
+      const outcome=stage==='late-unrelated'?'accepted':'unknown';
+      assert.deepEqual(calls,['save','capture','after','notice',...(stage==='late-edit'?[]:['title'])]);
+      assert.equal(row.write.outcome,outcome);
+      assert.equal(load(join(output,'interactive-result-01.json')).outcome,outcome);
+      assert.deepEqual(row.signals.feedback[0].events.map(e=>e.visible),hidden?[true,false]:[true,false,true]);
+      const stops={'late-accepted':'E_INTERACTIVE_RECEIPT_WINDOW','late-blocked':'E_INTERACTIVE_PAGE_BLOCKED',
+        'late-unrelated':null};
+      assert.equal(end.stop,Object.hasOwn(stops,stage)?stops[stage]:'E_INTERACTIVE_WRITE_UNKNOWN');
+      assert.equal(row.native_readback.results[0].status,conflict?'unreadable':'passed');
+      if(conflict) assert.equal(row.native_readback.receipt_conflict.actual,'Saved');
+      if(stage!=='late-edit') assert.equal(row.native_readback.results[1].status,
+        stage==='late-failure'?'mismatch':'passed');
+      if(stage==='late-unrelated') assert.ok(row.findings.some(f=>f.event_index===2 && f.status==='pending'));
+      return;
+    }
+    if(stage==='repeat') {
+      assert.equal(end.stop,'E_INTERACTIVE_RECEIPT_WINDOW',JSON.stringify(calls));
+      assert.deepEqual(calls,['save']);
+      const row=load(join(output,end.records[0].file));
+      assert.equal(row.write.outcome,'unknown');
+      assert.equal(row.native_readback,undefined);
+      assert.deepEqual(row.signals.feedback[0].events.map(item=>item.visible),[true,false,true]);
+      assert.equal(load(join(output,'interactive-result-01.json')).outcome,'unknown');
+      return;
+    }
     assert.equal(end.stop,'E_INTERACTIVE_PAGE_BLOCKED',JSON.stringify(calls));
     const index=join(output,'interactive-end.json');
     assert.deepEqual(load(index),end);
@@ -252,5 +340,87 @@ for(const route of ['single','ordinary','group']) for(const outcome of ['accepte
     const settled=structuredClone(row);
     controller.abort();
     assert.deepEqual(row,settled);
+  });
+}
+
+// Hold the real host boundary, not readNative. Rejecting a delayed check must
+// neither expose an unapproved value nor rewrite the sealed stop.
+for(const stage of ['chrome-read','chrome-write']) for(const boundary of ['clean','validate'])
+for(const event of ['close','dialog','normal']) {
+  test('Chrome publication: '+stage+'/'+boundary+'/'+event,async t=>{
+    const handoff=fixture(stage),{output,runner,child_skill}=handoff;
+    const write=stage==='chrome-write',pageId=13,url='https://local.invalid/';
+    const page=new EventEmitter(),frame={page:()=>page,evaluate:()=>({width:120,height:120,origin:1})};
+    const session={send:()=>({targetInfo:{type:'page',targetId:'A',url}}),detach(){}};
+    Object.assign(page,{frames:()=>[],mainFrame:()=>frame,url:()=>url,isClosed:()=>false,screenshot:()=>png,
+      context:()=>({newCDPSession:()=>session}),evaluate:()=>({url,timeOrigin:1})});
+    const calls=[];
+    let inspected=false,release;
+    async function checkpoint(point) {
+      if(point!==boundary || !inspected || release) return true;
+      calls.push(point);
+      if(event==='normal') { release=()=>{}; return true; }
+      page.emit(event,{type:()=>'alert'});
+      await new Promise(resolve=>{release=resolve;});
+      if(event==='dialog') throw Error('late rejection');
+      return true;
+    }
+    const actor=require(join(child_skill,'scripts','interactive.cjs'));
+    t.mock.method(actor,'createInteractiveActor',({beforeDispatch})=>({
+      ready(){},async close(){},
+      async act(action){
+        await beforeDispatch(action);
+        calls.push(action.write);
+        const at=new Date().toISOString();
+        const receipt=(tool,ref)=>{
+          const data={ref,tool,pageId,run_id:handoff.run_id,outcome:'dispatched',started_at:at,ended_at:at};
+          emit(join(output,ref),data);
+          return data;
+        };
+        const selection=receipt('take_snapshot','selection.json');
+        const snapshot=receipt('take_snapshot','snapshot.json');
+        const proof=receipt('click','write.json');
+        return {actor:'chrome-devtools-mcp',tool:'click',pageId,uid:'1_2',basis:'synthetic',
+          selection_ref:selection.ref,snapshot_ref:snapshot.ref,started_at:at,ended_at:at,receipt:proof};
+      },
+      async verify(){
+        calls.push('verify');
+        inspected=true;
+        const native_trace={native_version:2,pageId,tool:'take_snapshot',snapshot_sha256:digest('snapshot'),
+          action_receipt_ref:'proof.json',execution_ref:'proof.json',unverified:'not for publication'};
+        return {object_id:'A',verification_actor:'codex',native_trace,
+          results:[{result_id:'title',expected:'A',actual:'A',status:'passed'}]};
+      }
+    }));
+    const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'A'};
+    const end=await runInteractive({handoff,runner,approvedSha256:handoff.request_sha256,page,pageId,
+      subject:()=>'A',guard:()=>true,matchTraffic:()=>null,writeProof:()=>{calls.push('proof');return {};},
+      currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),
+      validatePage:()=>checkpoint('validate'),credentialFree:()=>checkpoint('clean'),
+      read:()=>[{id:'ready',label:'Ready',kind:'text',expected:'A',locator}],
+      reviewPage:({image})=>({...image,readable:true,context:'sample'})});
+    const file=join(output,end.records[0].file),row=load(file);
+    const normal=event==='normal';
+    assert.deepEqual(calls,[...(write?['save']:[]),'verify',boundary,...(write && normal?['proof']:[])],JSON.stringify(end));
+    assert.equal(end.stop,normal?(write?'E_INTERACTIVE_WRITE_UNKNOWN':null):'E_INTERACTIVE_PAGE_BLOCKED');
+    if(write) {
+      assert.equal(row.write.outcome,'unknown');
+      assert.equal(load(join(output,'interactive-result-01.json')).outcome,'unknown');
+    }
+    const after=row.checks.filter(c=>c.phase==='after');
+    assert.equal(after.length,normal || !write?1:0);
+    if(normal) assert.equal(row.native_readback.results[0].status,'passed');
+    else if(write) assert.equal(row.native_readback,undefined);
+    else {
+      assert.equal(after[0].actual,null);
+      assert.equal(after[0].passed,false);
+      assert.equal(row.native_readback.results[0].status,'unreadable');
+      assert.ok(!('actual' in row.native_readback.results[0]));
+      assert.ok(!('unverified' in row.native_readback.native_trace));
+    }
+    release();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(load(join(output,'interactive-end.json')),end);
+    assert.equal(digest(fs.readFileSync(file)),end.records[0].sha256);
   });
 }
