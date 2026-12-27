@@ -1070,7 +1070,15 @@ def reconcile_readback(row, step, item, scope, state, read):
                 change = prior["rename"]
                 require(expected.count(change["from"]) == 1, "READBACK")
                 expected = expected.replace(change["from"], change["to"])
-        require(text(title) and title == expected and all(c["passed"] for c in row["checks"])
+        from .native_results import dual_checks
+        paired = (target["effect"] != "delete" and row.get("native_readback", {}).get("verification_actor") == "midscene"
+                  and dual_checks(step.get("result_checks")))
+        missed = paired and any(c["phase"] == "after" and c["id"] == step["checks"][0] and c["actual"] is None
+                                for c in row["checks"])
+        require(text(title) and title == expected and all(c["passed"] or
+                (missed and c["phase"] == "after" and c["id"] == step["checks"][0]) for c in row["checks"])
+                and (not paired or any(c["phase"] == "after" and c["id"] == step["checks"][1] and c["actual"] == title
+                                      for c in row["checks"]))
                 and (target["effect"] == "delete" or any(c["phase"] == "after" and c["actual"] == title
                                                         for c in row["checks"])), "READBACK")
         if "original_peers" in request["expected"]:
@@ -1109,7 +1117,7 @@ def reconcile_readback(row, step, item, scope, state, read):
                          entry["evidence"]["ended_at"], row["ended_at"])
             state.setdefault("readback_visible", {})[target["object"]] = identity
         state["readback"] = dict(source=item, target=target, refs=[item["source_record"]], matched=False,
-                                 origin=row,
+                                 origin=row, missed_notice=missed,
                                  clock=state.pop("first_return", None),
                                  operation_ref=entry["evidence"]["receipt"]["ref"])
         native = row.get("native_readback", {})
@@ -1175,12 +1183,14 @@ def reconcile_readback(row, step, item, scope, state, read):
         source["write_result"]["acceptance"] = "accepted"
     if deletion and source.get("verification_actor") in ("codex", "midscene"):
         confirm_deletion_notice(source, position)
-    elif state.pop("readback_success", False) and not no_receipt:
+    elif state.pop("readback_success", False) and not no_receipt and not pending.get("missed_notice"):
         # The source observation was pending at capture time. Classify only
         # the projected notice after the same object is durably confirmed.
         source["findings"][0].update(status="note", recommendation="原图中的成功提示、受理回执和独立查回一致")
         source["monitoring"] = dict(source["monitoring"], feedback=dict(source["monitoring"]["feedback"], status="clear"))
     source["status"] = "failed" if any(f["status"] == "failed" for f in source["findings"]) else "passed"
+    if pending.get("missed_notice") and source["status"] == "passed":
+        source.update(status="blocked", reason="稳定结果已查回，缺少本次即时提示的原生核验")
     source["decision_reason"] += (" · 独立查回 " + " → ".join(ids) + " · " + closure["actual"]
                                   + " · 对象 " + stable + (" · 无可归属网络回执" if not original["traffic"] else ""))
     del state["readback"]
@@ -1415,12 +1425,33 @@ def business_data(row, step, scope):
         return fields
 
 
-def first_return(row, invoked):
+def first_return(row, invoked, step=None):
     """Use the verified dispatch time, same-action visual event and Playwright creation guard."""
     returned = row["first_return_ms"]
     guards = [p for p in row.get("effect_checks", []) if p.get("phase") == "after"]
-    if (row["stop"] or type(invoked) is not int or type(returned) is not int or len(guards) != 1
-            or len(row["findings"]) != 1 or row["monitoring"].get("verdict")):
+    if row["stop"] or type(invoked) is not int or type(returned) is not int or len(guards) != 1:
+        return
+    identity = guards[0].get("fields", {}).get("identity", {}).get("actual")
+    if not text(identity) or not invoked <= returned <= epoch_ms(guards[0]["at"]):
+        return
+    clock = dict(submit_ms=invoked, return_ms=returned, identity=" ".join(identity.split()))
+    from .native_results import dual_checks
+    if dual_checks((step or {}).get("result_checks")):
+        # The full-page screenshot can outlast a valid native sample. Neither
+        # its start nor the later title can replace the original frozen pair.
+        from .interactive_native import native_items
+        if (not guards[0].get("verified") or any(not c["passed"] for c in row["checks"])
+                or any(f["status"] == "failed" for f in row["findings"])
+                or not row.get("native_readback")):
+            return
+        try:
+            native_items(row, step)
+        except ValueError:
+            return
+        if row["actions"][-1]["evidence"]["receipt"]["execution"]["start_ms"] == invoked:
+            return clock
+        return
+    if len(row["findings"]) != 1 or row["monitoring"].get("verdict"):
         return
     signal = row["findings"][0]
     if signal["source"] != "网页提示" or signal["status"] != "pending":
@@ -1428,13 +1459,11 @@ def first_return(row, invoked):
     fi, ei = signal["frame_index"], signal["event_index"]
     frame = row["signals"]["feedback"][fi]
     event = frame["events"][ei]
-    identity = guards[0].get("fields", {}).get("identity", {}).get("actual")
-    if (not text(identity) or frame["channels"][event["channel"]]["kind"] != "success"
+    if (frame["channels"][event["channel"]]["kind"] != "success"
             or not recorded_success(row, fi, ei, invoked)
-            or event.get("text") == "（受控内容）" or event.get("receipt_origin") not in ("action", "unbound")
-            or not invoked <= returned <= epoch_ms(guards[0]["at"])):
+            or event.get("text") == "（受控内容）" or event.get("receipt_origin") not in ("action", "unbound")):
         return
-    return dict(submit_ms=invoked, return_ms=returned, identity=" ".join(identity.split()))
+    return clock
 
 
 def project(folder, row, spec, step, scope, basis, state, read):
@@ -1457,7 +1486,7 @@ def project(folder, row, spec, step, scope, basis, state, read):
             state["readback_success"] = (frame["channels"][event["channel"]]["kind"] == "success"
                                          and recorded_success(row, fi, ei, write_start))
     if row["write"] and row["write"].get("pending_readback") and "first_return_ms" in row:
-        state["first_return"] = first_return(row, write_start)
+        state["first_return"] = first_return(row, write_start, step)
     original = next((s for s in (spec.get("original_case") or {}).get("steps", [])
                      if s["step_id"] == step["step_id"]), {})
     visual = any(s.get("evidence_required") == "original-page" for s in (step, original))

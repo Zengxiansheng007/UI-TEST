@@ -208,7 +208,7 @@ For failure, blockage or timeout, record the observed state and capture the same
 
 ### 瞬时回执的同帧核验
 
-仅对已获准的 v1.3 交互式 Midscene 步骤启用。步骤的最后一个动作必须是本次真实派发的写入，且唯一必验业务项明确指定 `wait: "receipt"` 和 `source: "midscene-receipt"`。普通字段仍按当前视口核验。
+仅对已获准的 v1.3 交互式 Midscene 步骤启用。步骤的最后一个动作必须是本次真实派发的唯一写入，首个必验业务项明确指定 `wait: "receipt"` 和 `source: "midscene-receipt"`。创建或编辑还可声明第二个实时业务项 `wait: "direct"`。主入口分别交接同一写入的两个判据，提示核验结束或采样失效后先解冻，再对实时值重新取景。不可用时保留缺项，不从后续页面补即时结果。
 
 收到本次写入的即时信号后，由绑定的 Midscene SDK 1.17.7 调用 `freezePageContext`，现场采集登录后获准的业务视口。冻结期间不滚动或切换目标。仅允许本次判据的 `aiQuery` 与 `aiAssert` 分别使用这同一帧。每次派发都要重新核对授权、页面与文档、对象、动作回执、用例、步骤和尝试，并核对实际送往模型的图像。查询和断言仍须分别留有本次 SDK 执行及模型请求依据。
 

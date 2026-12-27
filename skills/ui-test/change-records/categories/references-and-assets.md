@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-746 | references-and-assets | fixed | 说明原生同帧和实时读取的顺序与适用条件。 | applied |
 | 2026-12-27 | CR-20261227-745 | references-and-assets | fixed | 区分即时信号选择、实际断言和其他事件的处理。 | applied |
 | 2026-12-27 | CR-20261227-744 | references-and-assets | fixed | 明确独立采样和旧提示冲突的处置。 | applied |
 | 2026-12-27 | CR-20261227-743 | references-and-assets | fixed | 说明准备前后的页面及时间约束。 | applied |

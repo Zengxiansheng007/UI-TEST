@@ -451,13 +451,16 @@ async function runInteractive(host) {
       actions:[],checks:[],images:[],object_ref:step.intent,actual_result:'',write:null,stop:null};
     const login=!!step.credential_entry;
     const nativeReceipt=!chrome && !login && owner.original_case?.version==='1.3' &&
-      step.result_checks?.length===1 && step.result_checks[0].wait==='receipt' &&
+      [1,2].includes(step.result_checks?.length) && step.result_checks[0].wait==='receipt' &&
       step.result_checks[0].source==='midscene-receipt';
+    let activeChecks=step.result_checks;
     const source=owner.original_case?.steps?.find(s=>s.step_id===key);
     const visual=[step,source].some(s=>s?.evidence_required==='original-page');
     let denied;
     try { checkPermission(); } catch (error) { denied=error; }
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
+    const pair=nativeReceipt && activeChecks.length===2 ?
+      require('./interactive_native.cjs').pairedRead(step,checks=>{activeChecks=checks;},()=>window.checkReceiptDocument()):null;
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
     let active=null,claimed=null,armed=false,ended=false,nativeBaseline;
@@ -479,7 +482,7 @@ async function runInteractive(host) {
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
         const results=await require('./interactive_native.cjs').readNative({
-          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,
+          actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,
           readOrder:host.readOrder?.bind(host),
           async checkPartial(items) {
             if (poc) await poc.clean(items);
@@ -631,10 +634,11 @@ async function runInteractive(host) {
     },async permitRead(spec){
       requireFact(!ended && !login && !active && !window.blocked() &&
         spec.step_id===key && spec.case_id===case_id && spec.branch_id===branch_id &&
-        spec.attempt_id===attempt_ref && equal(spec.result_checks,step.result_checks),'NATIVE_SCOPE');
+        spec.attempt_id===attempt_ref && equal(spec.result_checks,activeChecks),'NATIVE_SCOPE');
       verifySubject?.(spec);
       checkPermission();
       await validate();
+      if (pair) await window.checkReceiptDocument();
       verifySubject?.(spec);
       reading=spec;
       checkPermission();
@@ -749,15 +753,22 @@ async function runInteractive(host) {
         try {
           const capture=()=>{
             requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
-            return actor.captureReceipt(require('./interactive_native.cjs').nativeSpec({step,row,attempt_ref,subject,chrome}));
+            const input={actor,step,row,attempt_ref,subject,chrome};
+            return pair?pair.capture(input):actor.captureReceipt(require('./interactive_native.cjs').nativeSpec(input));
           };
           let signal;
           try {
             if (nativeReceipt) {
               const c=step.result_checks[0];
               const {compareResult}=require('./observer/result_comparison.cjs');
-              signal=await window.sampleReceipt(action.id,invoked,supplement,
-                text=>compareResult(text,c.expected,c.compare)===true,capture);
+              try {
+                signal=await window.sampleReceipt(action.id,invoked,supplement,
+                  text=>compareResult(text,c.expected,c.compare)===true,capture);
+              } catch (error) {
+                if (!pair || error?.message!=='E_INTERACTIVE_RECEIPT_WINDOW') throw error;
+                checkPermission();
+                await pair.missed(actor);
+              }
             } else {
               signal=await window.waitReceipt(action.id,invoked,4000,supplement);
               requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
@@ -816,7 +827,8 @@ async function runInteractive(host) {
             row.native_readback.native_trace.every(task=>task.receipt_frame?.image_sha256);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic),
             structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]),
-            ...(captured?[structuredClone(row.native_readback.native_trace)]:[]));
+            ...(pair?[undefined,structuredClone(row.native_readback.native_trace)]:
+              captured?[structuredClone(row.native_readback.native_trace)]:[]));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           if (proof?.outcome==='pending') {
@@ -909,7 +921,7 @@ async function runInteractive(host) {
           recommendation:'仅按原计划独立查回，不重复提交，不用后续图替代原图'});
       if (image.point==='receipt' && image.onsite?.decision==='missing')
         row.findings.push({source:'回执取证',status:'insufficient',occurrence_id:image.request_id,
-          observed_step_id:key,impact:'即时回执缺图，无法核实当时提示',
+          observed_step_id:key,impact:pair?'即时回执缺少整页图，原生核验单列':'即时回执缺图，无法核实当时提示',
           recommendation:'保留首次采集故障，单独核对同页业务结果，不重办写入'});
     }
     reviewSuccess(row,invoked);

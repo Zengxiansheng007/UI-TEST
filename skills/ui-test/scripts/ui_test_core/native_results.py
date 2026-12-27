@@ -102,7 +102,57 @@ def receipt_after_write(times, evidence, receipt, step, message):
     return found or not prior
 
 
-def _receipt_pair(step, fact, name):
+def dual_checks(checks):
+    return (isinstance(checks, list) and len(checks) == 2
+            and checks[0].get("source") == "midscene-receipt" and checks[0].get("wait") == "receipt"
+            and checks[1].get("wait") == "direct" and "source" not in checks[1]
+            and checks[0]["id"] != checks[1]["id"]
+            and all(c.get("kind", "business") == "business" and not c.get("require_change") for c in checks))
+
+
+def dual_trace(trace, checks, evidence):
+    """Partition by the approved order. Partial observations cannot certify either sibling."""
+    try:
+        if not isinstance(trace, list) or not dual_checks(checks):
+            return None
+        groups = {c["id"]: [] for c in checks}
+        first, last = groups
+        seen = {field: set() for field in ("request_id", "task_ref", "execution_ref")}
+        stamp = evidence["ended_at"]
+        for task in trace:
+            name = task["result_id"]
+            group = groups[name]
+            if (name == first and groups[last] or len(group) >= 2
+                    or task["tool"] != ("aiAssert" if group else "aiQuery")
+                    or name == last and "receipt_frame" in task):
+                return None
+            start = task["started_at"]
+            end = task.get("ended_at", start)
+            if not stamp <= start <= end:
+                return None
+            for value in (start, end):
+                if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", value):
+                    return None
+                datetime.fromisoformat(value)
+            stamp = end
+            for field, used in seen.items():
+                value = task.get(field)
+                if value is not None:
+                    if not isinstance(value, str) or not value.strip() or value in used:
+                        return None
+                    used.add(value)
+            group.append(task)
+        return groups
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def complete_tasks(tasks):
+    return len(tasks) == 2 and all(all(t.get(k) for k in ("ended_at", "request_id", "task_ref", "execution_ref"))
+                                   for t in tasks)
+
+
+def _receipt_pair(step, fact, name, trace):
     """A later page reading or a different action cannot stand in for an immediate result."""
     query, assertion = fact.get("query"), fact.get("assertion")
     if not isinstance(query, dict) or not isinstance(assertion, dict):
@@ -110,12 +160,12 @@ def _receipt_pair(step, fact, name):
     receipt = step.get("action_receipt_ref")
     if not (receipt and receipt == fact.get("action_receipt_ref")
             and query.get("result_id") == assertion.get("result_id") == name
-            and same_value(step.get("native_trace"), [query, assertion])):
+            and same_value(trace, [query, assertion])):
         return False
     for field in ("request_id", "task_ref", "execution_ref"):
         if not all(isinstance(t.get(field), str) and t[field].strip() for t in (query, assertion)) or query[field] == assertion[field]:
             return False
-    times = receipt_times(step["native_trace"])
+    times = receipt_times(trace)
     actions = step.get("subactions")
     return bool(times and isinstance(actions, list) and actions and isinstance(actions[-1], dict)
                 and actions[-1].get("dispatched") is True
@@ -151,8 +201,21 @@ def verify_native(stage, case, step, plan, spec, row, project):
     _require(isinstance(fact, dict) and _owns(fact, spec, row.get("ownership"))
              and same_value(fact.get("assertion"), aid),
              sid, "native fact")
+    trace = step.get("native_trace")
+    approved = plan.get("result_checks")
+    if dual_checks(approved):
+        actions = step.get("subactions") or []
+        last = actions[-1] if actions else {}
+        receipt = step.get("action_receipt_ref")
+        evidence = last.get("evidence") or {}
+        groups = dual_trace(trace, approved, evidence)
+        trace = (groups or {}).get(spec["id"], [])
+        _require(actor == "midscene" and receipt and last.get("dispatched") is True
+                 and last.get("action_receipt_ref") == receipt == fact.get("action_receipt_ref")
+                 and (evidence.get("receipt") or {}).get("ref") == receipt and complete_tasks(trace)
+                 and same_value(trace, [fact.get("query"), aid]), sid, "native paired tasks")
     if spec.get("source") == "midscene-receipt":
-        _require(actor == "midscene" and spec.get("wait") == "receipt" and _receipt_pair(step, fact, spec["id"]),
+        _require(actor == "midscene" and spec.get("wait") == "receipt" and _receipt_pair(step, fact, spec["id"], trace),
                  sid, "native receipt frame")
     actual, expected = row["actual"], spec["expected"]
     _require(actual is not None and same_value(row["expected"], expected)

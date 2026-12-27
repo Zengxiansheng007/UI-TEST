@@ -215,6 +215,30 @@ test('window snapshot waits for classifications enqueued while an earlier body s
   tap.stop();
 });
 
+test('only the approved title permits the read-only suffix after a missed native notice',()=>{
+  for (const mode of ['gap','wrong-title','wrong-notice','old','precondition']) {
+    const gate=durableReadback({serial_batch:true,order:['A','F']},
+      {write_targets:{save:{effect:'create',object:'generated.A'}}},
+      {subject:()=> 'Title',readbackProof:()=>{}});
+    const action={id:'submit',write:'save',disposition:'dispatched',dispatched:true,evidence:{receipt:{ref:'call'}}};
+    const source={sequence:1,object_ref:'Title',native_readback:{verification_actor:'midscene'},
+      checks:[{phase:'before',passed:mode!=='precondition'},
+        {id:'notice',phase:'after',actual:mode==='wrong-notice'?'Refused':null,passed:false},
+        {id:'title',phase:'after',actual:mode==='wrong-title'?'Other':'Title',passed:true}],
+      effect_checks:[{verified:true,phase:'before',action:'submit',fields:{object:{actual:'Title'}}}]};
+    const step={actions:[action],readonly_steps:['F'],required_for_next:['title'],
+      result_checks:[{id:'notice',source:'midscene-receipt',wait:'receipt'},{id:'title',wait:'direct'}]};
+    if(mode==='old') delete step.result_checks;
+    const begin=()=>gate.begin(source,step,{actual:'Title',readonly_steps:['F'],
+      expected:{query_steps:['F'],type:'Post',source:'Local',published:'10',body_sha256:'1'.repeat(64)}},action,[]);
+    if(mode!=='gap'){assert.throws(begin,/READBACK/);continue;}
+    begin();
+    gate.seal(source,{file:'source',sha256:'1'.repeat(64)});
+    gate.before({step_id:'F',actions:[]});
+    assert.throws(()=>gate.before({step_id:'F',actions:[{write:'again'}]}),/READBACK/);
+  }
+});
+
 test('wrong declared or live subject cannot start the suffix',()=>{
   let subject='Title';
   const gate=durableReadback({serial_batch:true,order:['A','F']},

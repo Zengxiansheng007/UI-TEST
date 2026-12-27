@@ -194,6 +194,141 @@ def test_interactive_native_cannot_drop_bindings(tmp_path, executor):
         authorized(plan,packets,scope,executor,plan["run_id"])
 
 
+@pytest.mark.parametrize("fault", ["ok", "swapped", "repeated", "unfrozen", "source", "extra", "change"])
+def test_write_receipt_then_live_result(tmp_path, fault):
+    plan, packets, scope = plan_data(tmp_path, "midscene")
+    case = plan["cases"][0]
+    step = case["steps"][1]
+    checks = [dict(id="notice", area="Page", target="Notice", expected="Saved", wait="receipt", source="midscene-receipt"),
+              dict(id="actual", area="List", target="Title", expected="Current", wait="direct")]
+    if fault == "swapped":
+        checks.reverse()
+    if fault == "repeated":
+        checks[1].update(wait="receipt", source="midscene-receipt")
+    if fault == "unfrozen":
+        checks[0]["wait"] = "direct"
+    if fault == "source":
+        checks[1]["source"] = "midscene-receipt"
+    if fault == "extra":
+        checks.append(dict(checks[-1], id="extra"))
+    if fault == "change":
+        checks[1]["require_change"] = True
+    step.update(result_checks=checks, checks=[c["id"] for c in checks], required_for_next=["actual"])
+    case["original_case"]["steps"][1].update(result_checks=checks)
+    if fault == "ok":
+        authorized(plan, packets, scope, "midscene", plan["run_id"])
+    else:
+        with pytest.raises(ValueError):
+            authorized(plan, packets, scope, "midscene", plan["run_id"])
+
+
+def paired_write():
+    row, step = sampled_write()
+    step["checks"].append("title")
+    step["result_checks"].append(dict(id="title", expected="A", wait="direct", area="List", target="Heading"))
+    row["checks"].append(dict(row["checks"][0], id="title", label="Heading", expected="A", actual="A"))
+    native = row["native_readback"]
+    native["object_id"] = row["object_ref"] = "A"
+    tasks = native["native_trace"]
+    tasks.extend([dict(tool=tool, result_id="title", started_at="2026-12-01T00:00:13.500Z",
+                       ended_at="2026-12-01T00:00:13.900Z") for tool in ("aiQuery", "aiAssert")])
+    tasks[3]["started_at"] = tasks[2]["ended_at"]
+    for index, task in enumerate(tasks):
+        task.update(request_id=f"req-{index}", task_ref=f"t-{index}", execution_ref=f"e-{index}")
+    native["results"].append(dict(native["results"][0], result_id="title", expected="A", actual="A",
+                                  assertion=tasks[3], wait="direct"))
+    return row, step
+
+
+@pytest.mark.parametrize("fault", ["ok", "live-frozen", "mix", "swapped", "reuse", "early", "gap"])
+def test_two_result_trace_is_separate_ordered_and_bound(fault):
+    row, step = paired_write()
+    native = row["native_readback"]
+    tasks = native["native_trace"]
+    if fault == "live-frozen":
+        tasks[-1]["receipt_frame"] = tasks[0]["receipt_frame"]
+    if fault == "mix":
+        tasks[1]["result_id"] = "title"
+    if fault == "swapped":
+        tasks[:] = tasks[2:] + tasks[:2]
+    if fault == "reuse":
+        tasks[-1]["request_id"] = tasks[1]["request_id"]
+    if fault == "early":
+        tasks[2]["started_at"] = "2026-12-01T00:00:12.000Z"
+    if fault == "gap":
+        del tasks[:2]
+        native["results"][0].update(status="not-run", actual=None, assertion=None)
+        row["checks"][0].update(actual=None, passed=False)
+    if fault in ("ok", "gap"):
+        assert checks(row, step)[0] is False
+    else:
+        with pytest.raises(ValueError, match="NATIVE_RECEIPT"):
+            checks(row, step)
+
+
+
+def test_dual_native_clock_requires_both_results_and_real_first_return():
+    from ui_test_core.interactive_projection import first_return
+
+    row, step = paired_write()
+    submit = 1796083200500
+    row.update(first_return_ms=submit+200, monitoring={}, findings=[], stop=None,
+               effect_checks=[dict(phase="after", verified=True, at="2026-12-01T00:00:15.000Z",
+                                   fields=dict(identity=dict(actual="10:21")))])
+    expected = dict(submit_ms=submit, return_ms=submit+200, identity="10:21")
+    assert first_return(row, submit, step) == expected
+    assert first_return(dict(row, first_return_ms=submit-2), submit, step) is None
+    assert first_return(dict(row, stop="stopped"), submit, step) is None
+    assert first_return(dict(row, findings=[dict(status="failed")]), submit, step) is None
+    for index in (0, 1):
+        row["checks"][index]["passed"] = False
+        assert first_return(row, submit, step) is None
+        row["checks"][index]["passed"] = True
+    del row["native_readback"]["native_trace"][0]["receipt_frame"]
+    assert first_return(row, submit, step) is None
+
+
+def test_paired_originals_are_checked_independently_on_reopen(tmp_path):
+    import json
+    import hashlib
+    from ui_test_core.native_results import verify_native
+
+    row, plan = paired_write()
+    native = row["native_readback"]
+    trace = native["native_trace"]
+    case = dict(case_id="C", branch_id="b", attempt_ref="try", run_id="run")
+    step = dict(step_id="S", object_id="A", verification_actor="midscene", action_receipt_ref="write-A",
+                native_trace=trace, subactions=[dict(row["actions"][0], action_receipt_ref="write-A")])
+    for index, check in enumerate(plan["result_checks"]):
+        name = check["id"]
+        query, assertion = trace[2*index:2*index+2]
+        assertion["passed"] = True
+        fact = dict(step_id="S", case_id="C", branch_id="b", attempt_id="try", run_id="run",
+                    id=name, object_id="A", controls=1, ready=True, label=check["target"], area=check["area"],
+                    value=check["expected"], action_receipt_ref="write-A", verification_actor="midscene",
+                    strategy="explore", query=query, assertion=assertion)
+        def verify():
+            raw = json.dumps([fact]).encode()
+            (tmp_path / "fact.json").write_bytes(raw)
+            result = dict(status="passed", verification_actor="midscene", assertion=assertion, actual=fact["value"],
+                          expected=check["expected"], ownership="label", result_id=name, wait=check["wait"],
+                          source=check.get("source"), evidence=dict(pointer="/0/value", file="fact.json",
+                                                                   sha256=hashlib.sha256(raw).hexdigest()))
+            verify_native("midscene", case, step, plan, check, result, tmp_path)
+        verify()
+        fact["action_receipt_ref"] = "other"
+        with pytest.raises(ValueError):
+            verify()
+        fact["action_receipt_ref"] = "write-A"
+        fact["query"] = dict(query, task_ref="another-task")
+        with pytest.raises(ValueError):
+            verify()
+    trace[-1]["receipt_frame"] = trace[0]["receipt_frame"]
+    fact["query"] = query
+    with pytest.raises(ValueError):
+        verify()
+
+
 def issued(actor):
     step = dict(actions=[],checks=["seen"],step_id="S",operation="read",
                 result_checks=[dict(id="seen", target="Qty", area="Result", expected=0)])

@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-746 | safety-and-governance | fixed | 失效采样不可用于后续断言，保留已发生的写入。 | applied |
 | 2026-12-27 | CR-20261227-745 | safety-and-governance | fixed | 仅调整同批信号选择，保留多匹配、旧文案和反证拦截。 | applied |
 | 2026-12-27 | CR-20261227-744 | safety-and-governance | fixed | 已启动的监听失联或换页后不能退回初始无监听路径。 | applied |
 | 2026-12-27 | CR-20261227-743 | safety-and-governance | fixed | 清理仍需唯一对象、一次确认、新提示、独立查无及无可靠反证。网络仅作被动辅助，未知写入禁止重提。 | applied |

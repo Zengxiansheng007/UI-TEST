@@ -313,7 +313,13 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     safe();
     return Promise.race([fn(),wait.then(()=>{throw Error('E_INTERACTIVE_PAGE_BLOCKED');})]);
   }
-  let receiptStart;
+  let receiptStart,receiptDocument;
+  async function checkReceiptDocument() {
+    safe();
+    const {frame,stamp}=receiptDocument??{};
+    if (!frame || frame!==page.mainFrame() || frame.isDetached() ||
+        stamp!==await frame.evaluate(()=>performance.timeOrigin)) throw Error('E_INTERACTIVE_RECEIPT_DOCUMENT');
+  }
   async function mark(tool,receiptId=null) {
     safe();
     const frame=receiptId && page.mainFrame(),owner=receiptId && marks.get(frame);
@@ -324,6 +330,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
           owner!==marks.get(frame) || owner && owner.origin!==stamp) throw Error('E_INTERACTIVE_RECEIPT_WINDOW');
       const data=owner?.view.current();
       const action=data?.actions.at(-1);
+      receiptDocument={frame,stamp};
       receiptStart={id:receiptId,frame,owner,stamp,action,
         monitored:action?.tool===tool && tick(action.at_ms) && !data.coverage.gap};
     }
@@ -533,7 +540,8 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   function currentFeedback() {
     return records.map(view=>view.current());
   }
-  return {mark,guard,finish,traffic,waitReceipt,sampleReceipt,visibleReceipt,mainDocument,currentFeedback,blocked:()=>blocked};
+  return {mark,guard,finish,traffic,waitReceipt,sampleReceipt,visibleReceipt,mainDocument,currentFeedback,
+    checkReceiptDocument,blocked:()=>blocked};
 }
 // Playwright and the executor both record host UTC timestamps. Frame-local
 // performance marks are not comparable to these times.
