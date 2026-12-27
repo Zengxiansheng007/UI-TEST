@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-816 | safety-and-governance | fixed | 拒绝时只记录固定分类和本次追踪，不重试歧义项。 | applied |
 | 2026-12-27 | CR-20261227-747 | safety-and-governance | fixed | 失效采样不可用于后续断言，保留已发生的写入。 | applied |
 | 2026-12-27 | CR-20261227-742 | safety-and-governance | fixed | 页面或对象变更时不得发送新画面。辅助字段缺证不能变成通过。 | applied |
 | 2026-12-27 | CR-20261227-740 | safety-and-governance | fixed | 拒绝外部冻结、跨尝试替换及权限失效，原生读值和断言必须分别成立。 | applied |
@@ -228,6 +229,16 @@ Track safety-and-governance decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | safety-and-governance | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
+
+### CR-20261228-816 - 原生观察分开核对目标短名、读法与实际值
+
+- Section changed: safety-and-governance
+- Before: 同一名称承担目标标识和读法，多个拒绝分支共用一条原因。
+- After: 拒绝时只记录固定分类和本次追踪，不重试歧义项。
+- Why: #140 W04 A02 只证实在目标归属检查停止，不能从断言缺失倒推输入失败。
+- Impact: 单次原生读值，继续独立核对断言，不代答或补写。
+- Validation: checks/140/receipt-W16n 下的红绿日志、合成读值与包校验。
+- Detail record: [CR-20261228-816](../entries/2026/2026-12/CR-20261228-816-native-read-hint.md)
 
 ### CR-20261227-740 - 原生查询和断言核对同一次提示
 

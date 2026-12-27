@@ -444,3 +444,100 @@ test('only a confirmed unavailable technical field may be skipped between two sa
     }
   }
 });
+
+test('a read hint qualifies the same short area and target in query and assertion without becoming an answer',async t=>{
+  const {options,calls,root}=scenario(t);
+  const {spec,agent}=options;
+  const hint='仅取本行标题单元格的完整文字，忽略视觉软折行。排除相邻计数与正文引用。';
+  spec.result_checks[0].read_hint=hint;
+  const proof=await nativeResults(options);
+  assert.equal(proof.status,'passed');
+  assert.deepEqual(calls,['Query','Assert']);
+  const [query,assertion]=agent.dump.executions.map(e=>e.tasks[0].param.dataDemand);
+  assert.ok(query.area.includes('"area":"首行"'));
+  assert.ok(query.area.includes('"target":"标题"'));
+  assert.ok(query.area.includes('"read_hint":'+JSON.stringify(hint)));
+  assert.match(query.label,/target/);
+  assert.equal(JSON.stringify(query).includes('记录甲'),false);
+  assert.ok(assertion.includes(hint));
+  const [fact]=JSON.parse(fs.readFileSync(path.join(root,proof.results[0].evidence.file)));
+  assert.equal(fact.label,'标题');
+  assert.equal(fact.value,'记录甲');
+  assert.equal(JSON.stringify(proof).includes(hint),false);
+});
+
+test('read identity failures retain one query and only a controlled diagnostic, never a guessed value',async t=>{
+  for (const [context,reason] of [
+    [{controls:'1'},'目标计数格式无效'],[{controls:0},'未找到匹配目标'],[{controls:2},'匹配到多个目标'],
+    [{area:'untrusted'},'区域不匹配'],[{label:'untrusted'},'目标名称不匹配'],
+    [{object_id:'untrusted'},'对象不匹配'],[{row:['untrusted']},'所在行不匹配'],
+    [{dialog:'untrusted'},'弹窗不匹配'],[{role:'untrusted'},'控件类型不匹配'],
+    [{attribute:'untrusted'},'状态属性不匹配']
+  ]) {
+    const {options,calls}=scenario(t,{context,value:'untrusted'});
+    options.spec.object_id='item';
+    const c=options.spec.result_checks[0];
+    c.read_hint='只读本行指定列，不合并相邻文字';
+    for (const key of ['row','dialog','role','attribute']) if (key in context) c[key]=key==='row'?['甲']:'甲';
+    const proof=await nativeResults(options);
+    assert.equal(proof.results[0].status,'unreadable');
+    assert.equal(proof.results[0].reason,reason);
+    assert.deepEqual(calls,['Query']);
+    assert.equal(proof.native_trace[0].request_id,'test-1');
+    assert.equal(proof.results[0].evidence,undefined);
+    assert.doesNotMatch(JSON.stringify(proof),/untrusted/);
+  }
+});
+
+test('a malformed read hint or an implicit identity cannot trigger a query',async t=>{
+  for(const patch of [{read_hint:''},{read_hint:'  '},{read_hint:null},{read_hint:['私有']},{area:undefined},{target:undefined}]) {
+    const {options,calls}=scenario(t);
+    Object.assign(options.spec.result_checks[0],{read_hint:'排除相邻控件'},patch);
+    const proof=await nativeResults(options);
+    assert.deepEqual(calls,[]);
+    assert.equal(proof.results[0].status,'not-run');
+    assert.doesNotMatch(JSON.stringify(proof),/私有/);
+  }
+});
+
+test('missing SDK tasks, empty query outputs and unreadable values remain separate gaps',async t=>{
+  for (const [fault,reason] of [['stale','缺少本次有效 SDK 观察'],['null','原生观察未返回目标对象'],['not-ready','当前状态不可确认']]) {
+    const {options,calls}=scenario(t,{stale:fault==='stale',value:null});
+    if (fault==='null') {
+      const {agent}=options,query=agent.aiQuery;
+      agent.aiQuery=async demand=>{
+        await query(demand);
+        agent.dump.executions.at(-1).tasks[0].output=null;
+        return null;
+      };
+    }
+    const proof=await nativeResults(options);
+    assert.equal(proof.results[0].reason,reason);
+    assert.equal(proof.status,'blocked');
+    assert.deepEqual(calls,['Query']);
+  }
+});
+
+test('a hinted read preserves exact observed characters and genuine mismatches',async t=>{
+  for(const [value,pass,status] of [['记录甲 02',false,'mismatch'],['记录甲 02',true,'unreadable'],
+      ['记录甲 01\n',false,'mismatch'],['记录甲 01',true,'passed']]) {
+    const {options,calls}=scenario(t,{value,pass});
+    Object.assign(options.spec.result_checks[0],{read_hint:'只读标题输入框全文，保留空格和末位数字。',expected:'记录甲 01'});
+    const proof=await nativeResults(options);
+    assert.deepEqual(calls,['Query','Assert']);
+    assert.equal(proof.results[0].status,status);
+    assert.equal(proof.results[0].actual,status==='unreadable'?undefined:value);
+  }
+});
+
+test('changing the read hint cannot reuse a baseline for another field',async t=>{
+  const {options,calls,dispatch}=change(t);
+  const field=options.spec.result_checks[0];
+  field.read_hint='只读第一列';
+  const baseline=await require('../scripts/native_results.cjs').nativeBefore(options);
+  const action=dispatch();
+  field.read_hint='只读第二列';
+  const proof=await nativeResults({...options,baseline,action});
+  assert.equal(proof.status,'blocked');
+  assert.deepEqual(calls,['Query','Tap']);
+});
