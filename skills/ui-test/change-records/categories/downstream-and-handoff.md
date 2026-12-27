@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-752 | downstream-and-handoff | fixed | 离线重开可见单项与普通成组的已调用缺口。 | applied |
 | 2026-12-27 | CR-20261227-751 | downstream-and-handoff | fixed | 在重开投影和报告中分开显示原始中断及清理未确认。 | applied |
 | 2026-12-27 | CR-20261227-750 | downstream-and-handoff | fixed | 中断时保留索引，投影展示清理风险，迟到结果不覆盖已存步骤。 | applied |
 | 2026-12-27 | CR-20261227-749 | downstream-and-handoff | fixed | 只读查回和重开沿用本项完整声明。已核任务与原件可查。 | applied |
@@ -326,6 +327,16 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
+
+- Section changed: downstream-and-handoff
+- Before: SDK 返回即撤销监听，本地检查期间窗口关闭或弹框会丢失调用进度。
+- After: 离线重开可见单项与普通成组的已调用缺口。
+- Why: 运管 #140 W10 规范复审。
+- Impact: 延用原始停因、未知写入与分路判据，保持 Chrome 路径。
+- Validation: 见 checks/140/receipt-W11/result.md 中的中断样本、重开和候选检查。
+- Detail record: [CR-20261227-752](../entries/2026/2026-12/CR-20261227-752-native-publication.md)
 
 ### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
 

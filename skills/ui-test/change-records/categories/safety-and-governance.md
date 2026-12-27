@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-752 | safety-and-governance | fixed | 本地核验中断不得留存未核实际值、任务或据此受理写入。 | applied |
 | 2026-12-27 | CR-20261227-751 | safety-and-governance | fixed | 迟到的动作或读值不推进写入，保留未知与原停因。 | applied |
 | 2026-12-27 | CR-20261227-750 | safety-and-governance | fixed | 不以核验入口推断模型用量，拒绝错配提示和重复提交。 | applied |
 | 2026-12-27 | CR-20261227-749 | safety-and-governance | fixed | 存疑提示、窗口关闭和原生弹框不放行后续依赖。 | applied |
@@ -251,6 +252,16 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
+
+- Section changed: safety-and-governance
+- Before: SDK 返回即撤销监听，本地检查期间窗口关闭或弹框会丢失调用进度。
+- After: 本地核验中断不得留存未核实际值、任务或据此受理写入。
+- Why: 运管 #140 W10 规范复审。
+- Impact: 延用原始停因、未知写入与分路判据，保持 Chrome 路径。
+- Validation: 见 checks/140/receipt-W11/result.md 中的中断样本、重开和候选检查。
+- Detail record: [CR-20261227-752](../entries/2026/2026-12/CR-20261227-752-native-publication.md)
 
 ### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
 

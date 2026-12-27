@@ -25,13 +25,13 @@ function fixture(stage) {
     actions:[{id:'tap',intent:'Save',kind:'click',write:'save'}],before_checks:['ready'],checks:['notice','title'],
     result_checks:[{id:'notice',area:'Page',target:'Message',expected:'Saved',wait:'receipt',source:'midscene-receipt'},
       {id:'title',area:'List',target:'Title',expected:'A',wait:'direct'}]};
-  if (['single','ordinary','capture','action'].includes(stage)) {
+  if (['single','ordinary','capture','action','local-single','local-ordinary'].includes(stage)) {
     step.checks.pop();
     step.result_checks.pop();
-    if(stage==='ordinary') {
-      delete step.result_checks[0].source;
-      step.result_checks[0].wait='direct';
-    }
+  }
+  if(['ordinary','local-ordinary','local-group'].includes(stage)) {
+    delete step.result_checks[0].source;
+    step.result_checks[0].wait='direct';
   }
   const plan=join(output,'plan.json');
   const original_case={version:'1.3',source:'sample.md',case_id:'C',steps:[{...step,action:step.intent}]};
@@ -54,7 +54,8 @@ function fixture(stage) {
   return handoff;
 }
 
-const stages=['notice','title','cleanup-error','single','ordinary','action','capture','before-capture','discard','close-hang'];
+const stages=['notice','title','cleanup-error','single','ordinary','action','capture','before-capture','discard','close-hang',
+  'local-single','local-ordinary','local-group'];
 for(const event of ['close','dialog','uninterrupted'])for(const stage of event==='uninterrupted'?['normal-error']:stages) {
   test('a stopped write retains its index: '+event+'/'+stage,{timeout:8000},async t=>{
     const handoff=fixture(stage),{output,runner,child_skill}=handoff;
@@ -66,6 +67,17 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
       await new Promise(resolve=>{release=resolve;});
       busy=false;
     };
+    const local=stage.startsWith('local-');
+    if(local) {
+      // Delay only the local boundary, after the SDK has returned a value.
+      const native=require('../scripts/interactive_native.cjs');
+      const read=native.readNative;
+      t.mock.method(native,'readNative',input=>read({...input,async checkPartial(items){
+        calls.push('inspect');
+        await hold();
+        await input.checkPartial(items);
+      }}));
+    }
     const frame={page:()=>page,isDetached:()=>false,
       evaluate:fn=>{
         if(String(fn)!=='()=>performance.timeOrigin') return {width:120,height:120,origin:1};
@@ -113,6 +125,8 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
       async verify(spec){
         const [check]=spec.result_checks;
         calls.push(check.id);
+        if(local) return {object_id:'A',verification_actor:'midscene',native_trace:[],
+          results:spec.result_checks.map(({id,expected})=>({result_id:id,expected,actual:expected,status:'passed'}))};
         if(['cleanup-error','close-hang'].includes(stage)) stop();
         else if(check.id===stage || ['single','ordinary'].includes(stage)) await hold();
         if (check.id!== 'notice' || stage!=='title') throw Error('late result');
@@ -159,6 +173,13 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     if(['notice','title','cleanup-error','close-hang'].includes(stage))
       assert.deepEqual(results.map(r=>r.status),stage==='title'?['passed','unreadable']:['unreadable','not-run']);
     if(['single','ordinary'].includes(stage)) assert.deepEqual(results.map(r=>r.status),['unreadable']);
+    if(local) {
+      const row=load(file),ids=stage==='local-group'?['notice','title']:['notice'];
+      assert.deepEqual(row.checks.filter(c=>c.phase==='after').map(c=>c.id),ids);
+      assert.deepEqual(results.map(r=>r.status),ids.map(()=>'unreadable'));
+      assert.ok(results.every(r=>!('actual' in r) && !('evidence' in r)));
+      assert.deepEqual(row.native_readback.native_trace,[]);
+    }
     if(stage==='title')assert.equal(join(handoff.project,results[0].evidence.file),join(output,'notice.json'));
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(tries,1);
@@ -169,10 +190,67 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     const expected={
       action:['save'],'before-capture':['save'],capture:['save','capture'],
       discard:['save','capture','discard'],ordinary:['save','after','notice'],
+      'local-single':['save','capture','after','notice','inspect'],
+      'local-ordinary':['save','after','notice','inspect'],
+      'local-group':['save','after','notice','inspect'],
       title:['save','capture','after','notice','title']
     };
+    assert.equal(load(join(output,'interactive-result-01.json')).outcome,'unknown');
     assert.deepEqual(calls,expected[stage]??['save','capture','after','notice']);
     assert.deepEqual(load(index),end);
     assert.equal(digest(fs.readFileSync(file)),end.records[0].sha256);
+  });
+}
+
+// The SDK can finish before the host has cleared the readings for publication.
+for(const route of ['single','ordinary','group']) for(const outcome of ['accepted','denied','interrupted','partial']) {
+  test('native check publication: '+route+'/'+outcome,async()=>{
+    const {readNative}=require('../scripts/interactive_native.cjs');
+    const controller=new AbortController(),{signal}=controller;
+    const checks=route==='group'?['notice','title']:['notice'];
+    const step={checks,result_checks:checks.map(id=>({id,expected:id,
+      ...(route==='single'?{wait:'receipt',source:'midscene-receipt'}:{wait:'direct'})}))};
+    const row={checks:[{phase:'before'}],actions:[{dispatched:true,evidence:{receipt:{ref:'write.json'}}}]};
+    const proof={verification_actor:'midscene',object_id:'A',native_trace:[{result_id:'notice'}],
+      results:checks.map(result_id=>({result_id,status:'passed',expected:result_id,actual:result_id}))};
+    let calls=0,inspections=0,snapshot;
+    const actor={async verify(){
+      calls++;
+      if(outcome==='partial') throw Object.assign(Error('stopped'),{nativeProof:proof});
+      return proof;
+    }};
+    const run=readNative({actor,step,row,signal,subject:()=>'A',checkPermission(){},
+      async checkPartial(items){
+        inspections++;
+        assert.deepEqual(items.map(item=>item.actual),checks);
+        if(outcome==='denied') throw Error('denied');
+        if(outcome==='accepted') return;
+        controller.abort(Error('blocked'));
+        snapshot=structuredClone(row);
+        await new Promise(resolve=>setImmediate(resolve));
+      }});
+    if(outcome==='accepted') {
+      assert.deepEqual((await run).map(item=>item.actual),checks);
+      assert.deepEqual(row.native_readback.results,proof.results);
+      assert.deepEqual(row.checks.slice(1).map(item=>item.actual),checks);
+    } else if(outcome==='denied') {
+      await assert.rejects(run,/denied/);
+      assert.equal(row.native_readback,undefined);
+      assert.equal(row.checks.length,1);
+    } else {
+      await assert.rejects(run,/blocked/);
+      assert.deepEqual(row,snapshot);
+      assert.deepEqual(row.checks.slice(1).map(item=>item.id),checks);
+      assert.ok(row.checks.slice(1).every(item=>item.actual===null && !item.passed));
+      assert.deepEqual(row.native_readback.native_trace,[]);
+      assert.deepEqual(row.native_readback.results.map(item=>item.status),checks.map(()=>'unreadable'));
+      assert.ok(row.native_readback.results.every(item=>!('actual' in item) && !('evidence' in item)));
+    }
+    assert.equal(calls,1);
+    assert.equal(inspections,1);
+    assert.equal(require('node:events').getEventListeners(signal,'abort').length,0);
+    const settled=structuredClone(row);
+    controller.abort();
+    assert.deepEqual(row,settled);
   });
 }

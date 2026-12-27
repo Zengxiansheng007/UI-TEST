@@ -847,10 +847,10 @@ def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path
     from ui_test_core.suite import selected_suite
 
     path = Path(__file__).with_name("native_stop.test.cjs")
-    subprocess.run(["node", "--test", "--test-name-pattern=close/(title|notice|single|ordinary|capture|before-capture|discard|close-hang|cleanup-error)$", str(path)],
+    subprocess.run(["node", "--test", "--test-name-pattern=close/(title|notice|single|ordinary|capture|before-capture|discard|close-hang|cleanup-error|local-single|local-ordinary|local-group)$", str(path)],
                    check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path)))
     folders = list(tmp_path.glob("native-stop-*/运行/*"))
-    assert len(folders) == 9
+    assert len(folders) == 12
     observed = []
     for folder in folders:
         def load(file):
@@ -871,7 +871,9 @@ def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path
         observed.append(cleanup)
         progress = load(end["records"][0]["file"]).get("native_readback")
         if progress:
-            assert "已调用原生核验" in step["decision_reason"]
+            grouped = len(spec["checks"]) == 2 and spec["result_checks"][0]["wait"] == "direct"
+            reason = "已调用本组原生核验，单项进度未核实" if grouped else "已调用原生核验，未取得可核实的结果"
+            assert reason in step["decision_reason"]
             assert step["results"] == progress["results"]
         else:
             assert "已调用原生核验" not in step["decision_reason"]
@@ -881,7 +883,7 @@ def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path
         html = report.read_text(encoding="utf8")
         assert cleanup in html and "E_INTERACTIVE_PAGE_BLOCKED" in html
         if progress:
-            assert "已调用原生核验" in html
-    assert observed.count("E_MIDSCENE_BUSY") == 6
+            assert reason in html
+    assert observed.count("E_MIDSCENE_BUSY") == 9
     assert observed.count("E_MIDSCENE_CLOSE") == 2
     assert observed.count("E_MIDSCENE_CLOSE_TIMEOUT") == 1

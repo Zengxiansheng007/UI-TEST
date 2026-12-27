@@ -174,28 +174,34 @@ async function readNative(input) {
     row.checks.push(...projectChecks(step,row.native_readback,expected,false));
   };
   if (!chrome) signal?.addEventListener('abort',pending,{once:true});
-  let observation,interruption;
-  try { observation=await actor.verify(spec,baseline); }
-  catch(error) {
+  // Keep the gap observable while the host checks the returned values.
+  // Publish verified readings synchronously before releasing the listener.
+  try {
+    let observation,interruption;
+    try { observation=await actor.verify(spec,baseline); }
+    catch(error) {
+      signal?.throwIfAborted();
+      if (chrome || !error?.nativeProof) throw error;
+      checkPermission();
+      observation=error.nativeProof;
+      interruption=error;
+    }
     signal?.throwIfAborted();
-    if (chrome || !error?.nativeProof) throw error;
-    checkPermission();
-    observation=error.nativeProof;
-    interruption=error;
-  } finally { signal?.removeEventListener('abort',pending); }
-  signal?.throwIfAborted();
-  const checks=projectChecks(step,observation,expected,false);
-  const {results,object_id,native_trace}=observation;
-  if (interruption || (!chrome && signal && input.checkPartial)) {
-    // Seal only the SDK's own completed observations. Do not continue to write settlement.
-    await input.checkPartial?.(checks);
-    signal?.throwIfAborted();
-    if (interruption) checkPermission();
-    row.checks.push(...checks);
+    const checks=projectChecks(step,observation,expected,false);
+    const {results,object_id,native_trace}=observation;
+    if (interruption || (!chrome && signal && input.checkPartial)) {
+      // Seal only the SDK's own completed observations. Do not continue to write settlement.
+      await input.checkPartial?.(checks);
+      signal?.throwIfAborted();
+      if (interruption) checkPermission();
+      row.checks.push(...checks);
+    }
+    row.native_readback={verification_actor:expected,action_receipt_ref,object_id,results,native_trace};
+    if (interruption) throw interruption;
+    return checks;
+  } finally {
+    if (!chrome) signal?.removeEventListener('abort',pending);
   }
-  row.native_readback={verification_actor:expected,action_receipt_ref,object_id,results,native_trace};
-  if (interruption) throw interruption;
-  return checks;
 }
 
 function projectChecks(step,observation,expected,paired) {

@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-752 | scripts-and-validation | fixed | 中断监听覆盖异步本地检查和原生结果发布。 | applied |
 | 2026-12-27 | CR-20261227-751 | scripts-and-validation | fixed | 按当前步骤跟踪在途调用，区分忙、关闭失败及关闭超时。 | applied |
 | 2026-12-27 | CR-20261227-750 | scripts-and-validation | fixed | 中断保存每项状态和原件，按动作检查成功提示。 | applied |
 | 2026-12-27 | CR-20261227-749 | scripts-and-validation | fixed | 写入和重放核完整文案。窗口中断立即保留已核项，迟到结果不回写。 | applied |
@@ -356,6 +357,16 @@ See the linked change records.
 | 2026-12-24 | CR-20261224-738 | scripts-and-validation | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-752 - 原生回读在本地检查期间中断时保留调用缺口
+
+- Section changed: scripts-and-validation
+- Before: SDK 返回即撤销监听，本地检查期间窗口关闭或弹框会丢失调用进度。
+- After: 中断监听覆盖异步本地检查和原生结果发布。
+- Why: 运管 #140 W10 规范复审。
+- Impact: 延用原始停因、未知写入与分路判据，保持 Chrome 路径。
+- Validation: 见 checks/140/receipt-W11/result.md 中的中断样本、重开和候选检查。
+- Detail record: [CR-20261227-752](../entries/2026/2026-12/CR-20261227-752-native-publication.md)
 
 ### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
 
