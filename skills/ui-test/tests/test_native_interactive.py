@@ -5,6 +5,70 @@ from ui_test_core.interactive_flow import authorized
 from test_interactive import example
 
 
+def test_immediate_result_replay_checks_both_native_tasks_and_the_source_action(tmp_path):
+    import hashlib
+    import json
+    from copy import deepcopy
+    from ui_test_core.native_results import verify_native
+
+    case = dict(case_id="C", branch_id="b", attempt_ref="try-1", run_id="run")
+    spec = dict(id="result", area="list", target="notice", expected="Removed",
+                wait="receipt", source="midscene-receipt")
+    frame = dict(observed_at="2026-12-01T00:00:01.000Z", image_sha256="1"*64)
+    query = dict(tool="aiQuery", result_id="result", receipt_frame=frame, request_id="q",
+                 execution_ref="q1", task_ref="q2", started_at="2026-12-01T00:00:02.000Z",
+                 ended_at="2026-12-01T00:00:03.000Z")
+    assertion = dict(tool="aiAssert", result_id="result", receipt_frame=dict(frame), request_id="a",
+                     execution_ref="a1", task_ref="a2", started_at="2026-12-01T00:00:04.000Z",
+                     ended_at="2026-12-01T00:00:05.000Z", passed=True)
+    fact = dict(step_id="C3", case_id="C", branch_id="b", attempt_id="try-1", run_id="run",
+                id="result", area="list", label="notice", ready=True, controls=1, object_id="A",
+                verification_actor="midscene", action_receipt_ref="write-A", strategy="explore",
+                value="Removed", query=query, assertion=assertion)
+    original = tmp_path / "fact.json"
+
+    def verify(f, receipt="write-A", trace=None):
+        raw = json.dumps([f]).encode()
+        original.write_bytes(raw)
+        evidence = dict(pointer="/0/value", file=original.name, sha256=hashlib.sha256(raw).hexdigest())
+        row = dict(status="passed", verification_actor="midscene", assertion=f["assertion"], actual="Removed",
+                   expected="Removed", ownership="label", result_id="result", evidence=evidence,
+                   source="midscene-receipt", wait="receipt")
+        step = dict(step_id="C3", object_id="A", action_receipt_ref=receipt, verification_actor="midscene",
+                    native_trace=trace if trace is not None else [f["query"], f["assertion"]])
+        verify_native("midscene", case, step, {}, spec, row, tmp_path)
+
+    verify(fact)
+    for change in (dict(receipt_frame=None), dict(receipt_frame=dict(frame, image_sha256="0"*64)),
+                   dict(request_id="a"), dict(started_at="2026-12-01T00:00:00.500Z"), dict(result_id="old")):
+        damaged = deepcopy(fact)
+        damaged["query"].update(change)
+        with pytest.raises(ValueError):
+            verify(damaged)
+    with pytest.raises(ValueError):
+        verify(fact, receipt="write-B")
+    with pytest.raises(ValueError):
+        verify(fact, trace=[query])
+
+
+def test_sampled_deletion_requires_one_distinct_signal_even_if_only_one_clock_matches():
+    from ui_test_core.interactive_projection import current_deletion_notice
+
+    event = dict(visible=True, text="删除成功", at_ms=16, wall_ms=23, channel=0, node=1,
+                 receipt_origin="action", in_dialog=False)
+    frame = dict(frame=None, binding={"doc": "A"}, document={"timeOrigin": 111},
+                 step_id="C3", channels=[{"kind": "message"}], actions=[{"at_ms": 10}], events=[event])
+    source = dict(step_id="C3", object_ref="A", object_id="A", signals={"feedback": [frame]},
+                  native_trace=[dict(receipt_frame={"image_sha256": "1"*64})])
+    pending = dict(source=source, feedback_document=dict(frame_index=0, timeOrigin=111))
+    deletion = dict(message="删除成功", notice_ms=23)
+    assert current_deletion_notice(pending, deletion, frame["binding"]) == (True, (0, 0))
+    frame["events"].append(dict(event, wall_ms=27, at_ms=20, node=2))
+    assert current_deletion_notice(pending, deletion, frame["binding"]) == (False, None)
+    frame["events"].clear()
+    assert current_deletion_notice(pending, deletion, frame["binding"]) == (True, None)
+
+
 def plan_data(tmp_path, executor):
     plan, packets, scope = example(tmp_path, executor)
     case = plan["cases"][0]
@@ -16,6 +80,24 @@ def plan_data(tmp_path, executor):
                               expected_result=s["expected_result"], result_checks=[s["result_checks"][0].copy()]))
     case["original_case"] = dict(version="1.3", source="approved.md", case_id=case["case_id"], steps=originals)
     return plan, packets, scope
+
+
+@pytest.mark.parametrize("executor,idx,wait,valid", [
+    ("midscene", 1, "receipt", True),
+    ("midscene", 0, "receipt", False),
+    ("midscene", 1, "direct", False),
+    ("chrome", 1, "receipt", False),
+])
+def test_validate_immediate_capture_before_any_dispatch(tmp_path, executor, idx, wait, valid):
+    plan, packets, scope = plan_data(tmp_path, executor)
+    case = plan["cases"][0]
+    for owner in (case, case["original_case"]):
+        owner["steps"][idx]["result_checks"][0].update(source="midscene-receipt", wait=wait)
+    if valid:
+        authorized(plan, packets, scope, executor, plan["run_id"])
+    else:
+        with pytest.raises(ValueError):
+            authorized(plan, packets, scope, executor, plan["run_id"])
 
 
 @pytest.mark.parametrize("executor", ["chrome","midscene"])

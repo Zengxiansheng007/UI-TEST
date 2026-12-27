@@ -74,6 +74,10 @@ function deletionEvents(row,message,feedback,live=false) {
 
 function currentDeletionNotice(row,d) {
   const {observed,matches}=deletionEvents(row,d.message,row.signals.feedback??[]);
+  // For an immediate SDK frame a clock match cannot disambiguate two
+  // distinct notices. Missing auxiliary telemetry is still not a refusal.
+  if (observed && row.native_readback?.native_trace?.some(t=>t.receipt_frame))
+    return matches.length===1 && matches[0].wall_ms===d.notice_ms;
   return !observed || matches.filter(e=>e.wall_ms===d.notice_ms).length===1;
 }
 

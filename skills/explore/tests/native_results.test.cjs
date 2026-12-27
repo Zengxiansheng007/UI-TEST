@@ -56,6 +56,16 @@ test('a substitute cannot attest a native result',async t=>{
   assert.notEqual(row.results[0].status,'passed');
 });
 
+test('an explicit transient observation must not silently read a later page',async t=>{
+  const {options,calls}=scenario(t);
+  Object.assign(options.spec.result_checks[0],{source:'midscene-receipt',wait:'receipt'});
+  options.spec.action_receipt_ref='earlier.json';
+  const proof=await nativeResults(options);
+  assert.notEqual(proof.results[0].status,'passed');
+  assert.deepEqual(calls,[]);
+  assert.equal(proof.results[0].actual,undefined);
+});
+
 test('interactive native verification carries model scope on a read without a write',()=>{
   const {requirements}=require('../scripts/first_consent.cjs');
   const [r]=requirements([{steps:[{step_id:'A',operation:'read',native_verification:true,permission:{effect:'read'}}]}]);

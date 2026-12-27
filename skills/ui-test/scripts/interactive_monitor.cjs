@@ -319,7 +319,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   }
   // A write mark can precede an MCP refresh or SDK location. Check the
   // actual invocation in UTC as well as the mark in this document's clock.
-  async function waitReceipt(id,invoked,timeout=4000,onNotice) {
+  async function waitReceipt(id,invoked,timeout=4000,onNotice,sampleNotice=false) {
     const views=[...marks].filter(([frame,{view}])=>{
       const data=view.current?.();
       return !frame.isDetached() && tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
@@ -332,7 +332,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
         const deadline=performance.now()+timeout;
         changed=()=>{
           if (disposed || blocked || page.isClosed() || performance.now()>deadline) return resolve(null);
-          let receipt=null,component=null,notice=null;
+          let receipt=null,component=null,notice=null,sample=null;
           for (const [frame,{view}] of views) {
             const data=view.current();
             if (frame.isDetached() || marks.get(frame)?.view!==view || data.coverage.gap) continue;
@@ -351,10 +351,13 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
               // Keep it in the monitor without consuming the one write's receipt window.
               if (!event.source && (kind==='success' || kind==='error')) component??=ref;
               if (!event.source && (kind==='toast' || kind==='message')) notice??=ref;
+              if (sampleNotice && !event.source && ['toast','message','notification'].includes(kind) &&
+                  sampleNotice(event.text)) sample??=ref;
             }
           }
           // A generic flash can disappear before a trusted receipt arrives.
           // Start one supplemental image, leaving the main window open.
+          if (sampleNotice && (receipt || component || sample)) return resolve(receipt ?? component ?? sample);
           if (notice && onNotice) {
             const notify=onNotice;
             onNotice=null;

@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-741 | references-and-assets | fixed | 说明同帧适用范围、证据及中断处理。 | applied |
 | 2026-12-24 | CR-20261224-724 | references-and-assets | fixed | 主入口按原稿选择断言方式，保留页面绑定与按需回读 | applied |
 | 2026-12-23 | CR-20261223-969 | references-and-assets | fixed | 保全删除查回期间的迟到反证与断线派发 | applied |
 | 2026-12-23 | CR-20261223-964 | references-and-assets | fixed | 单条辅助流量与公告删除只读核验 | applied |
@@ -184,6 +185,16 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
+
+### CR-20261227-741 - 将即时回执绑定到本步末次写入
+
+- Section changed: references-and-assets
+- Before: 观察窗已捕获即时信号，但后续取图、回读期间提示可能已消失。
+- After: 说明同帧适用范围、证据及中断处理。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-741](../entries/2026/2026-12/CR-20261227-741-native-receipt.md)
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
 

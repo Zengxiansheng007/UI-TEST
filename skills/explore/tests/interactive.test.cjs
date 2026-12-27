@@ -328,3 +328,166 @@ test('interactive actor binds preparation to its receipt and rechecks the page b
   assert.equal(agent.invoked,1);
   await actor.close();
 });
+
+function receiptFixture() {
+  const {receiptFrame}=require('../scripts/native_receipt.cjs');
+  const page={url:()=> 'https://example.test/#/list',isClosed:()=>false};
+  const frame=receiptFrame(page);
+  const owner={document:15};
+  const spec={step_id:'remove',branch_id:'all',case_id:'C',attempt_id:'01',run_id:'r',object_id:'A',
+    action_receipt_ref:'real-action.json',result_checks:[{id:'status',wait:'receipt',source:'midscene-receipt'}]};
+  class Recorded {
+    constructor(){this.interface={underlyingPage:page};}
+    async freezePageContext(){
+      owner.image='data:image/jpeg;base64,Zmlyc3Q=';
+      this.frozenUIContext={_isFrozen:true};
+    }
+    async unfreezePageContext(){this.frozenUIContext=undefined;}
+  }
+  return {owner,page,frame,spec,agent:new Recorded()};
+}
+
+test('only one post-action SDK sample can feed the two distinct native receipt tasks',async()=>{
+  const {owner,page,frame,spec,agent}=receiptFixture();
+  assert.equal(frame.matches(agent,spec),false);
+  await frame.capture(agent,spec,owner);
+  assert.equal(frame.matches(agent,structuredClone(spec)),true);
+  assert.throws(()=>frame.attach(spec,'aiAssert',{document:15}),/RECEIPT/);
+  const query={document:15};
+  const capture=frame.attach(spec,'aiQuery',query);
+  assert.equal(query.image,owner.image);
+  assert.equal(capture.image_sha256,createHash('sha256').update('first').digest('hex'));
+  assert.ok(Number.isFinite(Date.parse(capture.observed_at)));
+  assert.throws(()=>frame.attach(spec,'aiQuery',{document:15}),/RECEIPT/);
+  const assertion={document:15};
+  assert.deepEqual(frame.attach(spec,'aiAssert',assertion),capture);
+  assert.equal(assertion.image,query.image);
+  assert.throws(()=>frame.attach(spec,'aiAssert',{document:15}),/RECEIPT/);
+  await frame.release();
+  assert.equal(agent.frozenUIContext,undefined);
+  assert.equal(frame.matches(agent,spec),false);
+  assert.throws(()=>frame.attach(spec,'aiQuery',{document:15}),/RECEIPT/);
+});
+
+test('a stale context or different page, document, attempt, object or receipt cannot supply a reading',async()=>{
+  for(const change of [{case_id:'other'},{step_id:'later'},{run_id:'prior'},{attempt_id:'02'},
+      {branch_id:'other'},{object_id:'B'},{action_receipt_ref:'other.json'},{result_checks:[]}]) {
+    const {owner,page,frame,spec,agent}=receiptFixture();
+    await frame.capture(agent,spec,owner);
+    Object.assign(spec,change);
+    assert.equal(frame.matches(agent,spec),false);
+    assert.throws(()=>frame.attach(spec,'aiQuery',{document:15}),/RECEIPT/);
+    await frame.release();
+  }
+  for (const mutate of [
+    ({agent})=>agent.frozenUIContext={_isFrozen:true},
+    ({agent})=>agent.interface.underlyingPage={},
+    ({page})=>page.url=()=> 'https://example.test/#/other',
+    ({page})=>page.isClosed=()=>true,
+  ]) {
+    const ctx=receiptFixture();
+    const {owner,page,frame,spec,agent}=ctx;
+    await frame.capture(agent,spec,owner);
+    mutate(ctx);
+    assert.equal(frame.matches(agent,spec),false);
+    assert.throws(()=>frame.attach(spec,'aiQuery',{document:15}),/RECEIPT/);
+    await frame.release();
+  }
+  const {owner,frame,spec,agent}=receiptFixture();
+  agent.frozenUIContext={_isFrozen:true};
+  await assert.rejects(frame.capture(agent,spec,owner),/RECEIPT/);
+  delete agent.frozenUIContext;
+  await frame.capture(agent,spec,owner);
+  await assert.rejects(frame.capture(agent,spec,owner),/RECEIPT/);
+  assert.throws(()=>frame.attach(spec,'aiQuery',{document:16}),/RECEIPT/);
+  await frame.release();
+});
+
+test('a missing or substituted SDK source never becomes an approved sample',async()=>{
+  const {owner,frame,spec,agent}=receiptFixture();
+  await assert.rejects(frame.capture(agent,{...spec,action_receipt_ref:null},owner),/RECEIPT/);
+  await assert.rejects(frame.capture(agent,{...spec,result_checks:[{wait:'direct'}]},owner),/RECEIPT/);
+  await assert.rejects(frame.capture(agent,spec,{document:15}),/RECEIPT/);
+  assert.equal(agent.frozenUIContext,undefined);
+  agent.freezePageContext=async()=>{agent.frozenUIContext={_isFrozen:true};};
+  await assert.rejects(frame.capture(agent,spec,owner),/RECEIPT/);
+  assert.equal(agent.frozenUIContext,undefined);
+});
+
+test('the actual actor may sample its own write once, rechecks permission, and unfreezes on every exit',async t=>{
+  const {receiptFrame}=require('../scripts/native_receipt.cjs');
+  const sends=[];
+  t.mock.method(require('../scripts/model_destination.cjs'),'connection',({page})=>{
+    const frame=receiptFrame(page);
+    return {active:true,bind(){},run:(_,invoke)=>invoke(),async checkAction(){},
+      captureReceipt:(agent,spec)=>frame.capture(agent,spec,agent.owner),
+      ownsReceipt:frame.matches,releaseReceipt:frame.release,
+      async insight(spec,method,_,call){
+        const owner={document:15};
+        const capture=frame.attach(spec,method,owner);
+        sends.push([method,owner.image]);
+        return {value:await call(),request_id:'fixture-'+sends.length,capture};
+      }};
+  });
+  for(const scenario of ['success','changed','revoked','read-only','exit']) {
+    sends.length=0;
+    const {config,agent}=setup(t);
+    config.page.url=()=> 'https://example.test/#/list';
+    agent.owner={document:15};
+    agent.constructor.prototype.freezePageContext=async function(){
+      this.owner.image='data:image/jpeg;base64,Zmlyc3Q=';
+      this.frozenUIContext={_isFrozen:true};
+    };
+    agent.constructor.prototype.unfreezePageContext=async function(){this.frozenUIContext=undefined;};
+    function task(subType,demand,output){
+      const id='insight-'+sends.length;
+      agent.dump.executions.push({id,tasks:[{type:'Insight',subType,status:'finished',taskId:id,
+        param:{dataDemand:demand},output,uiContext:agent.frozenUIContext}]});
+    }
+    agent.aiQuery=async demand=>{
+      const data={area:'list',label:'notice',ready:true,controls:1,value:'Removed'};
+      task('Query',demand,data); return data;
+    };
+    agent.aiAssert=async demand=>{task('Assert',demand,true);return {pass:true};};
+    let valid=true;
+    const actor=stage.createInteractiveActor({...config,beforeVerify:()=>valid,verifyHit:()=>true,
+      prepareNativeView:()=>assert.fail('must not scroll after the receipt')});
+    const {receipt}=await actor.act({id:'submit',step_id:'remove',case_id:'C',kind:'click',intent:'remove',
+      ...(scenario!=='read-only' && {write:'remove-this'})});
+    const spec={case_id:'C',step_id:'remove',branch_id:'b',attempt_id:'1',object_id:'A',
+      action_receipt_ref:receipt.ref,result_checks:[{id:'status',target:'notice',area:'list',
+        source:'midscene-receipt',wait:'receipt',expected:'Removed'}]};
+    if(scenario==='read-only'){
+      await assert.rejects(actor.captureReceipt(spec),/RECEIPT/);
+    } else {
+      await assert.rejects(actor.captureReceipt({...spec,action_receipt_ref:'other'}),/AUTHORITY/);
+      await actor.captureReceipt(spec);
+      assert.throws(()=>actor.ready(),/ACTOR/);
+      await assert.rejects(actor.act({id:'retry',kind:'click',intent:'remove'}),/ACTOR/);
+      if(scenario==='success'){
+        const result=await actor.verify(spec);
+        assert.equal(result.results[0].status,'passed');
+        assert.deepEqual(sends.map(([method])=>method),['aiQuery','aiAssert']);
+        assert.equal(sends[0][1],sends[1][1]);
+        const [query,assertion]=result.native_trace;
+        assert.deepEqual(query.receipt_frame,assertion.receipt_frame);
+        assert.ok(query.receipt_frame.image_sha256);
+        assert.notEqual(query.request_id,assertion.request_id);
+        await assert.rejects(actor.captureReceipt(spec),/RECEIPT/);
+        const repeated=await actor.verify(spec);
+        assert.notEqual(repeated.results[0].status,'passed');
+        assert.equal(sends.length,2);
+      } else if(scenario==='revoked'){
+        valid=false;
+        await assert.rejects(actor.verify(spec),/AUTHORITY/);
+      } else if(scenario==='changed'){
+        await assert.rejects(actor.verify({...spec,object_id:'B'}),/ACTOR/);
+      }
+    }
+    if(scenario!=='success') assert.deepEqual(sends,[]);
+    if(scenario!=='exit') assert.equal(agent.frozenUIContext,undefined);
+    await actor.close();
+    assert.equal(agent.frozenUIContext,undefined);
+    assert.equal(agent.invoked,1);
+  }
+});

@@ -734,9 +734,17 @@ async function runInteractive(host) {
           }).catch(error=>error);
         };
         try {
-          const signal=await window.waitReceipt(action.id,invoked,4000,supplement);
+          const nativeReceipt=!chrome && !login && owner.original_case?.version==='1.3' &&
+            step.result_checks?.some(c=>c.wait==='receipt' && c.source==='midscene-receipt');
+          // A notification may disappear during the image review. Bind the SDK's
+          // own viewport immediately, without attributing a generic toast here.
+          const selectNotice=nativeReceipt && (text=>{
+            const c=step.result_checks[0];
+            return require('./observer/result_comparison.cjs').compareResult(text,c.expected,c.compare)===true;
+          });
+          const signal=await window.waitReceipt(action.id,invoked,4000,supplement,selectNotice);
           requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
-          if (chrome && !login && step.result_checks?.some(c=>c.wait==='receipt' && c.source==='codex-snapshot')) {
+          if (nativeReceipt || chrome && !login && step.result_checks?.some(c=>c.wait==='receipt' && c.source==='codex-snapshot')) {
             const spec=require('./interactive_native.cjs').nativeSpec({step,row,attempt_ref,subject,chrome});
             // Keep the original image even if the independent read fails.
             try {await actor.captureReceipt(spec);}
@@ -786,8 +794,13 @@ async function runInteractive(host) {
           await window.traffic.flush();
           const traffic=window.traffic.writes(claimed.write);
           const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
+          const captured=deletion && !chrome && step.result_checks?.length===1 &&
+            step.result_checks[0].source==='midscene-receipt' && step.result_checks[0].wait==='receipt' &&
+            row.native_readback.native_trace?.length===2 &&
+            row.native_readback.native_trace.every(task=>task.receipt_frame?.image_sha256);
           const proof=await host.writeProof(claimed.write,structuredClone(observations),structuredClone(traffic),
-            structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]));
+            structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]),
+            ...(captured?[structuredClone(row.native_readback.native_trace)]:[]));
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           if (proof?.outcome==='pending') {

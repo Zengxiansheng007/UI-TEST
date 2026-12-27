@@ -50,9 +50,11 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
   async function inspect(tool,demand,id) {
     await authorize();
     const executions=agent.dump?.executions, index=executions?.length;
+    const immediate=require('./native_receipt.cjs').isReceipt(spec);
     if (actor!=='midscene' || agent.dump?.sdkVersion!=='1.17.7' || !Array.isArray(executions) ||
-        typeof agent[tool]!=='function' || agent.frozenUIContext || agent.dryMode) return;
-    if (prepareNativeView!==undefined) {
+        typeof agent[tool]!=='function' || agent.dryMode ||
+        (immediate ? !model.ownsReceipt?.(agent,spec) : agent.frozenUIContext)) return;
+    if (!immediate && prepareNativeView!==undefined) {
       // Only the host may position this field. It cannot provide a reading or perform an SDK action.
       const last=executions.at(-1), priorId=last?.id, {aiQuery,aiAssert}=agent;
       try {
@@ -72,8 +74,13 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
     const options={domIncluded:false,screenshotIncluded:true};
     const request=()=>quiet(()=>tool==='aiQuery'?agent.aiQuery(demand,options):
       agent.aiAssert(demand,undefined,{...options,keepRawResponse:true}));
-    const {value,request_id}=await model.insight(spec,tool,demand,request);
+    const {value,request_id,capture}=await model.insight(spec,tool,demand,request);
     await authorize();
+    if (immediate) {
+      if (!model.ownsReceipt(agent,spec) || !capture?.image_sha256 || !capture.observed_at ||
+          executions[index]?.tasks?.[0]?.uiContext!==agent.frozenUIContext) return;
+      stamp.receipt_frame=capture;
+    }
     const created=executions[index],tasks=created?.tasks,t=tasks?.[0];
     stamp.ended_at=now();
     const result=tool==='aiQuery'?value:value?.pass;
@@ -154,6 +161,8 @@ async function observe({agent,spec,output,model,actor,check,poc,quiet=fn=>fn(),b
       if (typeof agent.aiAssert!=='function') {row.status='not-run';row.reason='未执行原生断言';continue;}
       const judgment=await inspect('aiAssert',prompt,id);
       if (!judgment || typeof judgment.result!=='boolean' ||
+          c.source==='midscene-receipt' && (!equal(judgment.stamp.receipt_frame,observation.stamp.receipt_frame) ||
+            judgment.stamp.request_id===observation.stamp.request_id || judgment.stamp.task_ref===observation.stamp.task_ref) ||
           old && [old.query,observation.stamp].some(s=>s.request_id===judgment.stamp.request_id ||
             s.task_ref===judgment.stamp.task_ref) ||
           compareResult(actual,expected,c.compare)!==judgment.result) {

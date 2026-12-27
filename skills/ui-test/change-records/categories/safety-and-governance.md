@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-741 | safety-and-governance | fixed | 核对末项真实写入及唯一必验项，拒绝旧帧或错误动作归属，保留未知写入防重。 | applied |
 | 2026-12-23 | CR-20261223-871 | safety-and-governance | fixed | 区分错误否定范围与跨帧资源归属 | applied |
 | 2026-12-23 | CR-20261223-870 | safety-and-governance | fixed | 验证本步提示与同一写入断连 | applied |
 | 2026-12-23 | CR-20261223-867 | safety-and-governance | fixed | 探索交付按实际判定衔接 | applied |
@@ -242,6 +243,16 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-741 - 将即时回执绑定到本步末次写入
+
+- Section changed: safety-and-governance
+- Before: 观察窗已捕获即时信号，但后续取图、回读期间提示可能已消失。
+- After: 核对末项真实写入及唯一必验项，拒绝旧帧或错误动作归属，保留未知写入防重。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-741](../entries/2026/2026-12/CR-20261227-741-native-receipt.md)
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
 

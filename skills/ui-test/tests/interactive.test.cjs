@@ -461,7 +461,7 @@ test('receipt-window reacts to fresh visible feedback, never to old, expired or 
 
 test('receipt selection distinguishes modal membership and background status from write feedback',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
-  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast','simultaneous','component','rejected','unsafe','login']) {
+  for (const mode of ['dialog','nested','busy','generic','bound','error','unbound-toast','sample','sample-notification','sample-busy','simultaneous','component','rejected','unsafe','login']) {
     const page=new EventEmitter(),nodes=[];
     let refresh;
     const query=selector=>nodes.filter(n=>n.matches(selector));
@@ -496,16 +496,20 @@ test('receipt selection distinguishes modal membership and background status fro
         add('.next-message-error','Problem',null,dialog);
       }
       if (mode==='busy') add('[role="status"]','Working');
-      if (mode==='generic' || mode==='unbound-toast') add('.toast','Transient');
+      if (mode==='generic' || mode==='unbound-toast' || mode==='sample') add('.toast','Transient');
+      if (mode==='sample-notification') add('.notification','Transient');
+      if (mode==='sample-busy') add('[role="status"]','Working');
       if (['simultaneous','component'].includes(mode)) add('.toast','Transient');
       if (mode==='bound' || mode==='simultaneous') add('.message','Reply','approve');
       if (mode==='component') add('.next-message-success','Received');
       if (mode==='error') add('.next-message-error','Problem');
       if (cancelled) add('.next-message-error',raw);
       const candidates=[];
-      const pending=window.waitReceipt('approve',invoked,mode==='unbound-toast'?120:1500,ref=>candidates.push(ref));
+      const pending=window.waitReceipt('approve',invoked,mode==='unbound-toast'?120:1500,ref=>candidates.push(ref),
+        mode.startsWith('sample') ? text=>text==='Transient' : undefined);
       await new Promise(resolve=>setImmediate(resolve));
       if (['dialog','nested','busy','generic'].includes(mode)) add('.next-message-success','Received');
+      if (mode==='sample-busy') add('.notification','Transient');
       const ref=await pending;
       const row=await window.finish(cancelled);
       const events=row.signals.feedback[0].events;

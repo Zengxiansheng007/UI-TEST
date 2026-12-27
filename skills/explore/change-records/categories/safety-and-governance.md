@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-740 | safety-and-governance | fixed | 拒绝外部冻结、跨尝试替换及权限失效，原生读值和断言必须分别成立。 | applied |
 | 2026-12-27 | CR-20261227-140 | safety-and-governance | fixed | 准备前后核对有效授权和动作归属，失败停止且不记录原始输入 | applied |
 | 2026-12-24 | CR-20261224-739 | safety-and-governance | validation | 分别验证步骤许可失效与模型范围不符 | validated |
 | 2026-12-23 | CR-20261223-680 | safety-and-governance | fixed | 恢复首次暂停时已获完整指令的原步骤 | validated |
@@ -225,6 +226,16 @@ Track safety-and-governance decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | safety-and-governance | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
+
+### CR-20261227-740 - 原生查询和断言核对同一次提示
+
+- Section changed: safety-and-governance
+- Before: SDK 分别读取和断言时，短时提示可能已经消失。
+- After: 拒绝外部冻结、跨尝试替换及权限失效，原生读值和断言必须分别成立。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-740](../entries/2026/2026-12/CR-20261227-740-native-receipt.md)
 
 ### CR-20261227-140 - 交互式原生核验按字段准备视口
 

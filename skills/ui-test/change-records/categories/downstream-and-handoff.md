@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-741 | downstream-and-handoff | fixed | 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。 | applied |
 | 2026-12-24 | CR-20261224-168 | downstream-and-handoff | changed | 主入口区分请求范围与批末异常 | applied |
 | 2026-12-23 | CR-20261223-871 | downstream-and-handoff | fixed | 区分错误否定范围与跨帧资源归属 | applied |
 | 2026-12-23 | CR-20261223-870 | downstream-and-handoff | fixed | 验证本步提示与同一写入断连 | applied |
@@ -318,6 +319,16 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-741 - 将即时回执绑定到本步末次写入
+
+- Section changed: downstream-and-handoff
+- Before: 观察窗已捕获即时信号，但后续取图、回读期间提示可能已消失。
+- After: 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-741](../entries/2026/2026-12/CR-20261227-741-native-receipt.md)
 
 ### CR-20261221-735 - 独立判定业务删除与接口受理
 

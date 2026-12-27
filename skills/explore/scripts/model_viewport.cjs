@@ -43,6 +43,7 @@ function viewport({page,poc,active,deny}) {
     if (!authorized(owner.scope,poc?.scope)) deny(owner,'VIEW_SCOPE');
     try {
       await poc.inspect();
+      if (owner.receipt && page.url()!==owner.receipt) throw Error('receipt page changed');
       const stamp=await page.mainFrame().evaluate(()=>performance.timeOrigin);
       if (!Number.isFinite(stamp) || owner.document!==undefined && stamp!==owner.document)
         throw Error('page changed');
@@ -58,7 +59,7 @@ function viewport({page,poc,active,deny}) {
     const screenshot=view.screenshotBase64.bind(view);
     view.screenshotBase64=async()=>{
       const owner=active();
-      if (!owner || owner.stopped) throw Error('E_MIDSCENE_MODEL_VIEWPORT');
+      if (!owner || owner.stopped || owner.receipt) throw Error('E_MIDSCENE_MODEL_VIEWPORT');
       await inspect(owner);
       const image=await screenshot();
       await inspect(owner);

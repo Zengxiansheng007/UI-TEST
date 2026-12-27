@@ -7,7 +7,7 @@ def native_case(case):
     return (case.get("original_case") or {}).get("version") == "1.3"
 
 
-def check_plan(case):
+def check_plan(case, executor=None):
     if not native_case(case):
         require(not any(s.get("verify", {}).get("native") for s in case["steps"]), "NATIVE_SOURCE")
         return
@@ -19,6 +19,12 @@ def check_plan(case):
             continue
         require([r["id"] for r in s.get("result_checks", [])] == s["checks"]
                 and bool(s["actions"]) == (s["operation"] != "read"), "NATIVE_CHECKS")
+        checks = s.get("result_checks", [])
+        if any(r.get("source") == "midscene-receipt" for r in checks):
+            require(executor == "midscene" and len(checks) == 1 and checks[0].get("wait") == "receipt"
+                    and checks[0].get("kind", "business") == "business" and not checks[0].get("require_change")
+                    and s["actions"] and s["actions"][-1].get("write")
+                    and sum(bool(a.get("write")) for a in s["actions"]) == 1, "NATIVE_RECEIPT")
 
 
 def native_items(row, step):

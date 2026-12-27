@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-740 | downstream-and-handoff | fixed | 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。 | applied |
 | 2026-12-27 | CR-20261227-140 | downstream-and-handoff | fixed | 主入口可传入字段视口准备函数，未配置沿用已有接口 | applied |
 | 2026-12-23 | CR-20261223-891 | downstream-and-handoff | fixed | 探索补图后只按需复查受影响的范围 | validated |
 | 2026-12-23 | CR-20261223-675 | downstream-and-handoff | fixed | 沿用提问时的许可并复核最新请求上限 | validated |
@@ -240,6 +241,16 @@ Track downstream-and-handoff decisions for exploration.
 | 2026-12-24 | CR-20261224-732 | downstream-and-handoff | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
+
+### CR-20261227-740 - 原生查询和断言核对同一次提示
+
+- Section changed: downstream-and-handoff
+- Before: SDK 分别读取和断言时，短时提示可能已经消失。
+- After: 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。
+- Why: 瞬时提示须按实际发生时点核实。
+- Impact: 限 v1.3 交互式 Midscene 指定回执，不增加业务动作。
+- Validation: 隔离回归 Node 328 项、Python 677 项通过。现场结论另按 #140 记录。
+- Detail record: [CR-20261227-740](../entries/2026/2026-12/CR-20261227-740-native-receipt.md)
 
 ### CR-20261227-140 - 交互式原生核验按字段准备视口
 

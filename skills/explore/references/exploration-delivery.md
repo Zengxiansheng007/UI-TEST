@@ -203,3 +203,11 @@ For failure, blockage or timeout, record the observed state and capture the same
 交互式 Midscene 宿主可在执行器创建参数中提供 `prepareNativeView({step_id,case_id,result_id,tool})`。使用前核对 [交互入口](../scripts/interactive.cjs) 的 `nativeViewVersion === 1`。回调只从受信宿主接入，运行包和步骤不提供实现。未配置时沿用原生观察流程。
 
 [原生观察](../scripts/native_results.cjs)在每项获准的 `aiQuery` 和 `aiAssert` 前分别准备视口，包括变更前的查询。回调只按本用例、本步和本判据定位已有业务页的可见区域，必要时由同一 Midscene 执行者在许可内滚动。禁止改值、点击、重放、跨页、扩大可见范围或另发模型请求。瞬时提示须保留当时现场。无法确认视口时抛错，成功时不返回值。准备后重核当前授权、页面及动作归属，失败停止本次派发，保留已完成的原生事实。写入未知仍需只读核实，禁止重提。宿主定位、整页图、辅助读值均不能替代原生查询和断言。
+
+### 瞬时回执的同帧核验
+
+仅对已获准的 v1.3 交互式 Midscene 步骤启用。步骤的最后一个动作必须是本次真实派发的写入，且唯一必验业务项明确指定 `wait: "receipt"` 和 `source: "midscene-receipt"`。普通字段仍按当前视口核验。
+
+收到本次写入的即时信号后，由绑定的 Midscene SDK 1.17.7 调用 `freezePageContext`，现场采集登录后获准的业务视口。冻结期间不滚动或切换目标。仅允许本次判据的 `aiQuery` 与 `aiAssert` 分别使用这同一帧。每次派发都要重新核对授权、页面与文档、对象、动作回执、用例、步骤和尝试，并核对实际送往模型的图像。查询和断言仍须分别留有本次 SDK 执行及模型请求依据。
+
+核验结束或中断均须解冻。拒绝外部预先冻结的上下文、其他尝试的画面和报告截图。即时信号本身不能证明成功。帧或关联依据缺失时保留缺口，不得用后续画面补作当时提示。

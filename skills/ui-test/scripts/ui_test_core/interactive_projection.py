@@ -980,6 +980,8 @@ def current_deletion_notice(pending, deletion, binding):
         return False, None
     observed = False
     matches = []
+    trace = source.get("native_trace") or (source.get("native_readback") or {}).get("native_trace") or ()
+    sampled = any(item.get("receipt_frame") for item in trace)
     for fi, frame in enumerate(source["signals"].get("feedback", [])):
         old = {item.get("node") for item in frame.get("baseline", [])
                if item.get("visible") and item.get("text") == deletion["message"]}
@@ -996,9 +998,11 @@ def current_deletion_notice(pending, deletion, binding):
                     and deletion_document(pending, binding, fi, frame)
                     and frame["channels"][event["channel"]]["kind"] in ("success", "notification", "toast", "message")
                     and event.get("receipt_origin") in ("action", "unbound") and event.get("in_dialog") is False
-                    and event.get("wall_ms") == deletion["notice_ms"]
+                    and (sampled or event.get("wall_ms") == deletion["notice_ms"])
                     and actions and tick(event.get("at_ms")) and tick(actions[-1].get("at_ms"))
                     and event["at_ms"] > actions[-1]["at_ms"]):
+                if event.get("wall_ms") != deletion["notice_ms"]:
+                    return False, None
                 matches.append((fi, ei))
     return not observed or len(matches) == 1, matches[0] if len(matches) == 1 else None
 

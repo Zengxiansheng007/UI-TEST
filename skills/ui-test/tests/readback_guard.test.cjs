@@ -377,7 +377,7 @@ const candidateFaults=[...candidateCases,
 for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']]){
   for(const fault of ['ok','failed','filter','pages','count','old','route','time','missing','id','query-id','no-page-notice','wrong-owner','stale-notice','pre-delete-query','stale-node','baseline-only','early','other','observer-clock','wrong-time','duplicate','new-node','wrong-subject','preexisting',
     'notification','toast','message','unbound','no-monitor','old-cross-frame','wrong-page','other-document',
-    'old-no-document','wrong-step','error','dialog','old-status','stale-reference',
+    'old-no-document','wrong-step','error','dialog','old-status','stale-reference','conflicting-sampled-notice',
     'legacy-status','legacy-child','legacy-unproven','legacy-changed',...candidateFaults]){
     test('same-route deletion verifies all query pages: '+stage+' '+fault,async()=>{
       const start=Date.parse('2026-01-01T00:00:00Z');
@@ -439,6 +439,10 @@ for(const [stage,actor] of [['midscene','midscene'],['explore-chrome','codex']])
       if(fault==='early')notice.at_ms=5;
       if(fault==='other')notice.receipt_origin='other';
       if(['duplicate','new-node'].includes(fault))frame.events.push({...notice,node:2});
+      if(fault==='conflicting-sampled-notice'){
+        source.native_readback.native_trace=[{receipt_frame:{image_sha256:'1'.repeat(64)}}];
+        frame.events.push({...notice,node:2,wall_ms:start+99,at_ms:99});
+      }
       const lookup=query.lookup;
       if(fault==='filter')lookup.filters.source='Other';
       if(fault==='failed')lookup.result='failed';

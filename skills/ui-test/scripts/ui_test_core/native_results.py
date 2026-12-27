@@ -1,4 +1,7 @@
 """Verify each native assertion against its original, route-specific observed fact."""
+import re
+from datetime import datetime
+
 from .case_results import _check_criteria, _check_reference, _require, _matches, same_value
 
 TOOLS = {"midscene": ("midscene", "explore", {"aiAssert"}),
@@ -25,6 +28,31 @@ def _owns(fact, spec, ownership):
         return target.startswith(("#", ".")) and target == fact.get("text_selector")
     return bool(ownership == "same-row" and same_value(fact.get("field"), target) and fact.get("row")
                 and same_value(fact["row"], fact.get("field_row")))
+
+
+def _receipt_pair(step, fact, name):
+    """A later page reading or a different action cannot stand in for an immediate result."""
+    query, assertion = fact.get("query"), fact.get("assertion")
+    if not isinstance(query, dict) or not isinstance(assertion, dict):
+        return False
+    receipt = step.get("action_receipt_ref")
+    frame = query.get("receipt_frame")
+    if not (receipt and receipt == fact.get("action_receipt_ref") and isinstance(frame, dict)
+            and same_value(frame, assertion.get("receipt_frame"))
+            and isinstance(frame.get("image_sha256"), str) and re.fullmatch("[a-f0-9]{64}", frame["image_sha256"])
+            and query.get("tool") == "aiQuery" and assertion.get("tool") == "aiAssert"
+            and query.get("result_id") == assertion.get("result_id") == name
+            and same_value(step.get("native_trace"), [query, assertion])):
+        return False
+    for field in ("request_id", "task_ref", "execution_ref"):
+        if not all(isinstance(t.get(field), str) and t[field].strip() for t in (query, assertion)) or query[field] == assertion[field]:
+            return False
+    try:
+        ticks = [datetime.strptime(item, "%Y-%m-%dT%H:%M:%S.%fZ") for item in (
+            frame["observed_at"], query["started_at"], query["ended_at"], assertion["started_at"], assertion["ended_at"])]
+    except (KeyError, ValueError, TypeError):
+        return False
+    return ticks == sorted(ticks)
 
 
 def verify_native(stage, case, step, plan, spec, row, project):
@@ -55,6 +83,9 @@ def verify_native(stage, case, step, plan, spec, row, project):
     _require(isinstance(fact, dict) and _owns(fact, spec, row.get("ownership"))
              and same_value(fact.get("assertion"), aid),
              sid, "native fact")
+    if spec.get("source") == "midscene-receipt":
+        _require(actor == "midscene" and spec.get("wait") == "receipt" and _receipt_pair(step, fact, spec["id"]),
+                 sid, "native receipt frame")
     actual, expected = row["actual"], spec["expected"]
     _require(actual is not None and same_value(row["expected"], expected)
              and all(same_value(row.get(k), spec[k]) for k in ("source", "wait") if k in spec),
