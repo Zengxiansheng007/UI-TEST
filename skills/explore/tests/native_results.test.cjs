@@ -463,6 +463,7 @@ test('a read hint qualifies the same short area and target in query and assertio
   const [fact]=JSON.parse(fs.readFileSync(path.join(root,proof.results[0].evidence.file)));
   assert.equal(fact.label,'标题');
   assert.equal(fact.value,'记录甲');
+  assert.equal(fact.read_hint_sha256,require('node:crypto').createHash('sha256').update(hint).digest('hex'));
   assert.equal(JSON.stringify(proof).includes(hint),false);
 });
 

@@ -143,3 +143,57 @@ test('only the first actual Midscene action collects a change baseline',async()=
   await readNative({...input,baseline});
   assert.deepEqual(calls,['before','after']);
 });
+
+
+test('a fully skipped approved selection reads a fresh Chrome snapshot without reusing a prior receipt',async t=>{
+  const {createInteractiveActor}=require('../../explore-chrome/scripts/interactive.cjs');
+  const fs=require('node:fs'),path=require('node:path');
+  const project=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'conditional-'));
+  t.after(()=>fs.rmSync(project,{recursive:true,force:true}));
+  const state={url:'https://example.invalid/list',timeOrigin:9};
+  const calls=[];
+  const actor=createInteractiveActor({pageId:2,runId:'r',output:project,project,
+    tools:['click','take_snapshot','evaluate_script'],host:{source:'chrome-devtools-mcp',version:'fixture'},
+    page:{evaluate:async()=>({...state}),isClosed:()=>false},beforeVerify:async()=>true,
+    beforeDispatch:async()=>true,chooseTarget:async()=>({uid:'1_2',basis:'Only filter button'}),
+    reviewSnapshot:async({snapshot,step})=>({snapshot:snapshot.ref,pageId:2,step,id:'selected',
+      uids:['1_2'],basis:'Current setting',observed:'Filter',verdict:'confirmed'}),
+    async call(name,args){
+      calls.push(name);
+      const ref='event-'+calls.length;
+      if(name==='evaluate_script')return {ref,text:JSON.stringify({...state,...(args.args&&{clear:true})})};
+      if(name==='take_snapshot')return {ref,text:'uid=1_2 button "Filter"'};
+      return {ref,outcome:'dispatched',pageId:2,uid:'1_2'};
+    }});
+  await actor.ready();
+  const result_checks=[{id:'selected',target:'Filter',area:'Form',expected:'Filter',source:'codex-snapshot',wait:'direct'}];
+  const prior=await actor.act({id:'filter',kind:'click',step_id:'before',intent:'Filter'});
+  const previous=await actor.verify({step_id:'before',case_id:'C',branch_id:'main',attempt_id:'a',
+    action_receipt_ref:prior.receipt.ref,operation:'click',result_checks});
+  const actions=['a','b'].map(id=>({id,kind:'click',optional:true,intent:'Select if needed'}));
+  const step={step_id:'A08',intent:'Review selected',operation:'query',observe_if_skipped:true,
+    checks:['selected'],actions,result_checks};
+  const source={step_id:'A08',operation:'query',action:step.intent,observe_if_skipped:true,result_checks};
+  const row={case_id:'C',branch_id:'main',step_id:'A08',checks:[],write:null,
+    actions:actions.map(a=>({...a,step_id:'A08',evidence:null,dispatched:false,disposition:'skipped',reason:'already selected'}))};
+  const input={actor,step,source,row,subject:()=>null,attempt_ref:'a',chrome:true,checkPermission(){}};
+  const checks=await readNative(input);
+  assert.equal(checks[0].passed,true);
+  assert.equal(row.native_readback.action_receipt_ref,null);
+  assert.notEqual(row.native_readback.native_trace.execution_ref,previous.native_trace.execution_ref);
+  assert.equal(calls.filter(x=>x==='click').length,1);
+  const count=calls.length;
+  for(const fault of ['source','mandatory','probe','write','partial','change','stale']){
+    const bad=structuredClone({step,source,row});
+    if(fault==='source')delete bad.source.observe_if_skipped;
+    if(fault==='mandatory')delete bad.step.actions[1].optional;
+    if(fault==='probe')bad.step.negative_probe='a';
+    if(fault==='write')bad.step.actions[0].write='save';
+    if(fault==='partial')bad.row.actions.pop();
+    if(fault==='change')bad.step.result_checks[0].require_change=true;
+    if(fault==='stale')bad.row.actions[0].evidence=prior;
+    await assert.rejects(readNative({...input,...bad}),/E_INTERACTIVE_NATIVE|E_CHROME_INTERACTIVE_ASSERTION/);
+  }
+  assert.equal(calls.length,count);
+  await actor.close();
+});

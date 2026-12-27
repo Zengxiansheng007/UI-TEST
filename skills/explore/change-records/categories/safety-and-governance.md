@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-819 | safety-and-governance | fixed | 保留原生观察读法摘要 | applied |
 | 2026-12-28 | CR-20261228-816 | safety-and-governance | fixed | 拒绝时只记录固定分类和本次追踪，不重试歧义项。 | applied |
 | 2026-12-27 | CR-20261227-747 | safety-and-governance | fixed | 失效采样不可用于后续断言，保留已发生的写入。 | applied |
 | 2026-12-27 | CR-20261227-742 | safety-and-governance | fixed | 页面或对象变更时不得发送新画面。辅助字段缺证不能变成通过。 | applied |
@@ -952,3 +953,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: 保留本步限制、原题补答与未知编号保护。
 - Validation: 本地离线正反例和回归见 checks/169/held-resume。
 - Detail record: [CR-20261223-680](../entries/2026/2026-12/CR-20261223-680-held-resume.md)
+
+### CR-20261228-819 - 保留原生观察读法摘要
+
+- Section changed: safety-and-governance
+- Before: 查询和断言虽共用读法，复开时缺少可核对的实际依据。
+- After: 同一项只取一次原始读法，查询和断言共用，原生事实保留该段 UTF-8 字节摘要。
+- Why: #140 运管端 W16 评审及 Chrome 组件复现。
+- Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
+- Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-819-native-observation.md)。
+- Detail record: [CR-20261228-819](../entries/2026/2026-12/CR-20261228-819-native-observation.md)

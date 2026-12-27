@@ -205,17 +205,18 @@ def test_interactive_delivery_and_catalog(assess, stage):
         verify_delivery(assess, Path(work), stage)
 
 
-def verify_delivery(assess, tmp_path, stage):
+def verify_delivery(assess, tmp_path, stage, *, skipped=None, actual=0):
     from importlib import import_module
     from pathlib import Path
     from ui_test_core.artifact_layout import ProjectLayout
     from ui_test_core.suite import selected_suite
 
-    path, batch, step = interactive(tmp_path, stage)
+    path, batch, step = interactive(tmp_path, stage, "click" if skipped else "query",
+                                    ("click",) * (2 if skipped == "partial" else 1), actual=actual)
     folder = ProjectLayout(tmp_path).reserve_run(stage, "R", exclusive=True)
     case, = batch["cases"]
     case.update(status="observed", browser_binding=dict(targetId="fixture", pageId=1))
-    case["planned_steps"] = case["original_requirements"]["steps"]
+    case["planned_steps"] = [dict(case["original_requirements"]["steps"][0])]
     step["actual_result"] = "Observed"
     step["monitoring"].update(kind="action", feedback=dict(status="clear", events=0, reason=None),
                               technical=dict(status="clear", events=0, reason=None))
@@ -226,6 +227,8 @@ def verify_delivery(assess, tmp_path, stage):
     del fact["source_branch_id"], fact["case_plan_sha256"]
     raw.write_bytes(json.dumps([fact]).encode())
     step["results"][0]["evidence"]["sha256"] = sha256(raw.read_bytes()).hexdigest()
+    if skipped:
+        skip_last(path, case, batch, step)
     filename = step["source_record"]["file"]
     (folder / filename).write_bytes((path / filename).read_bytes())
     outcome(assess, folder, batch)
@@ -238,15 +241,55 @@ def verify_delivery(assess, tmp_path, stage):
     assessment = summary["cases"][0]["assessment"]
     assert match["attempts"][0]["assessment"] == assessment
     assert match["assessment_summary"] == summary["assessment_summary"]
+    if skipped:
+        expected = "failed" if actual else "undetermined"
+        row, = assessment["steps"]
+        assert assessment["business"] == row["business"] == expected
+        assert row["checks"][0]["actual"] == actual
+        assert row["disposition"] == ("observed" if skipped == "all" else "executed")
+        assert "负向操作未执行" in html
+        assert any("负向操作未执行" in gap for gap in assessment["evidence"]["gaps"])
+        return
     assert assessment["business"] == "passed" and match["assessment_summary"]["passed"] == 1
     assert "本步业务必验 · 通过" in html and f'query · {step["action_tool"]}' in html
 
 
 
+def skip_last(path, case, batch, step):
+    file = path / step["source_record"]["file"]
+    row = json.loads(file.read_bytes())
+    last = row["actions"][-1]
+    last.update(optional=True, disposition="skipped", dispatched=False, evidence=None, reason="no target")
+    case["planned_steps"][0]["negative_probe"] = last["id"]
+    step["subactions"][-1].update(actor="none", action_actor="none", tool="click", action_tool="click",
+                                  action_receipt_ref=None, dispatched=False, dispatch_outcome="skipped", evidence=None)
+    step.update(dispatch_count=len(row["actions"]) - 1, status="blocked",
+                findings=[dict(source="负向操作", status="insufficient", occurrence_id="probe-s",
+                               observed_step_id="s", impact="untried", recommendation="review")])
+    if not step["dispatch_count"]:
+        step.update(operation="action", observation_actor=step["action_actor"], action_actor="none")
+        for key in ("action_tool", "target_actor", "action_receipt_ref"):
+            step.pop(key)
+    else:
+        step["action_receipt_ref"] = "receipt-1.json"
+    row["native_readback"] = dict(action_receipt_ref=step.get("action_receipt_ref"),
+                                  verification_actor=step["verification_actor"], results=step["results"])
+    file.write_text(json.dumps(row), "utf8")
+    step["source_record"]["sha256"] = batch["source_files"][file.name] = sha256(file.read_bytes()).hexdigest()
+
+
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
-@pytest.mark.parametrize("fault", ["none", "undeclared", "mandatory", "probe", "no-proof", "other-actor"])
-def test_conditional_query_with_no_dispatch_is_only_an_observation(assess, tmp_path, stage, fault):
-    path, batch, step = interactive(tmp_path, stage)
+@pytest.mark.parametrize("skipped", ["all", "partial"])
+@pytest.mark.parametrize("actual", [0, 1])
+def test_probe_gap_preserves_independent_read_in_delivery_and_catalog(assess, tmp_path, stage, skipped, actual):
+    verify_delivery(assess, tmp_path, stage, skipped=skipped, actual=actual)
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("operation", ["query", "check", "select"])
+@pytest.mark.parametrize("fault", ["none", "undeclared", "mandatory", "probe", "no-proof", "other-actor", "mismatch"])
+def test_conditional_query_with_no_dispatch_is_only_an_observation(assess, tmp_path, stage, fault, operation):
+    path, batch, step = interactive(tmp_path, stage, operation, ("click", "click"), actual=int(fault == "mismatch"))
     case, = batch["cases"]
     if fault != "undeclared":
         case["original_requirements"]["steps"][0]["observe_if_skipped"] = True
@@ -273,10 +316,10 @@ def test_conditional_query_with_no_dispatch_is_only_an_observation(assess, tmp_p
     if fault == "other-actor":
         step["observation_actor"] = "playwright"
     result = outcome(assess, path, batch)
-    if fault == "none":
-        assert result["business"] == "passed"
+    if fault in ("none", "mismatch"):
+        assert result["business"] == ("passed" if fault == "none" else "failed")
         assert result["steps"][0]["disposition"] == "observed"
-        assert result["steps"][0]["operation"] == "query"
+        assert result["steps"][0]["operation"] == operation
         assert result["steps"][0]["action_actor"] is None
     else:
         assert result["business"] == "undetermined"
@@ -284,11 +327,12 @@ def test_conditional_query_with_no_dispatch_is_only_an_observation(assess, tmp_p
 
 
 
+@pytest.mark.parametrize("operation", ["query", "check", "select"])
 @pytest.mark.parametrize("change", ["valid", "unapproved", "probe", "mandatory", "write", "missing"])
-def test_conditional_read_needs_both_plan_and_source(change):
+def test_conditional_read_needs_both_plan_and_source(change, operation):
     from ui_test_core.interactive_native import check_plan
     spec = dict(id="home", expected=True)
-    shared = dict(step_id="s", operation="query", expected_result="home", result_checks=[spec], observe_if_skipped=True)
+    shared = dict(step_id="s", operation=operation, expected_result="home", result_checks=[spec], observe_if_skipped=True)
     original = dict(shared, action="verify")
     plan = dict(shared, intent="verify", checks=["home"], actions=[dict(id="a", kind="click", optional=True)])
     case = dict(case_id="A", steps=[plan], original_case=dict(case_id="A", source="approved", version="1.3", steps=[original]))
@@ -309,6 +353,92 @@ def test_conditional_read_needs_both_plan_and_source(change):
         check_plan(case, "midscene")
 
 
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("variant", ["old", "valid", "drop", "add", "change", "space", "null", "empty",
+                                    "blank", "number", "list", "area", "target", "wrong-fact", "absent-fact", "extra-fact"])
+def test_hint_is_bound_to_each_native_result(assess, tmp_path, stage, variant):
+    from copy import deepcopy
+    from ui_test_core.interactive_native import check_plan
+
+    path, batch, step = interactive(tmp_path, stage)
+    case, = batch["cases"]
+    req, = case["original_requirements"]["steps"]
+    original, = req["result_checks"]
+    hint = "  Only first row.  "
+    if variant not in ("old", "add", "extra-fact"):
+        original["read_hint"] = {"blank": "  ", "empty": "", "null": None, "number": 1,
+                                 "list": ["first"]}.get(variant, hint)
+    if variant in ("area", "target"):
+        original.pop(variant)
+    planned = deepcopy(original)
+    if variant == "drop":
+        del planned["read_hint"]
+    if variant in ("add", "change", "space"):
+        planned["read_hint"] = {"change": "Only second row.", "space": hint.strip()}.get(variant, hint)
+    case["planned_steps"][0]["result_checks"] = [planned]
+    plan = dict(step_id="s", operation="query", intent=req["action"], expected_result=req["expected_result"],
+                checks=["count"], actions=[dict(kind="click")], result_checks=[planned])
+    packet = dict(case_id="C", original_case=case["original_requirements"], steps=[plan])
+    if variant in ("old", "valid", "wrong-fact", "absent-fact", "extra-fact"):
+        check_plan(packet, stage)
+    else:
+        with pytest.raises(ValueError, match="read_hint"):
+            check_plan(packet, stage)
+    raw = tmp_path / "raw.json"
+    fact, = json.loads(raw.read_bytes())
+    if variant not in ("old", "absent-fact"):
+        reading = "Only second row." if variant == "wrong-fact" else hint
+        fact["read_hint_sha256"] = sha256(reading.encode()).hexdigest()
+    raw.write_bytes(json.dumps([fact]).encode())
+    step["results"][0]["evidence"]["sha256"] = sha256(raw.read_bytes()).hexdigest()
+    expected = "passed" if variant in ("old", "valid") else "undetermined"
+    assert outcome(assess, path, batch)["business"] == expected
+    assert assess(batch, path)[0]["assessment"]["business"] == expected
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_changed_read_hint_does_not_erase_a_verified_sibling(assess, tmp_path, stage):
+    from copy import deepcopy
+    path, batch, step = interactive(tmp_path, stage, actual=1)
+    case, = batch["cases"]
+    req, = case["original_requirements"]["steps"]
+    case["planned_steps"] = deepcopy(case["planned_steps"])
+    original = dict(req["result_checks"][0], id="next", read_hint="first")
+    req["result_checks"].append(original)
+    case["planned_steps"][0]["result_checks"].append(dict(original, read_hint="second"))
+    raw = tmp_path / "raw.json"
+    fact, = json.loads(raw.read_bytes())
+    changed = dict(fact, id="next", read_hint_sha256=sha256(b"second").hexdigest())
+    raw.write_bytes(json.dumps([fact, changed]).encode())
+    first, = step["results"]
+    first["evidence"]["sha256"] = sha256(raw.read_bytes()).hexdigest()
+    step["results"].append(dict(first, result_id="next", evidence=dict(first["evidence"], pointer="/1/value")))
+    result = outcome(assess, path, batch)
+    assert result["business"] == "failed"
+    assert [c["status"] for c in result["steps"][0]["checks"]] == ["mismatch", "unreadable"]
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+def test_missing_probe_cannot_validate_corrupt_or_unrelated_reads(assess, tmp_path, stage):
+    path, batch, step = interactive(tmp_path, stage, "click", ("click", "click"), actual=1)
+    case, = batch["cases"]
+    skip_last(path, case, batch, step)
+    assert outcome(assess, path, batch)["business"] == "failed"
+    file = path / step["source_record"]["file"]
+    for patch in ({"verification_actor": "playwright"}, {"action_receipt_ref": "other"},
+                  {"object_id": "other"}, {"results": []}, {"native_trace": ["stale"]}):
+        row = json.loads(file.read_bytes())
+        row["native_readback"] = dict(action_receipt_ref="receipt-1.json",
+                                      verification_actor=step["verification_actor"], results=step["results"])
+        row["native_readback"].update(patch)
+        file.write_text(json.dumps(row), "utf8")
+        step["source_record"]["sha256"] = batch["source_files"][file.name] = sha256(file.read_bytes()).hexdigest()
+        assert outcome(assess, path, batch)["business"] == "undetermined"
+    skip_last(path, case, batch, step)
+    (tmp_path / "raw.json").write_bytes(b"[]")
+    assert outcome(assess, path, batch)["business"] == "undetermined"
+
+
 if __name__ == "__main__":
     # Candidate-bound offline check. Keep the fixture for independent review.
     import sys
@@ -317,8 +447,14 @@ if __name__ == "__main__":
 
     root = Path(sys.argv[1])
     for route in ("midscene", "explore-chrome"):
-        run, observations, actual_step = interactive(root / route, route)
+        probe = sys.argv[2] in ("mismatch", "skipped")
+        run, observations, actual_step = interactive(root / route, route, "click" if probe else "query",
+                                                      ("click", "click"), actual=int(sys.argv[2] == "mismatch"))
+        if probe:
+            skip_last(run, observations["cases"][0], observations, actual_step)
         if sys.argv[2] == "damaged":
             actual_step["subactions"].reverse()
         verdict = outcome(selected_suite().load_package("execution-report").assess_batch, run, observations)
         print(route, verdict["steps"][0]["disposition"], verdict["business"])
+        if probe:
+            print(verdict["steps"][0]["checks"][0]["actual"], verdict["steps"][0]["operation_gap"])

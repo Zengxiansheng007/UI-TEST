@@ -169,6 +169,7 @@ def verified_interaction(batch, case, step, req, folder):
     """
     from .strict_json import loads_strict
     from .interactive_flow import action_kinds
+    from .interactive_native import conditional_observation
 
     try:
         sid = req["step_id"]
@@ -220,26 +221,42 @@ def verified_interaction(batch, case, step, req, folder):
                 return False
             receipts.add(receipt)
             dispatched.append(entry)
-        if not dispatched:
+        negative = any(f.get("source") == "负向操作" for f in step.get("findings", []))
+        if "negative_probe" in plan:
+            probe, = (a for a in row["actions"] if a["id"] == plan["negative_probe"])
+            if (probe["kind"] != "click" or probe.get("optional") is not True or probe.get("write")
+                    or (probe["disposition"] == "skipped") != negative):
+                return False
+        if not dispatched or negative:
             native = row.get("native_readback") or {}
-            return (req["operation"] == "query" and req.get("observe_if_skipped") is True
-                    and plan.get("observe_if_skipped") is True and bool(row["actions"])
-                    and not row.get("write") and not row.get("stop") and not step.get("stop")
-                    and not any(f.get("source") == "负向操作" for f in step.get("findings", []))
-                    and step["operation"] == "action" and step["dispatch_count"] == 0 and step["action_actor"] == "none"
+            if (not row["actions"] or row.get("write") or row.get("stop") or step.get("stop")
+                    or any(a.get("write") for a in row["actions"])
+                    or native["action_receipt_ref"] != step.get("action_receipt_ref")
+                    or not native["verification_actor"] == step.get("verification_actor") == ("codex" if chrome_route else actor)
+                    or not same(native["results"], step["results"])
+                    or not same(native.get("object_id", step.get("object_id")), step.get("object_id"))
+                    or not same(native.get("native_trace"), step.get("native_trace"))):
+                return False
+        if not dispatched:
+            if not (step["operation"] == "action" and step["dispatch_count"] == 0 and step["action_actor"] == "none"
                     and not step.get("action_tool") and not step.get("action_receipt_ref")
-                    and step.get("observation_actor") == actor and native["action_receipt_ref"] is None
-                    and native["verification_actor"] == step.get("verification_actor") == ("codex" if chrome_route else actor)
-                    and same(native["results"], step["results"]))
+                    and step.get("observation_actor") == actor and native["action_receipt_ref"] is None):
+                return False
+            approved = conditional_observation(req, plan, row["actions"])
+            return {"gap": "负向操作未执行" if negative else None if approved else "必要操作未执行"}
         if (step["dispatch_count"] != len(dispatched) or step["action_actor"] != actor
                 or step["target_actor"] != ("codex" if chrome_route else "midscene")
-                or not step["operation"] == step["action_tool"] == tool or step["action_receipt_ref"] != receipt
-                or any(f.get("source") == "负向操作" for f in step.get("findings", []))):
+                or not step["operation"] == step["action_tool"] == tool or step["action_receipt_ref"] != receipt):
             return False
         writing = req["operation"] in {"submit", "publish", "approve", "update", "delete"}
         allowed = action_kinds(req["operation"], writes=True, autosave=bool(row.get("write")))
-        return (writing == any(a.get("write") for a in dispatched)
-                and any(a["kind"] in allowed and (not writing or a.get("write")) for a in dispatched))
+        if writing != any(a.get("write") for a in dispatched):
+            return False
+        if negative:
+            return {"gap": "负向操作未执行"}
+        if any(a["kind"] in allowed and (not writing or a.get("write")) for a in dispatched):
+            return {"gap": None}
+        return False
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError):
         return False
 
@@ -1151,6 +1168,20 @@ def deletion_document(pending, binding, index, frame):
             and all(item.get("document_time_origin") == origin for item in images))
 
 
+def chrome_deletion_trace(trace, operation, binding):
+    """A Chrome snapshot has an independent reference and no SDK frame clock."""
+    if not isinstance(trace, dict):
+        return False
+    host = trace.get("host")
+    refs = [trace.get(k) for k in ("before_ref", "execution_ref", "action_receipt_ref")]
+    digest = trace.get("snapshot_sha256")
+    return (trace.get("native_version") == 2 and trace.get("tool") == "take_snapshot"
+            and type(trace.get("pageId")) is int and trace["pageId"] == binding.get("pageId")
+            and isinstance(host, dict) and host.get("source") == "chrome-devtools-mcp" and text(host.get("version"))
+            and isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest) and "receipt_frame" not in trace
+            and all(text(ref) for ref in refs) and len(set(refs)) == 3 and refs[-1] == operation)
+
+
 def current_deletion_notice(pending, deletion, binding):
     """Recheck original signals, including baseline-only nodes absent from findings."""
     from .native_results import receipt_times, visible_at_capture
@@ -1160,8 +1191,23 @@ def current_deletion_notice(pending, deletion, binding):
         return False, None
     observed = False
     matches = []
-    trace = source.get("native_trace") or (source.get("native_readback") or {}).get("native_trace") or ()
+    native = source.get("native_readback") or source
+    trace = native.get("native_trace")
+    if "native_trace" not in native:
+        trace = ()
+    elif native.get("verification_actor") == "codex":
+        if (native.get("action_receipt_ref") != deletion.get("operation_ref")
+                or not chrome_deletion_trace(trace, deletion.get("operation_ref"), binding)):
+            return False, None
+        trace = ()
+    elif (not isinstance(trace, list) or not all(isinstance(item, dict) for item in trace)
+          or ("verification_actor" in native and native["verification_actor"] != "midscene")):
+        return False, None
     sampled = any("receipt_frame" in item for item in trace)
+    # Older frame-only checks omit the actor. Only the full, ordered SDK
+    # receipt pair below can establish their clock. Publication checks actor.
+    if "native_trace" in native and "verification_actor" not in native and not sampled:
+        return False, None
     if sampled:
         times = receipt_times(trace)
         start, shown = deletion.get("submit_ms"), deletion.get("notice_ms")
@@ -1737,10 +1783,9 @@ def project(folder, row, spec, step, scope, basis, state, read):
         require(native_case(spec) and not step.get("credential_entry"), "NATIVE_SOURCE")
         native = row["native_readback"]
         result.update({k: native[k] for k in ("verification_actor", "results", "object_id", "native_trace") if k in native})
-        # An approved conditional query may be satisfied by observing the current
-        # page. Preserve zero dispatches and the actual route of the native read.
-        if not step["actions"] or (step.get("observe_if_skipped") is True and row["actions"]
-                and all(a["disposition"] == "skipped" for a in row["actions"])):
+        # Record who actually observed the page even when a required probe
+        # was skipped. The read cannot establish an attempted interaction.
+        if not step["actions"] or (row["actions"] and all(a["disposition"] == "skipped" for a in row["actions"])):
             result["observation_actor"] = "midscene" if row["stage"] == "midscene" else "chrome-devtools-mcp"
     elif values and any(c["phase"] == "after" for c in row["checks"]):
         require(not (spec.get("original_case") and step.get("result_checks")) or row["stop"], "NATIVE_READ")

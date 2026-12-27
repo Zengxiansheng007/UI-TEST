@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-817 | references-and-assets | fixed | 复核原稿读法、可选操作及快照归属 | applied |
 | 2026-12-27 | CR-20261227-756 | references-and-assets | fixed | 说明自然请求追加、归属撤回与旧记录的核验方式。 | applied |
 | 2026-12-27 | CR-20261227-755 | references-and-assets | fixed | 明确文字隔离、监测缺口与接续降级的判据。 | applied |
 | 2026-12-27 | CR-20261227-754 | references-and-assets | fixed | 说明采样结束和监测结束之间的事件如何影响结果。 | applied |
@@ -959,3 +960,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 保留非原生计划、明示核验、写前保护及必要查回。
 - Validation: 见 checks/170/dev 的 nav-red.log、nav-green.log 与候选包校验。
 - Detail record: [CR-20261224-724](../entries/2026/2026-12/CR-20261224-724-exploration-navigation.md)
+
+### CR-20261228-817 - 复核原稿读法、可选操作及快照归属
+
+- Section changed: references-and-assets
+- Before: 读法未纳入逐项判据。部分负向交互抹掉独立观察。无派发仍要求回执，删除核验把 Chrome 快照当成 SDK 数组。
+- After: 按原稿逐项核对读法与原生摘要。条件观察只认双侧声明和完整跳过记录。保留真实派发、负向未尝试与观察主体。按路线核对删除追踪。
+- Why: #140 运管端 W16 评审及 Chrome 组件复现。
+- Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
+- Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-817-native-observation.md)。
+- Detail record: [CR-20261228-817](../entries/2026/2026-12/CR-20261228-817-native-observation.md)

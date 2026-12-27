@@ -1,4 +1,5 @@
 """Verify each native assertion against its original, route-specific observed fact."""
+from hashlib import sha256
 import re
 from datetime import datetime
 
@@ -9,6 +10,10 @@ TOOLS = {"midscene": ("midscene", "explore", {"aiAssert"}),
 
 
 def _owns(fact, spec, ownership):
+    if "read_hint" in spec or "read_hint_sha256" in fact:
+        hint = spec.get("read_hint")
+        if not isinstance(hint, str) or fact.get("read_hint_sha256") != sha256(hint.encode("utf8")).hexdigest():
+            return False
     if (fact.get("ready") is not True or type(fact.get("controls")) is not int or fact["controls"] != 1
             or not fact.get("area") or spec.get("area") and not same_value(spec["area"], fact.get("area"))):
         return False
@@ -281,6 +286,8 @@ def qualified_ids(stage, case, step, req, project):
         return set()
     checks = {c["id"]: c for c in plans[0].get("result_checks", [])}
     approved = {c["id"]: c for c in req.get("result_checks", [])}
+    if len(checks) != len(plans[0].get("result_checks", [])) or len(approved) != len(req.get("result_checks", [])):
+        return set()
     qualified = set()
     for row in step.get("results", []):
         try:

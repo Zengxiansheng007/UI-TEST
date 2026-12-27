@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-819 | references-and-assets | fixed | 保留原生观察读法摘要 | applied |
 | 2026-12-28 | CR-20261228-816 | references-and-assets | fixed | 说明目标短名、完整只读限定和实际值的用途。 | applied |
 | 2026-12-27 | CR-20261227-747 | references-and-assets | fixed | 说明原生同帧和实时读取的顺序与适用条件。 | applied |
 | 2026-12-27 | CR-20261227-742 | references-and-assets | fixed | 说明准备前后的页面及时间约束。 | applied |
@@ -868,3 +869,13 @@ Track references-and-assets decisions for exploration.
 - Impact: 保留非原生计划、明示核验、写前保护及必要查回。
 - Validation: 见 checks/170/dev 的 nav-red.log、nav-green.log 与候选包校验。
 - Detail record: [CR-20261224-725](../entries/2026/2026-12/CR-20261224-725-exploration-navigation.md)
+
+### CR-20261228-819 - 保留原生观察读法摘要
+
+- Section changed: references-and-assets
+- Before: 查询和断言虽共用读法，复开时缺少可核对的实际依据。
+- After: 同一项只取一次原始读法，查询和断言共用，原生事实保留该段 UTF-8 字节摘要。
+- Why: #140 运管端 W16 评审及 Chrome 组件复现。
+- Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
+- Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-819-native-observation.md)。
+- Detail record: [CR-20261228-819](../entries/2026/2026-12/CR-20261228-819-native-observation.md)
