@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-827 | downstream-and-handoff | fixed | 按已批准计划核对 Chrome 首次封存的回执 | applied |
 | 2026-12-28 | CR-20261228-825 | downstream-and-handoff | fixed | 预约前核对 Chrome 批量顶层原稿 | applied |
 | 2026-12-28 | CR-20261228-824 | downstream-and-handoff | fixed | 按新计划的实际补探范围核对 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-822 | downstream-and-handoff | fixed | 在 Chrome 首次派发前拒绝无法核实的原生读法 | applied |
@@ -979,3 +980,13 @@ Record changes to downstream-and-handoff.
 - Impact: 只读历史保留原核对条件。不得删提示、改路线或追加派发。
 - Validation: 定向回归、同号命令行验证和合成封存重开见 receipt-W20/result.md。
 - Detail record: [CR-20261228-825](../entries/2026/2026-12/CR-20261228-825-chrome-reservation.md)
+
+### CR-20261228-827 - 按已批准计划核对 Chrome 首次封存的回执
+
+- Section changed: downstream-and-handoff
+- Before: 此前有顶层读法的历史批量虽然已有原审批与回执，首次封存仍被新计划的派发条件拒绝。
+- After: seal 使用既有记录校验。只有已存在观察原件的运行沿用 archived 语义。新交接仍检查完整计划。
+- Why: #117 运管端 W20 双轴复核及两种批量入口串行切换的复现。
+- Impact: 既有交付不派发操作，原计划和批准不得改写。
+- Validation: 本地合成回执与串行入口验证见 receipt-W21/result.md。
+- Detail record: [CR-20261228-827](../entries/2026/2026-12/CR-20261228-827-chrome-receipt.md)

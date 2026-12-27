@@ -55,11 +55,28 @@ def invoke(argv, project, env):
     return subprocess.run(argv, cwd=project, env=env, stdout=sys.stderr, check=False).returncode
 
 
-def reopening_chrome(layout, run_id):
-    """Only an existing claim with a delivered stage can be a read-only reopen."""
-    trace = layout.root / "临时" / "workflow" / run_id
-    output = layout.run_dir("explore-chrome", run_id)
-    return (trace / "explore-claim.json").is_file() and (output / "stage.json").is_file()
+def reopening_chrome(layout, trace, approval, claim, *, alternate=None):
+    """A bound attempt can only finish or reopen. Never create missing claims on that path."""
+    from .path_planner import validate_existing_path_containment
+    from .strict_json import load_strict_json
+
+    run_claim = trace / "explore-claim.json"
+    for path in (run_claim, approval):
+        if path is not None:
+            validate_existing_path_containment(layout.root, path)
+    if run_claim.exists():
+        for path in (run_claim, approval):
+            if path is not None and (not path.is_file() or load_strict_json(path) != claim):
+                raise ValueError("E_WORKFLOW_PREVIOUS_ATTEMPT: " + path.name)
+        return True
+    # The serial batch entry can change, but the concrete approval cannot
+    # fund a second run. Existing deliveries use only their original claims.
+    if alternate is not None:
+        validate_existing_path_containment(layout.root, alternate)
+    if (layout.run_dir("explore-chrome", trace.name).exists()
+            or any(path is not None and path.exists() for path in (approval, alternate))):
+        raise ValueError("E_WORKFLOW_PREVIOUS_ATTEMPT: incomplete reservation")
+    return False
 
 
 def load_exploration(layout, run_id, stage="midscene"):
@@ -418,6 +435,14 @@ def workflow(suite, request_path, approved_sha256):
                 consent_data["poc"] = poc
             if not result["consent"]["allowed"]:
                 return dict(result, reason="E_MIDSCENE_CONSENT")
+        trace = project / "临时" / "workflow" / run_id
+        path_in(project, str(trace.relative_to(project)))
+        identity = dict(plan=plan, explore=exp, suite=str(suite.root), scope=request["scope"])
+        if consent_data:
+            identity["consent"] = request["midscene_consent"]
+        binding = digest(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf8"))
+        claim = {"binding_sha256": binding}
+        reopen = False
         stage = "midscene"
         chrome_plan = None
         if method == "explore-chrome":
@@ -425,9 +450,16 @@ def workflow(suite, request_path, approved_sha256):
             chrome = owned(suite, "explore-chrome", "publish")
             chrome_plan = path_in(project, runner_file)
             chrome_sha = exp["files"][runner_file]
-            # Keep the original claim, plan digest and delivery checks on reopen.
-            reopen = batch and reopening_chrome(layout, run_id)
-            validate = chrome.validate_recorded_plan if reopen else chrome.validate_plan
+            approval_ref = request["scope"]["approval_ref"]
+            if not isinstance(approval_ref, str):
+                raise ValueError("E_WORKFLOW_AUTHORIZATION_SCOPE")
+            approval = digest(approval_ref.encode("utf8"))
+            reservation = trace.parent / ("chrome-" + approval + ".json")
+            alternate = trace.parent / ("interactive-" + approval + ".json") if batch else None
+            if not batch and not reservation.exists():
+                reservation = None  # Standard single-case runs have no batch approval file.
+            reopen = reopening_chrome(layout, trace, reservation, claim, alternate=alternate)
+            validate = chrome.validate_recorded_plan if batch and reopen else chrome.validate_plan
             confirmed = validate(chrome_plan.read_bytes(), chrome_sha)
             if batch:
                 choice = confirm_chrome_batch(chrome, confirmed, packet, request["scope"], run_id)
@@ -438,19 +470,12 @@ def workflow(suite, request_path, approved_sha256):
                         or [step["step_id"] for step in confirmed["steps"]] != [step["step_id"] for step in packet["steps"]]):
                     raise ValueError("E_WORKFLOW_CHROME_PLAN_IDENTITY")
                 confirm_chrome_steps(confirmed["steps"], packet["steps"])
-        trace = project / "临时" / "workflow" / run_id
-        path_in(project, str(trace.relative_to(project)))
-        trace.mkdir(parents=True, exist_ok=True)
-        identity = dict(plan=plan, explore=exp, suite=str(suite.root), scope=request["scope"])
-        if consent_data:
-            identity["consent"] = request["midscene_consent"]
-        binding = digest(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf8"))
-        if chrome_plan:
-            # 授权按项目与批准引用唯一保留。换批次、改尝试、拆成单例都不会增加次数。
-            reservation = trace.parent / ("chrome-" + digest(confirmed["approval_ref"].encode("utf8")) + ".json")
-            if batch or reservation.exists():
-                take_claim(reservation, {"binding_sha256": binding})
-        new = take_claim(trace / "explore-claim.json", {"binding_sha256": binding})
+        new = False
+        if not reopen:
+            trace.mkdir(parents=True, exist_ok=True)
+            if chrome_plan and reservation is not None:
+                take_claim(reservation, claim)
+            new = take_claim(trace / "explore-claim.json", claim)
         result["deliveries"]["plan"] = str(trace / "packet.json")
         env = dict(os.environ, UI_TEST_SUITE=str(suite.root), UI_TEST_PROJECT=str(project),
                    UI_TEST_EXPLORATION_RUN_ID=run_id, UI_TEST_PYTHON=sys.executable,

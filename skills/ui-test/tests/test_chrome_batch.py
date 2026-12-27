@@ -41,9 +41,9 @@ def manifest(project):
         write(project / "packets.json", packets)
         write(project / "batch.json", plan)
         files = {key: sha(project / key) for key in ("packets.json", "batch.json")}
-        request = dict(suite=str(ROOT), project=str(project), scope=dict(approval_ref="local-one", writes=0),
+        request = dict(suite=str(ROOT), project=str(project), scope=dict(approval_ref=plan["approval_ref"], writes=0),
                        plan=dict(kind="packets", file="packets.json"),
-                       explore=dict(run_id="batch", executor="chrome", steps="batch.json", files=files))
+                       explore=dict(run_id=plan["run_id"], executor="chrome", steps="batch.json", files=files))
         return call(project, request)
 
     return plan, packets, start
@@ -110,6 +110,46 @@ def test_another_run_cannot_extend_a_reserved_approval(tmp_path):
                    explore=dict(run_id="split", executor="chrome", steps="batch.json", files=files))
     result = call(tmp_path, request)
     assert "E_WORKFLOW_PREVIOUS_ATTEMPT" in result["reason"]
+    assert len(list(tmp_path.rglob("chrome-plan.json"))) == 1
+
+
+@pytest.mark.parametrize("hinted", [True, False])
+def test_batch_run_conflict_does_not_spend_the_next_approval(tmp_path, hinted):
+    plan, packets, start = manifest(tmp_path)
+    assert "exploration_handoff" in start()
+    previous = set((tmp_path / "临时").rglob("*.json"))
+    plan["approval_ref"] = "next"
+    for row, entry in zip(plan["cases"], packets):
+        row["approval_ref"] = entry["approval_ref"] = "next"
+    if hinted:
+        plan["original_case"] = dict(steps=[dict(step_id="query", result_checks=[dict(read_hint="row")])])
+    assert "exploration_handoff" not in start()
+    assert set((tmp_path / "临时").rglob("*.json")) == previous
+    plan.pop("original_case", None)
+    plan["run_id"] = "fresh"
+    for entry in packets:
+        entry["packet"]["run"]["run_id"] = "fresh"
+    assert start()["reason"] == "E_WORKFLOW_CHROME_HANDOFF_REQUIRED"
+
+
+@pytest.mark.parametrize("first", ["standard", "interactive"])
+def test_switching_batch_entry_does_not_extend_the_same_approval(tmp_path, first):
+    import runpy
+
+    _, _, standard = manifest(tmp_path)
+    fixture = runpy.run_path(str(ROOT / "tests/test_interactive.py"))
+    items = fixture["example"](tmp_path)
+    items[0]["approval_ref"] = items[2]["approval_ref"] = "local-one"
+
+    def interactive():
+        return fixture["execute"](tmp_path, items)
+
+    reserve, switch = (standard, interactive) if first == "standard" else (interactive, standard)
+    assert "exploration_handoff" in reserve()
+    previous = set((tmp_path / "临时").rglob("*.json"))
+    refused = switch()
+    assert "exploration_handoff" not in refused and "E_WORKFLOW_PREVIOUS_ATTEMPT" in refused["reason"]
+    assert set((tmp_path / "临时").rglob("*.json")) == previous
     assert len(list(tmp_path.rglob("chrome-plan.json"))) == 1
 
 

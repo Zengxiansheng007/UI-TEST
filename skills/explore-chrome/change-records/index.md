@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261228-827 · 按已批准计划核对 Chrome 首次封存的回执](entries/2026/2026-12/CR-20261228-827-chrome-receipt.md)
+
 - [CR-20261228-825 · 预约前核对 Chrome 批量顶层原稿](entries/2026/2026-12/CR-20261228-825-chrome-reservation.md)
 
 - [CR-20261228-824 · 按新计划的实际补探范围核对 Chrome 读法](entries/2026/2026-12/CR-20261228-824-chrome-scope.md)

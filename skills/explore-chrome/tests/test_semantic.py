@@ -104,3 +104,38 @@ def test_batch_root_hint_stops_before_claim_and_corrected_plan_can_use_same_id(t
     result = prepare(batch)
     assert result.returncode == 0, result.stderr
     assert Path(json.loads(result.stdout)["plan"]).read_bytes() == path.read_bytes()
+
+
+def test_bound_batch_receipt_keeps_the_original_plan_on_first_seal_and_reopen(tmp_path):
+    from ui_test_core.artifact_layout import ProjectLayout
+    from ui_test_core.suite import selected_suite
+
+    # Historical reservation. No case opened and no action was dispatched.
+    folder = ProjectLayout(tmp_path).reserve_run("explore-chrome", "lookup", exclusive=True)
+    case = dict(case_id="Q1", branch_id="main", attempt_ref="try")
+    plan = dict(run_id="lookup", approval_ref="local", target_url="http://127.0.0.1:8989/",
+                cases=[dict(case, steps=[STEP])], original_case=dict(steps=[
+                    dict(step_id="lookup", result_checks=[dict(CHECK, read_hint="First row")])]))
+    raw = json.dumps(plan).encode()
+    (folder / "chrome-plan.json").write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    approval = dict(run_id="lookup", approval_ref="local", plan_sha256=digest)
+    path = folder / "chrome-receipt.json"
+    receipt = dict(run_id="lookup", started_at="2025-01-01T00:00:00Z", ended_at="2025-01-01T00:00:01Z",
+                   plan_sha256=digest, cases=[dict(case, steps=[], reason="Page unavailable")])
+    path.write_bytes(json.dumps(receipt).encode())
+    suite = selected_suite()
+    with pytest.raises(ValueError, match="E_CHROME_PLAN_APPROVAL"):
+        chrome["seal"](suite, tmp_path, path)
+    (folder / ".chrome-plan-approval.json").write_bytes(json.dumps(approval).encode())
+    path.write_bytes(json.dumps(dict(receipt, plan_sha256="other")).encode())
+    with pytest.raises(ValueError, match="E_CHROME_RECEIPT_PLAN"):
+        chrome["seal"](suite, tmp_path, path)
+    assert not (folder / "observations.json").exists()
+    path.write_bytes(json.dumps(receipt).encode())
+    first = chrome["seal"](suite, tmp_path, path)
+    source = Path(first["observations"]).read_bytes()
+    assert json.loads(source)["cases"][0]["dispatch_count"] == 0
+    assert chrome["seal"](suite, tmp_path, path)["observations"] == first["observations"]
+    assert Path(first["observations"]).read_bytes() == source
+    assert (folder / "chrome-plan.json").read_bytes() == raw

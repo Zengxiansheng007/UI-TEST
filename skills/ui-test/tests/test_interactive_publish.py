@@ -42,7 +42,7 @@ def command(root):
 
 
 def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, write_plan=None, navigate=False,
-           serial=False):
+           serial=False, historical=False):
     items = fixtures["serial_items"](root) if serial else example(root, executor)
     if navigate:
         items[0]["cases"][0]["steps"][0]["actions"] = [dict(id="open", kind="click", intent="Open details")]
@@ -61,6 +61,24 @@ def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, wri
         plan["cases"][0]["steps"][0]["feedback"] = dict(expectation="no-error")
     handoff = execute(root, items)["exploration_handoff"]
     folder = Path(handoff["output"])
+    if historical:
+        # Reconstruct the earlier approved shape in the synthetic fixture
+        # before generating any receipts. Never hand this plan to an actor.
+        plan["original_case"] = dict(steps=[dict(step_id="read", result_checks=[
+            dict(id="seen", expected="B", read_hint="First row")])])
+        raw = json.dumps(plan).encode()
+        (root / "plan.json").write_bytes(raw)
+        (folder / "chrome-plan.json").write_bytes(raw)
+        request = load(root / "approved.json")
+        digest = hashlib.sha256(raw).hexdigest()
+        request["explore"]["files"]["plan.json"] = handoff["files"]["plan.json"] = digest
+        (root / "approved.json").write_bytes(json.dumps(request).encode())
+        claim = dict(plan_sha256=digest, request_sha256=fixtures["digest"](root / "approved.json"))
+        trace = root / "临时" / "workflow"
+        emit(trace / plan["run_id"], "explore-claim.json", claim)
+        emit(trace, next(trace.glob("interactive-*.json")).name, claim)
+        handoff.update(claim)
+        emit(folder, "interactive-reservation.json", handoff)
     binding = dict(pageId=13, targetId="A") if executor == "chrome" else dict(page_ref="B")
     if login:
         binding.update(pageId=13, targetId="A")
@@ -95,6 +113,32 @@ def sample(root, executor="chrome", *, stop=1, login=False, mandatory=False, wri
     return items, folder
 
 
+def test_interrupted_historical_attempt_can_finish_once_and_reopen(tmp_path):
+    items, folder = sample(tmp_path, historical=True)
+    before = {p: p.read_bytes() for p in folder.glob("*.json")}
+    result = execute(tmp_path, items)
+    assert result["reason"] == "E_WORKFLOW_EXPLORATION_REVIEW", result
+    assert "exploration_handoff" not in result
+    report = Path(result["deliveries"]["explore"]["report"])
+    assert report.is_file() and (folder / "stage.json").is_file()
+    sealed = (folder / "observations.json").read_bytes()
+    assert execute(tmp_path, items) == result
+    assert (folder / "observations.json").read_bytes() == sealed
+    assert all(p.read_bytes() == raw for p, raw in before.items())
+
+
+@pytest.mark.parametrize("missing", ["interactive-end.json", "interactive-reservation.json",
+                                      "explore-claim.json", "interactive-*.json", "packet.json", "chrome-plan.json"])
+def test_interrupted_attempt_never_replaces_missing_material(tmp_path, missing):
+    items, folder = sample(tmp_path, historical=True)
+    trace = tmp_path / "临时" / "workflow"
+    path = folder / missing if (folder / missing).is_file() else next(trace.rglob(missing))
+    path.unlink()
+    result = execute(tmp_path, items)
+    assert not path.exists() and not (folder / "stage.json").exists()
+    assert "explore" not in result["deliveries"] and "exploration_handoff" not in result
+
+
 def test_stop_keeps_only_the_observed_prefix_and_the_registered_report(tmp_path):
     items, folder = sample(tmp_path)
     result = execute(tmp_path, items)
@@ -107,6 +151,28 @@ def test_stop_keeps_only_the_observed_prefix_and_the_registered_report(tmp_path)
     report = Path(result["deliveries"]["explore"]["report"])
     assert "E_TEST_STOP" in report.read_text(encoding="utf8")
     assert len(load(folder / "step-evidence.json")["steps"]) == 1
+
+
+@pytest.mark.parametrize("sealed", [False, True])
+@pytest.mark.parametrize("hinted", [False, True])
+def test_interactive_run_conflict_keeps_new_approval_available(tmp_path, sealed, hinted):
+    original, folder = sample(tmp_path)
+    if sealed:
+        assert "explore" in execute(tmp_path, original)["deliveries"]
+    before = {p: p.read_bytes() for p in (tmp_path / "临时").rglob("*.json")}
+    plan, packets, scope = inputs = example(tmp_path, "chrome")
+    scope["approval_ref"] = plan["approval_ref"] = "next"
+    if hinted:
+        plan["original_case"] = dict(steps=[dict(step_id="read", result_checks=[dict(read_hint="row")])])
+    rejected = execute(tmp_path, inputs)
+    assert "exploration_handoff" not in rejected and "explore" not in rejected["deliveries"]
+    assert {p: p.read_bytes() for p in (tmp_path / "临时").rglob("*.json")} == before
+    assert (folder / "stage.json").exists() == sealed
+    plan.pop("original_case", None)
+    plan["run_id"] = "fresh"
+    for packet in packets:
+        packet["run"]["run_id"] = "fresh"
+    assert execute(tmp_path, inputs)["reason"] == "E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED"
 
 
 @cache

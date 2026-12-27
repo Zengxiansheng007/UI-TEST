@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-828 | downstream-and-handoff | fixed | 按原请求收尾并防止错占 Chrome 批量审批 | applied |
 | 2026-12-28 | CR-20261228-826 | downstream-and-handoff | fixed | 在交接前检查 Chrome 顶层读法并保留封存重开 | applied |
 | 2026-12-28 | CR-20261228-823 | downstream-and-handoff | fixed | 同时校验 Chrome 计划顶层和批量用例 | applied |
 | 2026-12-28 | CR-20261228-820 | downstream-and-handoff | fixed | 校验依赖停点并在派发前检查 Chrome 读法 | applied |
@@ -1474,3 +1475,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 只读历史保留原核对条件。不得删提示、改路线或追加派发。
 - Validation: 定向回归、同号命令行验证和合成封存重开见 receipt-W20/result.md。
 - Detail record: [CR-20261228-826](../entries/2026/2026-12/CR-20261228-826-chrome-reservation.md)
+
+### CR-20261228-828 - 按原请求收尾并防止错占 Chrome 批量审批
+
+- Section changed: downstream-and-handoff
+- Before: 仅按运行号与登记文件判断重开，交互式已结束的原请求在出报告前受阻。不同请求还可能先占新审批。两种批量入口也能在换号后复用同一审批。
+- After: 核对本次请求与原运行、具体批准的绑定。既有交接只核回执、完成交付或读取原报告。新交接先验计划，并在串行流程中核另一批量入口是否已经保留该具体批准。
+- Why: #117 运管端 W20 双轴复核及两种批量入口串行切换的复现。
+- Impact: 既有交付不派发操作，原计划和批准不得改写。
+- Validation: 本地合成回执与串行入口验证见 receipt-W21/result.md。
+- Detail record: [CR-20261228-828](../entries/2026/2026-12/CR-20261228-828-chrome-receipt.md)
