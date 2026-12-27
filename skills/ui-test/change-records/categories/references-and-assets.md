@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-751 | references-and-assets | fixed | 说明窗口被打断后的资源释放与报告边界。 | applied |
 | 2026-12-27 | CR-20261227-750 | references-and-assets | fixed | 说明关闭失败、核验接口调用和业务效果的证据边界。 | applied |
 | 2026-12-27 | CR-20261227-749 | references-and-assets | fixed | 约定原判据、写入事实、在途与未开始项的区分。 | applied |
 | 2026-12-27 | CR-20261227-748 | references-and-assets | fixed | 区分无信号、归属冲突、展示差异与明确回滚。 | applied |
@@ -192,6 +193,16 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
+
+### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
+
+- Section changed: references-and-assets
+- Before: 收尾只关联双项核验和捕帧，漏掉其他调用及丢帧释放。
+- After: 说明窗口被打断后的资源释放与报告边界。
+- Why: #140 W09 两轴独立复审。
+- Impact: 交互式 Midscene 窗口中断和封存报告，保留正常路径错误。
+- Validation: checks/140/receipt-W10/result.md
+- Detail record: [CR-20261227-751](../entries/2026/2026-12/CR-20261227-751-actor-cleanup.md)
 
 ### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
 

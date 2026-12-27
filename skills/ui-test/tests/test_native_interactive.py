@@ -847,10 +847,11 @@ def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path
     from ui_test_core.suite import selected_suite
 
     path = Path(__file__).with_name("native_stop.test.cjs")
-    subprocess.run(["node", "--test", "--test-name-pattern=close/(title|notice)$", str(path)],
+    subprocess.run(["node", "--test", "--test-name-pattern=close/(title|notice|single|ordinary|capture|before-capture|discard|close-hang|cleanup-error)$", str(path)],
                    check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path)))
     folders = list(tmp_path.glob("native-stop-*/运行/*"))
-    assert len(folders) == 2
+    assert len(folders) == 9
+    observed = []
     for folder in folders:
         def load(file):
             return json.loads((folder / file).read_bytes())
@@ -863,10 +864,24 @@ def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path
         step, = batch["cases"][0]["steps"]
         assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
         assert step["stop"] == "E_INTERACTIVE_PAGE_BLOCKED"
-        assert "E_MIDSCENE_BUSY" in step["decision_reason"]
-        assert "已调用原生核验" in step["decision_reason"]
+        end = load("interactive-end.json")
+        cleanup = end["actor_cleanup"]
+        assert cleanup in ("E_MIDSCENE_BUSY", "E_MIDSCENE_CLOSE", "E_MIDSCENE_CLOSE_TIMEOUT")
+        assert cleanup in step["decision_reason"]
+        observed.append(cleanup)
+        progress = load(end["records"][0]["file"]).get("native_readback")
+        if progress:
+            assert "已调用原生核验" in step["decision_reason"]
+            assert step["results"] == progress["results"]
+        else:
+            assert "已调用原生核验" not in step["decision_reason"]
         delivery = finish(selected_suite(), Path(handoff["project"]), *args)
         verify_sealed(*args)
         report = Path(delivery["report_html"])
         html = report.read_text(encoding="utf8")
-        assert "E_MIDSCENE_BUSY" in html and "已调用原生核验" in html
+        assert cleanup in html and "E_INTERACTIVE_PAGE_BLOCKED" in html
+        if progress:
+            assert "已调用原生核验" in html
+    assert observed.count("E_MIDSCENE_BUSY") == 6
+    assert observed.count("E_MIDSCENE_CLOSE") == 2
+    assert observed.count("E_MIDSCENE_CLOSE_TIMEOUT") == 1

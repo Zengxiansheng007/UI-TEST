@@ -112,8 +112,8 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         item = project(folder, row, spec, step, scope, required.get(key), state, read)
         if n == len(records) and "actor_cleanup" in end:
             cleanup = end["actor_cleanup"]
-            require(stage == "midscene" and row["stop"] and cleanup in ("E_MIDSCENE_BUSY", "E_MIDSCENE_CLOSE"),
-                    "CLEANUP")
+            require(stage == "midscene" and row["stop"] and cleanup in (
+                "E_MIDSCENE_BUSY", "E_MIDSCENE_CLOSE", "E_MIDSCENE_CLOSE_TIMEOUT"), "CLEANUP")
             item["decision_reason"] += " · 中断时执行器清理未确认 " + cleanup
             for r in item.get("results", []):
                 if r["status"] in ("not-run", "unreadable") and text(r.get("reason")):

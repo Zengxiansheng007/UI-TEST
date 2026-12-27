@@ -323,6 +323,27 @@ function finalGutterGap(image) {
     image.width===a.width && image.height===a.height && image.sha256===fileHash(image.path);
 }
 
+// Only a window interruption can leave an actor running behind the guard.
+// Closing an idle actor can itself stall in releaseReceipt or destroy.
+async function closeInterrupted(actor,task) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(()=>actor.close()).then(()=>undefined),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve('E_MIDSCENE_CLOSE_TIMEOUT'),1000);})
+    ]);
+  } catch (error) {
+    if (error?.message==='E_MIDSCENE_BUSY' && task) {
+      const close=()=>actor.close();
+      void task.then(close,close).catch(()=>process.emitWarning('E_MIDSCENE_CLOSE'));
+      return 'E_MIDSCENE_BUSY';
+    }
+    // The adapter normalises release and destroy failures. Never export
+    // arbitrary SDK messages or retry a close that may already have run.
+    return error?.message==='E_MIDSCENE_BUSY'?'E_MIDSCENE_BUSY':'E_MIDSCENE_CLOSE';
+  } finally { clearTimeout(timer); }
+}
+
 async function runInteractive(host) {
   const plan=reservation(host),h=structuredClone(host.handoff);
   const {page,pageId}=host;
@@ -410,7 +431,9 @@ async function runInteractive(host) {
       }
     };
   }
+  let midsceneActor,windowSignal,actorTask;
   async function actorFor(step) {
+    windowSignal.throwIfAborted();
     const useChrome=chrome || step.credential_entry;
     const entry=join(useChrome?resolve(h.suite,'..','explore-chrome','scripts'):join(h.child_skill,'scripts'),'interactive.cjs');
     const login=!!step.credential_entry, actorKey=login && poc?'local-credentials':entry;
@@ -432,13 +455,19 @@ async function runInteractive(host) {
           return verified;
         }});
       actors.set(actorKey,actor);
-      await actor.ready();
+      if (!useChrome) midsceneActor=actor;
+      await track(actor,actor.ready());
     }
+    windowSignal.throwIfAborted();
     return actors.get(actorKey);
+  }
+  function track(actor,task) {
+    if (actor===midsceneActor) actorTask=Promise.resolve(task);
+    return task;
   }
 
   const session=observeTraffic(page,host.matchTraffic,readback.permitsPending);
-  let tail,pairedTask,cleanup;
+  let tail,cleanup;
   try {
     for (const [index,key] of plan.order.entries()) {
       await runStep(index,key);
@@ -448,18 +477,9 @@ async function runInteractive(host) {
     liveReadbacks.delete(h);
     session.stop();
     for (const actor of actors.values()) {
-      try { await actor.close(); }
-      catch (error) {
-        // A stopped paired read has already committed its unknown write.
-        // Never let a busy SDK erase its terminal index or claim a clean exit.
-        if (!stop || actor!==pairedTask?.actor || !pairedTask.signal.aborted ||
-            !['E_MIDSCENE_BUSY','E_MIDSCENE_CLOSE'].includes(error.message)) throw error;
-        cleanup=error.message;
-        if (cleanup==='E_MIDSCENE_BUSY') {
-          const close=()=>actor.close();
-          void pairedTask.task.then(close,close).catch(()=>process.emitWarning('E_MIDSCENE_CLOSE'));
-        }
-      }
+      if (stop && actor===midsceneActor && windowSignal?.aborted)
+        cleanup=await closeInterrupted(actor,actorTask);
+      else await actor.close();
     }
   }
   async function runStep(index,key) {
@@ -479,12 +499,11 @@ async function runInteractive(host) {
     let denied;
     try { checkPermission(); } catch (error) { denied=error; }
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
+    windowSignal=window.signal;
+    actorTask=undefined;
+    const nativeRead=!chrome && !login && owner.original_case?.version==='1.3' && !!step.result_checks;
     const pair=nativeReceipt && activeChecks.length===2 ?
       require('./interactive_native.cjs').pairedRead(step,checks=>{activeChecks=checks;},()=>window.checkReceiptDocument()):null;
-    function observePair(actor,task) {
-      if (pair) pairedTask={actor,task,signal:window.signal};
-      return task;
-    }
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
     let active=null,claimed=null,armed=false,ended=false,nativeBaseline;
@@ -505,7 +524,7 @@ async function runInteractive(host) {
         const actor=await actorFor(step);
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
-        const results=await observePair(actor,require('./interactive_native.cjs').readNative({
+        const results=await track(actor,require('./interactive_native.cjs').readNative({
           actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
           readOrder:host.readOrder?.bind(host),
           async checkPartial(items,before=row.checks) {
@@ -514,11 +533,11 @@ async function runInteractive(host) {
           },
           cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
         }));
-        if (pair) window.signal.throwIfAborted();
+        window.signal.throwIfAborted();
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) row.native_readback.feedback_document=stable;
         row.native_readback.notice_document=stable;
-        if (!pair) {
+        if (!nativeRead) {
           if (poc) await poc.clean(results);
           requireFact(orderedReadbacks(row.actions,[...row.checks,...results],false),'CHECK_TIME');
         }
@@ -547,7 +566,7 @@ async function runInteractive(host) {
     }
     let invoked;
     async function picture(point,observation,signal,reviewPage=host.reviewPage) {
-      const halted=pair && ended;
+      const halted=ended && (pair || window.signal.aborted);
       if (!denied && !halted) checkRead();
       const object_ref=denied || halted?row.object_ref:subject()||row.object_ref;
       const masks=denied || halted || poc || window.blocked()?[]:await host.masks?.(key,point)??[];
@@ -658,9 +677,10 @@ async function runInteractive(host) {
       require('./interactive_native.cjs').bindSubject(step,subject):null;
     let blockedBeforeTool=false,reading;
     context={guard,checkReadSubject(){
-      if (pair) window.signal.throwIfAborted();
+      window.signal.throwIfAborted();
       if (!active && reading) verifySubject?.(reading);
     },async permitRead(spec){
+      window.signal.throwIfAborted();
       requireFact(!ended && !login && !active && !window.blocked() &&
         spec.step_id===key && spec.case_id===case_id && spec.branch_id===branch_id &&
         spec.attempt_id===attempt_ref && equal(spec.result_checks,activeChecks),'NATIVE_SCOPE');
@@ -668,11 +688,13 @@ async function runInteractive(host) {
       checkPermission();
       await validate();
       if (pair) await window.checkReceiptDocument();
+      window.signal.throwIfAborted();
       verifySubject?.(spec);
       reading=spec;
       checkPermission();
       return !ended && !window.blocked();
     },beforeTool(){
+      window.signal.throwIfAborted();
       try { checkFollowUp(active); }
       catch (error) { blockedBeforeTool=true; throw error; }
     },revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){
@@ -682,12 +704,14 @@ async function runInteractive(host) {
     },resolved(ref,value){
       if (active && active.value_ref===ref && !active.secret) context.input=value;
     },async permit(action){
+      window.signal.throwIfAborted();
       requireFact(!armed,'REPEATED_ACTION');
       await guard(action);
       checkFollowUp(action);
       if (!chrome && !step.credential_entry && !action.focused) modelActions++;
       if (action.write) {
         await session.flush();
+        window.signal.throwIfAborted();
         requireFact(session.safe(),'LATE_RESPONSE');
         checkPermission();
         claimWrite(h,action,row.object_ref,proof);
@@ -699,6 +723,7 @@ async function runInteractive(host) {
       requireFact(!ended,'STOPPED');
       requireFact(session.safe(!action.write),'LATE_RESPONSE');
       if (poc) await validate(login);
+      window.signal.throwIfAborted();
       checkPermission();
       readback.before(step);
       checkFollowUp(action);
@@ -731,9 +756,10 @@ async function runInteractive(host) {
       const actor=await actorFor(step);
       if (action.intent.includes('{{object}}')) requireFact(text(subject()),'SUBJECT');
       const nativeHit=!chrome && !login && owner.original_case?.version==='1.3';
-      if (nativeHit && !nativeBaseline) nativeBaseline=await require('./interactive_native.cjs').startNative({
+      if (nativeHit && !nativeBaseline) nativeBaseline=await track(actor,require('./interactive_native.cjs').startNative({
         actor,row,step,attempt_ref,subject,chrome,checkPermission
-      });
+      }));
+      window.signal.throwIfAborted();
       active={...action,...((nativeHit || guarding(action) || claimed && !chrome) && {require_hit:true}),
         case_id,intent:action.intent.replaceAll('{{object}}',()=>subject())};
       armed=false;
@@ -744,11 +770,15 @@ async function runInteractive(host) {
       try {
         readback.before(step);
         checkFollowUp(action);
-        record.evidence=await actor.act(active);
+        window.signal.throwIfAborted();
+        const evidence=await track(actor,actor.act(active));
+        window.signal.throwIfAborted();
+        record.evidence=evidence;
         requireFact(armed && record.evidence?.receipt?.ref,'RECEIPT');
         record.dispatched=true;
         record.disposition='dispatched';
       } catch (error) {
+        window.signal.throwIfAborted();
         if (blockedBeforeTool && chrome) {
           record.disposition='not-dispatched';
           checkFollowUp(action);
@@ -784,7 +814,8 @@ async function runInteractive(host) {
           const capture=()=>{
             requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
             const input={actor,step,row,attempt_ref,subject,chrome};
-            return pair?observePair(actor,pair.capture(input)):actor.captureReceipt(require('./interactive_native.cjs').nativeSpec(input));
+            window.signal.throwIfAborted();
+            return pair?pair.capture(input):actor.captureReceipt(require('./interactive_native.cjs').nativeSpec(input));
           };
           let signal;
           try {
@@ -793,7 +824,8 @@ async function runInteractive(host) {
               const {compareResult}=require('./observer/result_comparison.cjs');
               const sample=()=>window.sampleReceipt(action.id,invoked,supplement,
                 text=>compareResult(text,c.expected,c.compare)===true,capture);
-              try { signal=pair?await pair.sample(sample,actor,checkPermission):await sample(); }
+              // The whole sample owns capture, revalidation and any slow discard.
+              try { signal=await track(actor,pair?pair.sample(sample,actor,checkPermission):sample()); }
               catch (error) {
                 if (pair) ended=true;
                 throw error;
@@ -805,7 +837,7 @@ async function runInteractive(host) {
                 await capture();
             }
           } finally {
-            if (!ended) await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
+            if (!ended && !window.signal.aborted) await picture('receipt','回执缺口：未能确认即时提示在取图时仍可见，仅保留当前页面',signal);
           }
         } finally {
           release();
@@ -813,8 +845,9 @@ async function runInteractive(host) {
           if (error && !ended) throw error;
         }
       }
-      if (pair) window.signal.throwIfAborted();
+      window.signal.throwIfAborted();
       const confirmed=await host.afterAction?.(structuredClone(action),window.traffic.writes(action.write));
+      window.signal.throwIfAborted();
       if (poc && !login && !ended && action.write && step.readonly_steps?.length &&
           Number.isSafeInteger(confirmed?.first_return_ms) &&
           plan.cases.some(c=>c.steps.some(s=>s.step_id===step.readonly_steps[0] && s.display_order?.local_clock)))
@@ -844,15 +877,18 @@ async function runInteractive(host) {
         row.object_ref=subject()||step.intent;
         if (step.actions.length && !step.credential_entry)
           await picture('locator',poc?'本步操作前的业务视口，仅用于辅助定位':'本步操作前的脱敏视口，仅用于辅助定位');
-        for (const action of step.actions) await dispatch(action);
-        if (pair) window.signal.throwIfAborted();
+        for (const action of step.actions) {
+          window.signal.throwIfAborted();
+          await dispatch(action);
+        }
+        window.signal.throwIfAborted();
         const observations=await checks('after');
-        if (pair) window.signal.throwIfAborted();
-        if (!pair) row.checks.push(...observations);
+        window.signal.throwIfAborted();
+        if (!nativeRead) row.checks.push(...observations);
         row.actual_result=reportText(observations);
         if (claimed) {
           await window.traffic.flush();
-          if (pair) window.signal.throwIfAborted();
+          window.signal.throwIfAborted();
           const traffic=window.traffic.writes(claimed.write);
           const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
           const captured=deletion && nativeReceipt &&
@@ -862,7 +898,7 @@ async function runInteractive(host) {
             structuredClone(writeAction()),...(deletion?[readback.notice(row,window.currentFeedback())]:[]),
             ...(pair?[undefined,structuredClone(row.native_readback.native_trace)]:
               captured?[structuredClone(row.native_readback.native_trace)]:[]));
-          if (pair) window.signal.throwIfAborted();
+          window.signal.throwIfAborted();
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
           if (proof?.outcome==='pending') {
@@ -872,7 +908,7 @@ async function runInteractive(host) {
               requireFact(pending.expected.deletion.submit_ms===writeInvocation(writeAction().evidence,h),'WRITE_TIME');
             if (h.scope.write_targets[claimed.write].effect==='create')
               await effects.verify(row,step,claimed,'after');
-            if (pair) window.signal.throwIfAborted();
+            window.signal.throwIfAborted();
             result('unknown',proof.actual+'，待独立查回，禁止重复提交');
             row.write.pending_readback=pending;
           } else if (effects && (plan.linked_call || plan.serial_batch) && outcome==='accepted') {
@@ -882,7 +918,7 @@ async function runInteractive(host) {
                      h.scope.writes.indexOf(claimed.write)===0)
               await effects.verify(row,step,claimed,'after');
           }
-          if (pair) window.signal.throwIfAborted();
+          window.signal.throwIfAborted();
           if (!row.write) result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
             proof?.actual||'缺少写入结果的独立证明',proof?.transition);
           if (outcome==='accepted' && step.readonly_steps) {
@@ -913,7 +949,7 @@ async function runInteractive(host) {
     ended=true;
     const refusal=traffic=>expectedRejection(step,row.checks,row.write && {...row.write,traffic})?
       {action:row.write.action_id,check:row.checks.find(c=>c.phase==='after' && c.id===step.expected_rejection.rejected)}:null;
-    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!(pair && stop)));
+    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!window.signal.aborted && !(pair && stop)));
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';

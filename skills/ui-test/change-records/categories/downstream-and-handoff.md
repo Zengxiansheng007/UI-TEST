@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-751 | downstream-and-handoff | fixed | 在重开投影和报告中分开显示原始中断及清理未确认。 | applied |
 | 2026-12-27 | CR-20261227-750 | downstream-and-handoff | fixed | 中断时保留索引，投影展示清理风险，迟到结果不覆盖已存步骤。 | applied |
 | 2026-12-27 | CR-20261227-749 | downstream-and-handoff | fixed | 只读查回和重开沿用本项完整声明。已核任务与原件可查。 | applied |
 | 2026-12-27 | CR-20261227-748 | downstream-and-handoff | fixed | 阶段投影与原件回查保留已完成项和未核实项。 | applied |
@@ -325,6 +326,16 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
+
+- Section changed: downstream-and-handoff
+- Before: 收尾只关联双项核验和捕帧，漏掉其他调用及丢帧释放。
+- After: 在重开投影和报告中分开显示原始中断及清理未确认。
+- Why: #140 W09 两轴独立复审。
+- Impact: 交互式 Midscene 窗口中断和封存报告，保留正常路径错误。
+- Validation: checks/140/receipt-W10/result.md
+- Detail record: [CR-20261227-751](../entries/2026/2026-12/CR-20261227-751-actor-cleanup.md)
 
 ### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
 

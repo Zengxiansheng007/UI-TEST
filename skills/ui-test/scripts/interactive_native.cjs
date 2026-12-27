@@ -116,7 +116,8 @@ function pairedRead(step,select,guard) {
 }
 
 async function readNative(input) {
-  const {actor,step,row,chrome,checkPermission,baseline}=input;
+  const {actor,step,row,chrome,checkPermission,baseline,signal}=input;
+  signal?.throwIfAborted();
   const spec=nativeSpec(input);
   const {action_receipt_ref}=spec;
   if (input.pair) requireProof(spec.object_id===row.object_ref);
@@ -130,8 +131,10 @@ async function readNative(input) {
       new Set(step.checks).size===step.checks.length && equal(step.checks,step.result_checks.map(c=>c.id)) &&
       step.result_checks.every(c=>(c.kind??'business')===(c.id===heading?'business':'technical')));
     const facts=structuredClone(await input.readOrder?.(row.step_id)??null);
+    signal?.throwIfAborted();
     input.checkPermission();
     if (facts!==null) await input.cleanOrder(facts);
+    signal?.throwIfAborted();
     input.checkPermission();
     row.display_order=facts;
   }
@@ -159,20 +162,35 @@ async function readNative(input) {
     signal?.throwIfAborted();
     return completed;
   }
+  // A call to the SDK is evidence of an attempted verification, never of a
+  // model request or a value. Publish the gap only if the window wins.
+  const pending=()=>{
+    const results=step.result_checks.map(({id,expected,source,wait})=>({
+      result_id:id,expected,wait,...(source && {source}),verification_actor:'midscene',
+      status:'unreadable',reason:step.result_checks.length===1?'已调用原生核验，未取得可核实的结果':
+        '已调用本组原生核验，单项进度未核实'
+    }));
+    row.native_readback={verification_actor:'midscene',action_receipt_ref,object_id:spec.object_id,results,native_trace:[]};
+    row.checks.push(...projectChecks(step,row.native_readback,expected,false));
+  };
+  if (!chrome) signal?.addEventListener('abort',pending,{once:true});
   let observation,interruption;
   try { observation=await actor.verify(spec,baseline); }
   catch(error) {
+    signal?.throwIfAborted();
     if (chrome || !error?.nativeProof) throw error;
     checkPermission();
     observation=error.nativeProof;
     interruption=error;
-  }
+  } finally { signal?.removeEventListener('abort',pending); }
+  signal?.throwIfAborted();
   const checks=projectChecks(step,observation,expected,false);
   const {results,object_id,native_trace}=observation;
-  if (interruption) {
+  if (interruption || (!chrome && signal && input.checkPartial)) {
     // Seal only the SDK's own completed observations. Do not continue to write settlement.
     await input.checkPartial?.(checks);
-    checkPermission();
+    signal?.throwIfAborted();
+    if (interruption) checkPermission();
     row.checks.push(...checks);
   }
   row.native_readback={verification_actor:expected,action_receipt_ref,object_id,results,native_trace};

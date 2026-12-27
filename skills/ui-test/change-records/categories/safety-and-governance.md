@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-751 | safety-and-governance | fixed | 迟到的动作或读值不推进写入，保留未知与原停因。 | applied |
 | 2026-12-27 | CR-20261227-750 | safety-and-governance | fixed | 不以核验入口推断模型用量，拒绝错配提示和重复提交。 | applied |
 | 2026-12-27 | CR-20261227-749 | safety-and-governance | fixed | 存疑提示、窗口关闭和原生弹框不放行后续依赖。 | applied |
 | 2026-12-27 | CR-20261227-748 | safety-and-governance | fixed | 撤销后停止，写入未知不重提。 | applied |
@@ -250,6 +251,16 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
+
+- Section changed: safety-and-governance
+- Before: 收尾只关联双项核验和捕帧，漏掉其他调用及丢帧释放。
+- After: 迟到的动作或读值不推进写入，保留未知与原停因。
+- Why: #140 W09 两轴独立复审。
+- Impact: 交互式 Midscene 窗口中断和封存报告，保留正常路径错误。
+- Validation: checks/140/receipt-W10/result.md
+- Detail record: [CR-20261227-751](../entries/2026/2026-12/CR-20261227-751-actor-cleanup.md)
 
 ### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
 
