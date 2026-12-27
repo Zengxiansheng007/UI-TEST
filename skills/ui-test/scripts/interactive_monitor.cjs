@@ -322,7 +322,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     safe();
     return Promise.race([fn(),wait.then(()=>{throw Error('E_INTERACTIVE_PAGE_BLOCKED');})]);
   }
-  let receiptStart,receiptDocument;
+  let receiptStart,receiptDocument,sampled;
   async function checkReceiptDocument() {
     safe();
     const {frame,stamp}=receiptDocument??{};
@@ -459,6 +459,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     await current();
     await capture();
     await current();
+    sampled=signal;
     return signal;
   }
 
@@ -472,7 +473,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       !data.events.slice(signal.event_index+1).some(item=>item.node===event.node);
   }
 
-  async function finish(cancelled,resolveRefusal,actions=step.actions,finalScan=true) {
+  async function finish(cancelled,resolveRefusal,actions=step.actions,finalScan=true,reading=undefined) {
     disposed=true;
     changed?.();
     for (const pair of Object.entries(listeners)) page.off(...pair);
@@ -493,7 +494,12 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     // A tool may report non-dispatch after the pre-dispatch mark.
     const tools=['observe',...markedActions(actions).map(a=>a.kind)];
     const write=actions.find(action=>action.write);
-    for (const view of feedback) {
+    // Compare only the cleared SDK reading, while original event text is
+    // still available. Standalone sample callers can use the selected node.
+    const message=step.credential_entry ? null : reading===undefined && sampled ?
+      feedback[sampled.frame_index]?.events[sampled.event_index]?.text : reading;
+    const filtered=[];
+    for (const [fi,view] of feedback.entries()) {
       if (!completeFrame(view,tools)) gaps.add('网页提示时段或动作标记不完整');
       if (view.coverage.gap) gaps.add('文档切换或提示监听中断');
       for (const limit of view.coverage.limits||[]) {
@@ -505,7 +511,9 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       if (!write) for (const ev of view.events) {
         if (ev.source && ev.source!==actions.at(-1)?.id) ev.receipt_origin='other';
       }
-      for (const ev of [...view.baseline,...view.events]) {
+      for (const [i,ev] of [...view.baseline,...view.events].entries()) {
+        const compare=ev.visible && !!ev.text && typeof message==='string' && !!message;
+        const original=ev.text;
         if (!refusal || ev.source!==refusal.action) delete ev.source;
         if (ev.text && poc) {
           // Login and recovery never contribute business feedback text.
@@ -517,6 +525,12 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
         } else if (ev.text) {
           const clean=host.describeFeedback?.(ev.text);
           ev.text=typeof clean==='string' && clean.trim()?clean.slice(0,180):'（受控内容）';
+        }
+        if (compare && ev.text!==original) {
+          // Never let an adapter's replacement look like a literal observation.
+          if (!poc) ev.text='（受控内容）';
+          ev.receipt_match=original===message;
+          filtered.push([fi,i-view.baseline.length,ev.node,ev.receipt_match]);
         }
       }
     }
@@ -555,7 +569,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
       findings.push(finding('监测覆盖','必验的无错时段未完整覆盖','insufficient'));
     for (const item of findings) item.observed_step_id=step.step_id;
     return {monitoring,signals:{started_at,ended_at,native,
-      termination:cancelled?'cancelled':'complete',feedback,technical,traffic:requests,late_responses},findings};
+      termination:cancelled?'cancelled':'complete',feedback,...(filtered.length && {filtered}),technical,traffic:requests,late_responses},findings};
   }
   // Use the already registered main-frame handle. Action marks alone are
   // broadcast to every frame and cannot locate the actual native observation.

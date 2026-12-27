@@ -55,22 +55,52 @@ function fixture(stage) {
       delete step.before_checks;
     }
   }
+  const resumed=stage==='late-accepted' && process.env.UI_TEST_SAMPLE_RESUME==='yes';
+  if(resumed) {
+    Object.assign(scope,{model_calls:5,writes:['save','revise'],write_targets:{
+      save:{object:'second',effect:'create'},revise:{object:'first',effect:'edit'}},
+      poc:JSON.parse(process.env.UI_TEST_SAMPLE_POC),
+      resume_create:{run_id:'previous',dispatch_ref:'f2284ac2-bd38-4622-876c-51861414af87',step_id:'Old',
+        write:'prior',object:'first',subject:'Prior',account:'Operator',identity:'P-1'},
+      resume_cancelled:{run_id:'interrupted',dispatch_ref:'2329c23d-044b-417d-b04c-ae92784dc898',step_id:'S',
+        write:'save',subject:'A',check:'read-check/sample/B.json',sha256:digest('sample')}});
+    step.permission={...scope.write_targets.save,environment:'test',entry:'https://local.invalid/',
+      account:'operator',count:1};
+    step.effect_guard={state:true};
+  }
   const plan=join(output,'plan.json');
   const original_case={version:'1.3',source:'sample.md',case_id:'C',steps:[{...step,action:step.intent}]};
   const cases=[{case_version:'v1',packet_id:'p-C',start_module:'Sample',case_id:'C',attempt_ref:'try',branch_id:'main',steps:[step],original_case}];
   const executor=chrome?'chrome':'midscene',runner=join(project,'runner.cjs'),request=join(project,'request.json');
-  emit(plan,{run_id,executor,cases,approval_ref:scope.approval_ref,order:['S']});
+  if(resumed) {
+    const edit={...step,step_id:'E',intent:'Edit prior',permission:{...step.permission,...scope.write_targets.revise},
+      actions:[{id:'edit',intent:'Edit',kind:'click',write:'revise'}]};
+    cases[0].steps.push(edit);
+    original_case.steps.push({...edit,action:edit.intent});
+  }
+  emit(plan,{run_id,executor,cases,approval_ref:scope.approval_ref,order:cases[0].steps.map(s=>s.step_id),
+    ...(resumed && {serial_batch:true})});
   fs.copyFileSync(plan,join(project,'steps.json'));
   fs.writeFileSync(runner,'');
   emit(join(project,'packet.json'),(stage==='repeat' || stage.startsWith('late-')) && process.env.UI_TEST_SYNTHETIC_PACKET?
     [JSON.parse(stage==='late-edit'?process.env.UI_TEST_SYNTHETIC_EDIT_PACKET:process.env.UI_TEST_SYNTHETIC_PACKET)]:{});
   const files=Object.fromEntries(['steps.json','runner.cjs','packet.json'].map(k=>[k,digest(fs.readFileSync(join(project,k)))]));
-  emit(request,{suite,project,scope,plan:{kind:'packets',file:'packet.json'},
+  emit(request,{suite,project,scope,...(resumed && {midscene_consent:{task_id:'test'}}),plan:{kind:'packets',file:'packet.json'},
     explore:{executor,mode:'interactive',run_id,runner:'runner.cjs',steps:'steps.json',files}});
   const claim={request_sha256:digest(fs.readFileSync(request)),plan_sha256:files['steps.json']};
   const handoff={...claim,suite,project,scope,request,plan,files,output,runner,stage:chrome?'explore-chrome':executor,run_id,
     child_skill:resolve(suite,chrome?'../explore-chrome':'../explore'),entry:join(suite,'scripts','interactive.cjs'),
     observer:join(suite,'scripts','observer'),required_steps:{}};
+  if(resumed) {
+    const snapshot=join(project,'snapshot');
+    fs.mkdirSync(snapshot);
+    emit(join(snapshot,'steps.json'),cases);
+    fs.copyFileSync(runner,join(snapshot,'runner'));
+    const decisions=cases[0].steps.map(s=>({step_id:s.step_id,scope:s.permission,allowed:true}));
+    const attempt={task_id:'test',run_id,decisions,scope,files,snapshot,serial_batch:true,mode:'interactive',executor,
+      request_sha256:claim.request_sha256,dispatch_ref:scope.approval_ref,previous_ref:scope.resume_cancelled.dispatch_ref};
+    Object.assign(handoff,{attempt,dispatch_ref:attempt.dispatch_ref,model_decision:{task_id:'test',run_id,decisions,attempt}});
+  }
   emit(join(output,'interactive-reservation.json'),handoff);
   emit(join(trace,run_id,'explore-claim.json'),claim);
   emit(join(trace,'interactive-'+digest(scope.approval_ref)+'.json'),claim);
@@ -84,6 +114,16 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
       'late-unrelated','late-failure','late-blocked','late-same-ms']:stages) {
   test('a stopped write retains its index: '+event+'/'+stage,{timeout:8000},async t=>{
     const handoff=fixture(stage),{output,runner,child_skill}=handoff;
+    const resumed=!!handoff.scope.resume_cancelled;
+    if(resumed) {
+      // Synthetic prior ledger and consent. Exercise the actual scope, hit,
+      // post-create field checks, natural traffic and current write ledger.
+      const bindings=require(join(child_skill,'scripts','attempt_binding.cjs'));
+      for(const name of ['start','claimEffect','recordStep']) t.mock.method(bindings,name,()=>{});
+      t.mock.method(bindings,'verifyResumeCreate',()=>handoff.scope.resume_create);
+      t.mock.method(require(join(child_skill,'scripts','first_consent.cjs')),'assertCurrent',()=>{});
+    }
+    emit(join(handoff.project,'scenario.json'),stage);
     const page=new EventEmitter();
     const stop=()=>page.emit(event,{type:()=>'alert'});
     const hold=async()=>{
@@ -105,6 +145,7 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     }
     const frame={page:()=>page,isDetached:()=>false,
       evaluate:fn=>{
+        if(fn.name==='businessSurface') return ['A'];
         if(String(fn)!=='()=>performance.timeOrigin') return {width:120,height:120,origin:1};
         if(stage==='before-capture' && calls.length===1) stop();
         return stage==='discard' && captured ? 2 : 1;
@@ -127,7 +168,7 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     let release,busy=false,closed=0,tries=0,captured;
     const calls=[];
     t.mock.method(actor,'createInteractiveAgent',()=>null);
-    t.mock.method(actor,'createInteractiveActor',({beforeDispatch})=>({
+    t.mock.method(actor,'createInteractiveActor',({beforeDispatch,verifyHit})=>({
       ready(){},async close(){
         tries++;
         if(busy) throw Error('E_MIDSCENE_BUSY');
@@ -139,20 +180,28 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
         await beforeDispatch(action);
         calls.push(action.write);
         if(stage==='action') await hold();
+        const start=Date.now();
+        if(resumed) await verifyHit(action,{x:1,y:2});
         const ms=Date.now(),at=new Date(ms).toISOString();
+        if(resumed) {
+          const req={frame:()=>frame,method:()=>'POST',url:()=>page.url(),postData:()=>''};
+          page.emit('request',req);
+          page.emit('response',{request:()=>req,status:()=>200,json:async()=>({success:true})});
+          page.emit('requestfinished',req);
+        }
         await new Promise(resolve=>setTimeout(resolve,8));
         if(stage==='repeat' || late) {
           send({events:late?[notice(1,true)]:[notice(1,true),notice(1,false),notice(3,true)]});
           await new Promise(resolve=>setImmediate(resolve));
         }
         const proof={run_id:handoff.run_id,case_id:'C',step_id:'S',sequence:1,action_id:action.id,
-          actor:'midscene',tool:'aiTap',started_at:at,ended_at:at,sdk_version:'1.17.7',
+          actor:'midscene',tool:'aiTap',started_at:new Date(start).toISOString(),ended_at:at,sdk_version:'1.17.7',
           verified:true,returned:true,execution_ref:digest('tap'),hit:{approved:true,x:1,y:2},
-          locate:{start_ms:ms,end_ms:ms,status:'finished',task_ref:digest('locate')},
+          locate:{start_ms:start,end_ms:start,status:'finished',task_ref:digest('locate')},
           execution:{start_ms:ms,end_ms:ms,status:'finished',task_ref:digest('exec'),operation:'Tap'}};
         const ref='write-A.json';
         emit(join(output,ref),proof);
-        return {actor:'midscene',tool:'aiTap',started_at:at,ended_at:at,basis:'synthetic',
+        return {actor:'midscene',tool:'aiTap',started_at:proof.started_at,ended_at:at,basis:'synthetic',
           receipt:{...proof,ref,sha256:digest(JSON.stringify(proof))}};
       },
       async captureReceipt(){
@@ -192,8 +241,14 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     }));
     const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'A'};
     const running=runInteractive({handoff,runner,approvedSha256:handoff.request_sha256,page,subject:()=>'A',
-      describeFeedback:text=>text,afterAction:()=>{calls.push('after');},
-      validatePage:()=>true,guard:()=>true,matchTraffic:()=>null,writeProof:async()=>{
+      describeFeedback:process.env.UI_TEST_SAMPLE_FILTER==='absent'?undefined:
+        process.env.UI_TEST_SAMPLE_FILTER==='alias'?()=>'Saved':
+        process.env.UI_TEST_SAMPLE_FILTER==='replace'?()=>'Filtered':text=>text,afterAction:()=>{calls.push('after');},
+      currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),credentialFree:()=>true,verifyHit:()=>true,
+      effectFields:({scope})=>Object.fromEntries(Object.entries({object:'A',state:true,account:'Operator',identity:'A-2'})
+        .map(([id,expected])=>[id,{source:'sample',expected,ref:scope[id],kind:id==='state'?'enabled':'text',
+          locator:{...locator,innerText:()=>expected,isEnabled:()=>true}}])),
+      validatePage:()=>true,guard:()=>true,matchTraffic:()=>resumed?'save':null,writeProof:async()=>{
         if (!late) assert.fail('late settlement');
         await new Promise(resolve=>setTimeout(resolve,8));
         const events=[notice(1,false)];
@@ -219,6 +274,10 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     const end=await running;
     if(late) {
       const row=load(join(output,end.records[0].file));
+      if(resumed) {
+        assert.deepEqual(row.effect_checks?.map(p=>p.phase),['before','before','after'],JSON.stringify(row));
+        assert.equal(row.write.traffic[0].accepted,true);
+      }
       const hidden=['late-hidden','late-same-ms'].includes(stage);
       const conflict=!['late-hidden','late-unrelated'].includes(stage);
       const outcome=stage==='late-unrelated'?'accepted':'unknown';

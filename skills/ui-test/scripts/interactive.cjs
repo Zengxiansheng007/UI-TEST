@@ -229,7 +229,7 @@ function settleWrite(requests,checks,proof,step={},action,h) {
   if (step.result_checks?.[0]?.source==='midscene-receipt') {
     const [first,last]=step.result_checks;
     const notice=checks.find(c=>c.id===first.id);
-    if (!require('./interactive_native.cjs').compatibleNotice(notice,first.expected,step.permission?.effect) ||
+    if (notice?.receipt_conflict || !require('./interactive_native.cjs').compatibleNotice(notice,first.expected,step.permission?.effect) ||
         last && !proves(last.id) ||
         !notice.passed && (!last || !equal(step.required_for_next,[last.id]))) return 'unknown';
   }
@@ -959,12 +959,20 @@ async function runInteractive(host) {
     ended=true;
     const refusal=traffic=>expectedRejection(step,row.checks,row.write && {...row.write,traffic})?
       {action:row.write.action_id,check:row.checks.find(c=>c.phase==='after' && c.id===step.expected_rejection.rejected)}:null;
-    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!window.signal.aborted && !(pair && stop)));
+    const noticeReading=nativeReceipt && !row.write?.pending_readback?.expected?.deletion &&
+      row.native_readback?.results.find(r=>r.result_id===step.result_checks[0].id);
+    const message=['passed','mismatch'].includes(noticeReading?.status)?noticeReading.actual:null;
+    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!window.signal.aborted && !(pair && stop),message));
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
     if (nativeReceipt && row.write && require('./interactive_native.cjs').closeReceipt(row,step,invoked)) {
-      if (row.write.outcome==='accepted') row.write.outcome='unknown';
+      if (row.write.outcome==='accepted') {
+        const after=row.effect_checks?.at(-1);
+        if (h.scope.resume_cancelled?.write===row.write.id && after?.phase==='after' && after.verified)
+          row.write.provisional_create_at=after.at;
+        row.write.outcome='unknown';
+      }
       if (!stop) stop=row.stop='E_INTERACTIVE_RECEIPT_WINDOW';
     }
     if (!stop) {

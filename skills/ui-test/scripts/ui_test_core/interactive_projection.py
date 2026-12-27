@@ -680,7 +680,31 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
     evidence = entry["evidence"]
     receipt = (evidence or {}).get("receipt") or {}
     hit = entry["disposition"] == "dispatched" or (receipt.get("hit") or {}).get("approved") is True
-    require(len(proofs) == 1 + hit + created, "RESUME_EFFECT")
+    # An accepted creation may have completed its after-check before
+    # closeReceipt withdrew attribution. This proof cannot authorize reuse.
+    withdrawn = "provisional_create_at" in row["write"]
+    if withdrawn:
+        write = row["write"]
+        traffic = write["traffic"]
+        observation = row.get("native_readback", {}).get("receipt_conflict")
+        require(source is scope.get("resume_cancelled") and source["write"] == write["id"]
+                and target["effect"] == "create" and not created and row.get("stop")
+                and "readonly_steps" not in step and not step.get("expected_rejection")
+                and write["outcome"] == "unknown" and entry["disposition"] == "dispatched"
+                and len(proofs) == 3 and proofs[-1].get("at") == write["provisional_create_at"]
+                and isinstance(observation, dict) and observation.get("status") in ("passed", "mismatch")
+                and len(traffic) == 1 and traffic[0].get("accepted") is True
+                and traffic[0].get("receipt_state", "accepted") == "accepted"
+                and traffic[0]["write"] == write["id"] and traffic[0]["transport"] == "finished"
+                and 200 <= traffic[0]["http_status"] < 300
+                and epoch_ms(traffic[0]["started_at"]) >= evidence["receipt"]["execution"]["start_ms"]
+                and traffic[0]["ended_at"] <= proofs[-1]["at"] <= row["signals"]["ended_at"], "RESUME_EFFECT")
+        initial = [dict(c) for c in row["checks"] if c["phase"] == "after"]
+        require(initial and initial[0]["id"] == observation["result_id"]
+                and all(c["at"] <= proofs[-1]["at"] for c in initial), "RESUME_EFFECT")
+        initial[0].update(actual=observation["actual"], passed=observation["status"] == "passed")
+        accepted_checks(step, write, entry, initial)
+    require(len(proofs) == 1 + hit + created + withdrawn, "RESUME_EFFECT")
     number = state["writes"]
     displayed = source["subject"]
     for key in scope["writes"][:number]:
@@ -703,12 +727,13 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
         require(type(located) is int and type(invoked) is int and located <= invoked, "RESUME_EFFECT")
         guard_fields(row, step, proofs[1], "before", scope["writes"][number:], expected,
                      max(claimed_at, evidence["started_at"]), evidence["ended_at"], hit_window=(located, invoked))
-    if created:
+    if created or withdrawn:
         after = proofs[-1]
         identity = after["fields"].get("identity", {}).get("actual")
         guard_fields(row, step, after, "after", scope["writes"][number:], dict(object=displayed, identity=identity),
                      row["actions"][-1]["evidence"]["ended_at"], finished_at)
-        state["current_identity"] = identity
+        if not withdrawn:
+            state["current_identity"] = identity
 
 
 def compatible_notice(item, expected, effect):
@@ -725,6 +750,22 @@ def compatible_notice(item, expected, effect):
     return actual == planned and bool(re.fullmatch(
         r"(?:(?:保存|提交|创建|新增|新建|发布|修改|编辑|更新|操作|删除)(?:已)?成功|成功|"
         r"saved|created|updated|submitted|published|deleted|removed)", actual, re.I | re.A))
+
+
+def accepted_checks(step, write, entry, after):
+    if "result_checks" in step:
+        business = {c["id"] for c in step["result_checks"] if c.get("kind", "business") == "business"}
+        after = [c for c in after if c["id"] in business]
+    if step.get("result_checks") and step["result_checks"][0].get("source") == "midscene-receipt":
+        first, *others = step["result_checks"]
+        notice = next((c for c in after if c["id"] == first["id"]), None)
+        require(compatible_notice(notice, first.get("expected"), step.get("permission", {}).get("effect")) and
+                (not others or any(c["id"] == others[0]["id"] and c["passed"] for c in after)) and
+                (notice["passed"] or others and step.get("required_for_next") == [others[0]["id"]]), "RESULT")
+    decisive = [write["transition"]] if write.get("transition") else step.get("required_for_next")
+    require(after and all(c["at"] >= entry["evidence"]["ended_at"] for c in after)
+            and (set(decisive) <= {c["id"] for c in after if c["passed"]}
+                 if decisive else all(c["passed"] for c in after)), "RESULT")
 
 
 def verify_write(row, step, state, scope, read, write_start):
@@ -797,19 +838,7 @@ def verify_write(row, step, state, scope, read, write_start):
                 and all(at <= t["started_at"] <= t["ended_at"] <= final["at"] for t in traffic), "REJECTION")
     if outcome == "accepted":
         after = [c for c in row["checks"] if c["phase"] == "after"]
-        if "result_checks" in step:
-            business = {c["id"] for c in step["result_checks"] if c.get("kind", "business") == "business"}
-            after = [c for c in after if c["id"] in business]
-        if step.get("result_checks") and step["result_checks"][0].get("source") == "midscene-receipt":
-            first, *others = step["result_checks"]
-            notice = next((c for c in after if c["id"] == first["id"]), None)
-            require(compatible_notice(notice, first.get("expected"), step.get("permission", {}).get("effect")) and
-                    (not others or any(c["id"] == others[0]["id"] and c["passed"] for c in after)) and
-                    (notice["passed"] or others and step.get("required_for_next") == [others[0]["id"]]), "RESULT")
-        decisive = [write["transition"]] if write.get("transition") else step.get("required_for_next")
-        require(after and all(c["at"] >= entry["evidence"]["ended_at"] for c in after)
-                and (set(decisive) <= {c["id"] for c in after if c["passed"]}
-                     if decisive else all(c["passed"] for c in after)), "RESULT")
+        accepted_checks(step, write, entry, after)
         if len(traffic) == 1 and traffic[0]["transport"] == "pending":
             require(write.get("transition") and traffic[0]["http_status"] is None
                     and at <= traffic[0]["started_at"] <= final["at"], "TRANSITION")

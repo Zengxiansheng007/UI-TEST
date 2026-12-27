@@ -83,23 +83,47 @@ def receipt_after_write(times, evidence, receipt, step, message):
 
 def receipt_history(step, message, invoked, observed):
     """Check the final stream against the observed frame, including late repetitions."""
+    signals = step.get("signals", {})
+    frames = signals.get("feedback", [])
+    # Only a filtered, visible event may use an equality fact. Rebuild its
+    # position from the original arrays before considering *any* conflict.
+    filtered = []
+    for fi, frame in enumerate(frames):
+        baseline = frame.get("baseline", [])
+        for index, item in enumerate([*baseline, *frame["events"]], -len(baseline)):
+            if "receipt_match" not in item:
+                continue
+            if (item.get("visible") is not True or type(item["receipt_match"]) is not bool
+                    or type(item.get("node")) is not int
+                    or item.get("text") not in ("（受控内容）", "（认证或停点画面未收录）", "（认证内容未收录）")):
+                raise ValueError("E_INTERACTIVE_NATIVE_RECEIPT")
+            filtered.append([fi, index, item["node"], item["receipt_match"]])
+    native = step.get("native_readback", {})
+    if (filtered or "filtered" in signals or "filtered_count" in native) and (
+            not filtered or not same_value(filtered, signals.get("filtered"))
+            or "native_readback" in step and not same_value(native.get("filtered_count"), len(filtered))):
+        raise ValueError("E_INTERACTIVE_NATIVE_RECEIPT")
+
+    def matches(item):
+        return item.get("visible") and item.get("receipt_match", item.get("text") == message)
+
     found = False
     prior = False
-    for frame in step.get("signals", {}).get("feedback", []):
+    for frame in frames:
         events = frame["events"]
         previous = {entry.get("node") for entry in frame.get("baseline", [])
-                    if entry.get("visible") and entry.get("text") == message}
+                    if matches(entry)}
         prior |= bool(previous)
         # A distinct fresh node must be distinguishable from a previous
         # message that was still on screen. A missing clock proves no change.
         for node in previous:
             if not any(event.get("node") == node and type(event.get("wall_ms")) is int
                        and event["wall_ms"] < observed
-                       and (not event.get("visible") or event.get("text") != message)
+                       and not matches(event)
                        for event in events):
                 return False
         for index, event in enumerate(events):
-            if not event.get("visible") or event.get("text") != message:
+            if not matches(event):
                 continue
             wall = event.get("wall_ms")
             if (found or event.get("node") in previous or frame.get("frame") is not None
