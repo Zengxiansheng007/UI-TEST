@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-755 | downstream-and-handoff | fixed | 首发和重开保留冲突、独立项与未知写入。 | applied |
 | 2026-12-27 | CR-20261227-754 | downstream-and-handoff | fixed | 未核实项与原始断言分列，报告重开复核同批证据。 | applied |
 | 2026-12-27 | CR-20261227-753 | downstream-and-handoff | fixed | 核查后同步发布 Chrome 读值并保留即时提示的完整时序。 | applied |
 | 2026-12-27 | CR-20261227-752 | downstream-and-handoff | fixed | 离线重开可见单项与普通成组的已调用缺口。 | applied |
@@ -329,6 +330,16 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-755 - 在提示文字隔离前核对归属并保留接续创建的核验记录
+
+- Section changed: downstream-and-handoff
+- Before: 隔离后提示文字不能代表原始匹配关系，最终未知会误拒已完成的创建核验。
+- After: 首发和重开保留冲突、独立项与未知写入。
+- Why: W13 规格和规范复审的迟到提示与接续反例。
+- Impact: 即时断言、结算、重开和运管回执的归属判定。
+- Validation: 定向 JS、Python 重开、变更记录和增量扫描见 W14 回执。
+- Detail record: [CR-20261227-755](../entries/2026/2026-12/CR-20261227-755-filtered-receipt.md)
 
 ### CR-20261227-754 - 按监测结束时的完整历史核对即时回执
 

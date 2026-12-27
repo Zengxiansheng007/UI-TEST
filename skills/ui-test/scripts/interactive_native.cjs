@@ -272,10 +272,21 @@ function compatibleNotice(item,expected,effect) {
 // Replay the closed stream, including the last drain, before settling the
 // write. A previously sampled notice can no longer be unique at this point.
 // Keep in sync with native_results.receipt_history.
-function receiptHistory(feedback,message,invoked,observed) {
+function receiptHistory(signals,message,invoked,observed) {
+  const {feedback}=signals;
+  const filtered=[];
+  for (const [fi,frame] of feedback.entries()) {
+    for (const [i,item] of [...frame.baseline,...frame.events].entries()) {
+      if (!Object.hasOwn(item,'receipt_match')) continue;
+      if (item.visible!==true || typeof item.receipt_match!=='boolean' || !Number.isSafeInteger(item.node) ||
+          !['（受控内容）','（认证或停点画面未收录）','（认证内容未收录）'].includes(item.text)) return false;
+      filtered.push([fi,i-frame.baseline.length,item.node,item.receipt_match]);
+    }
+  }
+  if (filtered.length ? !equal(filtered,signals.filtered) : Object.hasOwn(signals,'filtered')) return false;
   let found=false,prior=false;
   for (const frame of feedback) {
-    const matches=item=>item.visible && item.text===message;
+    const matches=item=>item.visible && (item.receipt_match??(item.text===message));
     const previous=new Set(frame.baseline.filter(matches).map(e=>e.node));
     if (previous.size) prior=true;
     for (const node of previous)
@@ -301,8 +312,9 @@ function closeReceipt(row,step,invoked) {
   const index=native.results.findIndex(r=>r.result_id===id);
   const reading=native.results[index];
   if (!['passed','mismatch'].includes(reading?.status)) return false;
+  if (row.signals.filtered) native.filtered_count=row.signals.filtered.length;
   const observed=Date.parse(native.native_trace?.[0]?.receipt_frame?.observed_at);
-  if (receiptHistory(row.signals.feedback,reading.actual,invoked,observed)) return false;
+  if (receiptHistory(row.signals,reading.actual,invoked,observed)) return false;
   // The SDK evidence and complete task stream remain intact. Only the
   // business projection of this slot loses attribution, never its sibling.
   native.receipt_conflict=reading;
@@ -310,7 +322,7 @@ function closeReceipt(row,step,invoked) {
   native.results[index]={result_id:id,expected:reading.expected,verification_actor:'midscene',
     wait:'receipt',source:'midscene-receipt',status:'unreadable',reason};
   const check=row.checks.find(c=>c.phase==='after' && c.id===id);
-  Object.assign(check,{actual:null,passed:false});
+  Object.assign(check,{actual:null,passed:false,receipt_conflict:true});
   row.actual_result+=' · '+reason;
   return true;
 }

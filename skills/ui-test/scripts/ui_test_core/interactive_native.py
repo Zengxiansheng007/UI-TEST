@@ -75,7 +75,10 @@ def native_items(row, step):
                 "NATIVE_RECEIPT")
         pairs = dual_trace(response.get("native_trace"), step["result_checks"], last["evidence"])
         require(pairs, "NATIVE_RECEIPT")
+    if any("receipt_conflict" in c for c in after):
+        require(after[0].get("receipt_conflict") is True and "receipt_conflict" in response, "NATIVE_RECEIPT")
     if "receipt_conflict" in response:
+        from .case_results import _matches
         conflict = response["receipt_conflict"]
         spec = step["result_checks"][0]
         gap = rows.get(spec["id"], {})
@@ -92,6 +95,7 @@ def native_items(row, step):
                 and times[1] <= epoch_ms(after[0]["at"]) and isinstance(conflict, dict)
                 and conflict["result_id"] == spec["id"] and conflict["status"] in ("passed", "mismatch")
                 and same(conflict["assertion"], trace[1]) and same(conflict["expected"], spec["expected"])
+                and _matches(spec, conflict["actual"], row["step_id"]) is (conflict["status"] == "passed")
                 and gap.get("status") == "unreadable" and gap.get("actual") is None
                 and gap is response["results"][0] and gap.get("source") == "midscene-receipt"
                 and gap.get("wait") == "receipt" and isinstance(gap.get("reason"), str) and gap["reason"].strip()

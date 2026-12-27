@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-755 | references-and-assets | fixed | 明确文字隔离、监测缺口与接续降级的判据。 | applied |
 | 2026-12-27 | CR-20261227-754 | references-and-assets | fixed | 说明采样结束和监测结束之间的事件如何影响结果。 | applied |
 | 2026-12-27 | CR-20261227-751 | references-and-assets | fixed | 说明窗口被打断后的资源释放与报告边界。 | applied |
 | 2026-12-27 | CR-20261227-750 | references-and-assets | fixed | 说明关闭失败、核验接口调用和业务效果的证据边界。 | applied |
@@ -194,6 +195,16 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
+
+### CR-20261227-755 - 在提示文字隔离前核对归属并保留接续创建的核验记录
+
+- Section changed: references-and-assets
+- Before: 隔离后提示文字不能代表原始匹配关系，最终未知会误拒已完成的创建核验。
+- After: 明确文字隔离、监测缺口与接续降级的判据。
+- Why: W13 规格和规范复审的迟到提示与接续反例。
+- Impact: 即时断言、结算、重开和运管回执的归属判定。
+- Validation: 定向 JS、Python 重开、变更记录和增量扫描见 W14 回执。
+- Detail record: [CR-20261227-755](../entries/2026/2026-12/CR-20261227-755-filtered-receipt.md)
 
 ### CR-20261227-754 - 按监测结束时的完整历史核对即时回执
 

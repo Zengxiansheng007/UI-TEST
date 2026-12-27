@@ -969,7 +969,8 @@ def test_repeated_write_notice_keeps_one_unknown_action_and_reopens(tmp_path):
     assert "E_INTERACTIVE_RECEIPT_WINDOW" in Path(delivery["report_html"]).read_text(encoding="utf8")
 
 
-def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path):
+@pytest.mark.parametrize("filter_name", ["plain", "absent", "alias", "replace"])
+def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path, filter_name):
     from copy import deepcopy
     from datetime import datetime
     import json
@@ -988,7 +989,7 @@ def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path):
     subprocess.run(["node", "--test", "--test-name-pattern=uninterrupted/late-", str(path)],
                    check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path),
                                         UI_TEST_SYNTHETIC_PACKET=json.dumps(packet),
-                                        UI_TEST_SYNTHETIC_EDIT_PACKET=json.dumps(edit)))
+                                        UI_TEST_SAMPLE_FILTER=filter_name, UI_TEST_SYNTHETIC_EDIT_PACKET=json.dumps(edit)))
     folders = list(tmp_path.glob("native-stop-*/运行/*"))
     assert len(folders) == 8
     stops = []
@@ -1009,11 +1010,16 @@ def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path):
         stops.append(step["stop"])
         raw = load(step["source_record"]["file"])
         events = raw["signals"]["feedback"][0]["events"]
-        unrelated = events[-1]["text"] == "Sidebar failed"
+        scenario = json.loads((Path(h["project"]) / "scenario.json").read_bytes())
+        unrelated = scenario == "late-unrelated"
         assert step["write_state"] == ("accepted" if unrelated else "unknown")
         native = raw["native_readback"]
         observed = round(datetime.fromisoformat(native["native_trace"][0]["receipt_frame"]["observed_at"]).timestamp()*1000)
-        conflict = events[-1]["text"] == "Saved" or events[1]["wall_ms"] == observed
+        conflict = scenario not in ("late-unrelated", "late-hidden")
+        if scenario == "late-same-ms":
+            assert events[1]["wall_ms"] == observed
+        if filter_name in ("absent", "replace"):
+            assert all(e["text"] == "（受控内容）" for e in events if e["visible"])
         assert step["results"][0]["status"] == ("unreadable" if conflict else "passed")
         if len(step["results"]) == 2:
             assert step["results"][1]["status"] == ("mismatch" if load("title.json")[0]["value"] == "Foreign" else "passed")
@@ -1021,6 +1027,27 @@ def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path):
         verify_sealed(*args)
         if step["stop"]:
             assert step["stop"] in Path(delivery["report_html"]).read_text(encoding="utf8")
+        if filter_name != "plain" and (filter_name != "alias" or unrelated):
+            for fault in ("missing", "wrong", "map", "both", "plain", "count"):
+                damaged = deepcopy(raw)
+                sig = damaged["signals"]
+                event = sig["feedback"][0]["events"][-1 if unrelated else 0]
+                if fault == "missing":
+                    del event["receipt_match"]
+                elif fault == "wrong":
+                    event["receipt_match"] = not event["receipt_match"]
+                elif fault == "map":
+                    del sig["filtered"]
+                elif fault == "both":
+                    del sig["filtered"]
+                    for item in sig["feedback"][0]["events"]:
+                        item.pop("receipt_match", None)
+                elif fault == "plain":
+                    event["text"] = "Other"
+                else:
+                    del damaged["native_readback"]["filtered_count"]
+                with pytest.raises(ValueError, match="NATIVE_RECEIPT"):
+                    checks(damaged, spec)
         if conflict:
             assert native["receipt_conflict"]["actual"] == load("notice.json")[0]["value"] == "Saved"
             assert native["native_trace"][1] == native["receipt_conflict"]["assertion"]
@@ -1051,3 +1078,93 @@ def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path):
                     checks(damaged, spec)
     assert stops.count(None) == stops.count("E_INTERACTIVE_RECEIPT_WINDOW") == stops.count("E_INTERACTIVE_PAGE_BLOCKED") == 1
     assert stops.count("E_INTERACTIVE_WRITE_UNKNOWN") == 5
+
+
+def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path):
+    import json
+    import os
+    import subprocess
+    from copy import deepcopy
+    from pathlib import Path
+    from test_interactive import pack
+    from ui_test_core.interactive_publish import reconcile, finish, verify_sealed
+    from ui_test_core.interactive_projection import resume_effect
+    from ui_test_core.suite import selected_suite
+
+    packet = pack("local", "C", [dict(step_id=k, intent=i, expected_result="Saved", actions=[a])
+                                  for k, i, a in [("S", "Create", "save"), ("E", "Edit prior", "revise")]])
+    packet["steps"][0]["action"] = "submit"
+    packet["steps"][1]["action"] = "update"
+    poc = {k: packet["scope"][k] for k in ("project_group", "product", "system", "environment")}
+    poc["source"] = "confirmed-test-data"
+    packet["scope"]["poc"] = poc
+    packet["evidence_policy"] = dict(business_values="poc-original", credential_isolation=True,
+                                     screenshot_on_ui_change=True)
+    path = Path(__file__).with_name("native_stop.test.cjs")
+    subprocess.run(["node", "--test", "--test-name-pattern=uninterrupted/late-accepted", str(path)],
+                   check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path),
+                                        UI_TEST_SAMPLE_POC=json.dumps(poc), UI_TEST_SAMPLE_RESUME="yes",
+                                        UI_TEST_SYNTHETIC_PACKET=json.dumps(packet)))
+    folder, = tmp_path.glob("native-stop-*/运行/*")
+
+    def load(file):
+        return json.loads((folder / file).read_bytes())
+
+    h, plan = load("interactive-reservation.json"), load("plan.json")
+    scope = h["scope"]
+    approved = authorized(plan, [packet], scope, "midscene", "local")
+    claim = {k: h[k] for k in ("plan_sha256", "request_sha256")}
+    args = (folder, plan, approved, h["stage"], claim, scope)
+    batch = reconcile(*args)
+    step, = batch["cases"][0]["steps"]
+    assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
+    assert step["stop"] == "E_INTERACTIVE_RECEIPT_WINDOW"
+    assert not (folder / "interactive-write-02.json").exists()
+    assert load("interactive-result-01.json")["outcome"] == "unknown"
+    delivery = finish(selected_suite(), Path(h["project"]), *args)
+    verify_sealed(*args)
+    assert step["stop"] in Path(delivery["report_html"]).read_text(encoding="utf8")
+    raw = load("interactive-01.json")
+    spec = approved["S"][1]
+
+    def verify(row):
+        state = {"writes": 1}
+        resume_effect(row, spec, scope, scope["write_targets"]["save"], state,
+                      load("interactive-write-01.json")["at"], load("interactive-result-01.json")["at"])
+        assert "current_identity" not in state
+
+    verify(raw)
+    ordinary = deepcopy(raw)
+    del ordinary["write"]["provisional_create_at"]
+    ordinary["effect_checks"].pop()
+    verify(ordinary)
+    for fault in ("extra", "removed", "wrong", "early", "remaining", "no receipt", "not accepted", "no conflict",
+                  "no marker", "identity", "action", "moved"):
+        row = deepcopy(raw)
+        proofs = row["effect_checks"]
+        if fault == "extra":
+            proofs.append(proofs[-1])
+        elif fault == "removed":
+            proofs.pop()
+        elif fault == "wrong":
+            proofs[-1]["fields"]["object"]["actual"] = "Other"
+        elif fault == "early":
+            proofs[-1]["at"] = row["started_at"]
+        elif fault == "remaining":
+            proofs[-1]["remaining"] = []
+        elif fault == "identity":
+            proofs[-1]["fields"]["identity"]["expected"] = "Other"
+        elif fault == "action":
+            proofs[-1]["action"] = "edit"
+        elif fault == "no marker":
+            del row["write"]["provisional_create_at"]
+        elif fault == "moved":
+            row["write"]["provisional_create_at"] = row["started_at"]
+        elif fault == "no receipt":
+            row["write"]["traffic"] = []
+        elif fault == "not accepted":
+            row["write"]["traffic"][0]["accepted"] = False
+        else:
+            del row["native_readback"]["receipt_conflict"]
+        with pytest.raises(ValueError, match="RESUME_EFFECT"):
+            verify(row)

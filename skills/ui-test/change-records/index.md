@@ -6,6 +6,7 @@
 
 ## Latest Changes
 
+- [CR-20261227-755 · 在提示文字隔离前核对归属并保留接续创建的核验记录](entries/2026/2026-12/CR-20261227-755-filtered-receipt.md)
 - [CR-20261227-754 · 按监测结束时的完整历史核对即时回执](entries/2026/2026-12/CR-20261227-754-receipt-close.md)
 
 - [CR-20261227-753 · 核查后同步发布 Chrome 读值并保留即时提示的完整时序](entries/2026/2026-12/CR-20261227-753-receipt-history.md)

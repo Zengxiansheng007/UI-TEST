@@ -1024,7 +1024,8 @@ test('a separate technical check cannot prove or cancel a business write',()=>{
   const reversed=checks.map(c=>({...c,passed:!c.passed}));
   assert.equal(settleWrite(traffic,reversed,{...proof,transition:'count'},plan),'unknown');
 });
-for (const mode of ['single','same batch','early error','noise only','old hidden','repeated','during capture']) {
+for (const mode of ['single','same batch','early error','noise only','old hidden','repeated','during capture',
+    'poc stopped','poc denied','filtered standalone']) {
   test('native receipt history: '+mode,async()=>{
     const {beginWindow}=require('../scripts/interactive_monitor.cjs');
     const page=new EventEmitter();
@@ -1041,7 +1042,10 @@ for (const mode of ['single','same batch','early error','noise only','old hidden
     const traffic=observeTraffic(page);
     const h={observer:join(__dirname,'../scripts/observer'),required_steps:{}};
     const step={step_id:'one',actions:[{id:'save',kind:'click',write:'create'}]};
-    const window=await beginWindow(h,page,{},step,{describeFeedback:text=>text},traffic);
+    const late=mode.startsWith('poc ') || mode==='filtered standalone';
+    let stopped=false;
+    const poc=mode.startsWith('poc ') ? {stopped:()=>stopped,clean:()=>{throw Error('denied');}}:undefined;
+    const window=await beginWindow(h,page,{},step,late?{}:{describeFeedback:text=>text},traffic,poc);
     await window.mark('observe');
     await window.mark('click','save');
     const invoked=Date.now()-100;
@@ -1051,7 +1055,7 @@ for (const mode of ['single','same batch','early error','noise only','old hidden
     }
     const initial={'single':[toast],'same batch':[error,toast],'early error':[error],'noise only':[error],
       'old hidden':[hidden,fresh],'repeated':[toast,hidden,fresh],'during capture':[toast]}[mode];
-    await publish(...initial);
+    await publish(...(late?[toast]:initial));
     let row;
     try {
       const ready=window.sampleReceipt('save',invoked,null,text=>text==='Saved',async()=>{
@@ -1063,11 +1067,41 @@ for (const mode of ['single','same batch','early error','noise only','old hidden
         await assert.rejects(ready,mode==='noise only'?require('../scripts/interactive_monitor.cjs').ReceiptGap:/E_INTERACTIVE_RECEIPT_WINDOW/);
         assert.equal(captures,mode==='during capture'?1:0);
       } else {
-        assert.deepEqual(await ready,{frame_index:0,event_index:mode==='single'?0:1});
+        assert.deepEqual(await ready,{frame_index:0,event_index:mode==='single' || late?0:1});
+        if(late) {
+          stopped=mode==='poc stopped';
+          await publish(hidden,fresh);
+        }
         assert.equal(captures,1);
       }
     } finally {row=await window.finish(false);traffic.stop();}
     const events=row.signals.feedback[0].events;
+    if(late) {
+      assert.ok(!JSON.stringify(row.signals).includes('Saved'));
+      assert.deepEqual(events.map(e=>e.receipt_match),[true,undefined,true]);
+      const spec={result_checks:[{id:'notice',expected:'Saved',source:'midscene-receipt'},{id:'title'}],
+        permission:{effect:'create'},required_for_next:['title']};
+      row.native_readback={results:[{result_id:'notice',expected:'Saved',actual:'Saved',status:'passed'}],
+        native_trace:[{receipt_frame:{observed_at:new Date(events[0].wall_ms).toISOString()}}]};
+      row.checks=[{id:'notice',phase:'after',actual:'Saved',passed:true},{id:'title',phase:'after',passed:true}];
+      const {closeReceipt}=require('../scripts/interactive_native.cjs');
+      for(const damage of ['change','remove','plain']) {
+        const broken=structuredClone(row);
+        const last=broken.signals.feedback[0].events.at(-1);
+        if(damage==='change') last.receipt_match=false;
+        if(damage==='remove') delete last.receipt_match;
+        if(damage==='plain') {
+          last.text='Saved';
+          last.receipt_match=false;
+          broken.signals.filtered.at(-1)[3]=false;
+        }
+        assert.equal(closeReceipt(broken,spec,invoked),true);
+      }
+      assert.equal(closeReceipt(row,spec,invoked),true);
+      assert.equal(require('../scripts/interactive.cjs').settleWrite([],row.checks,
+        {outcome:'accepted',transition:'title',actual:'A'},spec),'unknown');
+      return;
+    }
     if(initial[0]===error) {
       assert.equal(events[0].text,error.text);
       assert.equal(row.findings.find(f=>f.event_index===0).status,'pending');

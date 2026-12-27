@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-755 | safety-and-governance | fixed | 受控提示只记录匹配关系，保持认证隔离和禁止重提。 | applied |
 | 2026-12-27 | CR-20261227-754 | safety-and-governance | fixed | 无法唯一归属时停止依赖步骤，保留已耗写入、原停点和独立失败。 | applied |
 | 2026-12-27 | CR-20261227-753 | safety-and-governance | fixed | 核查后同步发布 Chrome 读值并保留即时提示的完整时序。 | applied |
 | 2026-12-27 | CR-20261227-752 | safety-and-governance | fixed | 本地核验中断不得留存未核实际值、任务或据此受理写入。 | applied |
@@ -254,6 +255,16 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-755 - 在提示文字隔离前核对归属并保留接续创建的核验记录
+
+- Section changed: safety-and-governance
+- Before: 隔离后提示文字不能代表原始匹配关系，最终未知会误拒已完成的创建核验。
+- After: 受控提示只记录匹配关系，保持认证隔离和禁止重提。
+- Why: W13 规格和规范复审的迟到提示与接续反例。
+- Impact: 即时断言、结算、重开和运管回执的归属判定。
+- Validation: 定向 JS、Python 重开、变更记录和增量扫描见 W14 回执。
+- Detail record: [CR-20261227-755](../entries/2026/2026-12/CR-20261227-755-filtered-receipt.md)
 
 ### CR-20261227-754 - 按监测结束时的完整历史核对即时回执
 
