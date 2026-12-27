@@ -711,15 +711,13 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
         state["current_identity"] = identity
 
 
-def compatible_notice(item, expected):
+def compatible_notice(item, expected, effect):
     """A passing substring assertion alone cannot confirm the complete notice."""
-    if not item:
+    from .interactive_native import notice_fits, notice_text
+    if not item or not notice_fits(expected, effect):
         return False
     if item["actual"] is None:
         return not item["passed"]
-
-    def notice_text(value):
-        return re.sub(r"[。.!！]\Z", "", value.strip(" \t\r\n　")) if isinstance(value, str) else ""
 
     actual, planned = notice_text(item["actual"]), notice_text(expected)
     if not item["passed"] and planned == "Saved" and actual == "保存成功":
@@ -805,7 +803,7 @@ def verify_write(row, step, state, scope, read, write_start):
         if step.get("result_checks") and step["result_checks"][0].get("source") == "midscene-receipt":
             first, *others = step["result_checks"]
             notice = next((c for c in after if c["id"] == first["id"]), None)
-            require(compatible_notice(notice, first.get("expected")) and
+            require(compatible_notice(notice, first.get("expected"), step.get("permission", {}).get("effect")) and
                     (not others or any(c["id"] == others[0]["id"] and c["passed"] for c in after)) and
                     (notice["passed"] or others and step.get("required_for_next") == [others[0]["id"]]), "RESULT")
         decisive = [write["transition"]] if write.get("transition") else step.get("required_for_next")
@@ -1101,7 +1099,7 @@ def reconcile_readback(row, step, item, scope, state, read):
                 and step["result_checks"][0].get("source") == "midscene-receipt"):
             first = step["result_checks"][0]
             notice = next((c for c in row["checks"] if c["phase"] == "after" and c["id"] == first["id"]), None)
-            require(compatible_notice(notice, first.get("expected")), "READBACK")
+            require(compatible_notice(notice, first.get("expected"), target["effect"]), "READBACK")
         missed = paired and any(c["phase"] == "after" and c["id"] == step["checks"][0] and c["actual"] is None
                                 for c in row["checks"])
         require(text(title) and title == expected and all(c["passed"] or

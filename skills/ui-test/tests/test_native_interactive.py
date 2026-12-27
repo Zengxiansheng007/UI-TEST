@@ -185,6 +185,26 @@ def test_validate_immediate_capture_before_any_dispatch(tmp_path, executor, idx,
             authorized(plan, packets, scope, executor, plan["run_id"])
 
 
+@pytest.mark.parametrize("effect,notice,valid", [
+    ("edit", "删除成功", False), ("edit", "Created", False), ("edit", "编辑成功", True),
+    ("create", "修改已成功！", False), ("create", "Removed", False), ("create", "新建成功", True),
+    ("delete", "删除成功", True), ("delete", "Edited", False), ("delete", "新增成功", False),
+])
+def test_misconfigured_success_is_rejected_before_dispatch(tmp_path, effect, notice, valid):
+    from ui_test_core.interactive_native import check_plan
+
+    plan, _, _ = plan_data(tmp_path, "midscene")
+    case = plan["cases"][0]
+    case["steps"][1]["permission"] = dict(effect=effect)
+    for owner in (case, case["original_case"]):
+        owner["steps"][1]["result_checks"][0].update(source="midscene-receipt", wait="receipt", expected=notice)
+    if valid:
+        check_plan(case, "midscene")
+    else:
+        with pytest.raises(ValueError, match="NATIVE_RECEIPT"):
+            check_plan(case, "midscene")
+
+
 @pytest.mark.parametrize("executor", ["chrome","midscene"])
 def test_interactive_native_cannot_drop_bindings(tmp_path, executor):
     plan, packets, scope = plan_data(tmp_path, executor)
@@ -267,7 +287,7 @@ def test_two_result_trace_is_separate_ordered_and_bound(fault):
 
 
 
-def receipt_cases():
+def receipt_cases(effect="edit"):
     for actual in ("本次保存已被拒绝", "保存已回滚", "Rejected", "保存成功，但本次提交已撤销",
                    "Saved, rolled back", "Not Saved", "Saved, but transaction was reverted"):
         yield "Saved", actual, False
@@ -276,10 +296,19 @@ def receipt_cases():
         yield "保存成功", actual, False
     for actual in (None, "Saved", "保存成功！"):
         yield "Saved", actual, True
-    for actual in ("保存成功", "创建成功", "修改成功", "新建成功", "编辑成功", "删除成功"):
-        yield actual, actual, True
-        yield actual, actual + "！", True
-        yield actual, "  " + actual + "!　", True
+    examples = {
+        "common": ("保存成功", "提交成功", "操作成功"),
+        "create": ("创建成功", "新建成功", "新增已成功", "Created"),
+        "edit": ("修改成功", "编辑成功", "更新已成功", "Updated"),
+        "delete": ("删除成功", "删除已成功", "Deleted", "Removed"),
+    }
+    for actual in sum(examples.values(), ()):
+        valid = actual in examples["common"] + examples[effect]
+        yield actual, actual, valid
+        yield actual, actual + "！", valid
+        yield actual, "  " + actual + "!　", valid
+        if not valid:
+            yield actual, None, False
         yield actual, actual + "，状态未确认", False
 
 
@@ -352,7 +381,7 @@ def test_paired_direct_settlement_and_replay_agree_even_with_a_transition(effect
     from ui_test_core.interactive_projection import verify_write
 
     cases, decisions = [], []
-    for expected, value, accepted in receipt_cases():
+    for expected, value, accepted in receipt_cases(effect):
         for transition in (None, "title"):
             row, step = paired_write()
             row["actions"][0].update(id="tap", disposition="dispatched")
@@ -425,7 +454,7 @@ def test_dual_native_clock_requires_both_results_and_real_first_return():
     assert first_return(row, submit, step) is None
 
 
-def window_interruption(row, step):
+def window_interruption(row, step, mode, event):
     """Use the collector's serialized prefix in the replay fixture on the same synthetic clock."""
     import json
     from pathlib import Path
@@ -438,26 +467,34 @@ const {mock}=require('node:test');
 const base=process.argv[1];
 const {beginWindow,observeTraffic}=require(join(base,'interactive_monitor.cjs'));
 const {pairedRead,readNative}=require(join(base,'interactive_native.cjs'));
-const [row,step]=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const [row,step,mode,event]=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
 (async()=>{
   mock.timers.enable({apis:['Date'],now:Date.parse(row.ended_at)});
   const page=Object.assign(new EventEmitter(),{frames:()=>[],isClosed:()=>false});
   const traffic=observeTraffic(page);
   const h={observer:join(base,'../../explore-chrome/scripts'),required_steps:{}};
   const window=await beginWindow(h,page,{},step,{},traffic);
-  const pair=pairedRead(step,()=>{},async()=>{});
+  const interrupt=()=>{
+    page.emit(event,{type:()=>'alert'});
+    return new Promise(()=>{});
+  };
+  const missing=mode.startsWith('missing');
+  let guards=0;
+  const pair=pairedRead(step,()=>{},async()=>{
+    guards++;
+    if(guards===({before:2,'missing-before':2,'missing-complete':3})[mode])await interrupt();
+  });
   const {results,native_trace}=row.native_readback;
   delete row.native_readback;
   row.checks=row.checks.filter(c=>c.phase==='before');
   const actor={async captureReceipt(){},async verify(spec){
-    if(spec.result_checks[0].id==='title'){
-      page.emit('close');
-      return new Promise(()=>{});
-    }
-    return {verification_actor:'midscene',object_id:'A',results:results.slice(0,1),native_trace:native_trace.slice(0,2)};
+    const id=spec.result_checks[0].id;
+    if(mode===id || mode==='missing-title' && id==='title') return interrupt();
+    return {verification_actor:'midscene',object_id:'A',results:results.filter(r=>r.result_id===id),
+      native_trace:native_trace.filter(t=>t.result_id===id)};
   }};
   const input={pair,signal:window.signal,actor,row,step,subject:()=>'A',checkPermission(){}};
-  await pair.capture(input);
+  if(!missing)await pair.capture(input);
   await require('node:assert/strict').rejects(window.guard(()=>readNative(input)),/E_INTERACTIVE_PAGE_BLOCKED/);
   await window.finish(true,null,row.actions,false);
   traffic.stop();
@@ -465,13 +502,15 @@ const [row,step]=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
 })();
 """
     return json.loads(subprocess.check_output(["node", "-e", script, str(Path(__file__).resolve().parents[1] / "scripts")],
-                                              input=json.dumps([row, step]).encode()))
+                                              input=json.dumps([row, step, mode, event]).encode()))
 
 
-@pytest.mark.parametrize("stop,both", [
-    ("E_CONSENT_REVOKED", False), ("E_INTERACTIVE_RECEIPT_DOCUMENT", False),
-    ("E_MIDSCENE_AUTHORITY", False), ("E_INTERACTIVE_RECEIPT_DOCUMENT", True), ("E_INTERACTIVE_PAGE_BLOCKED", False)])
-def test_interrupted_receipt_projects_one_unknown_write_and_reopens_originals(tmp_path, stop, both):
+@pytest.mark.parametrize("stop,both,mode,event", [
+    ("E_CONSENT_REVOKED", False, None, None), ("E_INTERACTIVE_RECEIPT_DOCUMENT", False, None, None),
+    ("E_MIDSCENE_AUTHORITY", False, None, None), ("E_INTERACTIVE_RECEIPT_DOCUMENT", True, None, None),
+    *(("E_INTERACTIVE_PAGE_BLOCKED", False, mode, event) for event in ("close", "dialog")
+      for mode in ("before", "seen", "title", "missing-before", "missing-title", "missing-complete"))])
+def test_interrupted_receipt_projects_one_unknown_write_and_reopens_originals(tmp_path, stop, both, mode, event):
     """Local originals, action, ledger and projection. No page, model or new write."""
     from ui_test_core.case_results import validate_results
     import hashlib
@@ -521,7 +560,15 @@ def test_interrupted_receipt_projects_one_unknown_write_and_reopens_originals(tm
         del native["native_trace"][2:]
         native["results"][1] = dict(result_id="title", expected="A", status="not-run", wait="direct", reason="Interrupted")
         row["checks"][-1].update(passed=False, actual=None)
-    for i, spec in enumerate(step["result_checks"][:2 if both else 1]):
+    statuses = {
+        "before": ("not-run", "not-run"), "seen": ("unreadable", "not-run"),
+        "title": ("passed", "unreadable"), "missing-before": ("not-run", "not-run"),
+        "missing-title": ("not-run", "unreadable"), "missing-complete": ("not-run", "passed"),
+        None: ("passed", "passed" if both else "not-run"),
+    }[mode]
+    for i, spec in enumerate(step["result_checks"]):
+        if statuses[i] != "passed":
+            continue
         query, assertion = native["native_trace"][2*i:2*i+2]
         assertion["passed"] = True
         fact = dict(step_id="S", case_id="C", branch_id="b", attempt_id="try", run_id="run", id=spec["id"],
@@ -534,7 +581,7 @@ def test_interrupted_receipt_projects_one_unknown_write_and_reopens_originals(tm
         native["results"][i].update(assertion=assertion, ownership="label", wait=spec["wait"], source=spec.get("source"),
                                     evidence=dict(pointer="/0/value", file=file.name, sha256=hashlib.sha256(raw).hexdigest()))
     if stop == "E_INTERACTIVE_PAGE_BLOCKED":
-        row = window_interruption(row, step)
+        row = window_interruption(row, step, mode, event)
     sealed = tmp_path / "interactive-01.json"
     sealed.write_text(json.dumps(row), encoding="utf8")
     state = dict(writes=0, sdk=0, tasks=set(), files={"write-a": "4"*64})
@@ -544,12 +591,15 @@ def test_interrupted_receipt_projects_one_unknown_write_and_reopens_originals(tm
     assert state["writes"] == result["dispatch_count"] == 1
     assert result["reason"] == stop and result["status"] == result["write_state"] == "unknown"
     assert result["object_id"] == "A" and result["action_receipt_ref"] == "write-A"
-    assert len(result["native_trace"]) == (4 if both else 2)
+    assert len(result["native_trace"]) == 2 * statuses.count("passed")
+    if mode and mode.startswith("missing"):
+        assert "即时帧" in result["results"][0]["reason"]
     for i, spec in enumerate(step["result_checks"]):
         item = result["results"][i]
-        if i == 1 and not both:
-            status = "unreadable" if stop == "E_INTERACTIVE_PAGE_BLOCKED" else "not-run"
-            assert item["status"] == status and "evidence" not in item
+        assert item["status"] == statuses[i]
+        if statuses[i] != "passed":
+            assert item["reason"] and "evidence" not in item and "assertion" not in item
+            assert not any(t["result_id"] == spec["id"] for t in result["native_trace"])
             continue
         verify_native("midscene", case, result, step, spec, item, tmp_path)
         (tmp_path / item["evidence"]["file"]).write_text("[]")
@@ -786,3 +836,37 @@ def test_technical_mismatch_remains_separate(actor):
     assert checks(row, step)[0] is False
     step["result_checks"][-1]["kind"] = "business"
     assert checks(row, step)[0] is True
+
+
+def test_busy_actor_reopens_the_same_stopped_write_and_displays_the_gap(tmp_path):
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_publish import reconcile, finish, verify_sealed
+    from ui_test_core.suite import selected_suite
+
+    path = Path(__file__).with_name("native_stop.test.cjs")
+    subprocess.run(["node", "--test", "--test-name-pattern=close/(title|notice)$", str(path)],
+                   check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path)))
+    folders = list(tmp_path.glob("native-stop-*/运行/*"))
+    assert len(folders) == 2
+    for folder in folders:
+        def load(file):
+            return json.loads((folder / file).read_bytes())
+        handoff, plan = load("interactive-reservation.json"), load("plan.json")
+        case, = plan["cases"]
+        spec, = case["steps"]
+        claim = {k: handoff[k] for k in ("plan_sha256", "request_sha256")}
+        args = (folder, plan, {"S": (case, spec)}, "midscene", claim, handoff["scope"])
+        batch = reconcile(*args)
+        step, = batch["cases"][0]["steps"]
+        assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
+        assert step["stop"] == "E_INTERACTIVE_PAGE_BLOCKED"
+        assert "E_MIDSCENE_BUSY" in step["decision_reason"]
+        assert "已调用原生核验" in step["decision_reason"]
+        delivery = finish(selected_suite(), Path(handoff["project"]), *args)
+        verify_sealed(*args)
+        report = Path(delivery["report_html"])
+        html = report.read_text(encoding="utf8")
+        assert "E_MIDSCENE_BUSY" in html and "已调用原生核验" in html

@@ -229,7 +229,7 @@ function settleWrite(requests,checks,proof,step={},action,h) {
   if (step.result_checks?.[0]?.source==='midscene-receipt') {
     const [first,last]=step.result_checks;
     const notice=checks.find(c=>c.id===first.id);
-    if (!require('./interactive_native.cjs').compatibleNotice(notice,first.expected) ||
+    if (!require('./interactive_native.cjs').compatibleNotice(notice,first.expected,step.permission?.effect) ||
         last && !proves(last.id) ||
         !notice.passed && (!last || !equal(step.required_for_next,[last.id]))) return 'unknown';
   }
@@ -438,7 +438,7 @@ async function runInteractive(host) {
   }
 
   const session=observeTraffic(page,host.matchTraffic,readback.permitsPending);
-  let tail;
+  let tail,pairedTask,cleanup;
   try {
     for (const [index,key] of plan.order.entries()) {
       await runStep(index,key);
@@ -447,7 +447,20 @@ async function runInteractive(host) {
   } finally {
     liveReadbacks.delete(h);
     session.stop();
-    for (const actor of actors.values()) await actor.close();
+    for (const actor of actors.values()) {
+      try { await actor.close(); }
+      catch (error) {
+        // A stopped paired read has already committed its unknown write.
+        // Never let a busy SDK erase its terminal index or claim a clean exit.
+        if (!stop || actor!==pairedTask?.actor || !pairedTask.signal.aborted ||
+            !['E_MIDSCENE_BUSY','E_MIDSCENE_CLOSE'].includes(error.message)) throw error;
+        cleanup=error.message;
+        if (cleanup==='E_MIDSCENE_BUSY') {
+          const close=()=>actor.close();
+          void pairedTask.task.then(close,close).catch(()=>process.emitWarning('E_MIDSCENE_CLOSE'));
+        }
+      }
+    }
   }
   async function runStep(index,key) {
     const owner=plan.cases.find(c=>c.steps.some(s=>s.step_id===key));
@@ -468,6 +481,10 @@ async function runInteractive(host) {
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
     const pair=nativeReceipt && activeChecks.length===2 ?
       require('./interactive_native.cjs').pairedRead(step,checks=>{activeChecks=checks;},()=>window.checkReceiptDocument()):null;
+    function observePair(actor,task) {
+      if (pair) pairedTask={actor,task,signal:window.signal};
+      return task;
+    }
     const {savePage}=require(join(observer,'page_evidence.cjs'));
     const {collect}=require(join(observer,'onsite.cjs'));
     let active=null,claimed=null,armed=false,ended=false,nativeBaseline;
@@ -488,7 +505,7 @@ async function runInteractive(host) {
         const actor=await actorFor(step);
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
-        const results=await require('./interactive_native.cjs').readNative({
+        const results=await observePair(actor,require('./interactive_native.cjs').readNative({
           actor,row,step,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
           readOrder:host.readOrder?.bind(host),
           async checkPartial(items,before=row.checks) {
@@ -496,7 +513,7 @@ async function runInteractive(host) {
             requireFact(orderedReadbacks(row.actions,[...before,...items],false),'CHECK_TIME');
           },
           cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
-        });
+        }));
         if (pair) window.signal.throwIfAborted();
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) row.native_readback.feedback_document=stable;
@@ -641,6 +658,7 @@ async function runInteractive(host) {
       require('./interactive_native.cjs').bindSubject(step,subject):null;
     let blockedBeforeTool=false,reading;
     context={guard,checkReadSubject(){
+      if (pair) window.signal.throwIfAborted();
       if (!active && reading) verifySubject?.(reading);
     },async permitRead(spec){
       requireFact(!ended && !login && !active && !window.blocked() &&
@@ -766,7 +784,7 @@ async function runInteractive(host) {
           const capture=()=>{
             requireFact(!ended && !window.blocked() && !page.isClosed(),'PAGE_BLOCKED');
             const input={actor,step,row,attempt_ref,subject,chrome};
-            return pair?pair.capture(input):actor.captureReceipt(require('./interactive_native.cjs').nativeSpec(input));
+            return pair?observePair(actor,pair.capture(input)):actor.captureReceipt(require('./interactive_native.cjs').nativeSpec(input));
           };
           let signal;
           try {
@@ -957,6 +975,7 @@ async function runInteractive(host) {
   }
   const end={...start,ended_at:now(),records,stop,start_sha256:fileHash(startFile)};
   if (tail?.length) end.late_responses=tail;
+  if (cleanup) end.actor_cleanup=cleanup;
   emit(join(output,'interactive-end.json'),end);
   return end;
 }

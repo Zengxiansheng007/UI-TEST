@@ -1,7 +1,30 @@
 """Bind interactive reads to the approved packet before and after execution."""
+import re
+
 from .case_results import original_requirements
 from .interactive_flow import require
 from .native_results import dual_checks, dual_trace, complete_tasks
+
+
+def notice_text(value):
+    return re.sub(r"[。.!！]\Z", "", value.strip(" \t\r\n　")) if isinstance(value, str) else ""
+
+
+def notice_fits(value, effect):
+    """An explicit effect in a planned notice must agree with the approved write."""
+    if not effect:
+        return True
+    text = notice_text(value)
+    for pattern, allowed in (
+        (r"(?:创建|新增|新建)(?:已)?成功|created", ("create",)),
+        (r"(?:修改|编辑|更新)(?:已)?成功|edited|updated", ("edit",)),
+        (r"删除(?:已)?成功|deleted|removed", ("delete",)),
+        (r"发布(?:已)?成功|published", ("publish",)),
+        (r"保存(?:已)?成功|saved", ("create", "edit")),
+    ):
+        if re.fullmatch(pattern, text, re.I | re.A):
+            return effect in allowed
+    return True
 
 
 def native_case(case):
@@ -25,6 +48,7 @@ def check_plan(case, executor=None):
             paired = (dual_checks(checks) and checks[1]["id"] in s.get("required_for_next", s["checks"])
                       and s.get("permission", {}).get("effect") != "delete" and not s.get("expected_rejection"))
             require(executor == "midscene" and (len(checks) == 1 or paired)
+                    and notice_fits(checks[0].get("expected"), s.get("permission", {}).get("effect"))
                     and checks[0].get("source") == "midscene-receipt" and checks[0].get("wait") == "receipt"
                     and checks[0].get("kind", "business") == "business" and not checks[0].get("require_change")
                     and s["actions"] and s["actions"][-1].get("write")

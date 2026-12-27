@@ -59,7 +59,7 @@ test('one write reads the approved native frame then a live title, keeping eithe
       assert.equal(proof.action_receipt_ref,'write-A');
       assert.equal(proof.object_id,'A');
       assert.equal(proof.results[0].evidence.file,'notice.json');
-      assert.equal(proof.results[1].status,both?'passed':'not-run');
+      assert.equal(proof.results[1].status,both?'passed':calls.includes('actual')?'unreadable':'not-run');
       assert.deepEqual(proof.native_trace.map(t=>t.result_id),both?['notice','notice','actual','actual']:['notice','notice']);
       assert.equal(row.actions.length,1);
       continue;

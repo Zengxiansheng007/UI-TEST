@@ -110,6 +110,14 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         lower = within(begin, row["ended_at"], upper)
         require(text(row["object_ref"]) and text(row["actual_result"]), "OBSERVATION")
         item = project(folder, row, spec, step, scope, required.get(key), state, read)
+        if n == len(records) and "actor_cleanup" in end:
+            cleanup = end["actor_cleanup"]
+            require(stage == "midscene" and row["stop"] and cleanup in ("E_MIDSCENE_BUSY", "E_MIDSCENE_CLOSE"),
+                    "CLEANUP")
+            item["decision_reason"] += " · 中断时执行器清理未确认 " + cleanup
+            for r in item.get("results", []):
+                if r["status"] in ("not-run", "unreadable") and text(r.get("reason")):
+                    item["decision_reason"] += f' · {r["result_id"]} {r["reason"]}'
         item["source_record"] = ref
         if tail and n == len(records):
             blocked = late_responses(row, state, tail=tail)

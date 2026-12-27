@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-750 | downstream-and-handoff | fixed | 中断时保留索引，投影展示清理风险，迟到结果不覆盖已存步骤。 | applied |
 | 2026-12-27 | CR-20261227-749 | downstream-and-handoff | fixed | 只读查回和重开沿用本项完整声明。已核任务与原件可查。 | applied |
 | 2026-12-27 | CR-20261227-748 | downstream-and-handoff | fixed | 阶段投影与原件回查保留已完成项和未核实项。 | applied |
 | 2026-12-27 | CR-20261227-746 | downstream-and-handoff | fixed | 即时与实时两项保留同一动作回执和各自的实际任务。 | applied |
@@ -324,6 +325,16 @@
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
+
+- Section changed: downstream-and-handoff
+- Before: 首次核验结果前的中断缺少逐项状态，忙态关闭可能中止交付，提示未区分写入效果。
+- After: 中断时保留索引，投影展示清理风险，迟到结果不覆盖已存步骤。
+- Why: #140 W08 两轴发现。
+- Impact: 限交互式原生回执、收尾和重开。既有删除查回保留。
+- Validation: checks/140/receipt-W09/result.md
+- Detail record: [CR-20261227-750](../entries/2026/2026-12/CR-20261227-750-native-stop.md)
 
 ### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
 

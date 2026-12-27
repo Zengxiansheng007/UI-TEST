@@ -247,7 +247,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
       step.result_checks?.length===2 && first.source==='midscene-receipt' && last.wait==='direct';
     if (first?.source==='midscene-receipt' && target?.effect!=='delete')
       check(require('./interactive_native.cjs').compatibleNotice(
-        row.checks.find(c=>c.phase==='after' && c.id===first.id),first.expected));
+        row.checks.find(c=>c.phase==='after' && c.id===first.id),first.expected,target?.effect));
     const missed=c=>paired && c.phase==='after' && c.id===first.id && c.actual===null;
     check(plan.serial_batch===true && !plan.linked_call && !step.expected_rejection && !step.autosave &&
       target && typeof host.readbackProof==='function' && text(proof.actual) &&

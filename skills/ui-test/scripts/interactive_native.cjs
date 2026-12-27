@@ -77,18 +77,23 @@ function pairedRead(step,select,guard) {
     async verify(spec,actor,permission,seal=()=>{},started=()=>{}) {
       requireProof(!consumed && spec.action_receipt_ref && (!owner || equal(owner,spec)));
       consumed=true;
-      const combined={verification_actor:'midscene',object_id:spec.object_id,results:[],native_trace:[]};
-      for (const check of [first,last]) {
+      // Publish the complete plan before waiting on the document or the actor.
+      // Only trusted results replace slots. A pending slot never owns SDK tasks.
+      const results=[first,last].map(({id,expected,source,wait})=>({
+        result_id:id,expected,wait,...(source && {source}),verification_actor:'midscene',
+        status:'not-run',reason:'中断前尚未开始本项原生核验'
+      }));
+      if (!captured) results[0].reason='未取得本次即时帧，保留本次缺口';
+      const combined={verification_actor:'midscene',object_id:spec.object_id,results,native_trace:[]};
+      await seal(structuredClone(combined));
+      for (const [index,check] of [first,last].entries()) {
         permission();
         await guard();
-        if (check===first && !captured) {
-          combined.results.push({result_id:first.id,expected:first.expected,source:first.source,wait:first.wait,
-            status:'not-run',verification_actor:'midscene',reason:'未取得本次即时帧，保留本次缺口'});
-          continue;
-        }
+        if (check===first && !captured) continue;
         let part,stop;
-        started(check);
-        try {part=await actor.verify(project(spec,check));}
+        const request=project(spec,check);
+        started(index);
+        try {part=await actor.verify(request);}
         catch(error) {
           if (!error?.nativeProof) throw error;
           part=error.nativeProof;
@@ -97,14 +102,9 @@ function pairedRead(step,select,guard) {
         requireProof(part.verification_actor==='midscene' && equal(part.object_id,spec.object_id) &&
           part.results.length===1 && part.results[0].result_id===check.id &&
           part.native_trace.every(t=>t.result_id===check.id && (check===first || !('receipt_frame' in t))));
-        combined.results.push(...part.results);
+        results[index]=part.results[0];
         combined.native_trace.push(...part.native_trace);
-        // Copy each trusted prefix before the next permission or document check.
-        // A later actor error may have no proof, or carry an unrelated one.
-        const snapshot=structuredClone(combined);
-        if (check===first) snapshot.results.push({result_id:last.id,expected:last.expected,wait:last.wait,
-          status:'not-run',verification_actor:'midscene',reason:'后续原生核验中断，未取得可核实的结果'});
-        await seal(snapshot);
+        await seal(structuredClone(combined));
         if (stop) throw stop;
       }
       permission();
@@ -137,40 +137,27 @@ async function readNative(input) {
   }
   if (input.pair) {
     const before=row.checks.slice(),{signal}=input;
-    let current,completed;
-    function interrupted() {
-      // Preserve the difference between an unstarted check and a read that
-      // was in flight when the window stopped. Never await a late response.
-      const pending=row.native_readback?.results.find(r=>r.result_id===current);
-      if (pending?.status==='not-run') {
-        pending.status='unreadable';
-        pending.reason='已请求原生核验，窗口中断前未取得可核实的结果';
-      }
-    }
-    signal?.addEventListener('abort',interrupted,{once:true});
-    try {
-      await input.pair.verify(spec,actor,()=>{
-        signal?.throwIfAborted();
-        checkPermission();
-      },async snapshot=>{
-        signal?.throwIfAborted();
-        const checks=projectChecks(step,snapshot,expected,true);
-        await input.checkPartial?.(checks,before);
-        signal?.throwIfAborted();
-        // Publish both views together before the next asynchronous check.
-        row.checks=[...before,...checks];
-        row.native_readback={...snapshot,action_receipt_ref};
-        current=undefined;
-        completed=checks;
-      },check=>{
-        signal?.throwIfAborted();
-        current=check.id;
-      });
+    let completed;
+    await input.pair.verify(spec,actor,()=>{
       signal?.throwIfAborted();
-      return completed;
-    } finally {
-      signal?.removeEventListener('abort',interrupted);
-    }
+      checkPermission();
+    },async snapshot=>{
+      signal?.throwIfAborted();
+      const checks=projectChecks(step,snapshot,expected,true);
+      await input.checkPartial?.(checks,before);
+      signal?.throwIfAborted();
+      row.checks=[...before,...checks];
+      row.native_readback={...snapshot,action_receipt_ref};
+      completed=checks;
+    },index=>{
+      signal?.throwIfAborted();
+      // The invocation is observable here, but only the SDK can attest to
+      // actual requests, usage or results. A local rejection also stays a gap.
+      Object.assign(row.native_readback.results[index],{status:'unreadable',
+        reason:'已调用原生核验，未取得可核实的结果'});
+    });
+    signal?.throwIfAborted();
+    return completed;
   }
   let observation,interruption;
   try { observation=await actor.verify(spec,baseline); }
@@ -214,8 +201,19 @@ function noticeText(value) {
   return value.replace(/^[ \t\r\n　]+|[ \t\r\n　]+$/gu,'').replace(/[。.!！]$/u,'');
 }
 
-function compatibleNotice(item,expected) {
-  if (!item) return false;
+function noticeFits(value,effect) {
+  if (!effect) return true; // Legacy packets without an effect keep their original checks.
+  const text=noticeText(value);
+  if (/^(?:(?:创建|新增|新建)(?:已)?成功|created)$/i.test(text)) return effect==='create';
+  if (/^(?:(?:修改|编辑|更新)(?:已)?成功|edited|updated)$/i.test(text)) return effect==='edit';
+  if (/^(?:删除(?:已)?成功|deleted|removed)$/i.test(text)) return effect==='delete';
+  if (/^(?:发布(?:已)?成功|published)$/i.test(text)) return effect==='publish';
+  if (/^(?:保存(?:已)?成功|saved)$/i.test(text)) return effect==='create' || effect==='edit';
+  return true;
+}
+
+function compatibleNotice(item,expected,effect) {
+  if (!item || !noticeFits(expected,effect)) return false;
   if (item.actual===null) return !item.passed;
   const actual=noticeText(item.actual),planned=noticeText(expected);
   // Retain the existing bilingual Saved fixture only as a title-only fallback.

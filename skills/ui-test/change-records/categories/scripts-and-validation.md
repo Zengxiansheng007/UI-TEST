@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-750 | scripts-and-validation | fixed | 中断保存每项状态和原件，按动作检查成功提示。 | applied |
 | 2026-12-27 | CR-20261227-749 | scripts-and-validation | fixed | 写入和重放核完整文案。窗口中断立即保留已核项，迟到结果不回写。 | applied |
 | 2026-12-27 | CR-20261227-748 | scripts-and-validation | fixed | 双项核验逐项保存，采样和直接受理分别验证反例。 | applied |
 | 2026-12-27 | CR-20261227-746 | scripts-and-validation | fixed | 同次写入分别核实即时提示与实时结果 | applied |
@@ -354,6 +355,16 @@ See the linked change records.
 | 2026-12-24 | CR-20261224-738 | scripts-and-validation | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
 
 ## Detailed Records
+
+### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
+
+- Section changed: scripts-and-validation
+- Before: 首次核验结果前的中断缺少逐项状态，忙态关闭可能中止交付，提示未区分写入效果。
+- After: 中断保存每项状态和原件，按动作检查成功提示。
+- Why: #140 W08 两轴发现。
+- Impact: 限交互式原生回执、收尾和重开。既有删除查回保留。
+- Validation: checks/140/receipt-W09/result.md
+- Detail record: [CR-20261227-750](../entries/2026/2026-12/CR-20261227-750-native-stop.md)
 
 ### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
 

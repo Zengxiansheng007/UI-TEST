@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-750 | safety-and-governance | fixed | 不以核验入口推断模型用量，拒绝错配提示和重复提交。 | applied |
 | 2026-12-27 | CR-20261227-749 | safety-and-governance | fixed | 存疑提示、窗口关闭和原生弹框不放行后续依赖。 | applied |
 | 2026-12-27 | CR-20261227-748 | safety-and-governance | fixed | 撤销后停止，写入未知不重提。 | applied |
 | 2026-12-27 | CR-20261227-746 | safety-and-governance | fixed | 失效采样不可用于后续断言，保留已发生的写入。 | applied |
@@ -249,6 +250,16 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
+
+- Section changed: safety-and-governance
+- Before: 首次核验结果前的中断缺少逐项状态，忙态关闭可能中止交付，提示未区分写入效果。
+- After: 不以核验入口推断模型用量，拒绝错配提示和重复提交。
+- Why: #140 W08 两轴发现。
+- Impact: 限交互式原生回执、收尾和重开。既有删除查回保留。
+- Validation: checks/140/receipt-W09/result.md
+- Detail record: [CR-20261227-750](../entries/2026/2026-12/CR-20261227-750-native-stop.md)
 
 ### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
 

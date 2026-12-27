@@ -462,8 +462,9 @@ for (const order of ['toast first','error first']) {
   });
 }
 
-for (const event of ['close','dialog']) for (const late of ['error','success','local-check']) {
-  test('window freezes the verified receipt before a late title: '+event+'/'+late,async()=>{
+for (const event of ['close','dialog']) for (const mode of ['before','notice','missing','gap','conflict','passed','complete'])
+for (const late of ['error','success','local-check']) {
+  test('window freezes the native prefix: '+event+'/'+mode+'/'+late,async()=>{
     const {beginWindow}=require('../scripts/interactive_monitor.cjs');
     const {pairedRead,readNative}=require('../scripts/interactive_native.cjs');
     const page=Object.assign(new EventEmitter(),{frames:()=>[],isClosed:()=>false});
@@ -473,7 +474,11 @@ for (const event of ['close','dialog']) for (const late of ['error','success','l
         {id:'title',expected:'A',wait:'direct'}]};
     const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
     const window=await beginWindow(h,page,{},step,{},traffic);
-    const pair=pairedRead(step,()=>{},async()=>{});
+    let guard=0;
+    const pair=pairedRead(step,()=>{},async()=>{
+      ++guard;
+      if ((mode==='before' && guard===2) || (mode==='complete' && guard===4)) await interrupt();
+    });
     const before={phase:'before',id:'ready',passed:true};
     const row={step_id:'S',object_ref:'A',checks:[before],actions:[{...step.actions[0],
       dispatched:true,evidence:{receipt:{ref:'write-A'}}}]};
@@ -482,20 +487,24 @@ for (const event of ['close','dialog']) for (const late of ['error','success','l
       release=resolve;
       page.emit(event,{type:()=>'alert'});
     });
+    const pending=mode==='notice'?'notice':mode==='complete'?null:'title';
     const actor={async captureReceipt(){calls.push('capture');},async verify(spec){
       const [c]=spec.result_checks;
       calls.push(c.id);
-      if(c.id==='title' && late!=='local-check'){
+      if(c.id===pending && late!=='local-check'){
         await interrupt();
         if(late==='error')throw Error('E_MIDSCENE_AUTHORITY');
       }
-      return {object_id:'A',verification_actor:'midscene',results:[{result_id:c.id,expected:c.expected,
-        actual:c.expected,status:'passed',evidence:{file:c.id+'.json'}}],
-        native_trace:['aiQuery','aiAssert'].map(tool=>({result_id:c.id,tool}))};
+      const base={result_id:c.id,expected:c.expected};
+      const gap=c.id==='notice' && mode==='gap', conflict=c.id==='notice' && mode==='conflict';
+      return {object_id:'A',verification_actor:'midscene',
+        results:[gap?{...base,status:'unreadable',reason:'no value'}:{...base,
+          actual:conflict?'Rejected':c.expected,status:conflict?'mismatch':'passed',evidence:{file:c.id+'.json'}}],
+        native_trace:gap?[]:['aiQuery','aiAssert'].map(tool=>({result_id:c.id,tool}))};
     }};
     const input={step,row,pair,actor,subject:()=>'A',checkPermission(){},signal:window.signal,
-      async checkPartial(items){if(late==='local-check' && items[1].actual!==null)await interrupt();}};
-    await pair.capture(input);
+      async checkPartial(items){if(late==='local-check' && items.some(c=>c.id===pending && c.actual!==null))await interrupt();}};
+    if(mode!=='missing') await pair.capture(input);
     await assert.rejects(window.guard(()=>read=readNative(input)),/E_INTERACTIVE_PAGE_BLOCKED/);
     await window.finish(true,null,row.actions,false);
     traffic.stop();
@@ -506,14 +515,28 @@ for (const event of ['close','dialog']) for (const late of ['error','success','l
     release();
     await read.catch(()=>{});
     assert.deepEqual(sealed.checks.map(c=>c.id),['ready','notice','title']);
-    assert.equal(sealed.checks[1].actual,'Saved');
-    assert.equal(sealed.checks[2].actual,null);
     const proof=sealed.native_readback;
-    assert.equal(proof.results[0].evidence.file,'notice.json');
-    assert.equal(proof.results[1].status,'unreadable');
+    const [notice,title]=proof.results;
+    const expected={
+      before:['not-run','not-run',null,['capture']],
+      notice:['unreadable','not-run',null,['capture','notice']],
+      missing:['not-run','unreadable',null,['title']],
+      gap:['unreadable','unreadable',null],
+      conflict:['mismatch','unreadable','Rejected'],
+      passed:['passed','unreadable','Saved'],
+      complete:['passed','passed','Saved']
+    }[mode];
+    assert.deepEqual([notice.status,title.status,sealed.checks[1].actual],expected.slice(0,3));
+    assert.deepEqual(calls,expected[3]??['capture','notice','title']);
+    assert.equal(sealed.checks[2].actual,mode==='complete'?'A':null);
+    if(mode==='missing') assert.match(notice.reason,/即时帧/);
+    if(mode==='gap') assert.equal(notice.reason,'no value');
+    if(expected[2]) assert.equal(notice.evidence.file,'notice.json');
+    else assert.equal(notice.evidence,undefined);
+    if(mode!=='complete') assert.equal(title.evidence,undefined);
     assert.equal(proof.action_receipt_ref,'write-A');
-    assert.deepEqual(proof.native_trace.map(t=>t.result_id),['notice','notice']);
-    assert.deepEqual(calls,['capture','notice','title']);
+    assert.deepEqual(proof.native_trace.map(t=>t.result_id),mode==='complete'?['notice','notice','title','title']:
+      expected[2]?['notice','notice']:[]);
     assert.deepEqual(JSON.parse(JSON.stringify(row)),sealed);
   });
 }

@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-750 | references-and-assets | fixed | 说明关闭失败、核验接口调用和业务效果的证据边界。 | applied |
 | 2026-12-27 | CR-20261227-749 | references-and-assets | fixed | 约定原判据、写入事实、在途与未开始项的区分。 | applied |
 | 2026-12-27 | CR-20261227-748 | references-and-assets | fixed | 区分无信号、归属冲突、展示差异与明确回滚。 | applied |
 | 2026-12-27 | CR-20261227-746 | references-and-assets | fixed | 说明原生同帧和实时读取的顺序与适用条件。 | applied |
@@ -191,6 +192,16 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
+
+### CR-20261227-750 - 按写入类型核对提示并保留窗口中断状态
+
+- Section changed: references-and-assets
+- Before: 首次核验结果前的中断缺少逐项状态，忙态关闭可能中止交付，提示未区分写入效果。
+- After: 说明关闭失败、核验接口调用和业务效果的证据边界。
+- Why: #140 W08 两轴发现。
+- Impact: 限交互式原生回执、收尾和重开。既有删除查回保留。
+- Validation: checks/140/receipt-W09/result.md
+- Detail record: [CR-20261227-750](../entries/2026/2026-12/CR-20261227-750-native-stop.md)
 
 ### CR-20261227-749 - 核实完整写入提示并冻结窗口中断前的已核读值
 
