@@ -57,7 +57,7 @@ def check_plan(case, executor=None):
 
 def native_items(row, step):
     from .interactive_projection import epoch_ms, same
-    from .native_results import receipt_after_write, receipt_times
+    from .native_results import receipt_after_write, receipt_history, receipt_times, receipt_window
     response = row.get("native_readback")
     require(isinstance(response, dict) and not step.get("credential_entry"), "NATIVE_READ")
     actor = "codex" if row["stage"] == "explore-chrome" else "midscene"
@@ -75,6 +75,28 @@ def native_items(row, step):
                 "NATIVE_RECEIPT")
         pairs = dual_trace(response.get("native_trace"), step["result_checks"], last["evidence"])
         require(pairs, "NATIVE_RECEIPT")
+    if "receipt_conflict" in response:
+        conflict = response["receipt_conflict"]
+        spec = step["result_checks"][0]
+        gap = rows.get(spec["id"], {})
+        trace = pairs[spec["id"]] if pairs else response.get("native_trace")
+        times = receipt_times(trace)
+        require(actor == "midscene" and spec.get("source") == "midscene-receipt"
+                and row["stop"] and row["write"]["outcome"] in ("unknown", "rejected")
+                and response.get("object_id") == row["object_ref"] and last is row["actions"][-1]
+                and last.get("write") and receipt and receipt_window(times, last["evidence"], receipt)
+                and complete_tasks(trace) and all(task["result_id"] == spec["id"] for task in trace)
+                and all(isinstance(trace[0][key], str) and isinstance(trace[1][key], str)
+                        and trace[0][key].strip() and trace[1][key].strip() and trace[0][key] != trace[1][key]
+                        for key in ("request_id", "task_ref", "execution_ref"))
+                and times[1] <= epoch_ms(after[0]["at"]) and isinstance(conflict, dict)
+                and conflict["result_id"] == spec["id"] and conflict["status"] in ("passed", "mismatch")
+                and same(conflict["assertion"], trace[1]) and same(conflict["expected"], spec["expected"])
+                and gap.get("status") == "unreadable" and gap.get("actual") is None
+                and gap is response["results"][0] and gap.get("source") == "midscene-receipt"
+                and gap.get("wait") == "receipt" and isinstance(gap.get("reason"), str) and gap["reason"].strip()
+                and not receipt_history(row, conflict["actual"], last["evidence"]["receipt"]["execution"]["start_ms"],
+                                        times[0]), "NATIVE_RECEIPT")
     for item, spec in zip(after, step["result_checks"], strict=True):
         reading = rows.get(spec["id"])
         require(item["actor"] == actor and item["kind"] == "native" and item["private"] is False

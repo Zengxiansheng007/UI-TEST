@@ -35,10 +35,14 @@ function fixture(stage) {
     delete step.result_checks[0].source;
     step.result_checks[0].wait='direct';
   }
-  if(stage==='repeat') {
+  if(stage==='repeat' || stage.startsWith('late-')) {
     Object.assign(scope,{environment:'test',target_ref:'sample',disclosure:'local',model_calls:1});
-    step.permission={effect:'create'};
-    step.required_for_next=['title'];
+    step.permission={effect:stage.endsWith('-edit')?'edit':'create'};
+    if(stage.endsWith('-edit')) {
+      step.intent='Edit';
+      step.checks.pop();
+      step.result_checks.pop();
+    } else step.required_for_next=['title'];
   }
   if(chrome) {
     step.operation='click';
@@ -58,8 +62,8 @@ function fixture(stage) {
   emit(plan,{run_id,executor,cases,approval_ref:scope.approval_ref,order:['S']});
   fs.copyFileSync(plan,join(project,'steps.json'));
   fs.writeFileSync(runner,'');
-  emit(join(project,'packet.json'),stage==='repeat' && process.env.UI_TEST_SYNTHETIC_PACKET?
-    [JSON.parse(process.env.UI_TEST_SYNTHETIC_PACKET)]:{});
+  emit(join(project,'packet.json'),(stage==='repeat' || stage.startsWith('late-')) && process.env.UI_TEST_SYNTHETIC_PACKET?
+    [JSON.parse(stage==='late-edit'?process.env.UI_TEST_SYNTHETIC_EDIT_PACKET:process.env.UI_TEST_SYNTHETIC_PACKET)]:{});
   const files=Object.fromEntries(['steps.json','runner.cjs','packet.json'].map(k=>[k,digest(fs.readFileSync(join(project,k)))]));
   emit(request,{suite,project,scope,plan:{kind:'packets',file:'packet.json'},
     explore:{executor,mode:'interactive',run_id,runner:'runner.cjs',steps:'steps.json',files}});
@@ -75,7 +79,9 @@ function fixture(stage) {
 
 const stages=['notice','title','cleanup-error','single','ordinary','action','capture','before-capture','discard','close-hang',
   'local-single','local-ordinary','local-group'];
-for(const event of ['close','dialog','uninterrupted'])for(const stage of event==='uninterrupted'?['normal-error','repeat']:stages) {
+for(const event of ['close','dialog','uninterrupted'])for(const stage of event==='uninterrupted'?
+    ['normal-error','repeat','late-create','late-edit','late-hidden','late-accepted',
+      'late-unrelated','late-failure','late-blocked','late-same-ms']:stages) {
   test('a stopped write retains its index: '+event+'/'+stage,{timeout:8000},async t=>{
     const handoff=fixture(stage),{output,runner,child_skill}=handoff;
     const page=new EventEmitter();
@@ -104,13 +110,16 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
         return stage==='discard' && captured ? 2 : 1;
       }};
     Object.assign(page,{frames:()=>[],mainFrame:()=>frame,url:()=>'https://local.invalid/',isClosed:()=>false,screenshot:()=>png});
-    let send;
-    if(stage==='repeat') {
+    let send,drain=[];
+    const late=stage.startsWith('late-');
+    const notice=(node,visible)=>({node,visible,text:visible?'Saved':'',channel:2,source:null,
+      at_ms:performance.now(),wall_ms:Date.now(),in_dialog:false,change:visible?'added':'hidden'});
+    if(stage==='repeat' || late) {
       const {feedbackHandle}=require('./feedback_handle.cjs');
       const clock=()=>performance.now();
       frame.evaluateHandle=async()=>feedbackHandle({started_ms:clock(),baseline:[],mark:clock,
         read:()=>new Promise(resolve=>{send=resolve;}),
-        stop(){send({closed:true,events:[]});return {ended_ms:clock(),limits:[]};}});
+        stop(){send({closed:true,events:drain});return {ended_ms:clock(),limits:[]};}});
       frame.locator=()=>locator;
       page.frames=()=>[frame];
     }
@@ -132,10 +141,8 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
         if(stage==='action') await hold();
         const ms=Date.now(),at=new Date(ms).toISOString();
         await new Promise(resolve=>setTimeout(resolve,8));
-        if(stage==='repeat') {
-          const event=(node,visible)=>({node,visible,text:visible?'Saved':'',channel:2,source:null,
-            at_ms:performance.now(),wall_ms:Date.now(),in_dialog:false,change:visible?'added':'hidden'});
-          send({events:[event(1,true),event(1,false),event(3,true)]});
+        if(stage==='repeat' || late) {
+          send({events:late?[notice(1,true)]:[notice(1,true),notice(1,false),notice(3,true)]});
           await new Promise(resolve=>setImmediate(resolve));
         }
         const proof={run_id:handoff.run_id,case_id:'C',step_id:'S',sequence:1,action_id:action.id,
@@ -164,18 +171,21 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
           results:spec.result_checks.map(({id,expected})=>({result_id:id,expected,actual:expected,status:'passed'}))};
         if(['cleanup-error','close-hang'].includes(stage)) stop();
         else if(check.id===stage || ['single','ordinary'].includes(stage)) await hold();
-        if (check.id!== 'notice' || stage!=='title') throw Error('late result');
+        if (!late && (check.id!== 'notice' || stage!=='title')) throw Error('late result');
+        const mismatch=stage==='late-failure' && check.id==='title';
+        const actual=mismatch?'Foreign':check.expected;
         const at=new Date().toISOString();
         const native_trace=['aiQuery','aiAssert'].map(tool=>({result_id:check.id,tool,
-          started_at:at,ended_at:at,request_id:tool,task_ref:digest(tool),execution_ref:digest('exec'+tool),
-          receipt_frame:{observed_at:captured,image_sha256:digest(png)},...(tool==='aiAssert' && {passed:true})}));
+          started_at:at,ended_at:at,request_id:check.id+tool,task_ref:digest(check.id+tool),execution_ref:digest('exec'+check.id+tool),
+          ...(check.id==='notice' && {receipt_frame:{observed_at:captured,image_sha256:digest(png)}}),
+          ...(tool==='aiAssert' && {passed:!mismatch})}));
         const [query,assertion]=native_trace;
-        const file='notice.json';
+        const file=check.id+'.json';
         emit(join(output,file),[{step_id:'S',case_id:'C',branch_id:'main',attempt_id:'try',run_id:'local',id:check.id,
           area:check.area,label:check.target,ready:true,controls:1,object_id:'A',verification_actor:'midscene',
-          action_receipt_ref:spec.action_receipt_ref,strategy:'explore',value:check.expected,query,assertion}]);
+          action_receipt_ref:spec.action_receipt_ref,strategy:'explore',value:actual,query,assertion}]);
         return {object_id:'A',verification_actor:'midscene',native_trace,results:[{
-          result_id:check.id,expected:check.expected,actual:check.expected,status:'passed',ownership:'label',
+          result_id:check.id,expected:check.expected,actual,status:mismatch?'mismatch':'passed',ownership:'label',
           source:check.source,wait:check.wait,assertion,verification_actor:'midscene',
           evidence:{file:relative(handoff.project,join(output,file)),pointer:'/0/value',sha256:digest(fs.readFileSync(join(output,file)))}}]};
       }
@@ -183,7 +193,21 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     const locator={page:()=>page,count:()=>1,isVisible:()=>true,innerText:()=>'A'};
     const running=runInteractive({handoff,runner,approvedSha256:handoff.request_sha256,page,subject:()=>'A',
       describeFeedback:text=>text,afterAction:()=>{calls.push('after');},
-      validatePage:()=>true,guard:()=>true,matchTraffic:()=>null,writeProof:()=>assert.fail('late settlement'),
+      validatePage:()=>true,guard:()=>true,matchTraffic:()=>null,writeProof:async()=>{
+        if (!late) assert.fail('late settlement');
+        await new Promise(resolve=>setTimeout(resolve,8));
+        const events=[notice(1,false)];
+        if(stage==='late-same-ms') events[0].wall_ms=Date.parse(captured);
+        else if(stage==='late-unrelated') events.push({...notice(3,true),text:'Sidebar failed',channel:0,source:'sidebar'});
+        else if(stage!=='late-hidden') events.push(notice(3,true));
+        // A provisional acceptance must also see the last close() drain.
+        if(stage==='late-accepted') drain=events;
+        else send({events});
+        if(stage==='late-blocked') throw Error('E_INTERACTIVE_PAGE_BLOCKED');
+        if(['late-accepted','late-unrelated'].includes(stage))
+          return {outcome:'accepted',transition:'title',actual:'Title A'};
+        return {outcome:'unknown'};
+      },
       read:()=>[{id:'ready',label:'Ready',kind:'text',expected:'A',locator}],
       reviewPage:({image})=>({...image,readable:true,context:'sample'})});
     if(stage==='normal-error') {
@@ -193,6 +217,25 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
       return;
     }
     const end=await running;
+    if(late) {
+      const row=load(join(output,end.records[0].file));
+      const hidden=['late-hidden','late-same-ms'].includes(stage);
+      const conflict=!['late-hidden','late-unrelated'].includes(stage);
+      const outcome=stage==='late-unrelated'?'accepted':'unknown';
+      assert.deepEqual(calls,['save','capture','after','notice',...(stage==='late-edit'?[]:['title'])]);
+      assert.equal(row.write.outcome,outcome);
+      assert.equal(load(join(output,'interactive-result-01.json')).outcome,outcome);
+      assert.deepEqual(row.signals.feedback[0].events.map(e=>e.visible),hidden?[true,false]:[true,false,true]);
+      const stops={'late-accepted':'E_INTERACTIVE_RECEIPT_WINDOW','late-blocked':'E_INTERACTIVE_PAGE_BLOCKED',
+        'late-unrelated':null};
+      assert.equal(end.stop,Object.hasOwn(stops,stage)?stops[stage]:'E_INTERACTIVE_WRITE_UNKNOWN');
+      assert.equal(row.native_readback.results[0].status,conflict?'unreadable':'passed');
+      if(conflict) assert.equal(row.native_readback.receipt_conflict.actual,'Saved');
+      if(stage!=='late-edit') assert.equal(row.native_readback.results[1].status,
+        stage==='late-failure'?'mismatch':'passed');
+      if(stage==='late-unrelated') assert.ok(row.findings.some(f=>f.event_index===2 && f.status==='pending'));
+      return;
+    }
     if(stage==='repeat') {
       assert.equal(end.stop,'E_INTERACTIVE_RECEIPT_WINDOW',JSON.stringify(calls));
       assert.deepEqual(calls,['save']);

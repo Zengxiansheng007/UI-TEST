@@ -57,7 +57,7 @@ def visible_at_capture(events, index, observed):
         for event in events[index+1:])
 
 
-def receipt_after_write(times, evidence, receipt, step, message):
+def receipt_window(times, evidence, receipt):
     """The SDK action begins after locating. Its outer wrapper starts too early."""
     proof = evidence.get("receipt") or {}
     invoked = (proof.get("execution") or {}).get("start_ms")
@@ -68,12 +68,21 @@ def receipt_after_write(times, evidence, receipt, step, message):
     except (KeyError, ValueError, TypeError, OSError, OverflowError):
         return False
     observed = times[0]
-    if not (invoked < observed <= invoked + 12000 and invoked <= returned <= observed):
+    return invoked < observed <= invoked + 12000 and invoked <= returned <= observed
+
+
+def receipt_after_write(times, evidence, receipt, step, message):
+    if not receipt_window(times, evidence, receipt):
         return False
     # The deletion reconciliation separately resolves document, notice clock and legacy baselines.
     pending = (step.get("write") or {}).get("pending_readback") or {}
     if "deletion" in pending.get("expected", {}):
         return True
+    return receipt_history(step, message, evidence["receipt"]["execution"]["start_ms"], times[0])
+
+
+def receipt_history(step, message, invoked, observed):
+    """Check the final stream against the observed frame, including late repetitions."""
     found = False
     prior = False
     for frame in step.get("signals", {}).get("feedback", []):
@@ -173,8 +182,8 @@ def _receipt_pair(step, fact, name, trace):
                 and receipt_after_write(times, actions[-1].get("evidence") or {}, receipt, step, fact.get("value")))
 
 
-def verify_native(stage, case, step, plan, spec, row, project):
-    """Re-check raw bytes, even when opening an unchanged report from the catalog."""
+def _native_observation(stage, case, step, plan, spec, row, project):
+    """Verify the SDK reading independently of the final event attribution."""
     actor, strategy, tools = TOOLS[stage]
     sid = step["step_id"]
     aid = row.get("assertion")
@@ -214,15 +223,29 @@ def verify_native(stage, case, step, plan, spec, row, project):
                  and last.get("action_receipt_ref") == receipt == fact.get("action_receipt_ref")
                  and (evidence.get("receipt") or {}).get("ref") == receipt and complete_tasks(trace)
                  and same_value(trace, [fact.get("query"), aid]), sid, "native paired tasks")
-    if spec.get("source") == "midscene-receipt":
-        _require(actor == "midscene" and spec.get("wait") == "receipt" and _receipt_pair(step, fact, spec["id"], trace),
-                 sid, "native receipt frame")
     actual, expected = row["actual"], spec["expected"]
     _require(actual is not None and same_value(row["expected"], expected)
              and all(same_value(row.get(k), spec[k]) for k in ("source", "wait") if k in spec),
              sid, "native expected")
     matches = _matches(spec, actual, sid)
     _require(matches == aid["passed"], sid, "native comparison")
+    return fact, trace
+
+
+def verify_native(stage, case, step, plan, spec, row, project):
+    """Re-check raw bytes, even when opening an unchanged report from the catalog."""
+    fact, trace = _native_observation(stage, case, step, plan, spec, row, project)
+    if spec.get("source") == "midscene-receipt":
+        _require(stage == "midscene" and spec.get("wait") == "receipt" and _receipt_pair(step, fact, spec["id"], trace),
+                 step["step_id"], "native receipt frame")
+
+
+def verify_receipt_conflict(case, step, plan, reading, project):
+    """A disputed attribution still needs this action's original SDK evidence."""
+    fact, trace = _native_observation("midscene", case, step, plan, plan["result_checks"][0], reading, project)
+    _require(fact.get("action_receipt_ref") == step["action_receipt_ref"]
+             and same_value(trace, [fact.get("query"), fact.get("assertion")]),
+             step["step_id"], "native receipt conflict")
 
 
 def qualified_ids(stage, case, step, req, project):

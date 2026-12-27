@@ -110,6 +110,11 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         lower = within(begin, row["ended_at"], upper)
         require(text(row["object_ref"]) and text(row["actual_result"]), "OBSERVATION")
         item = project(folder, row, spec, step, scope, required.get(key), state, read)
+        if "receipt_conflict" in row.get("native_readback", {}):
+            from .native_results import verify_receipt_conflict
+            reading = row["native_readback"]["receipt_conflict"]
+            verify_receipt_conflict(case, item, step, reading, folder.parent.parent)
+            item["decision_reason"] += " · " + item["results"][0]["reason"]
         if n == len(records) and "actor_cleanup" in end:
             cleanup = end["actor_cleanup"]
             require(stage == "midscene" and row["stop"] and cleanup in (

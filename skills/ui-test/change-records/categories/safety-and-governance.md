@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-754 | safety-and-governance | fixed | 无法唯一归属时停止依赖步骤，保留已耗写入、原停点和独立失败。 | applied |
 | 2026-12-27 | CR-20261227-753 | safety-and-governance | fixed | 核查后同步发布 Chrome 读值并保留即时提示的完整时序。 | applied |
 | 2026-12-27 | CR-20261227-752 | safety-and-governance | fixed | 本地核验中断不得留存未核实际值、任务或据此受理写入。 | applied |
 | 2026-12-27 | CR-20261227-751 | safety-and-governance | fixed | 迟到的动作或读值不推进写入，保留未知与原停因。 | applied |
@@ -253,6 +254,16 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 
 ## Detailed Records
+
+### CR-20261227-754 - 按监测结束时的完整历史核对即时回执
+
+- Section changed: safety-and-governance
+- Before: 采样后新增的同文提示可能使交付拒绝已登记的回执。
+- After: 无法唯一归属时停止依赖步骤，保留已耗写入、原停点和独立失败。
+- Why: #117 v1.3，#140 W12 规格复审。
+- Impact: 保留单项、双项、原始观察及既有重开限制。
+- Validation: checks/140/receipt-W13/result.md
+- Detail record: [CR-20261227-754](../entries/2026/2026-12/CR-20261227-754-receipt-close.md)
 
 ### CR-20261227-753 - 核查后同步发布 Chrome 读值并保留即时提示的完整时序
 

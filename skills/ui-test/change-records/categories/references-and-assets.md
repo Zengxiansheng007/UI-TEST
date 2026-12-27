@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-754 | references-and-assets | fixed | 说明采样结束和监测结束之间的事件如何影响结果。 | applied |
 | 2026-12-27 | CR-20261227-751 | references-and-assets | fixed | 说明窗口被打断后的资源释放与报告边界。 | applied |
 | 2026-12-27 | CR-20261227-750 | references-and-assets | fixed | 说明关闭失败、核验接口调用和业务效果的证据边界。 | applied |
 | 2026-12-27 | CR-20261227-749 | references-and-assets | fixed | 约定原判据、写入事实、在途与未开始项的区分。 | applied |
@@ -193,6 +194,16 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 
 ## Detailed Records
+
+### CR-20261227-754 - 按监测结束时的完整历史核对即时回执
+
+- Section changed: references-and-assets
+- Before: 采样后新增的同文提示可能使交付拒绝已登记的回执。
+- After: 说明采样结束和监测结束之间的事件如何影响结果。
+- Why: #117 v1.3，#140 W12 规格复审。
+- Impact: 保留单项、双项、原始观察及既有重开限制。
+- Validation: checks/140/receipt-W13/result.md
+- Detail record: [CR-20261227-754](../entries/2026/2026-12/CR-20261227-754-receipt-close.md)
 
 ### CR-20261227-751 - 保留中断索引并按当前调用释放执行器
 

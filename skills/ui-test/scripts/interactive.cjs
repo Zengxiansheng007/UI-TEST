@@ -963,6 +963,10 @@ async function runInteractive(host) {
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
+    if (nativeReceipt && row.write && require('./interactive_native.cjs').closeReceipt(row,step,invoked)) {
+      if (row.write.outcome==='accepted') row.write.outcome='unknown';
+      if (!stop) stop=row.stop='E_INTERACTIVE_RECEIPT_WINDOW';
+    }
     if (!stop) {
       try {
         if (row.write) {

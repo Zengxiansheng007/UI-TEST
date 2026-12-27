@@ -269,4 +269,50 @@ function compatibleNotice(item,expected,effect) {
     /^(?:(?:保存|提交|创建|新增|新建|发布|修改|编辑|更新|操作|删除)(?:已)?成功|成功|saved|created|updated|submitted|published|deleted|removed)$/i.test(actual);
 }
 
-module.exports={stageSnapshot,compatibleNotice,readNative,startNative,nativeSpec,bindSubject,pairedRead};
+// Replay the closed stream, including the last drain, before settling the
+// write. A previously sampled notice can no longer be unique at this point.
+// Keep in sync with native_results.receipt_history.
+function receiptHistory(feedback,message,invoked,observed) {
+  let found=false,prior=false;
+  for (const frame of feedback) {
+    const matches=item=>item.visible && item.text===message;
+    const previous=new Set(frame.baseline.filter(matches).map(e=>e.node));
+    if (previous.size) prior=true;
+    for (const node of previous)
+      if (!frame.events.some(e=>e.node===node && Number.isSafeInteger(e.wall_ms) &&
+          e.wall_ms<observed && !matches(e))) return false;
+    for (const [index,event] of frame.events.entries()) {
+      if (!matches(event)) continue;
+      if (found || previous.has(event.node) || frame.frame!=null ||
+          !Number.isSafeInteger(event.wall_ms) || !(invoked<event.wall_ms && event.wall_ms<=observed) ||
+          event.receipt_origin==='other' || event.in_dialog || !Number.isSafeInteger(event.node) ||
+          frame.events.slice(index+1).some(e=>e.node===event.node &&
+            !(Number.isSafeInteger(e.wall_ms) && e.wall_ms>observed))) return false;
+      found=true;
+    }
+  }
+  return found || !prior;
+}
+
+function closeReceipt(row,step,invoked) {
+  const native=row.native_readback;
+  if (!native || row.write?.pending_readback?.expected?.deletion) return false;
+  const {id}=step.result_checks[0];
+  const index=native.results.findIndex(r=>r.result_id===id);
+  const reading=native.results[index];
+  if (!['passed','mismatch'].includes(reading?.status)) return false;
+  const observed=Date.parse(native.native_trace?.[0]?.receipt_frame?.observed_at);
+  if (receiptHistory(row.signals.feedback,reading.actual,invoked,observed)) return false;
+  // The SDK evidence and complete task stream remain intact. Only the
+  // business projection of this slot loses attribution, never its sibling.
+  native.receipt_conflict=reading;
+  const reason='即时提示与完整监测记录冲突，无法唯一归属本次写入';
+  native.results[index]={result_id:id,expected:reading.expected,verification_actor:'midscene',
+    wait:'receipt',source:'midscene-receipt',status:'unreadable',reason};
+  const check=row.checks.find(c=>c.phase==='after' && c.id===id);
+  Object.assign(check,{actual:null,passed:false});
+  row.actual_result+=' · '+reason;
+  return true;
+}
+
+module.exports={stageSnapshot,compatibleNotice,readNative,startNative,nativeSpec,bindSubject,pairedRead,closeReceipt};
