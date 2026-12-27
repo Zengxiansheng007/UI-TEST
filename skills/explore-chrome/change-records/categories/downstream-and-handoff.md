@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-824 | downstream-and-handoff | fixed | 按新计划的实际补探范围核对 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-822 | downstream-and-handoff | fixed | 在 Chrome 首次派发前拒绝无法核实的原生读法 | applied |
 | 2026-12-27 | CR-20261227-171 | downstream-and-handoff | fixed | 预先绑定同一文档内的目标路由 | applied |
 | 2026-12-23 | CR-20261223-892 | downstream-and-handoff | fixed | 探索补图后只按需复查受影响的范围 | validated |
@@ -957,3 +958,13 @@ Record changes to downstream-and-handoff.
 - Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
 - Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-822-dependency-read.md)及 receipt-W18/result.md。
 - Detail record: [CR-20261228-822](../entries/2026/2026-12/CR-20261228-822-dependency-read.md)
+
+### CR-20261228-824 - 按新计划的实际补探范围核对 Chrome 读法
+
+- Section changed: downstream-and-handoff
+- Before: 对整个初稿检查执行限制，阻断只读评审，也未覆盖由 chrome 字段生成的实际动作。
+- After: 完整初稿仍逐项比对。只在形成新计划后、预留运行号前核对实际缺口、必要抵达及原稿。无派发路径保留交接与已核原件。
+- Why: #117 运管端 W18 双轴复核。
+- Impact: 对照主入口与独立调用的计划、原稿和评审交接。沿用原审批、原始摘要与重复写入限制。
+- Validation: [变更明细](../entries/2026/2026-12/CR-20261228-824-chrome-scope.md) 与 receipt-W19/result.md。
+- Detail record: [CR-20261228-824](../entries/2026/2026-12/CR-20261228-824-chrome-scope.md)

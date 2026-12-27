@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261228-824 · 按新计划的实际补探范围核对 Chrome 读法](entries/2026/2026-12/CR-20261228-824-chrome-scope.md)
+
 - [CR-20261228-822 · 在 Chrome 首次派发前拒绝无法核实的原生读法](entries/2026/2026-12/CR-20261228-822-dependency-read.md)
 
 - [CR-20261227-172 · 隔离回归纳入同文档导航并逐项断言拒绝原因](entries/2026/2026-12/CR-20261227-172-navigation-selection.md)

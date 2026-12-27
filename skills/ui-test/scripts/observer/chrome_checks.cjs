@@ -8,7 +8,8 @@ function checkChromeStep(step) {
 }
 
 function checkChromePlan(plan) {
-  for (const item of plan.cases ?? [plan]) {
+  // A single-case consumer still uses the root fields when cases is present.
+  for (const item of [plan, ...(plan.cases ?? [])]) {
     for (const step of item.steps ?? []) checkChromeStep(step);
     for (const step of item.original_case?.steps ?? []) checkChromeStep(step);
   }
