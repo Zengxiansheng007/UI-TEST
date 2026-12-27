@@ -93,6 +93,23 @@ def _check_criteria(original, planned, sid):
         _require(same_value(original.get(field, default), planned.get(field, default)), sid, "changed " + field)
 
 
+def _preparation_only(plan, original, generated):
+    """An explicitly empty login is valid only before independently checked business steps."""
+    if (original.get("result_checks") != [] or original.get("operation") != "login"
+            or generated is not plan["steps"][0] or generated.get("credential_entry") is not True
+            or not generated.get("checks") or "result_checks" in generated
+            or "case_binding" in generated or "case_binding" in original):
+        return False
+    actions = generated.get("actions") or []
+    if ([a.get("kind") for a in actions] != ["fill", "fill", "click"]
+            or not all(a.get("secret") is True for a in actions[:2])
+            or any(a.get("optional") or a.get("write") for a in actions)):
+        return False
+    return any(s.get("operation") != "login" and not s.get("credential_entry")
+               and any(c.get("kind", "business") == "business" for c in s.get("result_checks", []))
+               for s in plan["steps"][1:])
+
+
 def original_requirements(plan):
     """Keep the approved source separate from the generated checks and the receipt."""
     source = plan.get("original_case") or {}
@@ -110,7 +127,7 @@ def original_requirements(plan):
                  and isinstance(original.get("action"), str) and original["action"].strip()
                  and isinstance(original.get("expected_result"), str) and original["expected_result"].strip(),
                  sid, "source step")
-        checks = validate_checks(original)
+        checks = {} if _preparation_only(plan, original, generated) else validate_checks(original)
         if source.get("source_branch_id") and "case_binding" not in generated:
             raise ValueError(f"E_CASE_RESULT: {sid} missing binding")
         if "case_binding" in generated:

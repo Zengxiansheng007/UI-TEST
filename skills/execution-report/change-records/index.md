@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261227-758 · 分列交互操作、实际工具及已核补拍](entries/2026/2026-12/CR-20261227-758-interactive-assessment.md)
+
 - [CR-20261224-737 · 按计划中的唯一业务标题核实列表](entries/2026/2026-12/CR-20261224-737-mixed-native.md)
 
 - [CR-20261224-734 · 首次返回列表和同层写入核实进入终判](entries/2026/2026-12/CR-20261224-734-review-repair.md)

@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-816 | scripts-and-validation | fixed | 验证读法与短名独立、原生来源、准确拒绝及读值不符。 | applied |
 | 2026-12-27 | CR-20261227-747 | scripts-and-validation | fixed | 放弃已失效的即时采样时释放冻结帧 | applied |
 | 2026-12-27 | CR-20261227-742 | scripts-and-validation | fixed | 定位前固定标签页、地址和文档，逐项检查业务对象、授权及 SDK 任务。 | applied |
 | 2026-12-27 | CR-20261227-740 | scripts-and-validation | fixed | 核对本次 SDK 取图、两次原生请求的实际输入和最终解冻。 | applied |
@@ -261,6 +262,16 @@ Track scripts-and-validation decisions for exploration.
 | 2026-12-24 | CR-20261224-732 | scripts-and-validation | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
+
+### CR-20261228-816 - 原生观察分开核对目标短名、读法与实际值
+
+- Section changed: scripts-and-validation
+- Before: 同一名称承担目标标识和读法，多个拒绝分支共用一条原因。
+- After: 验证读法与短名独立、原生来源、准确拒绝及读值不符。
+- Why: #140 W04 A02 只证实在目标归属检查停止，不能从断言缺失倒推输入失败。
+- Impact: 单次原生读值，继续独立核对断言，不代答或补写。
+- Validation: checks/140/receipt-W16n 下的红绿日志、合成读值与包校验。
+- Detail record: [CR-20261228-816](../entries/2026/2026-12/CR-20261228-816-native-read-hint.md)
 
 ### CR-20261227-740 - 原生查询和断言核对同一次提示
 

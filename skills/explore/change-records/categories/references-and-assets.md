@@ -8,6 +8,7 @@ Track references-and-assets decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-816 | references-and-assets | fixed | 说明目标短名、完整只读限定和实际值的用途。 | applied |
 | 2026-12-27 | CR-20261227-747 | references-and-assets | fixed | 说明原生同帧和实时读取的顺序与适用条件。 | applied |
 | 2026-12-27 | CR-20261227-742 | references-and-assets | fixed | 说明准备前后的页面及时间约束。 | applied |
 | 2026-12-27 | CR-20261227-740 | references-and-assets | fixed | 说明同帧适用范围、证据及中断处理。 | applied |
@@ -213,6 +214,16 @@ Track references-and-assets decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | references-and-assets | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 
 ## Detailed Records
+
+### CR-20261228-816 - 原生观察分开核对目标短名、读法与实际值
+
+- Section changed: references-and-assets
+- Before: 同一名称承担目标标识和读法，多个拒绝分支共用一条原因。
+- After: 说明目标短名、完整只读限定和实际值的用途。
+- Why: #140 W04 A02 只证实在目标归属检查停止，不能从断言缺失倒推输入失败。
+- Impact: 单次原生读值，继续独立核对断言，不代答或补写。
+- Validation: checks/140/receipt-W16n 下的红绿日志、合成读值与包校验。
+- Detail record: [CR-20261228-816](../entries/2026/2026-12/CR-20261228-816-native-read-hint.md)
 
 ### CR-20261227-740 - 原生查询和断言核对同一次提示
 

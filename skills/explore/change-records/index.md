@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261228-816 · 原生观察分开核对目标短名、读法与实际值](entries/2026/2026-12/CR-20261228-816-native-read-hint.md)
+
 - [CR-20261227-747 · 放弃已失效的即时采样时释放冻结帧](entries/2026/2026-12/CR-20261227-747-paired-receipt.md)
 
 - [CR-20261227-742 · 准备视口时固定业务页面和对象](entries/2026/2026-12/CR-20261227-742-sampling-guard.md)

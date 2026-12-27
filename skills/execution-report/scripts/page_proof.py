@@ -126,6 +126,43 @@ def inspect_pages(records):
     return accepted, bool(missing or faults)
 
 
+def capture_gaps(batch, case, step, folder, trusted):
+    """Count open faults only. Keep the rejected images and retake history intact."""
+    from .observations import verify_capture
+    from .image_viewer import read_bitmap
+    from .page_proof import inspect_pages
+
+    images = step.get("images", [])
+    faults = [img for img in images if img.get("missing_reason")]
+    if not trusted or not faults or not any(img.get("repair_of") for img in images):
+        return len(faults), 0
+    owner = dict(stage=batch["stage"], run_id=batch["run_id"], case_id=case["case_id"],
+                 branch_id=case["branch_id"], attempt_ref=case["attempt_ref"], step_id=step["step_id"])
+    repaired = 0
+    for first in faults:
+        request = first.get("request_id")
+        if (not request or any(first.get(k) != v for k, v in owner.items())
+                or sum(i.get("request_id") == request for i in images) != 1):
+            continue
+        candidates = [i for i in images if i.get("repair_of") == request]
+        if len(candidates) != 1:
+            continue
+        retry = candidates[0]
+        if (images.index(retry) <= images.index(first) or not retry.get("request_id")
+                or retry.get("missing_reason") or retry.get("revisit_of")):
+            continue
+        try:
+            path = verify_capture(retry, owner, folder)
+            if not path or read_bitmap(dict(retry, path=path))[0] is None:
+                continue
+            accepted, incomplete = inspect_pages([(first, False), (retry, True)])
+            if 1 in accepted and not incomplete:
+                repaired += 1
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    return len(faults) - repaired, repaired
+
+
 def classified_images(images):
     """先按原始记录核对补拍依据。文件能否读取仍由报告的原图解析器验证。"""
     if not any(i.get("repair_of") or i.get("revisit_of") for i in images):

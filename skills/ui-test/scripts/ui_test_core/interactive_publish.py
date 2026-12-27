@@ -63,7 +63,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         case.update(original_requirements(spec))
         if "original_requirements" in case:
             for item, step in zip(planned, spec["steps"], strict=True):
-                item.update({k:step[k] for k in ("operation", "result_checks", "case_binding", "case_plan_sha256")
+                item.update({k:step[k] for k in ("operation", "result_checks", "case_binding", "case_plan_sha256", "observe_if_skipped")
                              if k in step})
         for k in ("start_module", "topic"):
             if k in spec:
