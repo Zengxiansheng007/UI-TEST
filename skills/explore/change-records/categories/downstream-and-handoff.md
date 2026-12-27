@@ -8,6 +8,7 @@ Track downstream-and-handoff decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-816 | downstream-and-handoff | fixed | 交接可选 read_hint，共享原有结果与追踪结构。 | applied |
 | 2026-12-27 | CR-20261227-747 | downstream-and-handoff | fixed | 即时与实时两项保留同一动作回执和各自的实际任务。 | applied |
 | 2026-12-27 | CR-20261227-742 | downstream-and-handoff | fixed | 仅在明确缺少辅助技术项且所有保护有效时继续。 | applied |
 | 2026-12-27 | CR-20261227-740 | downstream-and-handoff | fixed | 仅交接显式声明的 midscene-receipt，普通原生观察保持原路径。 | applied |
@@ -243,6 +244,16 @@ Track downstream-and-handoff decisions for exploration.
 | 2026-12-24 | CR-20261224-732 | downstream-and-handoff | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
 
 ## Detailed Records
+
+### CR-20261228-816 - 原生观察分开核对目标短名、读法与实际值
+
+- Section changed: downstream-and-handoff
+- Before: 同一名称承担目标标识和读法，多个拒绝分支共用一条原因。
+- After: 交接可选 read_hint，共享原有结果与追踪结构。
+- Why: #140 W04 A02 只证实在目标归属检查停止，不能从断言缺失倒推输入失败。
+- Impact: 单次原生读值，继续独立核对断言，不代答或补写。
+- Validation: checks/140/receipt-W16n 下的红绿日志、合成读值与包校验。
+- Detail record: [CR-20261228-816](../entries/2026/2026-12/CR-20261228-816-native-read-hint.md)
 
 ### CR-20261227-740 - 原生查询和断言核对同一次提示
 
