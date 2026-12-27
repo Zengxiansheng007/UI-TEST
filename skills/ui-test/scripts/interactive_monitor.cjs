@@ -313,19 +313,30 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     safe();
     return Promise.race([fn(),wait.then(()=>{throw Error('E_INTERACTIVE_PAGE_BLOCKED');})]);
   }
-  async function mark(tool) {
+  let receiptStart;
+  async function mark(tool,receiptId=null) {
     safe();
+    const frame=receiptId && page.mainFrame(),owner=receiptId && marks.get(frame);
+    const stamp=receiptId && await frame.evaluate(()=>performance.timeOrigin);
     await Promise.all([...marks].filter(([f])=>!f.isDetached()).map(([,m])=>m.view.mark(tool)));
+    if (receiptId) {
+      if (receiptStart || !Number.isFinite(stamp) || frame!==page.mainFrame() || frame.isDetached() ||
+          owner!==marks.get(frame) || owner && owner.origin!==stamp) throw Error('E_INTERACTIVE_RECEIPT_WINDOW');
+      const data=owner?.view.current();
+      const action=data?.actions.at(-1);
+      receiptStart={id:receiptId,frame,owner,stamp,action,
+        monitored:action?.tool===tool && tick(action.at_ms) && !data.coverage.gap};
+    }
   }
   // A write mark can precede an MCP refresh or SDK location. Check the
   // actual invocation in UTC as well as the mark in this document's clock.
-  async function waitReceipt(id,invoked,timeout=4000,onNotice,sampleNotice=false,noCoverage=null) {
+  async function waitReceipt(id,invoked,timeout=4000,onNotice,sampleNotice=false,selected=null) {
     const views=[...marks].filter(([frame,{view}])=>{
       const data=view.current?.();
-      return !frame.isDetached() && tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
+      return (!selected || view===selected) && !frame.isDetached() &&
+        tick(data?.actions.at(-1)?.at_ms) && !data.coverage.gap;
     });
-    if (!Number.isSafeInteger(invoked)) return null;
-    if (!views.length) return noCoverage;
+    if (!views.length || !Number.isSafeInteger(invoked)) return null;
     let timer;
     try {
       const visible=new Promise(resolve=>{
@@ -378,25 +389,33 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
   // Only absence of a monitor at dispatch permits an immediate independent
   // sample. A timeout or a lost signal cannot grant another sampling window.
   async function sampleReceipt(id,invoked,onNotice,select,capture,timeout=4000) {
-    const unavailable=Symbol();
-    const signal=await waitReceipt(id,invoked,timeout,onNotice,select,unavailable);
-    const frame=page.mainFrame(),owner=marks.get(frame);
+    // Pin the document and monitoring availability before the write, not
+    // when the SDK returns. A missing mark in a new document is not an opt-out.
+    const start=receiptStart;
+    receiptStart=undefined;
     const fail=()=>{throw Error('E_INTERACTIVE_RECEIPT_WINDOW');};
-    if (!signal || !owner && signal!==unavailable) fail();
-    let document;
+    if (!start || start.id!==id || !Number.isSafeInteger(invoked)) fail();
+    const {frame,owner,monitored}=start;
+    const signal=monitored?await waitReceipt(id,invoked,timeout,onNotice,select,owner.view):null;
+    if (monitored && !signal) fail();
     async function current() {
       safe();
       const stamp=await frame.evaluate(()=>performance.timeOrigin);
-      document??=stamp;
       const now=Date.now();
-      if (disposed || !Number.isFinite(stamp) || stamp!==document || frame!==page.mainFrame() ||
-          frame.isDetached() || owner!==marks.get(frame) || owner && stamp!==owner.origin ||
+      if (disposed || stamp!==start.stamp || frame!==page.mainFrame() ||
+          frame.isDetached() || owner!==marks.get(frame) ||
           invoked>=now || now>invoked+12000) fail();
-      if (signal===unavailable) return;
-      const view=records[signal.frame_index];
-      if (owner.view!==view) fail();
-      const {events,baseline,coverage}=view.current();
-      const event=events[signal.event_index];
+      if (!owner) return;
+      const {events,baseline,coverage,actions}=owner.view.current();
+      const event=signal && events[signal.event_index];
+      // A second toast must not cause a still-visible earlier success to
+      // become the new observation. A dismissed node and a fresh one differ.
+      const visible=new Map();
+      for (const item of [...baseline,...events]) visible.set(item.node,item);
+      for (const item of visible.values())
+        if (item!==event && item.visible && item.text && select(item.text)) fail();
+      if (!monitored) return;
+      if (owner.view!==records[signal.frame_index] || start.action!==actions.at(-1)) fail();
       if (!event?.visible || coverage.gap || event.wall_ms<=invoked || event.wall_ms>now ||
           baseline.some(e=>e.visible && e.node===event.node && e.text===event.text) ||
           events.some((e,i)=>e.node===event.node && (i>signal.event_index ||
@@ -405,7 +424,7 @@ async function beginWindow(h,page,binding,step,host,traffic,poc,denied=false) {
     await current();
     await capture();
     await current();
-    return signal===unavailable?null:signal;
+    return signal;
   }
 
   async function visibleReceipt(signal,phase,point='receipt') {

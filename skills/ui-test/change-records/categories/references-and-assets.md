@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-744 | references-and-assets | fixed | 明确独立采样和旧提示冲突的处置。 | applied |
 | 2026-12-27 | CR-20261227-743 | references-and-assets | fixed | 说明准备前后的页面及时间约束。 | applied |
 | 2026-12-27 | CR-20261227-741 | references-and-assets | fixed | 说明同帧适用范围、证据及中断处理。 | applied |
 | 2026-12-24 | CR-20261224-724 | references-and-assets | fixed | 主入口按原稿选择断言方式，保留页面绑定与按需回读 | applied |

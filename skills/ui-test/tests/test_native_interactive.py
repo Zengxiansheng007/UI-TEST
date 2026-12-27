@@ -40,21 +40,21 @@ def test_immediate_result_replay_checks_both_native_tasks_and_the_source_action(
             step["subactions"] = [action]
         verify_native("midscene", case, step, {}, spec, row, tmp_path)
 
-    verify(fact)
+    action = dict(dispatched=True, action_receipt_ref="write-A",
+                  evidence=dict(started_at="2026-12-01T00:00:00.000Z", ended_at="2026-12-01T00:00:00.900Z",
+                                receipt=dict(ref="write-A", execution=dict(start_ms=1796083200800))))
+    with pytest.raises(ValueError, match="native receipt frame"):
+        verify(fact)
     for change in (dict(receipt_frame=None), dict(receipt_frame=dict(frame, image_sha256="0"*64)),
                    dict(request_id="a"), dict(started_at="2026-12-01T00:00:00.500Z"), dict(result_id="old")):
         damaged = deepcopy(fact)
         damaged["query"].update(change)
         with pytest.raises(ValueError):
-            verify(damaged)
+            verify(damaged, action=action)
     with pytest.raises(ValueError):
-        verify(fact, receipt="write-B")
+        verify(fact, receipt="write-B", action=action)
     with pytest.raises(ValueError):
-        verify(fact, trace=[query])
-
-    action = dict(dispatched=True, action_receipt_ref="write-A",
-                  evidence=dict(started_at="2026-12-01T00:00:00.000Z", ended_at="2026-12-01T00:00:00.900Z",
-                                receipt=dict(ref="write-A", execution=dict(start_ms=1796083200800))))
+        verify(fact, trace=[query], action=action)
     verify(fact, action=action)
     for old in ("00.700", "00.800", "00.899"):
         damaged = deepcopy(fact)
@@ -118,7 +118,8 @@ def test_sampled_deletion_requires_one_distinct_signal_even_if_only_one_clock_ma
 @pytest.mark.parametrize("fault,valid", [
     ("earlier", True), ("equal", True), ("later", False), ("other-clock", False),
     ("hidden", False), ("replaced", False), ("same-ms", False), ("after", True),
-    ("no-signal", True), ("duplicate", False)])
+    ("no-signal", True), ("duplicate", False), ("old-only", False), ("old-unrelated", False),
+    ("reused", False), ("ambiguous", False), ("new-after-hidden", True)])
 def test_interactive_receipt_rechecks_visible_signal_at_capture(fault, valid):
     row, step = sampled_write()
     observed = 1796083201000
@@ -127,6 +128,16 @@ def test_interactive_receipt_rechecks_visible_signal_at_capture(fault, valid):
     events = [event]
     row["signals"]["feedback"] = [dict(frame=None, channels=[dict(kind="success")],
                                         actions=[dict(at_ms=5)], events=events)]
+    if fault in ("old-only", "old-unrelated", "reused", "ambiguous", "new-after-hidden"):
+        row["signals"]["feedback"][0]["baseline"] = [dict(node=1, text="Saved", visible=True)]
+        if fault == "old-only":
+            events.clear()
+        elif fault != "reused":
+            event["node"] = 2
+            if fault == "old-unrelated":
+                event["text"] = "Processing"
+            if fault == "new-after-hidden":
+                events.insert(0, dict(event, node=1, text="", visible=False, at_ms=6, wall_ms=observed-20))
     if fault == "no-signal":
         events.clear()
     if fault in ("equal", "later", "other-clock"):

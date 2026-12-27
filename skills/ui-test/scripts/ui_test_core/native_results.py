@@ -75,18 +75,31 @@ def receipt_after_write(times, evidence, receipt, step, message):
     if "deletion" in pending.get("expected", {}):
         return True
     found = False
+    prior = False
     for frame in step.get("signals", {}).get("feedback", []):
         events = frame["events"]
+        previous = {entry.get("node") for entry in frame.get("baseline", [])
+                    if entry.get("visible") and entry.get("text") == message}
+        prior |= bool(previous)
+        # A distinct fresh node must be distinguishable from a previous
+        # message that was still on screen. A missing clock proves no change.
+        for node in previous:
+            if not any(event.get("node") == node and type(event.get("wall_ms")) is int
+                       and event["wall_ms"] < observed
+                       and (not event.get("visible") or event.get("text") != message)
+                       for event in events):
+                return False
         for index, event in enumerate(events):
             if not event.get("visible") or event.get("text") != message:
                 continue
             wall = event.get("wall_ms")
-            if (found or type(wall) is not int or not invoked < wall <= observed
+            if (found or event.get("node") in previous or frame.get("frame") is not None
+                    or type(wall) is not int or not invoked < wall <= observed
                     or event.get("receipt_origin") == "other" or event.get("in_dialog")
                     or not visible_at_capture(events, index, observed)):
                 return False
             found = True
-    return True
+    return found or not prior
 
 
 def _receipt_pair(step, fact, name):
@@ -103,10 +116,9 @@ def _receipt_pair(step, fact, name):
         if not all(isinstance(t.get(field), str) and t[field].strip() for t in (query, assertion)) or query[field] == assertion[field]:
             return False
     times = receipt_times(step["native_trace"])
-    if not times or "subactions" not in step:
-        return bool(times)
-    actions = step["subactions"]
-    return bool(actions and actions[-1].get("dispatched") is True
+    actions = step.get("subactions")
+    return bool(times and isinstance(actions, list) and actions and isinstance(actions[-1], dict)
+                and actions[-1].get("dispatched") is True
                 and actions[-1].get("action_receipt_ref") == receipt
                 and receipt_after_write(times, actions[-1].get("evidence") or {}, receipt, step, fact.get("value")))
 

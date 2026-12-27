@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-27 | CR-20261227-744 | scripts-and-validation | fixed | 写入前记录文档和监听状态，区分相同文字的新旧提示。 | applied |
 | 2026-12-27 | CR-20261227-743 | scripts-and-validation | fixed | 采样前后核对同一文档和可见节点，回放时交叉核对业务动作、原件和消失时间。 | applied |
 | 2026-12-27 | CR-20261227-741 | scripts-and-validation | fixed | 从真实写入的观察窗口交接本次即时提示，沿用原有归属与查回要求。 | applied |
 | 2026-12-24 | CR-20261224-724 | scripts-and-validation | fixed | 主入口按原稿选择断言方式，保留页面绑定与按需回读 | applied |

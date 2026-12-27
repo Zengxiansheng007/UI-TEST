@@ -416,13 +416,17 @@ test('a typed success is only a note after same-object verification and never pr
 
 test('native sample belongs to the live signal, not a later matching message',async()=>{
   const {beginWindow}=require('../scripts/interactive_monitor.cjs');
-  for (const mode of ['current','lost','expired','replaced','reloaded','old-node','late','no-view','stale-clock']) {
+  for (const mode of ['current','lost','expired','replaced','reloaded','old-node','late','no-view','stale-clock',
+      'before-reload','before-drop','blank-reload','no-arm','wrong-arm','old-unrelated','old-gone','old-visible']) {
     const page=new EventEmitter();
-    let tick=1,send,origin=1,captures=0;
-    const baseline=mode==='old-node'?[{node:1,text:'Saved',visible:true,channel:1}]:[];
-    const observer={baseline,started_ms:0,read:()=>new Promise(resolve=>{send=resolve;}),
-      mark:()=>mode==='no-view'?null:tick++,stop:()=>{send({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}};
-    const frame={isDetached:()=>false,evaluate:async()=>origin,evaluateHandle:async()=>feedbackHandle(observer)};
+    let tick=1,send,drop,origin=1,captures=0;
+    const baseline=mode.startsWith('old-')?[{node:1,text:'Saved',visible:true,channel:1}]:[];
+    const frame={isDetached:()=>false,evaluate:async()=>origin,evaluateHandle:async()=>{
+      let drain;
+      return feedbackHandle({baseline,started_ms:0,read:()=>new Promise((resolve,reject)=>{send=drain=resolve;drop=reject;}),
+        mark:()=>['no-view','blank-reload'].includes(mode)?null:tick++,
+        stop:()=>{drain({closed:true,events:[]});return {ended_ms:++tick,limits:[]};}});
+    }};
     Object.assign(page,{frames:()=>[frame],mainFrame:()=>frame,isClosed:()=>false});
     const traffic=observeTraffic(page);
     const h={observer:join(__dirname,'../../explore-chrome/scripts'),required_steps:{}};
@@ -432,8 +436,21 @@ test('native sample belongs to the live signal, not a later matching message',as
     const event=(node=1,visible=true)=>({node,text:'Saved',visible,channel:1,at_ms:tick++,wall_ms:invoked+2});
     const settle=()=>new Promise(resolve=>setImmediate(resolve));
     await window.mark('observe');
-    await window.mark('click');
-    if (!['late','no-view'].includes(mode)) {
+    await window.mark('click',mode==='no-arm'?null:mode==='wrong-arm'?'different':'approve');
+    if (['before-reload','blank-reload'].includes(mode)) {
+      origin++;
+      page.emit('framenavigated',frame);
+      await settle();
+    } else if (mode==='before-drop') {
+      drop(Error('monitor lost'));
+      await settle();
+    } else if (mode==='old-unrelated') {
+      send({events:[{...event(2),text:'Processing'}]});
+      await settle();
+    } else if (mode==='old-visible' || mode==='old-gone') {
+      send({events:mode==='old-gone'?[event(1,false),event(2)]:[event(2)]});
+      await settle();
+    } else if (!['late','no-view'].includes(mode)) {
       send({events:mode==='expired'?[event(),event(1,false)]:[event()]});
       await settle();
     }
@@ -446,9 +463,9 @@ test('native sample belongs to the live signal, not a later matching message',as
     };
     try {
       const ready=window.sampleReceipt('approve',invoked,null,text=>text==='Saved',capture,65);
-      if (mode==='current' || mode==='no-view') {
+      if (['current','no-view','old-gone'].includes(mode)) {
         const signal=await ready;
-        assert.deepEqual(signal,mode==='current'?{frame_index:0,event_index:0}:null,mode);
+        assert.deepEqual(signal,mode==='no-view'?null:{frame_index:0,event_index:mode==='old-gone'?1:0},mode);
         assert.equal(captures,1);
         // A message can disappear during review, after the original sample is complete.
         send({events:[event(1,false)]});

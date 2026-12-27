@@ -662,7 +662,7 @@ async function runInteractive(host) {
         claimed=action;
         window.traffic.start(action.write);
       }
-      await window.mark(action.kind);
+      await window.mark(action.kind,nativeReceipt && action.write ? action.id : null);
       requireFact(!ended,'STOPPED');
       requireFact(session.safe(!action.write),'LATE_RESPONSE');
       if (poc) await validate(login);
