@@ -221,6 +221,7 @@ function observeTraffic(page,match,permitsPending=()=>false) {
     rows.filter(row=>row.write===armed).length>1);
   return {open,end,safe,blocks,extraWrite,late:arrivals,start(key){if (armed || !key) throw Error('E_INTERACTIVE_TRAFFIC');armed=key;},
     requestIndex(req) {return indices.get(req);},
+    position:()=>({through:rows.length,at:new Date().toISOString()}),
     flush,snapshot,checkpoint,
     writes:key=>structuredClone(rows.filter(row=>row.write===key)),stop,available:()=>!unavailable,partial:()=>partial};
 }

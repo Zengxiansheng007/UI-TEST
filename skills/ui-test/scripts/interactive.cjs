@@ -867,6 +867,7 @@ async function runInteractive(host) {
     }
 
     const writeAction=()=>row.actions.find(item=>item.id===claimed.id);
+    let acceptedCreation;
     function result(outcome,actual,transition) {
       const {write:id,id:action_id}=claimed;
       const object=row.object_ref;
@@ -900,6 +901,9 @@ async function runInteractive(host) {
           await window.traffic.flush();
           window.signal.throwIfAborted();
           const traffic=window.traffic.writes(claimed.write);
+          // Snapshot before the adapter yields. The page can emit another
+          // request during writeProof, verification, capture or window drain.
+          const position=h.scope.resume_cancelled?.write===claimed.write && window.traffic.position();
           const deletion=row.native_readback && h.scope.write_targets?.[claimed.write]?.effect==='delete';
           const captured=deletion && nativeReceipt &&
             row.native_readback.native_trace?.length===2 &&
@@ -925,8 +929,10 @@ async function runInteractive(host) {
             if (traffic.length!==1 || traffic[0].accepted!==true || traffic[0].transport!=='finished')
               outcome='unknown';
             else if (plan.serial_batch ? h.scope.write_targets[claimed.write].effect==='create' :
-                     h.scope.writes.indexOf(claimed.write)===0)
-              await effects.verify(row,step,claimed,'after');
+                     h.scope.writes.indexOf(claimed.write)===0) {
+              const after=await effects.verify(row,step,claimed,'after');
+              if (position) acceptedCreation={after,basis:{...position,request:traffic[0]}};
+            }
           }
           window.signal.throwIfAborted();
           if (!row.write) result(outcome,outcome==='unknown'?'写入结果未核实，停止依赖操作，不能确认送达':
@@ -967,12 +973,7 @@ async function runInteractive(host) {
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';
     if (nativeReceipt && row.write && require('./interactive_native.cjs').closeReceipt(row,step,invoked)) {
-      if (row.write.outcome==='accepted') {
-        const after=row.effect_checks?.at(-1);
-        if (h.scope.resume_cancelled?.write===row.write.id && after?.phase==='after' && after.verified)
-          row.write.provisional_create_at=after.at;
-        row.write.outcome='unknown';
-      }
+      if (row.write.outcome==='accepted') row.write.outcome='unknown';
       if (!stop) stop=row.stop='E_INTERACTIVE_RECEIPT_WINDOW';
     }
     if (!stop) {
@@ -1004,6 +1005,10 @@ async function runInteractive(host) {
         stop=row.stop='E_INTERACTIVE_WRITE_UNKNOWN';
       } else if (write.outcome==='rejected' && !expectedRejection(step,after,write) && !stop) {
         stop=row.stop='E_INTERACTIVE_WRITE_REJECTED';
+      }
+      if (acceptedCreation && write.outcome==='unknown') {
+        write.provisional_create_at=acceptedCreation.after.at;
+        acceptedCreation.after.accepted_basis=acceptedCreation.basis;
       }
       finishWrite(h,claimed,row.object_ref,write.outcome);
     }

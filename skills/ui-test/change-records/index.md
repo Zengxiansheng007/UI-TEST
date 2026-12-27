@@ -6,6 +6,7 @@
 
 ## Latest Changes
 
+- [CR-20261227-756 · 按接续创建的初判与封窗顺序复核写后凭证](entries/2026/2026-12/CR-20261227-756-resumed-create-basis.md)
 - [CR-20261227-755 · 在提示文字隔离前核对归属并保留接续创建的核验记录](entries/2026/2026-12/CR-20261227-755-filtered-receipt.md)
 - [CR-20261227-754 · 按监测结束时的完整历史核对即时回执](entries/2026/2026-12/CR-20261227-754-receipt-close.md)
 

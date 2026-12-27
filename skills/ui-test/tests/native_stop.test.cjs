@@ -73,8 +73,17 @@ function fixture(stage) {
   const cases=[{case_version:'v1',packet_id:'p-C',start_module:'Sample',case_id:'C',attempt_ref:'try',branch_id:'main',steps:[step],original_case}];
   const executor=chrome?'chrome':'midscene',runner=join(project,'runner.cjs'),request=join(project,'request.json');
   if(resumed) {
+    if(process.env.UI_TEST_SAMPLE_EXTRA?.endsWith('/pending')) {
+      step.readonly_steps=['Lookup'];
+      const lookup={step_id:'Lookup',intent:'Lookup',operation:'read',expected_result:'Saved',
+        permission:{...step.permission,effect:'read'},
+        actions:[],checks:['title'],result_checks:[step.result_checks[1]]};
+      cases[0].steps.push(lookup);
+      original_case.steps.push({...lookup,action:lookup.intent});
+    }
     const edit={...step,step_id:'E',intent:'Edit prior',permission:{...step.permission,...scope.write_targets.revise},
       actions:[{id:'edit',intent:'Edit',kind:'click',write:'revise'}]};
+    delete edit.readonly_steps;
     cases[0].steps.push(edit);
     original_case.steps.push({...edit,action:edit.intent});
   }
@@ -115,6 +124,8 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
   test('a stopped write retains its index: '+event+'/'+stage,{timeout:8000},async t=>{
     const handoff=fixture(stage),{output,runner,child_skill}=handoff;
     const resumed=!!handoff.scope.resume_cancelled;
+    const [extra,when,repeat]=resumed && process.env.UI_TEST_SAMPLE_EXTRA ?
+      process.env.UI_TEST_SAMPLE_EXTRA.split('/') : [];
     if(resumed) {
       // Synthetic prior ledger and consent. Exercise the actual scope, hit,
       // post-create field checks, natural traffic and current write ledger.
@@ -125,6 +136,15 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     }
     emit(join(handoff.project,'scenario.json'),stage);
     const page=new EventEmitter();
+    const append=moment=>{
+      if(when!==moment) return;
+      const req={frame:()=>frame,method:()=>'POST',url:()=>page.url(),postData:()=>extra};
+      page.emit('request',req);
+      if(moment==='verify') {
+        page.emit('response',{request:()=>req,status:()=>200,json:async()=>({success:true})});
+        page.emit('requestfinished',req);
+      }
+    };
     const stop=()=>page.emit(event,{type:()=>'alert'});
     const hold=async()=>{
       busy=true;
@@ -160,7 +180,7 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
       const clock=()=>performance.now();
       frame.evaluateHandle=async()=>feedbackHandle({started_ms:clock(),baseline:[],mark:clock,
         read:()=>new Promise(resolve=>{send=resolve;}),
-        stop(){send({closed:true,events:drain});return {ended_ms:clock(),limits:[]};}});
+        stop(){append('close');send({closed:true,events:drain});return {ended_ms:clock(),limits:[]};}});
       frame.locator=()=>locator;
       page.frames=()=>[frame];
     }
@@ -188,6 +208,7 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
           page.emit('request',req);
           page.emit('response',{request:()=>req,status:()=>200,json:async()=>({success:true})});
           page.emit('requestfinished',req);
+          append('early');
         }
         await new Promise(resolve=>setTimeout(resolve,8));
         if(stage==='repeat' || late) {
@@ -245,19 +266,27 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
         process.env.UI_TEST_SAMPLE_FILTER==='alias'?()=>'Saved':
         process.env.UI_TEST_SAMPLE_FILTER==='replace'?()=>'Filtered':text=>text,afterAction:()=>{calls.push('after');},
       currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),credentialFree:()=>true,verifyHit:()=>true,
-      effectFields:({scope})=>Object.fromEntries(Object.entries({object:'A',state:true,account:'Operator',identity:'A-2'})
+      effectFields:({scope,phase})=>{
+        if(phase==='after') append('verify');
+        return Object.fromEntries(Object.entries({object:'A',state:true,account:'Operator',identity:'A-2'})
         .map(([id,expected])=>[id,{source:'sample',expected,ref:scope[id],kind:id==='state'?'enabled':'text',
-          locator:{...locator,innerText:()=>expected,isEnabled:()=>true}}])),
-      validatePage:()=>true,guard:()=>true,matchTraffic:()=>resumed?'save':null,writeProof:async()=>{
+          locator:{...locator,innerText:()=>expected,isEnabled:()=>true}}]));
+      },
+      validatePage:()=>true,guard:()=>true,matchTraffic:({body})=>!resumed?null:body==='candidate'?{candidate:'save'}:'save',
+      readbackProof:()=>assert.fail('stopped before lookup'),
+      writeProof:async()=>{
         if (!late) assert.fail('late settlement');
+        append('await');
         await new Promise(resolve=>setTimeout(resolve,8));
         const events=[notice(1,false)];
         if(stage==='late-same-ms') events[0].wall_ms=Date.parse(captured);
         else if(stage==='late-unrelated') events.push({...notice(3,true),text:'Sidebar failed',channel:0,source:'sidebar'});
-        else if(stage!=='late-hidden') events.push(notice(3,true));
+        else if(stage!=='late-hidden' && repeat!=='single') events.push(notice(3,true));
         // A provisional acceptance must also see the last close() drain.
         if(stage==='late-accepted') drain=events;
         else send({events});
+        if(repeat==='pending') return {outcome:'pending',actual:'Title A',readonly_steps:['Lookup'],
+          expected:{source:'source',type:'notice',published:'today',query_steps:['Lookup'],body_sha256:digest('A')}};
         if(stage==='late-blocked') throw Error('E_INTERACTIVE_PAGE_BLOCKED');
         if(['late-accepted','late-unrelated'].includes(stage))
           return {outcome:'accepted',transition:'title',actual:'Title A'};
@@ -275,11 +304,14 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
     if(late) {
       const row=load(join(output,end.records[0].file));
       if(resumed) {
-        assert.deepEqual(row.effect_checks?.map(p=>p.phase),['before','before','after'],JSON.stringify(row));
-        assert.equal(row.write.traffic[0].accepted,true);
+        const phases=when==='early'?['before','before']:['before','before','after'];
+        assert.deepEqual(row.effect_checks?.map(p=>p.phase),phases,JSON.stringify(row));
+        assert.equal(row.write.traffic[0].accepted,extra!=='candidate');
+        assert.equal(row.signals.traffic.length,extra?2:1);
+        assert.equal(row.write.traffic.length,extra==='match'?2:1);
       }
-      const hidden=['late-hidden','late-same-ms'].includes(stage);
-      const conflict=!['late-hidden','late-unrelated'].includes(stage);
+      const hidden=['late-hidden','late-same-ms'].includes(stage) || repeat==='single';
+      const conflict=!['late-hidden','late-unrelated'].includes(stage) && repeat!=='single';
       const outcome=stage==='late-unrelated'?'accepted':'unknown';
       assert.deepEqual(calls,['save','capture','after','notice',...(stage==='late-edit'?[]:['title'])]);
       assert.equal(row.write.outcome,outcome);
@@ -287,7 +319,8 @@ for(const event of ['close','dialog','uninterrupted'])for(const stage of event==
       assert.deepEqual(row.signals.feedback[0].events.map(e=>e.visible),hidden?[true,false]:[true,false,true]);
       const stops={'late-accepted':'E_INTERACTIVE_RECEIPT_WINDOW','late-blocked':'E_INTERACTIVE_PAGE_BLOCKED',
         'late-unrelated':null};
-      assert.equal(end.stop,Object.hasOwn(stops,stage)?stops[stage]:'E_INTERACTIVE_WRITE_UNKNOWN');
+      assert.equal(end.stop,extra?'E_INTERACTIVE_EXTRA_WRITE_REQUEST':
+        Object.hasOwn(stops,stage)?stops[stage]:'E_INTERACTIVE_WRITE_UNKNOWN');
       assert.equal(row.native_readback.results[0].status,conflict?'unreadable':'passed');
       if(conflict) assert.equal(row.native_readback.receipt_conflict.actual,'Saved');
       if(stage!=='late-edit') assert.equal(row.native_readback.results[1].status,
