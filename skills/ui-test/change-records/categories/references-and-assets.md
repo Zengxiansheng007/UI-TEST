@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-342 | references-and-assets | fixed | 按原稿核对成功提示并区分已退场的旧节点 | applied |
 | 2026-12-29 | CR-20261229-341 | references-and-assets | fixed | 查回创建和编辑后逐条核对原生成功提示 | applied |
 | 2026-12-29 | CR-20261229-271 | references-and-assets | fixed | 首次封存前复核实际判定版本 | applied |
 | 2026-12-29 | CR-20261229-282 | P1 接续补读 | fixed | Chrome P1 接续按封存原件扣除已派发补读 | applied |
@@ -1223,3 +1224,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 不改变原始写入、网络证据、其他异常和 V5。
 - Validation: 342 项定向回归和两条历史原件只读核对，见明细。
 - Detail record: [CR-20261229-341](../entries/2026/2026-12/CR-20261229-341-native-readback-notice.md)
+
+### CR-20261229-342 - 按原稿核对成功提示并区分已退场的旧节点
+
+- Section changed: references-and-assets
+- Before: 成功提示按字面全等处理，任一同文基线都会阻止归因。
+- After: 按原稿比较，核实事件完整原文及旧节点消失的时间和归属。
+- Why: #199 规格复审，W014、N02。
+- Impact: 保留同屏错误、旧判及来源缺失时的待审。
+- Validation: 见明细中的合成封存、定向回归及校验日志。
+- Detail record: [CR-20261229-342](../entries/2026/2026-12/CR-20261229-342-native-notice-baseline.md)

@@ -1296,8 +1296,39 @@ def current_deletion_notice(pending, deletion, binding):
     return not observed or len(matches) == 1, matches[0] if len(matches) == 1 else None
 
 
+def old_notice_cleared(frames, frame_index, event, invoked):
+    """Only a distinct baseline node seen retiring before this click can be excluded."""
+    from .interactive_native import notice_text
+
+    message = notice_text(event["text"])
+
+    def matching(item):
+        return item.get("visible") and item.get("receipt_match", notice_text(item.get("text")) == message)
+
+    frame = frames[frame_index]
+    marked = frame["actions"][-1]["at_ms"]
+    if frame["coverage"].get("gap") or "baseline" not in frame:
+        return False
+    for view in frames:
+        if any(item is not event and matching(item) for item in view["events"]):
+            return False
+        for prior in view.get("baseline", ()):
+            if not matching(prior):
+                continue
+            node = prior.get("node")
+            if view is not frame or type(node) is not int or node == event["node"]:
+                return False
+            if not any(type(item.get("node")) is int and item["node"] == node
+                       and item.get("visible") is False and item.get("change") in ("hidden", "removed")
+                       and item["at_ms"] < marked and type(item.get("wall_ms")) is int
+                       and 0 < item["wall_ms"] < invoked for item in frame["events"]):
+                return False
+    return True
+
+
 def native_success_position(row, step, effect):
     """The proof belongs to the dispatch, not to a screenshot or a transport status."""
+    from .case_results import _matches
     from .interactive_native import native_items
     from .native_results import dual_checks
 
@@ -1315,15 +1346,14 @@ def native_success_position(row, step, effect):
     first = step["result_checks"][0]
     notice = next((r for r in native["results"] if r["result_id"] == first["id"]), None)
     if (not notice or notice.get("source") != "midscene-receipt" or notice.get("wait") != "receipt"
-            or notice["status"] != "passed" or notice["actual"] != first["expected"]
+            or notice["status"] != "passed" or first.get("compare", "equal") not in ("equal", "contains")
+            or not _matches(first, notice["actual"], row["step_id"])
             or not compatible_notice(dict(actual=notice["actual"], passed=True), first["expected"], effect)):
         return None
 
     doc = native.get("notice_document") or {}
     frames = row["signals"]["feedback"]
     message = notice["actual"]
-    if any(e.get("visible") and e.get("text") == message for frame in frames for e in frame.get("baseline", ())):
-        return None
     matches = [(fi, ei) for fi, frame in enumerate(frames) for ei, e in enumerate(frame["events"])
                if e.get("visible") and e.get("text") == message]
     if len(matches) != 1:
@@ -1339,6 +1369,9 @@ def native_success_position(row, step, effect):
             or event.get("in_dialog") is not False or event.get("receipt_origin") not in ("action", "unbound")
             or not complete_frame(frame, ["observe"] + [a["kind"] for a in marked_actions(row)])
             or event["at_ms"] <= frame["actions"][-1]["at_ms"]):
+        return None
+    invoked = row["actions"][-1]["evidence"]["receipt"]["execution"]["start_ms"]
+    if not old_notice_cleared(frames, fi, event, invoked):
         return None
     ref = dict(frame_index=fi, event_index=ei)
     if any(image.get("feedback_ref") is not None and not same(image["feedback_ref"], ref)
