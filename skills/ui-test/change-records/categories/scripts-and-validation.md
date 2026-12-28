@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-311 | scripts-and-validation | fixed | 从双件封存恢复交互交付 | applied |
 | 2026-12-29 | CR-20261229-241 | scripts-and-validation | fixed | 按 MCP 回执核对合成删除时间并登记跨段回归 | applied |
 | 2026-12-29 | CR-20261229-291 | scripts-and-validation | fixed | 离线读取不预加载派发控制器 | applied |
 | 2026-12-29 | CR-20261229-251 | scripts-and-validation | fixed | 按原始断言核算跨段编辑和旧版创建 | applied |
@@ -394,6 +395,16 @@ See the linked change records.
 | 2026-12-29 | CR-20261229-262 | scripts-and-validation | fixed | 无剩余写入时仍复核 Chrome 原件 | applied |
 
 ## Detailed Records
+
+### CR-20261229-311 - 从双件封存恢复交互交付
+
+- Section changed: scripts/ui_test_core/interactive_publish.py、tests/test_task_progress.py
+- Before: 登记中断后已封存的原运行被首次判定的版本核对挡住。
+- After: 观察和摘要都在时逐源只读核验后重发，缺件保留首次封存检查。
+- Why: #199 原运行交付恢复。
+- Impact: 保留首次判定版本及原始回执，来源不一致时拒绝重发。
+- Validation: 登记故障、版本切换、单件、篡改和来源冲突，见明细。
+- Detail record: [CR-20261229-311](../entries/2026/2026-12/CR-20261229-311-sealed-retry.md)
 
 ### CR-20261227-756 - 按接续创建的初判与封窗顺序复核写后凭证
 

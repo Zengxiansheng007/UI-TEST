@@ -8,6 +8,7 @@ Record changes to safety-and-governance.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-312 | safety-and-governance | fixed | 按完整报告核验登记重试 | applied |
 | 2026-12-28 | CR-20261228-821 | safety-and-governance | fixed | 验证依赖中断时的业务判定和负向尝试缺口 | applied |
 | 2026-12-28 | CR-20261228-818 | safety-and-governance | fixed | 保留负向尝试缺口和独立观察 | applied |
 | 2026-12-27 | CR-20261227-758 | safety-and-governance | fixed | 分列交互操作、实际工具及已核补拍 | applied |
@@ -98,6 +99,16 @@ Record changes to safety-and-governance.
 | 2026-12-22 | CR-20261222-874 | safety-and-governance | changed | 按原稿判断唯一必验整页是否充分 | applied |
 
 ## Detailed Records
+
+### CR-20261229-312 - 按完整报告核验登记重试
+
+- Section changed: scripts/stage_report.py
+- Before: 同一页面在登记中断后重试被误判为冲突。
+- After: 完整渲染后逐字节比对，冲突时不写入摘要、索引或报告。
+- Why: #199 原运行交付恢复。
+- Impact: 保留首次判定版本及原始回执，来源不一致时拒绝重发。
+- Validation: 重发与冲突、模块归属，见明细。
+- Detail record: [CR-20261229-312](../entries/2026/2026-12/CR-20261229-312-sealed-retry.md)
 
 ### CR-20261223-986 - 补拍和选图核对同一状态依据
 

@@ -716,8 +716,6 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         html_document = html_document.replace("</header><nav", owner_label(owner) + "</header><nav", 1)
         owner["sha256"] = hashlib.sha256(html_document.encode("utf8")).hexdigest()
     report.parent.mkdir(parents=True, exist_ok=True)
-    if owner and report.is_file() and not (output / "stage.json").exists() and report.read_text("utf8") != html_document:
-        raise ValueError("E_STAGE_REPORT_COLLISION")
     from .business_review import digest, review_material, review_version
     # Reissuing a reviewed report must preserve the execution verdicts in
     # the independent review packet. Only the displayed summary is current.
@@ -775,12 +773,19 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
                 payload["task_progress"] = task
             payload["page_quality"] = images.page_quality
             summary_payload = payload
-        atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     from .dual_review import render_registered
     html_document = render_registered(html_document, output, report, payload, summary_payload, prior_review=prior_review)
+    # A failed registration leaves the final document, including its review
+    # panel. Compare that exact edition before writing either metadata file.
+    existing = owner and report.is_file() and not (output / "stage.json").exists()
+    if existing and report.read_bytes() != html_document.encode("utf8"):
+        raise ValueError("E_STAGE_REPORT_COLLISION")
+    for path, data in ((summary, summary_payload), (index, payload)):
+        atomic_text(path, json.dumps(data, ensure_ascii=False, indent=2))
     if owner:
         owner["sha256"] = digest(html_document.encode())
-    atomic_text(report, html_document)  # The entry is published after rendering and provenance checks complete.
+    if not existing:
+        atomic_text(report, html_document)
     if owner:
         publish_entries(entries)
     version = review_version(html_document, payload, summary_payload)

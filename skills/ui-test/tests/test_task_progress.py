@@ -182,3 +182,54 @@ def test_first_seal_checks_installed_assessment_without_redispatch(tmp_path, mon
         result = pub["execute"](tmp_path, items)
         assert "explore" in result["deliveries"] and "exploration_handoff" not in result
         assert {p: p.read_bytes() for p in folder.glob("interactive-*.json")} == originals
+
+
+@pytest.mark.parametrize("fault", [None, "stamp-only", "observations-only", "changed-stamp",
+                                   "changed-observations", "source-conflict", "report-conflict"])
+def test_registered_retry_needs_both_originals_after_candidate_change(tmp_path, monkeypatch, fault):
+    from ui_test_core import catalog_delivery, task_progress
+    pub = runpy.run_path(str(Path(__file__).with_name("test_interactive_publish.py")))
+    items, folder = pub["complete"](tmp_path, "chrome", serial=True)
+
+    def unavailable(*args, **kwargs):
+        raise ValueError("E_TEST_CATALOG_OFFLINE")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_delivery, "catalog_delivery", unavailable)
+        assert pub["execute"](tmp_path, items)["reason"] == "E_TEST_CATALOG_OFFLINE"
+    stamp, source = folder / ".chrome-projection.sha256", folder / "observations.json"
+    stage = folder / "stage.json"
+    assert stamp.is_file() and source.is_file() and not stage.exists()
+    report, = (tmp_path / "report").rglob("*.html")
+    if fault == "stamp-only":
+        source.unlink()
+    elif fault == "observations-only":
+        stamp.unlink()
+    elif fault == "changed-stamp":
+        stamp.write_bytes(b"0" * 64)
+    elif fault == "changed-observations":
+        altered = pub["load"](source)
+        altered["task_progress"]["candidate"] = "f" * 64
+        pub["emit"](folder, source.name, altered)
+    elif fault == "source-conflict":
+        row = folder / "interactive-01.json"
+        row.write_bytes(row.read_bytes() + b" ")
+    elif fault == "report-conflict":
+        report.write_bytes(b"Another report")
+    retained = {p: p.read_bytes() for p in [stamp, source, report, *folder.glob("interactive-*.json")] if p.is_file()}
+    monkeypatch.setattr(task_progress, "candidate", lambda *args: "f" * 64)
+    for _ in range(2):
+        result = pub["execute"](tmp_path, items)
+        assert "exploration_handoff" not in result
+        assert all(p.read_bytes() == data for p, data in retained.items())
+        if fault:
+            assert "explore" not in result["deliveries"] and not stage.exists()
+            if fault == "report-conflict":
+                assert result["reason"] == "E_STAGE_REPORT_COLLISION"
+            if fault in ("stamp-only", "observations-only"):
+                assert result["reason"] == "E_INTERACTIVE_TASK_CANDIDATE"
+                assert not (source if fault == "stamp-only" else stamp).exists()
+        else:
+            assert "explore" in result["deliveries"], result
+            assert stage.is_file()
+            assert pub["load"](folder / "execution-summary.json")["task_progress"] == pub["load"](source)["task_progress"]
