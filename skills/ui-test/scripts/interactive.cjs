@@ -411,7 +411,8 @@ async function runInteractive(host) {
   // A changed POC is recorded as a stopped first step, with no external action.
   if (!poc) await validate();
   const effects=(plan.serial_batch || !chrome && h.model_decision) && h.scope.writes.length ||
-    Object.hasOwn(h.scope,'resume_create') || Object.hasOwn(h.attempt?.scope??{},'resume_create') ?
+    Object.hasOwn(h.scope,'chrome_continuation') || Object.hasOwn(h.scope,'resume_create') ||
+    Object.hasOwn(h.attempt?.scope??{},'resume_create') ?
     require('./effect_guard.cjs').effectGuard({handoff:h,host,page,readChecks,poc,validate,plan}) : null;
   const continuation=h.scope.chrome_continuation && require('./chrome_continuation.cjs')
     .resume(h,host,page,poc,readChecks,validate,binding,effects.original);

@@ -16,9 +16,11 @@ function verified(h){
 
 function resume(h,host,page,poc,readChecks,validate,binding,prior){
   const {subject,object_id,identity,record}=prior;
-  const edit=h.scope.write_targets[h.scope.writes[0]];
+  const [next]=h.scope.writes;
+  check(next ? h.scope.write_targets[next] : prior.pending && !Object.keys(h.scope.write_targets).length);
+  const rename=next && h.scope.write_targets[next].rename;
   const initialTitle=prior.edited||subject, settled=!!prior.edited && !prior.pending;
-  const renamed=edit.rename?subject.replace(edit.rename.from,()=>edit.rename.to):initialTitle;
+  const renamed=rename?subject.replace(rename.from,()=>rename.to):initialTitle;
   check(poc && typeof host.continuationFields==='function' && record.title===(settled?initialTitle:subject));
   const selected=[];
   let changed=settled,opening,arrival,formUrl;

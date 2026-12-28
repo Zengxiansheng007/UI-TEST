@@ -47,7 +47,7 @@ def _bind_legacy_queries(previous, case):
 
 
 def compare_plan(old, packets, plan, current, step):
-    """Allow a read-only prefix and every remaining step after the creation proof."""
+    """Allow a read-only prefix and every remaining step after the verified boundary."""
     keys = old["order"]
     index = keys.index(step["step_id"])
     tail = keys[index + 1 + len(step["readonly_steps"]):]
@@ -91,16 +91,7 @@ def _undispatched_tail(end, prior, first, rows):
             check(action["id"] == step["actions"][0]["id"] and action["dispatched"] is False
                   and action["disposition"] == "not-dispatched" and not action.get("evidence"))
             continue
-        actions = step["actions"]
-        check(not any(a.get("write") for a in actions))
-        if step["operation"] == "login":
-            continue
-        if step["operation"] == "read":
-            check(not actions)
-            continue
-        check(step["operation"] == "query" and tuple(a["id"].split(".")[-1] for a in actions)
-              == ("ops", "messages", "notices") and all(a["kind"] == "click" for a in actions)
-              and step["query_ids"] == [actions[-1]["id"]])
+        check(_navigation(step))
     check(rows[-1]["stop"] == end["stop"])
 
 
@@ -231,8 +222,8 @@ def _verify(project, scope, plan, current, claim, existing):
     obj = targets[create]["object"]
     effects = [targets[k]["effect"] for k in names]
     edited = targets[last]["effect"] == "edit"
-    check(effects in ([["edit", "delete"]] if prior else [["create", "edit"], ["create", "edit", "delete"]])
-          and tail and (not edited or "retry_after" not in ref and effects[-1] == "delete"))
+    required = ["edit"] if prior else ["create", "edit"]
+    check(effects in (required, [*required, "delete"]) and (not edited or "retry_after" not in ref))
     expected_scope = dict(original)
     if edited:
         from .task_progress import task_identity
@@ -287,6 +278,9 @@ def _verify(project, scope, plan, current, claim, existing):
             prior = _created(read, folder, row, item, action, original, targets[name])
         else:
             prior = _edited(read, folder, prior, row, item, action, targets[name], items)
+    # A pending edit can require reads even when the original plan never
+    # authorized cleanup. No new write is needed to validate those reads.
+    check(tail or prior.get("pending"))
     cut = dict(step, readonly_steps=step["readonly_steps"][:1]) if prior.get("pending") else step
     compare_plan(old, packets, plan, current, cut)
     if edited:
