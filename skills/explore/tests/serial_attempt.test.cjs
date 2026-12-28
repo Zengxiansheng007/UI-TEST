@@ -937,3 +937,32 @@ for (const phase of ['p1-before','p1-after']) {
     assert.equal(previous(t,'denied').next(move(1)).scope.limited_read.limit,1);
   });
 }
+
+test('a projection rechecks the cancelled locator, empty read and one original fulfillment',t=>{
+  const {verifyCancelledProjection}=require('../scripts/attempt_binding.cjs');
+  const {root,bind,begin,step_id,subject,dir,folder,journal}=cancelledFixture(t);
+  const attempt=bind();
+  begin(attempt);
+  const replay=()=>verifyCancelledProjection(root,attempt);
+  assert.throws(replay);
+  claimEffect(attempt,step_id,subject);
+  const before=fs.readFileSync(journal);
+  assert.equal(replay(),true);
+  assert.deepEqual(fs.readFileSync(journal),before);
+  for(const file of [path.join(folder,'B.json'),path.join(folder,'A.png'),path.join(dir,'midscene-cancelled.json'),
+    path.join(dir,'interactive-result-01.json'),path.join(journal+'.attempts',
+      fs.readdirSync(journal+'.attempts').find(name=>name.startsWith('fulfill-')))]) {
+    const saved=fs.readFileSync(file);
+    fs.writeFileSync(file,'{}');
+    assert.throws(replay);
+    fs.writeFileSync(file,saved);
+  }
+  assert.throws(()=>verifyCancelledProjection(root,{...attempt,readback_sha256:hash('bad')}));
+});
+
+test('a later second-object continuation does not hide the original fulfillment',t=>{
+  const {verifyCancelledProjection}=require('../scripts/attempt_binding.cjs');
+  const {root,next,a}=secondFixture(t);
+  next();
+  assert.equal(verifyCancelledProjection(root,a),true);
+});

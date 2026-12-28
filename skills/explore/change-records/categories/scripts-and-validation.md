@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-304 | scripts-and-validation | fixed | 只读复核 Midscene 定位取消和原占用履行 | applied |
 | 2026-12-29 | CR-20261229-281 | P1 接续补读 | fixed | Midscene P1 接续按封存原件扣除已派发补读 | applied |
 | 2026-12-29 | CR-20261229-211 | scripts-and-validation | fixed | 复核同段多次写入和本轮许可 | applied |
 | 2026-12-28 | CR-20261228-819 | scripts-and-validation | fixed | 保留原生观察读法摘要 | applied |
@@ -1140,3 +1141,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 仅影响 P1 已封存接续，不改 P0、写入许可或既有证据。
 - Validation: Midscene P1 接续、消耗、快照与原件回归
 - Detail record: [CR-20261229-281](../entries/2026/2026-12/CR-20261229-281-read-budget.md)
+
+### CR-20261229-304 - 只读复核 Midscene 定位取消和原占用履行
+
+- Section changed: scripts-and-validation
+- Before: 现有派发入口只接受最后一次请求，历史报告缺少独立的只读校验入口。
+- After: 复用原台账对定位取消、空查和单次履行的核验。允许已有后续接续，拒绝错位、重复和缺件。
+- Why: #117 v1.4 W033、H21 的累计写入和来源约束。
+- Impact: 仅核对既有原件，原占用和写入限制不变。
+- Validation: 见明细中的隔离正反例。
+- Detail record: [CR-20261229-304](../entries/2026/2026-12/CR-20261229-304-midscene-lineage.md)

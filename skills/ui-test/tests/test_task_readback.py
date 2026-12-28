@@ -160,7 +160,7 @@ def test_effect_only_after_verified_cross_segment_readback(tmp_path, monkeypatch
         run()
 
 
-def test_legacy_midscene_creation_counts_only_with_verified_originals(tmp_path, monkeypatch):
+def _legacy_creation(tmp_path, monkeypatch):
     """Use the real publisher on pre-binding synthetic records, without a model."""
     import runpy
     from pathlib import Path
@@ -174,7 +174,12 @@ def test_legacy_midscene_creation_counts_only_with_verified_originals(tmp_path, 
     plan.update(executor="midscene")
     for group in (plan["cases"], packets, plan["order"]):
         group.insert(1, group.pop(4))
-    scope.update(model_calls=20, account_ref="operator")
+    _, later, resumed = pub["fixtures"]["resume_items"](tmp_path)
+    scope.update(account_ref="operator", poc=resumed["poc"])
+    scope.pop("model_calls")
+    for packet in packets:
+        packet["scope"]["poc"] = resumed["poc"]
+        packet["evidence_policy"] = later[0]["evidence_policy"]
     for case in plan["cases"]:
         for item in case["steps"]:
             item.setdefault("permission", dict(effect="read"))
@@ -211,6 +216,12 @@ def test_legacy_midscene_creation_counts_only_with_verified_originals(tmp_path, 
                object="generated.A", subject="First", account="Test operator", identity="First timestamp")
     link = dict(project=str(tmp_path), stage="midscene", scope=dict(scope, resume_create=ref),
                 task_binding=dict(task_id="job", candidate="new"))
+    return pub, folder, sealed, scope, ref, link
+
+
+def test_legacy_midscene_creation_counts_only_with_verified_originals(tmp_path, monkeypatch):
+    from ui_test_core import workflow
+    pub, folder, sealed, scope, ref, link = _legacy_creation(tmp_path, monkeypatch)
     prior = task_progress.prior_segment(link, preflight=True)
     assert prior and prior["segments"][0]["historical"]
     event, = prior["segments"][0]["writes"]
@@ -233,3 +244,124 @@ def test_legacy_midscene_creation_counts_only_with_verified_originals(tmp_path, 
     (folder / "interactive-result-01.json").rename(tmp_path / "missing-original.json")
     with pytest.raises((ValueError, OSError)):
         task_progress.prior_segment(link)
+
+
+def test_unknown_locator_and_its_verified_fulfillment_count_once(tmp_path, monkeypatch):
+    """Only the ledger verifier can establish cancellation. Raw receipts and the old stop survive."""
+    from types import SimpleNamespace
+    import subprocess
+    new = ProjectLayout(tmp_path).run_dir("midscene", "fulfilled")
+    new.mkdir(parents=True)
+    binding = dict(task_id="job", candidate="v")
+    owner = dict(case_id="B", branch_id="main", case_version="1")
+    ref = dict(step_id="B03", write="create-B", run_id="cancelled", dispatch_ref="previous", subject="Second",
+               check="read-check/check-03/B.json", sha256="a"*64)
+    target = dict(object="generated.B", effect="create")
+    scope = dict(write_targets={"create-B":target}, resume_cancelled=ref, resume_create=dict(run_id="first"))
+    event = dict(id="create-B", run_id="cancelled", step_id="B03", actor="midscene", **target,
+                 state="unknown", initial="unknown")
+    previous = dict(run_id="cancelled", stage="midscene", candidate="v", steps=[], writes=[event],
+                    stop="E_MIDSCENE_UNCONFIRMED")
+    prior = summarize(binding, "midscene", {"B03":owner}, [previous], [])
+    before = copy.deepcopy(prior)
+    monkeypatch.setattr(task_progress, "prior_segment", lambda h, **kw:prior)
+    attempt = dict(task_id="job", run_id="fulfilled", previous_ref="previous", dispatch_ref="current", scope=scope)
+    h = dict(stage="midscene", task_binding=binding, project=str(tmp_path), run_id="fulfilled", scope=scope,
+             attempt=attempt, plan="midscene-plan.json", request_sha256="r", plan_sha256="p", dispatch_ref="current")
+    row = dict(step_id="B03", phase="test", sequence=1, action_actor="midscene", source_record={},
+               write=dict(id="create-B", subject="Second", outcome="accepted"), write_state="accepted")
+    batch = dict(cases=[dict(owner, attempt_ref="next", steps=[row])], stop=None)
+    plan = dict(executor="midscene", cases=batch["cases"])
+    def run():
+        return progress(selected_suite(), new, h, plan, batch)
+
+    with pytest.raises(ValueError):
+        run()  # No cancellation journal or empty lookup.
+    def checked(args, **kwargs):
+        assert json.loads(kwargs["input"]) == attempt and str(tmp_path) in args
+        return SimpleNamespace(returncode=0, stdout=b"true")
+    monkeypatch.setattr(subprocess, "run", checked)
+    view = run()
+    assert prior == before and view["segments"][0] == previous
+    assert [(w["run_id"], w["state"]) for w in view["writes"]] == [("fulfilled", "accepted")]
+    assert UNKNOWN_EFFECT not in view["limitations"]
+    row.update(write_state="unknown")
+    assert UNKNOWN_EFFECT in run()["limitations"]
+    for key, value in (("actor", "none"), ("state", "accepted"), ("id", "other"), ("step_id", "other")):
+        saved, event[key] = event[key], value
+        with pytest.raises(ValueError):
+            run()
+        event[key] = saved
+    del scope["resume_cancelled"]
+    with pytest.raises(ValueError, match="TASK_DUPLICATE"):
+        run()
+
+
+@pytest.mark.parametrize("bound", [True, False])
+def test_resume_from_a_short_cancelled_projection_recovers_first_original(tmp_path, monkeypatch, bound):
+    from ui_test_core import workflow
+    from ui_test_core.interactive_flow import authorized
+    from ui_test_core.interactive_publish import finish
+
+    pub, first, frozen, _, created, link = _legacy_creation(tmp_path, monkeypatch)
+    emit, load = pub["emit"], pub["load"]
+    plan, packets, scope = pub["fixtures"]["resume_items"](tmp_path)
+    scope.update(resume_create=created, account_ref="operator")
+    plan["run_id"] = "interrupted"
+    for packet in packets:
+        packet["run"]["run_id"] = plan["run_id"]
+    cancelled = dict(run_id=plan["run_id"], dispatch_ref="2329c23d-044b-417d-b04c-ae92784dc898",
+                     step_id="B03", write="create-B", subject="Second",
+                     check="read-check/check-03/B.json", sha256="a"*64)
+
+    def consent(suite, project, data, result):
+        attempt = dict(task_id="job", run_id="interrupted", scope=scope, executor="midscene", mode="interactive",
+                       serial_batch=True, previous_ref=created["dispatch_ref"], dispatch_ref=cancelled["dispatch_ref"],
+                       files=data["execution"]["explore"]["files"], decisions=[], request_sha256=result["request_sha256"])
+        result["consent"] = dict(task_id="job", run_id="interrupted", decisions=[], journal="local",
+                                 allowed=True, stopped_before=[], attempt=attempt)
+    monkeypatch.setattr(workflow, "evaluate_consent", consent)
+    monkeypatch.setitem(pub["fixtures"], "serial_items", lambda root: (plan, packets, scope))
+    _, folder = pub["complete"](tmp_path, "midscene", serial=True, unknown=True)
+    end = load(folder / "interactive-end.json")
+    (folder / "interactive-02.json").rename(tmp_path / "unused-tail.json")
+    row = load(folder / "interactive-01.json")
+    row["stop"] = end["stop"] = "E_MIDSCENE_UNCONFIRMED"
+    row["write"]["traffic"] = row["signals"]["traffic"] = []
+    action = row["actions"][-1]
+    action.update(disposition="unknown", dispatched=False)
+    receipt = action["evidence"]["receipt"]
+    receipt.pop("hit")
+    receipt.update(verified=False, returned=False, model_stop="PRIORITY_UNVERIFIED")
+    receipt["locate"]["status"] = "failed"
+    receipt["execution"].update(status="cancelled", start_ms=None, end_ms=None)
+    raw = {k: v for k, v in receipt.items() if k not in ("ref", "sha256")}
+    receipt["sha256"] = emit(folder, receipt["ref"], raw)["sha256"]
+    end["records"][0] = emit(folder, "interactive-01.json", row)
+    emit(folder, "interactive-end.json", end)
+    cmd = load(folder / "interactive-reservation.json")
+    if not bound:
+        del cmd["task_binding"]
+        emit(folder, "interactive-reservation.json", cmd)
+        (tmp_path / "临时/workflow/interrupted/task-binding.json").rename(tmp_path / "unused-second.json")
+    steps = authorized(plan, packets, scope, "midscene", cmd["run_id"], historical=True)
+    with monkeypatch.context() as old:
+        # Earlier releases dropped the unbound first segment. Seal that exact format.
+        old.setattr(task_progress, "prior_segment", lambda h, **kwargs:{})
+        finish(selected_suite(), tmp_path, folder, plan, steps, "midscene",
+               {k:cmd[k] for k in ("request_sha256", "plan_sha256")}, scope)
+    short = (folder / "observations.json").read_bytes()
+    continuation = dict(link, scope=dict(scope, resume_cancelled=cancelled))
+    prior = task_progress.prior_segment(continuation, preflight=True)
+    assert [s["run_id"] for s in prior["segments"]] == ["unit-run", "interrupted"]
+    assert prior["segments"][0]["historical"] and prior["segments"][0]["candidate"] is None
+    assert prior["segments"][0]["writes"][0]["receipt"]["file"] == "interactive-result-01.json"
+    assert prior["segments"][1]["writes"][0]["state"] == "unknown"
+    assert (folder / "observations.json").read_bytes() == short
+    assert (first / "observations.json").read_bytes() == frozen
+    changed = dict(scope, resume_create=dict(created, identity="unrelated"), resume_cancelled=cancelled)
+    with pytest.raises(ValueError):
+        task_progress.prior_segment(dict(link, scope=changed))
+    (first / "interactive-result-01.json").rename(tmp_path / "missing.json")
+    with pytest.raises((ValueError, OSError)):
+        task_progress.prior_segment(continuation)

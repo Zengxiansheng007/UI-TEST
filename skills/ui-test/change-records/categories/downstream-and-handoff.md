@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-303 | downstream-and-handoff | fixed | 按取消凭据核算一次履行并恢复旧创建链 | applied |
 | 2026-12-29 | CR-20261229-291 | downstream-and-handoff | fixed | 离线读取不预加载派发控制器 | applied |
 | 2026-12-29 | CR-20261229-251 | downstream-and-handoff | fixed | 按原始断言核算跨段编辑和旧版创建 | applied |
 | 2026-12-29 | CR-20261229-271 | downstream-and-handoff | fixed | 首次封存前复核实际判定版本 | applied |
@@ -1771,3 +1772,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 保留原始会话、报告身份、摘要、顺序及缺失能力校验。
 - Validation: 精简套件成功读取，冲突与缺件保守拒绝，见明细。
 - Detail record: [CR-20261229-291](../entries/2026/2026-12/CR-20261229-291-offline-reader.md)
+
+### CR-20261229-303 - 按取消凭据核算一次履行并恢复旧创建链
+
+- Section changed: downstream-and-handoff
+- Before: 旧段定位取消记为未知，原占用履行会与它重复计数。早期短记录还会漏掉第一段创建。
+- After: 核对同一任务、原始引用和占用，保留原段未知，只计经台账复验的后段履行。回读早期短记录时逐段查回已用次数和原凭据。
+- Why: #117 v1.4 W033、H21 的累计写入和来源约束。
+- Impact: 仅核对既有原件，原占用和写入限制不变。
+- Validation: 见明细中的隔离正反例。
+- Detail record: [CR-20261229-303](../entries/2026/2026-12/CR-20261229-303-midscene-lineage.md)
