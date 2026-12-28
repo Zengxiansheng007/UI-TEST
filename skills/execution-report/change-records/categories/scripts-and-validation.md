@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-301 | scripts-and-validation | fixed | 让读值提示样本按实际动作声明查询范围 | applied |
 | 2026-12-29 | CR-20261229-204 | scripts-and-validation | fixed | 分列原编辑和后续查明结果 | applied |
 | 2026-12-29 | CR-20261229-202 | scripts-and-validation | fixed | 接续报告的来源与有效改判 | applied |
 | 2026-12-29 | CR-20261229-199 | scripts-and-validation | fixed | 暂缓争议保留同版独立意见 | applied |
@@ -177,6 +178,16 @@ The selected report owner reads recorded observations or V5 sessions independent
 | 2026-12-24 | CR-20261224-737 | scripts-and-validation | fixed | 按计划中的唯一业务标题核实列表 | applied |
 
 ## Detailed Records
+
+### CR-20261229-301 - 让读值提示样本按实际动作声明查询范围
+
+- Section changed: scripts-and-validation
+- Before: 合成查询计划缺少触发编号，在读值验证前被拒绝。
+- After: 单击回执与原稿、计划共同声明同一次查询。
+- Why: 让读值提示的正反例触发要核验的实际判据。
+- Impact: 仅离线样本，查询范围校验及证据判断保持不变。
+- Validation: 7 项复现，整组 220 项通过。
+- Detail record: [CR-20261229-301](../entries/2026/2026-12/CR-20261229-301-query-hint-fixture.md)
 
 ### CR-20261223-991 - 保留带图步骤的原稿来源并说明截图待补的统计范围
 
