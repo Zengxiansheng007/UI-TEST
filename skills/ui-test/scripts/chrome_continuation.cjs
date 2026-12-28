@@ -9,7 +9,7 @@ function verified(h){
   check(h.stage==='explore-chrome' && !h.attempt && !h.model_decision);
   const child=spawnSync(process.env.UI_TEST_PYTHON||'python',['-I','-B','-X','utf8','-c',
     'import json,sys; sys.path.insert(0,sys.argv[1]); from ui_test_core.chrome_continuation import runtime; print(json.dumps(runtime(json.load(sys.stdin))))',
-    __dirname],{input:JSON.stringify(h),encoding:'utf8',timeout:30000,windowsHide:true});
+    __dirname],{input:JSON.stringify(h),encoding:'utf8',timeout:h.scope?.chrome_continuation?.retry_after?240000:120000,windowsHide:true});
   check(child.status===0);
   return JSON.parse(child.stdout);
 }

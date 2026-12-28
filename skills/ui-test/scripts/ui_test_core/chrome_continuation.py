@@ -20,7 +20,7 @@ def intent_file(project, scope, subject, effect):
 
 
 def marker(project, ref):
-    return project / "临时" / "workflow" / ("chrome-continuation-" + ref["request_sha256"] + ".json")
+    return project / "临时" / "workflow" / ("chrome-continuation-" + ref.get("retry_after", ref)["request_sha256"] + ".json")
 
 
 def _bind_legacy_queries(previous, case):
@@ -74,6 +74,78 @@ def compare_plan(old, packets, plan, current, step):
         check(same(actual, dict(packet, run=expected)))
 
 
+def _undispatched_tail(end, prior, first, rows):
+    """Only login, passive reading and the original notice-list navigation may precede this stop."""
+    order = prior["order"]
+    boundary = order.index(first)
+    check(end["stop"] and rows and len(rows) <= boundary + 1)
+    steps = {s["step_id"]: s for case in prior["cases"] for s in case["steps"]}
+    for index, row in enumerate(rows):
+        key = order[index]
+        check(row["step_id"] == key and not row.get("write") and not row.get("reconciliation"))
+        step = steps[key]
+        if index == boundary:
+            if not row["actions"]:
+                continue  # The host stopped before the first action was prepared.
+            action, = row["actions"]
+            check(action["id"] == step["actions"][0]["id"] and action["dispatched"] is False
+                  and action["disposition"] == "not-dispatched" and not action.get("evidence"))
+            continue
+        actions = step["actions"]
+        check(not any(a.get("write") for a in actions))
+        if step["operation"] == "login":
+            continue
+        if step["operation"] == "read":
+            check(not actions)
+            continue
+        check(step["operation"] == "query" and tuple(a["id"].split(".")[-1] for a in actions)
+              == ("ops", "messages", "notices") and all(a["kind"] == "click" for a in actions)
+              and step["query_ids"] == [actions[-1]["id"]])
+    check(rows[-1]["stop"] == end["stop"])
+
+
+def _prior_stop(layout, project, read, scope, plan, keys, first):
+    from .task_progress import _verified_run
+    ref = dict(scope["chrome_continuation"])
+    retry = ref.pop("retry_after")
+    check(isinstance(retry, dict) and set(retry) == {"run_id", *keys}
+          and all(re.fullmatch("[0-9a-f]{64}", retry[k]) for k in keys)
+          and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_-]{0,127}", retry["run_id"])
+          and retry["run_id"] not in (ref["run_id"], plan["run_id"]))
+    stage, run = "explore-chrome", retry["run_id"]
+    folder = layout.run_dir(stage, run)
+    previous = read(folder / "interactive-reservation.json")
+    check(same(previous["scope"]["chrome_continuation"], ref)
+          and previous["scope"]["approval_ref"] != scope["approval_ref"]
+          and all(previous[k] == retry[k] for k in keys[:2]))
+    prior = read(folder / "chrome-plan.json", retry["plan_sha256"])
+    check(prior["order"] == plan["order"] and not any(folder.glob("interactive-write-*.json"))
+          and not any(folder.glob("interactive-result-*.json")))
+    end = read(folder / "interactive-end.json")
+    rows = [read(folder / rec["file"], rec["sha256"]) for rec in end["records"]]
+    _undispatched_tail(end, prior, first, rows)
+    check(read(folder / "observations.json", retry["observations_sha256"])["stop"] == end["stop"])
+    # The original reservation must remain independently replayable, including
+    # all raw evidence, dispatch claims, the registered delivery and its seal.
+    _verified_run(project, stage, run)
+    return folder
+
+
+def _successor(layout, project, read, ref, plan, claim, owner):
+    # Replaying a stopped predecessor after a successor's effect. This never
+    # authorizes a new reservation. The predecessor still has its original pin.
+    check("retry_after" not in ref and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_-]{0,127}", owner))
+    prior = layout.run_dir("explore-chrome", plan["run_id"])
+    successor = read(layout.run_dir("explore-chrome", owner) / "interactive-reservation.json")
+    link = dict(successor["scope"]["chrome_continuation"])
+    expected = dict(claim, run_id=plan["run_id"],
+                    observations_sha256=digest((prior / "observations.json").read_bytes()))
+    check(successor["run_id"] == owner and same(link.pop("retry_after"), expected) and same(link, ref)
+          and read(marker(project, dict(ref, retry_after=expected))) ==
+          {k: successor[k] for k in ("request_sha256", "plan_sha256")})
+    return True
+
+
 def verify(project, scope, plan, current, claim, *, existing=False):
     try:
         return _verify(project, scope, plan, current, claim, existing)
@@ -86,7 +158,7 @@ def _verify(project, scope, plan, current, claim, existing):
     from .interactive_publish import verify_sealed
     ref = scope["chrome_continuation"]
     keys = ("request_sha256", "plan_sha256", "observations_sha256")
-    check(isinstance(ref, dict) and set(ref) == {"run_id", "step_id", *keys}
+    check(isinstance(ref, dict) and set(ref) - {"retry_after"} == {"run_id", "step_id", *keys}
           and all(re.fullmatch("[0-9a-f]{64}", ref[k]) for k in keys)
           and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_-]{0,127}", ref["run_id"])
           and plan["run_id"] != ref["run_id"] and scope.get("poc")
@@ -169,7 +241,13 @@ def _verify(project, scope, plan, current, claim, existing):
         path = intent_file(project, scope, subject, targets[name]["effect"])
         validate_existing_path_containment(project, path)
         if path.exists():
-            check(existing and read(path)["run_id"] == plan["run_id"] and read(path)["id"] == name)
+            owner = read(path)
+            check(existing and owner["id"] == name and (owner["run_id"] == plan["run_id"] or
+                  _successor(layout, project, read, ref, plan, claim, owner["run_id"])))
+    retry = None
+    if "retry_after" in ref:
+        retry = _prior_stop(layout, project, read, scope, plan, keys,
+                            old["order"][old["order"].index(step["step_id"]) + 1 + len(step["readonly_steps"])])
     # A missing temporary claim does not free an existing continuation.
     if not existing:
         for other in layout.stage_folders(stage):
@@ -177,7 +255,7 @@ def _verify(project, scope, plan, current, claim, existing):
             validate_existing_path_containment(project, reservation)
             if reservation.is_file():
                 spent = read(reservation)["scope"].get("chrome_continuation")
-                check(spent is None or spent["request_sha256"] != ref["request_sha256"])
+                check(spent is None or spent["request_sha256"] != ref["request_sha256"] or other == retry)
     pin = marker(project, ref)
     validate_existing_path_containment(project, pin)
     check((existing and read(pin) == claim) or (not existing and not pin.exists()))

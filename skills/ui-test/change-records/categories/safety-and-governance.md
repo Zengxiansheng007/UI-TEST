@@ -271,6 +271,7 @@
 | 2026-12-28 | CR-20261228-854 | safety-and-governance | fixed | 编辑入口与断言复开 | applied |
 | 2026-12-28 | CR-20261228-857 | safety-and-governance | fixed | 按原任务核齐串行探索段 | applied |
 | 2026-12-28 | CR-20261228-998 | safety-and-governance | fixed | 封存创建接续与只读结果页面 | applied |
+| 2026-12-29 | CR-20261229-999 | safety-and-governance | fixed | 未触及业务尾段的已封存接续 | applied |
 
 ## Detailed Records
 
@@ -1290,3 +1291,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 标准计划、登记回查与 P1 证据引用。无新增业务派发。
 - Validation: 两个动作的实际离线入口、错误原行与错归属反例，见明细。
 - Detail record: [CR-20261228-859](../entries/2026/2026-12/CR-20261228-859-standard-snapshot.md)
+
+### CR-20261229-999 - 未触及业务尾段的已封存接续
+
+- Section changed: safety-and-governance
+- Before: 已封存的未触及业务尾段的接续也会永久占用原预约。
+- After: 保留初次预约及封存记录，仅允许以中断段自己的摘要申请一次后继。
+- Why: #171 需要核对未派发的第一项及剩余写入。
+- Impact: 仅 Chrome 指定接续。已经触及首项的任务仍须停下。
+- Validation: 定向封存、查询、非派发和回放对照。见明细。
+- Detail record: [CR-20261229-999](../entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)
