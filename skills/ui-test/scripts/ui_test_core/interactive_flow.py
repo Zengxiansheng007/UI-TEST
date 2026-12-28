@@ -344,6 +344,9 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         from .chrome_continuation import marker, verify
         continuation = verify(project, scope, plan, packets, claim, existing=(trace / "explore-claim.json").exists())
     steps = authorized(plan, packets, scope, executor, run, continuation=continuation)
+    if plan.get("serial_batch") and "task_id" in scope:
+        require(present(scope["task_id"]) and (executor != "midscene" or
+                scope["task_id"] == (request.get("midscene_consent") or {}).get("task_id")), "TASK_IDENTITY")
     from .case_delivery import validate_case_sources
     validate_case_sources(project, stage, run, plan["cases"])
     if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or
@@ -357,6 +360,10 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         require(result["consent"].get("allowed") is True, "RESUME_BINDING")
         verified_resume(scope, run, claim, attempt, result["consent"])
         require(attempt["files"] == files, "RESUME_BINDING")
+        if "snapshot" in attempt and not (trace / "explore-claim.json").exists():
+            from .task_progress import prior_segment
+            prior_segment(dict(project=str(project), stage=stage, scope=scope, attempt=attempt,
+                               task_binding={"task_id": attempt["task_id"]}), preflight=True)
     approval = digest((attempt["dispatch_ref"] if attempt else scope["approval_ref"]).encode())
     reservation = trace.parent / ("interactive-" + approval + ".json")
     new = False
@@ -392,6 +399,15 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         command["model_decision"] = {k: result["consent"][k] for k in ("task_id", "run_id", "decisions", "journal")}
         if "model_calls" in result["consent"]:
             command["model_decision"]["model_calls"] = result["consent"]["model_calls"]
+    if plan.get("serial_batch"):
+        from .task_progress import bind
+        marker_file = trace / "task-binding.json"
+        validate_existing_path_containment(project, marker_file)
+        if new:
+            command["task_binding"] = bind(suite, command)
+            publish(marker_file, command["task_binding"])
+        elif marker_file.exists():
+            command["task_binding"] = load_strict_json(marker_file)
     if new:
         output = layout.reserve_run(stage, run)
         with target.open("xb") as writer:

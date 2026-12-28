@@ -197,3 +197,5 @@ Archive recovery requires the saved observations and their referenced evidence.
 - [CR-20261224-725 · Midscene 原生断言与页面绑定分别核对](entries/2026/2026-12/CR-20261224-725-exploration-navigation.md)
 
 - [CR-20261228-854 · W036 核实编辑行与原生断言的实际依据](entries/2026/2026-12/CR-20261228-854-native-target.md)
+
+- [CR-20261228-857 · 原生创建实值与剩余计划核对](entries/2026/2026-12/CR-20261228-857-task-progress.md)

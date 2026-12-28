@@ -266,7 +266,7 @@ test('a redirected input directory is rejected even inside the project',t=>{
 });
 
 // A local interrupted batch. All receipts and page reads below are synthetic.
-function resumeFixture(t, changeRow=()=>{}, secondStop=false) {
+function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false) {
   const {root,journal}=fixture(t,['isolated']);
   const task_id='isolated',actor='interactive-midscene';
   const create={object:'generated.A',effect:'create'}, second={object:'generated.B',effect:'create'};
@@ -294,6 +294,8 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false) {
   const submit=(runId,steps,scope,repair_review,mutate=()=>{})=>{
     const prefix=repair_review?.input_directory==='rev4'?'rev4/rev3/rev2/':repair_review?.input_directory==='rev3'?'rev3/rev2/':repair_review?'rev2/':'';
     const cases=[{case_id:'case',case_version:'one',branch_id:'main',attempt_ref:runId,steps}];
+    if (native) cases[0].original_case={version:'1.3',case_id:'case',branch_id:'main',source:'approved',
+      steps:steps.map(s=>({step_id:s.step_id,action:s.intent,expected_result:'Expected '+s.step_id}))};
     const plan={run_id:runId,approval_ref:runId,serial_batch:true,cases,order:steps.map(s=>s.step_id)};
     const packets=[{steps:steps.map(({step_id,intent})=>({step_id,intent}))}];
     const request=prefix+'request.json', runner=prefix+'runner.cjs', file=prefix+'packets.json';
@@ -342,6 +344,16 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false) {
       put('interactive-write-01.json',{run_id,id,action_id,subject});
       put('interactive-result-01.json',{run_id,id,action_id,subject,outcome:'accepted'});
     }
+    if (native && row.write) {
+      row.checks[0].actor='midscene';
+      const assertion={tool:'aiAssert',execution_ref:'read',passed:true};
+      const fact={case_id:'case',run_id,step_id:'submit',attempt_id:run_id,branch_id:'main',verification_actor:'midscene',
+        id:'actual',value:resume.subject,assertion,action_receipt_ref:'midscene-receipt.json'};
+      const file='facts.json',sha256=put(file,[fact]);
+      row.native_readback={verification_actor:'midscene',action_receipt_ref:'midscene-receipt.json',results:[
+        {verification_actor:'midscene',result_id:'actual',actual:resume.subject,expected:resume.subject,
+         status:'passed',assertion,evidence:{pointer:'/0/value',file:path.relative(root,path.join(directory,file)),sha256}}]};
+    }
     changeRow(row);
     const file='interactive-0'+(i+1)+'.json',sha256=put(file,row);
     records.push({file,sha256});
@@ -356,6 +368,15 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false) {
   return {root,journal,next,original,resume,directory,save,submit,
     begin:attempt=>start(attempt,root,path.join(root,attempt.runner),actor)};
 }
+
+test('native continuation projects the immutable original and verifies the saved task value',t=>{
+  const {next,root,resume,directory}=resumeFixture(t,()=>{},false,true);
+  assert.throws(()=>next(({cases})=>{cases[0].original_case.steps[2].expected_result='other';}),/E_RESUME_CREATE/);
+  const attempt=next();
+  assert.deepEqual(verifyResumeCreate(root,attempt),resume);
+  fs.writeFileSync(path.join(directory,'facts.json'),'[]');
+  assert.throws(()=>verifyResumeCreate(root,attempt),/E_RESUME_CREATE/);
+});
 
 test('a repaired batch resumes only its read preparation and stopped suffix, with no second create grant',t=>{
   const {root,next,resume,begin}=resumeFixture(t);

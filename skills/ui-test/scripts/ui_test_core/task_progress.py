@@ -1,0 +1,192 @@
+"""W033. Reconcile serial attempts without promoting an imported verdict or authorizing dispatch."""
+import json
+from pathlib import Path
+
+from .artifact_layout import ProjectLayout
+from .interactive_flow import authorized, require, present
+from .interactive_projection import same
+from .path_planner import validate_existing_path_containment
+from .strict_json import load_strict_json
+from .workflow import digest, load_exploration, owned
+
+
+def candidate(suite, child):
+    """Fingerprint installed executable bytes, independently of case labels and approvals."""
+    entries = []
+    for root in (suite.root, child):
+        for file in (root / "scripts").rglob("*"):
+            if file.suffix in {".py", ".cjs", ".js", ".mjs", ".json"} and file.is_file():
+                entries.append([root.name + "/" + file.relative_to(root).as_posix(), digest(file.read_bytes())])
+    return digest(json.dumps(sorted(entries), ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def bind(suite, command):
+    scope = command["scope"]
+    task = command.get("attempt", {}).get("task_id")
+    origin = scope.get("chrome_continuation", {}).get("request_sha256", command["request_sha256"])
+    requested = scope.get("task_id", task or origin)
+    require(present(requested) and (not task or task == requested), "TASK_IDENTITY")
+    return dict(task_id=requested, candidate=candidate(suite, Path(command["child_skill"])))
+
+
+def prior_segment(h, *, preflight=False):
+    """Read only the immediate predecessor. Its sealed projection owns earlier segments."""
+    scope = h["scope"]
+    key = next((k for k in ("chrome_continuation", "resume_second", "resume_cancelled", "resume_create")
+                if k in scope), None)
+    if not key:
+        return None
+    ref = scope[key]
+    root = Path(h["project"])
+    layout = ProjectLayout(root)
+    stage = h["stage"]
+    folder = layout.run_dir(stage, ref["run_id"])
+    # An abbreviated historical record must never grant independent completion.
+    if not preflight and not (folder / "stage.json").is_file() and stage == "midscene":
+        return {}
+    delivery, source = load_exploration(layout, ref["run_id"], stage)
+    for name in ("observations", "stage", "report", "evidence"):
+        validate_existing_path_containment(root, Path(delivery[name]))
+    from .interactive_publish import seal
+    seal(folder, source, create=False)
+    if key == "chrome_continuation":
+        require(delivery["observations_sha256"] == ref["observations_sha256"], "TASK_SOURCE")
+    previous = load_strict_json(folder / "interactive-reservation.json")
+    require(previous["run_id"] == ref["run_id"] and previous["stage"] == stage and
+            (key == "chrome_continuation" or previous["dispatch_ref"] == ref["dispatch_ref"])
+            and previous["request_sha256"] == source["request_sha256"]
+            and previous["plan_sha256"] == source["plan_sha256"] and source["stop"], "TASK_SOURCE")
+    for name, sha in source["source_files"].items():
+        path = folder / name
+        validate_existing_path_containment(root, path)
+        require(not Path(name).is_absolute() and ".." not in Path(name).parts
+                and path.resolve().is_relative_to(folder) and not path.is_symlink()
+                and digest(path.read_bytes()) == sha, "TASK_SOURCE")
+    if stage == "midscene":
+        from .interactive_publish import verify_sealed
+        plan_file = folder / "midscene-plan.json"
+        validate_existing_path_containment(root, plan_file)
+        require(digest(plan_file.read_bytes()) == previous["plan_sha256"], "TASK_SOURCE")
+        plan = load_strict_json(plan_file)
+        packets_file = root / "临时" / "workflow" / ref["run_id"] / "packet.json"
+        validate_existing_path_containment(root, packets_file)
+        packets = load_strict_json(packets_file)
+        source_scope = previous["scope"]
+        require(previous["attempt"]["task_id"] == h["task_binding"]["task_id"]
+                and source_scope.get("resume_second") is None and
+                (key != "resume_create" or "resume_create" not in source_scope) and
+                (key != "resume_cancelled" or "resume_cancelled" not in source_scope), "TASK_SOURCE")
+        steps = authorized(plan, packets, source_scope, stage, ref["run_id"])
+        claim = {k: previous[k] for k in ("request_sha256", "plan_sha256")}
+        verify_sealed(folder, plan, steps, stage, claim, source_scope)
+    binding = previous.get("task_binding")
+    if not binding:
+        return {}
+    marker_file = root / "临时" / "workflow" / ref["run_id"] / "task-binding.json"
+    validate_existing_path_containment(root, marker_file)
+    require(same(load_strict_json(marker_file), binding), "TASK_IDENTITY")
+    progress = source["task_progress"]
+    require(all(binding[k] == progress[k] for k in ("task_id", "candidate")) and
+            progress["task_id"] == h["task_binding"]["task_id"] and
+            all(previous["scope"].get(k) == scope.get(k) for k in
+                ("account_ref", "target_ref", "environment", "case_version", "poc")) and
+            progress["segments"][-1]["run_id"] == ref["run_id"], "TASK_IDENTITY")
+    return progress
+
+
+def current_segment(suite, folder, h, plan, batch):
+    """Only called after the interactive publisher rechecked each original and receipt."""
+    from .case_results import validate_case_results
+    report = owned(suite, "execution-report", "four_results")
+    records, events = [], []
+    scope = h["scope"]
+    for i, case in enumerate(batch["cases"]):
+        assessed, gaps = {}, []
+        if "original_requirements" in case:
+            validate_case_results(case, folder.parent.parent)
+            attempt = report._attempt(case, batch, True, i, folder)
+            gaps = attempt["evidence"]["gaps"]
+            assessed = {s["step_id"]: s for s in attempt["steps"]}
+        for step in case["steps"]:
+            sid = step["step_id"]
+            fact = assessed.get(sid, {})
+            business = fact.get("business") or "undetermined"
+            if step["phase"] == "preparation" and fact.get("disposition") == "executed":
+                business = "passed"
+            checks = [c for c in fact.get("checks", []) if c["kind"] == "business"]
+            covered = (business in ("passed", "failed") and not fact.get("operation_gap")
+                       and all(c["status"] in ("passed", "mismatch") for c in checks)
+                       and not any(gap.startswith((sid + " · ", sid + " / "))
+                                   for gap in gaps))
+            entry = {k: case[k] for k in ("case_id", "branch_id", "attempt_ref", "case_version")}
+            records.append(dict(entry, step_id=sid, action_actor=step["action_actor"],
+                                verification_actor=step.get("verification_actor"),
+                                observation_actor=step.get("observation_actor"),
+                                source_record=step["source_record"], business=business, covered=covered,
+                                sequence=step["sequence"]))
+            write = step.get("write")
+            if write and step["write_state"] != "not-dispatched":
+                target = scope["write_targets"][write["id"]]
+                events.append(dict(id=write["id"], run_id=h["run_id"], step_id=sid,
+                                   actor=step["action_actor"], object=target["object"], effect=target["effect"],
+                                   state=step["write_state"], initial=write["outcome"]))
+    relative = folder.relative_to(folder.parent.parent)
+    return dict(run_id=h["run_id"], stage=h["stage"], candidate=h["task_binding"]["candidate"],
+                request_sha256=h["request_sha256"], plan_sha256=h["plan_sha256"],
+                registration=(relative / "stage.json").as_posix(),
+                observations=(relative / "observations.json").as_posix(),
+                plan=(relative / Path(h["plan"]).name).as_posix(), stop=batch["stop"],
+                steps=sorted(records, key=lambda r: r["sequence"]), writes=events)
+
+
+def summarize(binding, executor, required, segments, limitations):
+    """A failed check is evidence. A gap is not, and a later pass never erases a failure."""
+    checked, events, spent = set(), [], set()
+    failed = False
+    stage = "midscene" if executor == "midscene" else "explore-chrome"
+    actor = "midscene" if executor == "midscene" else "chrome-devtools-mcp"
+    require(len({s["run_id"] for s in segments}) == len(segments), "TASK_DUPLICATE")
+    for segment in segments:
+        for event in segment["writes"]:
+            key = event["object"], event["effect"]
+            require(key not in spent, "TASK_DUPLICATE")
+            spent.add(key)
+            events.append(event)
+        if segment["stage"] != stage or any(w["actor"] != actor for w in segment["writes"]):
+            limitations.append("写入执行者或路线不同，保留实际归属与效果")
+            continue
+        if segment["candidate"] != binding["candidate"]:
+            limitations.append("候选版本不同，保留原执行者与写入，不合并为独立完成")
+            continue
+        for step in segment["steps"]:
+            sid = step["step_id"]
+            require(sid in required and all(required[sid][k] == step[k] for k in
+                    ("case_id", "branch_id", "case_version")), "TASK_STEP")
+            failed |= step["business"] == "failed"
+            if step["covered"]:
+                checked.add(sid)
+    remaining = [sid for sid in required if sid not in checked]
+    if any(w["state"] == "unknown" for w in events):
+        limitations.append("写入效果未知，只读核实，停止依赖项")
+    complete = not remaining and not limitations and bool(required)
+    return dict(binding, executor=executor, required=required, segments=segments, writes=events,
+                checked=[sid for sid in required if sid in checked], remaining=remaining, complete=complete,
+                independent=complete, continuous=complete and len(segments) == 1 and not segments[0]["stop"],
+                business="failed" if failed else "passed" if complete else "undetermined", limitations=list(dict.fromkeys(limitations)))
+
+
+def progress(suite, folder, h, plan, batch):
+    prior = prior_segment(h)
+    required = {s["step_id"]: {k: c[k] for k in ("case_id", "branch_id", "case_version")}
+                for c in plan["cases"] for s in c["steps"]}
+    limitations = []
+    if prior is not None and not prior:
+        limitations.append("历史段缺少候选身份或封存登记，不计独立覆盖")
+    if prior:
+        require(prior["executor"] == plan["executor"] and
+                all(same(prior["required"].get(k), v) for k, v in required.items()), "TASK_STEP")
+        required = prior["required"]
+        limitations.extend(prior["limitations"])
+    segment = current_segment(suite, folder, h, plan, batch)
+    segments = (prior or {}).get("segments", []) + [segment]
+    return summarize(h["task_binding"], plan["executor"], required, segments, limitations)

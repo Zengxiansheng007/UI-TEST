@@ -1108,9 +1108,12 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra):
     packet["evidence_policy"] = dict(business_values="poc-original", credential_isolation=True,
                                      screenshot_on_ui_change=True)
     path = Path(__file__).with_name("native_stop.test.cjs")
+    from ui_test_core.task_progress import candidate
+    fingerprint = candidate(selected_suite(), selected_suite().skill_path("explore"))
     subprocess.run(["node", "--test", "--test-name-pattern=uninterrupted/late-accepted", str(path)],
                    check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path),
                                         UI_TEST_SAMPLE_POC=json.dumps(poc), UI_TEST_SAMPLE_RESUME="yes",
+                                        UI_TEST_SAMPLE_CANDIDATE=fingerprint,
                                         UI_TEST_SAMPLE_EXTRA=extra,
                                         UI_TEST_SYNTHETIC_PACKET=json.dumps(packet)))
     folder, = tmp_path.glob("native-stop-*/运行/*")
@@ -1125,6 +1128,7 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra):
     args = (folder, plan, approved, h["stage"], claim, scope)
     batch = reconcile(*args)
     step, = batch["cases"][0]["steps"]
+    assert not batch["task_progress"]["independent"] and batch["task_progress"]["limitations"]
     assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
     assert step["stop"] == ("E_INTERACTIVE_EXTRA_WRITE_REQUEST" if extra else "E_INTERACTIVE_RECEIPT_WINDOW")
     assert not (folder / "interactive-write-02.json").exists()

@@ -264,6 +264,7 @@
 | 2026-12-23 | CR-20261223-963 | safety-and-governance | changed | 主入口按本轮选路并核验原生观察 | applied |
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 | 2026-12-28 | CR-20261228-854 | safety-and-governance | fixed | 编辑入口与断言复开 | applied |
+| 2026-12-28 | CR-20261228-857 | safety-and-governance | fixed | 按原任务核齐串行探索段 | applied |
 
 ## Detailed Records
 
@@ -1213,3 +1214,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 不补办业务，不增加用例步骤。保留未配置时的旧路径。
 - Validation: checks/T55/first.log、green.log 和 register.log。
 - Detail record: [CR-20261228-855](../entries/2026/2026-12/CR-20261228-855-limited-read.md)
+
+### CR-20261228-857 - 按原任务核齐串行探索段
+
+- Section changed: safety-and-governance
+- Before: 两路缺少同候选逐步核齐结果，变更标题可能绕过原任务占用。
+- After: 保留独立运行、阶段停点和写入实绩，按原任务与对象防重。重核原件，单独给出必验覆盖、业务判定和连续性。
+- Why: #197、W033 原件复核与写入防重。
+- Impact: 原执行者、批准范围和历史结论保持不变。
+- Validation: 受控替身与本地封存回放，详见 T57 检查目录。
+- Detail record: [CR-20261228-857](../entries/2026/2026-12/CR-20261228-857-task-progress.md)

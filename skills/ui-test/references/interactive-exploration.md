@@ -336,3 +336,11 @@ For ordinary Midscene fields, the original and plan may specify source "midscene
 - 首次列表与短暂提示先留原件。仅对本次原稿内 `wait: direct`、有明确 `area` 和 `target` 的必要业务事实检查。受信宿主的 `inspectLimitedRead({step_id,result_id,object_ref,...})` 只读既有现场和自然反馈，充分时返回 `null`。不足时返回本页实际唯一 `element_id` 和非敏感 `observation_ref`，逐项核实 `missing`、`natural_insufficient`、`first_preserved`、`transient_preserved`、`read_only`、`safe_arrival` 均为真，`changes_read_state`、`autosave` 和 `expands_disclosure` 均为假。禁止一律返回固定许可。现场不明或时点已丢失时保留缺项。
 - 同步 `permitLimitedRead` 每次依据当前批准原件、对象与剩余额度核准同一请求、元素及原观察。不得由待测页面赋权。两路均核对当前文档、唯一目标和视口。Chrome 仅用官方 MCP 的 `evaluate_script`，Midscene 只用同一已绑定 SDK 视口。只允许一次固定滚动，不同时配置旧 `prepareNativeView`。回到原区域后按原计划进行原生断言，不再滚动。原生事实、执行者、实际时点与缺口随 `limited_reads` 登记至同一原步骤。定位不证明业务结果。
 - 原稿受限查询在原稿和步骤的 `query_ids` 依序列出触发动作 ID，准备与菜单定位动作列在原稿 `arrival_ids`。标题和来源分两次查询时列两个触发，组合查询一次只列一个。未要求的追加查询不得列入。触发和写入恢复前，受信宿主用 `dispatchState` 同步回查既有记录，仅原动作确未派发且仍获准时返回 `{outcome:"not-dispatched",allowed:true,ref:原件引用}`。未就绪先在获准范围等待、重新观察和定位。已派发的受限查询只查现有结果，写入未知先核原件，仍未知停依赖项。临场核实不触发点击、自动保存、主动接口、拦截、重放或重提。
+
+### 同一任务的串行断点接续
+
+使用交互式 serial_batch。Chrome 可在原批准 scope.task_id 指定固定任务号，未指定时沿用首段请求摘要。Midscene 沿用原许可 task_id。新批次保留原账号、项目、入口、对象、执行器和版本，每段保留独立 run_id、attempt_ref、计划、原始回执、报告与登记。严禁换号重办。写入未知先在许可内只读查回，仍未知时停止依赖项。已办事项只引用，不再申领。跨候选或其他执行者的办理仅按原归属记录，不计同版独立覆盖。
+
+Chrome 用 chrome_continuation 核对已封存创建和原计划内的唯一查回。原计划可以只含创建和编辑，原本还有删除时才能保留删除。接续必须保留原顺序和全部剩余项。先在列表核对原名、身份、稳定标识和编辑链接，进入表单后核对同一标识、账号和原值。Midscene 用 resume_create，编辑前按 effectFields.identity 再核创建所得的稳定标识。原稿、计划与 Packet 一并去除已办部分。
+
+核对 observations.json 的 task_progress。segments[].registration 中的 report_ref 定位报告，steps[].source_record 从该段运行目录定位原件。checked、remaining 按原计划核齐，writes 只列各段实际写入及初始和查回状态。complete、business、continuous 分别看必验项、已证实违反预期和单次连续性。辅助图单独列缺口，不能补造首返事实。未携带候选绑定的历史段不自动取得独立完成资格。封存重发和恢复索引不调用业务工具。

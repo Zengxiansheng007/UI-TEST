@@ -890,7 +890,8 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
             require(displayed.count(rename["from"]) == 1, "RESUME_EFFECT")
             displayed = displayed.replace(rename["from"], rename["to"])
     expected = dict(object=displayed, account=prior["account"], state=step.get("effect_guard", {}).get("state"))
-    if target["effect"] == "delete" or step.get("autosave"):
+    if (target["effect"] == "delete" or step.get("autosave") or
+            target["effect"] == "edit" and state.get("native_resume") and (original or "resume_second" in scope)):
         expected["identity"] = (source["identity"] if original or "resume_second" in scope
                                 else state.get("current_identity"))
     guard_fields(row, step, proofs[0], "before", scope["writes"][number-1:], expected,

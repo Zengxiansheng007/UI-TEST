@@ -104,9 +104,15 @@ function claimWrite(h,action,subject,proof) {
     fs.mkdirSync(folder,{recursive:true});
     const intent=target?.effect ?? ({insert:'create',update:'edit'})[action.write] ?? action.write;
     const key=sha(JSON.stringify([h.scope.environment,subject,intent]));
+    const receipt={run_id:h.run_id,id:action.write,step_id:action.step_id,action_id:action.id,at:now()};
     try {
-      emit(join(folder,'interactive-effect-'+key+'.json'),{run_id:h.run_id,id:action.write,
-        step_id:action.step_id,action_id:action.id,at:now()});
+      if (h.task_binding && target) {
+        // Keep the original project-wide subject lock too: a different task or
+        // executor must not be able to retry an already dispatched effect.
+        const effectKey=sha(JSON.stringify([h.task_binding.task_id,target.object,intent]));
+        emit(join(folder,'task-effect-'+effectKey+'.json'),receipt);
+      }
+      emit(join(folder,'interactive-effect-'+key+'.json'),receipt);
     } catch (error) {
       requireFact(error.code!=='EEXIST','EFFECT_SPENT');
       throw error;
@@ -123,6 +129,19 @@ function finishWrite(h,action,subject,outcome) {
   requireFact(item.run_id===h.run_id && item.id===action.write && item.action_id===action.id &&
     item.subject===subject,'WRITE_BINDING');
   emit(writeFile(h,index,true),{...item,outcome,at:now()});
+}
+
+function verifyCandidate(h) {
+  const files=[];
+  for (const root of [h.suite,h.child_skill]) {
+    const dir=join(root,'scripts');
+    for (const name of fs.readdirSync(dir,{recursive:true})) {
+      if (!/\.(py|cjs|js|mjs|json)$/.test(name) || !fs.statSync(join(dir,name)).isFile()) continue;
+      files.push([root.split(sep).at(-1)+'/scripts/'+name.split(sep).join('/'),fileHash(join(dir,name))]);
+    }
+  }
+  files.sort(([a],[b])=>a<b?-1:a>b?1:0);
+  requireFact(h.task_binding?.candidate===sha(JSON.stringify(files)),'TASK_CANDIDATE');
 }
 
 function reservation({handoff:h,runner,approvedSha256}) {
@@ -170,6 +189,12 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const approved=read(plan);
   requireFact(fileHash(plan)===files[exp.steps] && files[exp.steps]===h.plan_sha256 &&
     approved.executor===exp.executor && approved.run_id===run_id,'PLAN');
+  if (approved.serial_batch) {
+    verifyCandidate(h);
+    requireFact(equal(h.task_binding,read(join(trace,run_id,'task-binding.json'))),'TASK_IDENTITY');
+    const id=h.attempt?.task_id??h.scope.task_id??h.scope.chrome_continuation?.request_sha256??h.request_sha256;
+    requireFact(h.task_binding.task_id===id && (!Object.hasOwn(h.scope,'task_id') || h.scope.task_id===id),'TASK_IDENTITY');
+  }
   if (chrome) require('./observer/chrome_checks.cjs').checkChromePlan(approved);
   for (const item of approved.cases) {
     requireFact(text(h.scope.case_version) && item.case_version===h.scope.case_version,'IDENTITY');
@@ -749,6 +774,7 @@ async function runInteractive(host) {
         window.signal.throwIfAborted();
         requireFact(session.safe(),'LATE_RESPONSE');
         checkPermission();
+        if (plan.serial_batch) verifyCandidate(h);
         continuation?.checkBefore(row,step);
         claimWrite(h,action,row.object_ref,proof);
         effects?.claim(action.write);

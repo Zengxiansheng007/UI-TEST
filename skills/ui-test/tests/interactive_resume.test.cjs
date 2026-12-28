@@ -117,7 +117,8 @@ test('a resumed object still needs unique subject, live account, state and origi
   await assert.rejects(create.verify(guard),/SUBJECT/);
   await f.next('create-B').execute(guard);
   for (const [key,value,error] of [['subject','Other',/SUBJECT/],['display','Old A',/SUBJECT/],
-    ['account','Other',/ACCOUNT/],['shown','Someone else',/MISMATCH/],['state','changed',/STATE/]]) {
+    ['account','Other',/ACCOUNT/],['shown','Someone else',/MISMATCH/],['state','changed',/STATE/],
+    ['identity','Other timestamp',/IDENTITY/]]) {
     const edit=f.next('edit-A');
     f.data[key]=value;
     await assert.rejects(edit.verify(guard),error);

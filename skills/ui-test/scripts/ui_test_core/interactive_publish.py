@@ -87,6 +87,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         require(attempt["dispatch_ref"] == reservation["dispatch_ref"] and attempt["files"] == reservation["files"],
                 "RESUME_BINDING")
         batch["resume_create"] = source
+        state["native_resume"] = "task_binding" in reservation and "snapshot" in attempt
         state["subjects"] = {source["object"]: source["subject"]}
         if "resume_second" in scope:
             other = resume_source(scope, plan["run_id"], stage, plan.get("serial_batch"), "resume_second")
@@ -161,6 +162,9 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
                     reason=None if passed else stop or "本次独立核验未通过")
     batch["summary"] = dict(total=len(cases), completed=sum(c["progress"] == "complete" for c in cases.values()),
                             passed=sum(c["final_passed"] for c in cases.values()))
+    if "task_binding" in reservation:
+        from .task_progress import progress
+        batch["task_progress"] = progress(selected_suite(), folder, reservation, plan, batch)
     return batch
 
 

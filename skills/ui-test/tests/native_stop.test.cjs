@@ -123,6 +123,8 @@ function fixture(stage,limited) {
     child_skill:resolve(suite,chrome?'../explore-chrome':'../explore'),entry:join(suite,'scripts','interactive.cjs'),
     observer:join(suite,'scripts','observer'),required_steps:{}};
   if(resumed) {
+    handoff.task_binding={task_id:'test',candidate:process.env.UI_TEST_SAMPLE_CANDIDATE};
+    emit(join(trace,run_id,'task-binding.json'),handoff.task_binding);
     const snapshot=join(project,'snapshot');
     fs.mkdirSync(snapshot);
     emit(join(snapshot,'steps.json'),cases);

@@ -111,7 +111,9 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
       subject,scope:structuredClone(scope)});
     const names=after ? ['object','identity'] : ['object','account','state'];
     // 输入或失焦本身会写入，同名记录必须在触发前与创建回执匹配。
-    if (!after && (linked && index || serial && (scope.effect==='delete' || step.autosave))) names.push('identity');
+    const resumedEdit=original && handoff.stage==='midscene' && scope.effect==='edit' && saved &&
+      (original.object===scope.object || handoff.scope.resume_second?.object===scope.object);
+    if (!after && (linked && index || serial && (scope.effect==='delete' || step.autosave || resumedEdit))) names.push('identity');
     if (scope.recipients) {
       if (!after && index && linked && !fields.recipients) {
         requireFact(saved.recipient_version && fields.recipient_version,'RECIPIENTS');

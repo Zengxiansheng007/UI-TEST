@@ -597,14 +597,49 @@ function requireResume(valid) {
 
 // An action return alone does not establish acceptance. Bind it to the
 // original dispatch, single natural response and independent page reads.
-function acceptedCreate(root,dir,row,ref,accountRef) {
+function remainingCases(cases,keep) {
+  return cases.map(c=>{
+    const original=c.original_case;
+    const filtered={...c,steps:c.steps.filter(keep)};
+    if (original?.version==='1.3') filtered.original_case={...original,steps:original.steps.filter(keep)};
+    return filtered;
+  }).filter(c=>c.steps.length);
+}
+
+// A native serial step has no Playwright postcondition in row.checks. Keep the
+// separate account/unique-object guards and verify the actual task's raw value.
+function nativeCreation(root,row,subject,action) {
+  const native=row.native_readback;
+  if (native?.verification_actor!=='midscene' || native.action_receipt_ref!==action?.evidence?.receipt?.ref ||
+      !hasReadback(native)) return false;
+  return native.results.some(r=>{
+    if (r.status!=='passed' || r.actual!==subject || r.expected!==subject ||
+        r.verification_actor!=='midscene' || r.assertion?.tool!=='aiAssert' || r.assertion.passed!==true ||
+        !text(r.assertion.execution_ref) || !row.checks.some(c=>c.id===r.result_id && c.actor==='midscene' &&
+          c.phase==='after' && c.actual===subject && c.passed===true)) return false;
+    const {file,sha256,pointer}=r.evidence??{};
+    const index=/^\/(\d+)\/value$/.exec(pointer);
+    if (!text(file) || path.isAbsolute(file) || !index) return false;
+    const bytes=fs.readFileSync(fileIn(root,file));
+    if (hash(bytes)!==sha256) return false;
+    const facts=JSON.parse(bytes),fact=facts[Number(index[1])];
+    return Array.isArray(facts) && fact?.value===subject && fact.id===r.result_id &&
+      fact.attempt_id===row.attempt_ref && fact.step_id===row.step_id && fact.run_id===row.run_id &&
+      fact.case_id===row.case_id && fact.branch_id===row.branch_id && fact.verification_actor==='midscene' &&
+      equal(fact.assertion,r.assertion) &&
+      (!Object.hasOwn(fact,'action_receipt_ref') || fact.action_receipt_ref===native.action_receipt_ref);
+  });
+}
+
+function acceptedCreate(root,dir,row,ref,accountRef,native) {
   const {write,step_id,run_id,subject,object,identity,account}=ref;
   const [action]=row.actions.filter(a=>a.write);
   const {ref:file,sha256,...receipt}=action?.evidence?.receipt??{};
   const result=row.write;
   requireResume(row.actions.filter(a=>a.write).length===1 && !row.stop &&
-    row.checks.every(c=>c.passed===true) && row.checks.some(c=>c.phase==='after' &&
-      c.actor==='playwright' && c.actual===subject) &&
+    (native ? nativeCreation(root,row,subject,action) :
+      row.checks.every(c=>c.passed===true) && row.checks.some(c=>c.phase==='after' &&
+        c.actor==='playwright' && c.actual===subject)) &&
     action.write===write && action.disposition==='dispatched' && action.dispatched===true &&
     receipt.actor==='midscene' && receipt.returned===true && receipt.verified===true &&
     receipt.run_id===run_id && receipt.action_id===action.id && receipt.step_id===step_id &&
@@ -678,7 +713,8 @@ function checkResume(root,current,previous,review,witness,successor) {
     rows.every((row,i)=>(i===create || (!row.write && !row.actions.some(a=>a.write))) &&
       (i===stop || !row.stop && observed.get(row.step_id)==='observed')));
   requireResume(rows[create].write?.action_id===step.actions.find(a=>a.write===ref.write).id);
-  acceptedCreate(root,dir,rows[create],ref,scope.account_ref);
+  const owner=plan.cases.find(c=>c.steps.some(s=>s.step_id===ref.step_id));
+  acceptedCreate(root,dir,rows[create],ref,scope.account_ref,owner.original_case?.version==='1.3');
 
   // Only the initial login/common checks can precede the read that stopped.
   const steps=plan.cases.flatMap(c=>c.steps);
@@ -686,7 +722,7 @@ function checkResume(root,current,previous,review,witness,successor) {
   requireResume(cut>=0 && cut<=create && previous.decisions.slice(0,cut).every(d=>d.scope.effect==='read'));
   const keep=new Set([...previous.order.slice(0,cut),...previous.order.slice(stop)]);
   const retained=s=>keep.has(s.step_id);
-  const projected=cases=>cases.map(c=>({...c,steps:c.steps.filter(retained)}));
+  const projected=cases=>remainingCases(cases,retained);
   requireResume(equal(current.order,[...keep]) && equal(current.intent,projected(previous.intent)) &&
     equal(current.decisions,previous.decisions.filter(retained)) && current.decisions.every(d=>d.allowed));
   samePlan(root,current,projected(plan.cases));
@@ -1031,7 +1067,7 @@ function checkSecond(root,current,previous,witness) {
   requireResume(begin<end && prep.every(s=>Number.isSafeInteger(index(s)) && index(s)>0));
   const drop=new Set(prep.map(s=>s.step_id));
   const keep=s=>!drop.has(s.step_id);
-  const project=cases=>cases.map(c=>({...c,steps:c.steps.filter(keep)}));
+  const project=cases=>remainingCases(cases,keep);
   requireResume(equal(current.order,previous.order.filter(id=>!drop.has(id))) &&
     equal(current.intent,project(previous.intent)) &&
     equal(current.decisions,previous.decisions.filter(keep)) && current.decisions.every(d=>d.allowed));

@@ -229,6 +229,7 @@ Track safety-and-governance decisions for exploration.
 | 2026-12-23 | CR-20261223-169 | safety-and-governance | security | 原生读值与断言复核当前业务视口 | applied |
 | 2026-12-23 | CR-20261223-964 | safety-and-governance | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 | 2026-12-28 | CR-20261228-854 | safety-and-governance | fixed | 可见事实与原生判断 | applied |
+| 2026-12-28 | CR-20261228-857 | safety-and-governance | fixed | 原生创建实值与剩余计划核对 | applied |
 
 ## Detailed Records
 
@@ -974,3 +975,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
 - Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
 - Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)
+
+### CR-20261228-857 - 原生创建实值与剩余计划核对
+
+- Section changed: safety-and-governance
+- Before: 原生结果无法满足旧的辅助断言检查，剩余步骤和原稿裁剪不一致。
+- After: 按原受理与同对象身份守卫复查原生标题原件。同步筛选原计划及原稿的已办步骤，剩余项逐字匹配。
+- Why: #197、W033 原件复核与写入防重。
+- Impact: 原执行者、批准范围和历史结论保持不变。
+- Validation: 受控替身与本地封存回放，详见 T57 检查目录。
+- Detail record: [CR-20261228-857](../entries/2026/2026-12/CR-20261228-857-task-progress.md)

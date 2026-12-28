@@ -78,6 +78,8 @@ def _verify(project, scope, plan, current, claim, existing):
         return load_strict_json(path)
 
     h = read(folder / "interactive-reservation.json")
+    if "task_binding" in h:
+        check(same(h["task_binding"], read(trace / run / "task-binding.json")))
     previous = {k: ref[k] for k in keys[:2]}
     check(h["project"] == str(project) and h["stage"] == stage and h["run_id"] == run
           and h["output"] == str(folder) and h["plan"] == str(folder / "chrome-plan.json")
@@ -100,14 +102,14 @@ def _verify(project, scope, plan, current, claim, existing):
           and read(trace / run / "explore-claim.json") == previous
           and read(trace / ("interactive-" + approval + ".json")) == previous)
     steps = authorized(old, packets, original, "chrome", run)
-    create, edit, delete = original["writes"]
+    create, *tail = original["writes"]
     targets = original["write_targets"]
     obj = targets[create]["object"]
     check(scope["approval_ref"] != original["approval_ref"]
-          and [targets[k]["effect"] for k in original["writes"]] == ["create", "edit", "delete"]
+          and [targets[k]["effect"] for k in original["writes"]] in (["create", "edit"], ["create", "edit", "delete"])
           and all(t["object"] == obj for t in targets.values())
           and same(scope, dict(original, chrome_continuation=ref, approval_ref=scope["approval_ref"],
-                               writes=[edit, delete], write_targets={k: targets[k] for k in (edit, delete)})))
+                               writes=tail, write_targets={k: targets[k] for k in tail})))
     step = steps[ref["step_id"]][1]
     check(step["actions"][-1]["write"] == create)
     permission = step["permission"]
@@ -132,7 +134,7 @@ def _verify(project, scope, plan, current, claim, existing):
     effect = read(intent_file(project, scope, subject, "create"))
     check(effect["step_id"] == step["step_id"] and effect["run_id"] == run and effect["id"] == create
           and effect["action_id"] == row["write"]["action_id"])
-    for name in (edit, delete):
+    for name in tail:
         path = intent_file(project, scope, subject, targets[name]["effect"])
         validate_existing_path_containment(project, path)
         if path.exists():

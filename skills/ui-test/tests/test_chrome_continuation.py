@@ -16,7 +16,7 @@ def emit(path, data):
     path.write_text(json.dumps(data), encoding="utf8")
 
 
-def source(root):
+def source(root, *, edit_only=False):
     plan, packets, scope = fixtures["serial_items"](root)
     indices = [0, 4, 5, 2, 6]
     plan["cases"] = [plan["cases"][i] for i in indices]
@@ -44,6 +44,11 @@ def source(root):
     writes = ["create-A", "edit-A", "delete-A"]
     scope.update(writes=writes, write_targets={k: scope["write_targets"][k] for k in writes},
                  poc=poc, account_ref="operator", target_ref="https://example.invalid/")
+    if edit_only:
+        plan["cases"].pop()
+        packets.pop()
+        del plan["order"][-2:]
+        del scope["write_targets"][scope["writes"].pop()]
     items = plan, packets, scope
     result = fixtures["execute"](root, items)
     assert "exploration_handoff" in result, result
