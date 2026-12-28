@@ -1432,6 +1432,8 @@ def reconcile_readback(row, step, item, scope, state, read):
         records = state.setdefault("selection_records", {})
         records[target["object"]] = track(records.get(target["object"]), pending["origin"], target, stable,
                                            request["title"], pending["queries"])
+        if "chrome_continuation" in scope:
+            require(records[target["object"]], "CHROME_CONTINUATION")
     state.pop("selection_reads", None)
     identities[target["object"]] = stable
     state["subjects"][target["object"]] = original["subject"]

@@ -242,10 +242,15 @@ function verifyEvidence(facts,request,source,action,effect,id,reads) {
   return original;
 }
 
-function durableReadback(plan,scope,host,saveEvidence) {
+function durableReadback(plan,scope,host,saveEvidence,continuation) {
   const confirmed=new Map(),identities=new Map();
   const {track,selected,linked}=require('./visible_identity.cjs');
   const records=new Map(),reads=new Map();
+  if (continuation) {
+    const {object,object_id}=continuation.prior;
+    identities.set(object,object_id);
+    records.set(object,continuation.seed);
+  }
   function checkSelection(row,guard){
     const target=scope.write_targets?.[guard.write],fields=guard.fields;
     check(target?.effect==='delete' && selected(records.get(target.object),row,
@@ -362,6 +367,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
     const facts=verifyEvidence(structuredClone(proof.evidence),active.request,source,action,target.effect,id,active.reads);
     if (source.native_readback && target.effect!=='delete')
       active.record=track(records.get(target.object),source,target,id,title,facts);
+    if (continuation && target.effect==='edit') check(active.record);
     const evidence_ref=saveEvidence({...facts,source_step_id:source.step_id,action_id:action.id,
       binding:source.binding,plan_sha256:source.plan_sha256,request_sha256:source.request_sha256,
       prior_records:refs.slice(),observed_at:new Date().toISOString()},source.sequence);
@@ -376,6 +382,7 @@ function durableReadback(plan,scope,host,saveEvidence) {
     if (!row.reconciliation) return;
     identities.set(active.target.object,row.reconciliation.object_id);
     records.set(active.target.object,active.record);
+    if (continuation && active.target.effect==='edit') continuation.edited();
     reads.clear();
     confirmed.set(active.action.write,{refs:[...active.refs,row.reconciliation.evidence_ref],subject:active.row.object_ref});
     active=undefined;

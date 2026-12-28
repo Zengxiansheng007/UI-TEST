@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-830 | references-and-assets | fixed | 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除 | applied |
 | 2026-12-28 | CR-20261228-820 | references-and-assets | fixed | 校验依赖停点并在派发前检查 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-817 | references-and-assets | fixed | 复核原稿读法、可选操作及快照归属 | applied |
 | 2026-12-27 | CR-20261227-756 | references-and-assets | fixed | 说明自然请求追加、归属撤回与旧记录的核验方式。 | applied |
@@ -196,6 +197,7 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-871 | references-and-assets | changed | 交互取图保留可核实的辅助故障 | applied |
 | 2026-12-22 | CR-20261222-851 | references-and-assets | changed | 写入跨运行防重与同路线删除核验 | applied |
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
+| 2026-12-28 | CR-20261228-854 | references-and-assets | fixed | 编辑入口与断言复开 | applied |
 
 ## Detailed Records
 
@@ -981,3 +983,23 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
 - Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)及 receipt-W18/result.md。
 - Detail record: [CR-20261228-820](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)
+
+### CR-20261228-830 - 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除
+
+- Section changed: references-and-assets
+- Before: 原创建已由独立只读步骤核实，后续因只读步骤中断。Chrome 新运行仍要求先在本次创建。
+- After: 新申请只引用旧运行和原件摘要。由项目回放原交付，并绑定新一轮的现场身份、写入和封存。
+- Why: #117 v1.3 运管范围要求同对象延续，禁止重建。
+- Impact: 仅限同项目串行 Chrome 测试。原件、Midscene 接续、旧计划和已有防重均保留。
+- Validation: 见 receipt-W23/result.md 和本条详细记录。
+- Detail record: [CR-20261228-830](../entries/2026/2026-12/CR-20261228-830-chrome-continuation.md)
+
+### CR-20261228-854 - 编辑入口与断言复开
+
+- Section changed: references-and-assets
+- Before: 编辑接续仅检查固定的哈希参数，复开时未核对单次断言任务。
+- After: 按已封存的对象、环境、账号和发布身份检查当前行与其编辑链接。到达后重验表单原值，写入前复核地址和账号。单次断言回放绑定任务和动作。
+- Why: #117 v1.4 W036、#194
+- Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
+- Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
+- Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)

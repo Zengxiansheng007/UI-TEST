@@ -380,6 +380,8 @@ async function runInteractive(host) {
   const effects=(plan.serial_batch || !chrome && h.model_decision) && h.scope.writes.length ||
     Object.hasOwn(h.scope,'resume_create') || Object.hasOwn(h.attempt?.scope??{},'resume_create') ?
     require('./effect_guard.cjs').effectGuard({handoff:h,host,page,readChecks,poc,validate,plan}) : null;
+  const continuation=h.scope.chrome_continuation && require('./chrome_continuation.cjs')
+    .resume(h,host,page,poc,readChecks,validate,binding,effects.original);
   const start={run_id,request_sha256,plan_sha256,stage,binding,started_at:now()};
   const startFile=join(output,'interactive-start.json');
   if (h.attempt) require(join(h.child_skill,'scripts','attempt_binding.cjs'))
@@ -391,7 +393,7 @@ async function runInteractive(host) {
     const path=join(output,file);
     emit(path,data);
     return {file,sha256:fileHash(path)};
-  });
+  },continuation);
   liveReadbacks.set(h,readback);
   let stop=null,modelActions=0;
   function protectedAdapter(login) {
@@ -447,7 +449,7 @@ async function runInteractive(host) {
           context?.checkReadSubject();
         }});
       const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
-        project:h.project,beforeVerify:spec=>context.permitRead(spec),
+        project:h.project,editNavigation:continuation?.editNavigation,beforeVerify:spec=>context.permitRead(spec),
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{
           await context.guard(action);
@@ -725,6 +727,7 @@ async function runInteractive(host) {
         window.signal.throwIfAborted();
         requireFact(session.safe(),'LATE_RESPONSE');
         checkPermission();
+        continuation?.checkBefore(row,step);
         claimWrite(h,action,row.object_ref,proof);
         effects?.claim(action.write);
         claimed=action;
@@ -898,6 +901,7 @@ async function runInteractive(host) {
         window.signal.throwIfAborted();
         if (!nativeRead) row.checks.push(...observations);
         row.actual_result=reportText(observations);
+        if (continuation) await continuation.observe(row,step);
         if (claimed) {
           await window.traffic.flush();
           window.signal.throwIfAborted();
@@ -916,6 +920,8 @@ async function runInteractive(host) {
           window.signal.throwIfAborted();
           requireFact(subject()===row.object_ref,'WRITE_PRECONDITION');
           let outcome=settleWrite(traffic,observations,proof,step,writeAction().evidence,h);
+          if (continuation) requireFact(proof?.outcome==='pending' &&
+            proof.object_id===continuation.prior.object_id,'READBACK');
           if (proof?.outcome==='pending') {
             requireFact(writeTimesMatch(traffic,writeAction().evidence,h),'WRITE_TIME');
             const pending=readback.begin(row,step,proof,writeAction(),traffic);

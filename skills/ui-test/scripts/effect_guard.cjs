@@ -21,6 +21,7 @@ function verifyScope({decision,action,environment,url,step,target}) {
 // the resume fields as evidence, or turn a prior receipt into a new claim.
 function verifiedResume(h,plan=h.attempt) {
   const {scope,attempt}=h;
+  if (Object.hasOwn(scope,'chrome_continuation')) return require('./chrome_continuation.cjs').verified(h);
   if (![scope,attempt?.scope].some(v=>v && ['resume_create','resume_second','resume_cancelled']
     .some(k=>Object.hasOwn(v,k)))) return;
   requireFact(h.stage==='midscene' && scope.poc && scope.environment==='test' &&
@@ -43,7 +44,8 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
   const subjects=new Map(), serial=plan.serial_batch===true;
   const original=verifiedResume(handoff,plan);
   // The task ledger verified the entire scope, including the second receipt.
-  if (original) {
+  if (original && handoff.stage==='explore-chrome') subjects.set(original.object,original);
+  else if (original) {
     const {resume_second:second,write_targets:targets}=handoff.scope;
     const sources=[original];
     if (Object.hasOwn(handoff.scope,'resume_second')) {
@@ -183,7 +185,7 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
     snapshot.verified=true;
     return snapshot;
   }
-  return {verify,claim(id){requireFact(!used.has(id),'REPEATED');used.add(id);}};
+  return {verify,original,claim(id){requireFact(!used.has(id),'REPEATED');used.add(id);}};
 }
 module.exports={effectGuard,verifiedResume};
 if (require.main===module && process.argv[2]==='--check') {

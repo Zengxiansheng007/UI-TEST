@@ -142,6 +142,7 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   ...(orderMode && {currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),credentialFree:()=>true}),
   page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
+  ...(orderMode==='continuation' && {continuationFields:()=>null}),
   subject:()=>currentSubject,
   afterAction:action=>{
     if (!localClock || !action.write) return;
@@ -155,7 +156,8 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
       return {repair:'One stable list remeasurement'};
     }
   },
-  prepareStep:key=>{if (key==='F03' && fault==='serial-read-swap') currentSubject='Other';},
+  prepareStep:key=>{if (orderMode==='continuation' && key==='G03') throw Error('E_TEST_STOP');
+    if (key==='F03' && fault==='serial-read-swap') currentSubject='Other';},
   prepareAction:action=>{
     if (fault==='serial-skip-probe' && action.id==='try-switch') return 'Disabled after two independent reads';
     if (follow && action.id==='navigate') {
@@ -176,13 +178,13 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     const field=(expected,ref)=>({kind:'text',source:'synthetic',ref,expected,
       locator:{...locator,innerText:()=>expected}});
     return {object:field('Object 025',scope.object),state:field('Ready'),account:field('Tester',scope.account),
-      identity:field(localClock?published:'Ref 025')};
+      identity:field(localClock || orderMode==='continuation'?published:'Ref 025')};
   },
   read:(step,phase)=>{
     const state={id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator};
     if (confirm && phase==='after') {
       const value=fault==='serial-read-wrong' && step==='F03'?'Other':'Object 025';
-      if (step==='F03' && orderMode) {
+      if (step==='F03' && orderMode && orderMode!=='continuation') {
         const stamp='2025-01-01 00:00:00', before=['X','Y'];
         const peers=orderMode==='reverse'?['Y','X']:orderMode==='duplicate'?['X','X']:before;
         const rows=names=>names.map(v=>[v,stamp]);
@@ -204,7 +206,7 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   readbackProof:(id,checks,traffic,action)=>({
     evidence:{run_id:handoff.run_id,id,operation_ref:action.evidence.receipt.ref,object_id:'025',
       readonly_steps,queries:readonly_steps.map(()=>({step_id:readonly_steps.at(-1),title:'Object 025',
-        complete:true,ids:['025'],rows:[{title:'Object 025',type:'Post',source:'Local',published,...(localClock&&{region:'R'})}]}))},
+        complete:true,ids:['025'],rows:[{title:'Object 025',type:'Post',source:'Local',published,...((localClock||orderMode==='continuation')&&{region:'R'})}]}))},
     outcome:'accepted',basis:'durable_readback',actual:'Unique result after query',
     object_id:fault==='serial-read-mismatch'?'026':'025'}),
   writeProof:()=>{
