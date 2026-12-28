@@ -1296,13 +1296,64 @@ def current_deletion_notice(pending, deletion, binding):
     return not observed or len(matches) == 1, matches[0] if len(matches) == 1 else None
 
 
-def confirm_deletion_notice(source, position):
+def native_success_position(row, step, effect):
+    """The proof belongs to the dispatch, not to a screenshot or a transport status."""
+    from .interactive_native import native_items
+    from .native_results import dual_checks
+
+    native = row.get("native_readback")
+    if (not native or "receipt_conflict" in native or effect not in ("create", "edit")
+            or not dual_checks(step.get("result_checks")) or row["stop"]
+            or native.get("object_id") != row["object_ref"] or row["object_ref"] != row["write"]["subject"]):
+        return None
+    # Reuse the SDK frame interval, visibility at capture, actor, action
+    # receipt and exact pairing with the live title. Never infer an omitted read.
+    try:
+        native_items(row, step)
+    except ValueError:
+        return None
+    first = step["result_checks"][0]
+    notice = next((r for r in native["results"] if r["result_id"] == first["id"]), None)
+    if (not notice or notice.get("source") != "midscene-receipt" or notice.get("wait") != "receipt"
+            or notice["status"] != "passed" or notice["actual"] != first["expected"]
+            or not compatible_notice(dict(actual=notice["actual"], passed=True), first["expected"], effect)):
+        return None
+
+    doc = native.get("notice_document") or {}
+    frames = row["signals"]["feedback"]
+    message = notice["actual"]
+    if any(e.get("visible") and e.get("text") == message for frame in frames for e in frame.get("baseline", ())):
+        return None
+    matches = [(fi, ei) for fi, frame in enumerate(frames) for ei, e in enumerate(frame["events"])
+               if e.get("visible") and e.get("text") == message]
+    if len(matches) != 1:
+        return None
+    fi, ei = matches[0]
+    frame = frames[fi]
+    event = frame["events"][ei]
+    origin = (frame.get("document") or {}).get("timeOrigin")
+    if (not tick(origin) or not same(doc, dict(frame_index=fi, timeOrigin=origin))
+            or frame.get("frame", False) is not None or not same(frame.get("binding"), row["binding"])
+            or frame.get("step_id") != row["step_id"] or event.get("change") not in ("added", "shown", "changed")
+            or frame["channels"][event["channel"]]["kind"] not in ("success", "toast", "notification", "message")
+            or event.get("in_dialog") is not False or event.get("receipt_origin") not in ("action", "unbound")
+            or not complete_frame(frame, ["observe"] + [a["kind"] for a in marked_actions(row)])
+            or event["at_ms"] <= frame["actions"][-1]["at_ms"]):
+        return None
+    ref = dict(frame_index=fi, event_index=ei)
+    if any(image.get("feedback_ref") is not None and not same(image["feedback_ref"], ref)
+           for image in row["images"] if image["point"] == "receipt"):
+        return None
+    return fi, ei
+
+
+def confirm_notice(source, position, recommendation):
     """Annotate only the independently identified event, never the entire step."""
     matches = [item for item in source["findings"] if item["source"] == "网页提示"
                and item["status"] == "pending" and (item["frame_index"], item["frame_event_index"]) == position]
     if len(matches) != 1:
         return
-    matches[0].update(status="note", recommendation="本次删除成功提示与同一对象的独立查回一致")
+    matches[0].update(status="note", recommendation=recommendation)
     feedback = source["monitoring"]["feedback"]
     if feedback["status"] == "detected" and all(
             item["status"] == "note" for item in source["findings"] if item["source"] in ("网页提示", "原生弹框")):
@@ -1431,6 +1482,8 @@ def reconcile_readback(row, step, item, scope, state, read):
                                  origin=row, missed_notice=missed,
                                  clock=state.pop("first_return", None),
                                  operation_ref=entry["evidence"]["receipt"]["ref"])
+        if paired and not missed and not state.get("legacy_readback"):
+            state["readback"]["notice_position"] = native_success_position(row, step, target["effect"])
         native = row.get("native_readback", {})
         if "feedback_document" in native:
             state["readback"]["feedback_document"] = native["feedback_document"]
@@ -1514,7 +1567,9 @@ def reconcile_readback(row, step, item, scope, state, read):
     if not no_receipt:
         source["write_result"]["acceptance"] = "accepted"
     if deletion and source.get("verification_actor") in ("codex", "midscene"):
-        confirm_deletion_notice(source, position)
+        confirm_notice(source, position, "本次删除成功提示与同一对象的独立查回一致")
+    elif "notice_position" in pending:
+        confirm_notice(source, pending["notice_position"], "本次原生成功提示与同一对象的独立查回一致")
     elif state.pop("readback_success", False) and not no_receipt and not pending.get("missed_notice"):
         # The source observation was pending at capture time. Classify only
         # the projected notice after the same object is durably confirmed.
@@ -1808,7 +1863,10 @@ def project(folder, row, spec, step, scope, basis, state, read):
     verify_write(row, step, state, scope, read, write_start)
     pending = (row["write"] or {}).get("pending_readback")
     # 原生删除留待同路线查回后核实，截图和接口均不替代页面事实。
-    if (pending and not ("native_readback" in row and "deletion" in pending.get("expected", {}))
+    from .native_results import dual_checks
+    native_notice = "native_readback" in row and dual_checks(step.get("result_checks"))
+    if (pending and (not native_notice or state.get("legacy_readback"))
+            and not ("native_readback" in row and "deletion" in pending.get("expected", {}))
             and row["write"]["traffic"] and not row["stop"] and not row["monitoring"].get("verdict") and len(row["findings"]) == 1):
         notice = row["findings"][0]
         if notice["source"] == "网页提示" and notice["status"] == "pending":

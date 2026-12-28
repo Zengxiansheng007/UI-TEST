@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261229-341 · 查回创建和编辑后逐条核对原生成功提示](entries/2026/2026-12/CR-20261229-341-native-readback-notice.md)
+
 - [CR-20261229-241 · 按 MCP 回执核对合成删除时间并登记跨段回归](entries/2026/2026-12/CR-20261229-241-fixture-write-time.md)
 - [CR-20261229-271 · 首次封存前复核实际判定版本](entries/2026/2026-12/CR-20261229-271-verify-first-seal.md)
 

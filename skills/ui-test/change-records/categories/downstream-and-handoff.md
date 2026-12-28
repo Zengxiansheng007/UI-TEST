@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-341 | downstream-and-handoff | fixed | 查回创建和编辑后逐条核对原生成功提示 | applied |
 | 2026-12-29 | CR-20261229-332 | downstream-and-handoff | fixed | 隔离取消校验超时并覆盖续验报告和索引 | applied |
 | 2026-12-29 | CR-20261229-303 | downstream-and-handoff | fixed | 按取消凭据核算一次履行并恢复旧创建链 | applied |
 | 2026-12-29 | CR-20261229-322 | downstream-and-handoff | validation | 覆盖续验裁决与原件缺失并存的回归 | applied |
@@ -1804,3 +1805,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 只读核验及报告、索引，保留执行次数和历史原判。
 - Validation: 见明细中的隔离回归和包校验日志。
 - Detail record: [CR-20261229-332](../entries/2026/2026-12/CR-20261229-332-historical-readback.md)
+
+### CR-20261229-341 - 查回创建和编辑后逐条核对原生成功提示
+
+- Section changed: downstream-and-handoff
+- Before: 明确原生成功提示在无可归属网络回执时仍待审。
+- After: 同对象独立查回后逐事件核对本次成功提示，保留旧封存。
+- Why: #199 W014、N02，关联 #140。
+- Impact: 不改变原始写入、网络证据、其他异常和 V5。
+- Validation: 342 项定向回归和两条历史原件只读核对，见明细。
+- Detail record: [CR-20261229-341](../entries/2026/2026-12/CR-20261229-341-native-readback-notice.md)
