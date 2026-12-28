@@ -186,3 +186,7 @@ See the current detail record for the scope of installation testing.
 - [CR-20261228-998 · 分段展示探索任务和业务原件](entries/2026/2026-12/CR-20261228-998-stage-lineage.md)
 
 - [CR-20261229-199 · 暂缓争议保留同版独立意见](entries/2026/2026-12/CR-20261229-199-deferred-review.md)
+
+- [CR-20261229-202 · 接续报告的来源与有效改判](entries/2026/2026-12/CR-20261229-202-segment-lineage.md)
+
+- [CR-20261229-204 · 分列原编辑和后续查明结果](entries/2026/2026-12/CR-20261229-204-prior-readback.md)

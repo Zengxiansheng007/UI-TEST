@@ -11,6 +11,8 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-29 | CR-20261229-231 | downstream-and-handoff | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
+| 2026-12-29 | CR-20261229-203 | downstream-and-handoff | fixed | 只读核实前段编辑 | applied |
+| 2026-12-29 | CR-20261229-201 | downstream-and-handoff | fixed | 任务接续的逐段来源 | applied |
 | 2026-12-28 | CR-20261228-859 | downstream-and-handoff | fixed | 复核标准快照的归属和取证时间 | applied |
 | 2026-12-28 | CR-20261228-995 | downstream-and-handoff | changed | 在隔离副本复核分段写入归属 | applied |
 | 2026-12-28 | CR-20261228-957 | downstream-and-handoff | fixed | 从两路封存原件核对他方办理 | applied |
@@ -1650,3 +1652,23 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 串行探索、原生首返和任务登记。无新增授权、写入或页面动作。
 - Validation: 版本 7 项，行序 42 项。复现和复验详见明细。
 - Detail record: [CR-20261229-231](../entries/2026/2026-12/CR-20261229-231-task-candidate-order.md)
+
+### CR-20261229-201 - 任务接续的逐段来源
+
+- Section changed: downstream-and-handoff
+- Before: 续验只读首段或末段，前段复核改判不能传递。
+- After: 按直接前段恢复尝试和停点，历史创建只计已用写入，原封存可验证，查询不重派。
+- Why: #117 v1.4 要求逐段回查及原判、有效结论分列。
+- Impact: 只读交付和复核查询，原写入权限与封存不变。
+- Validation: 见三段和反证离线对照。
+- Detail record: [CR-20261229-201](../entries/2026/2026-12/CR-20261229-201-segment-lineage.md)
+
+### CR-20261229-203 - 只读核实前段编辑
+
+- Section changed: downstream-and-handoff
+- Before: 跨段查明原编辑后，汇总仍显示未知。
+- After: 核对旧动作、稳定标识、回执及新段查回原件，保留原段未知，只更新累计写入。
+- Why: #117 v1.4 要求保留原段未知和已用次数，后续核实效果可查。
+- Impact: 只读交付和复核查询，原写入权限与封存不变。
+- Validation: 见两路补读与凭据冲突离线对照。
+- Detail record: [CR-20261229-203](../entries/2026/2026-12/CR-20261229-203-prior-readback.md)

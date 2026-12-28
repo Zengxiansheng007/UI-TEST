@@ -6,7 +6,7 @@ from ui_test_core.interactive_flow import require
 from ui_test_core.interactive_projection import same
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json
-from ui_test_core.task_progress import related_effects, task_identity
+from ui_test_core.task_progress import prior_segment, related_effects, restore_lineage, task_identity
 from ui_test_core.workflow import digest, load_exploration
 
 
@@ -36,7 +36,7 @@ def _registered(root, stage, run):
     validate_existing_path_containment(root, binding)
     h, steps = _context(folder, batch)
     require(same(h["task_binding"], load_strict_json(binding)), "TASK_IDENTITY")
-    return dict(h, output=str(folder)), view, steps
+    return dict(h, output=str(folder)), restore_lineage(dict(h, project=str(root)), view), steps
 
 
 def _context(folder, batch):
@@ -86,6 +86,36 @@ def _missing_values(root, batch, segment):
     return missing
 
 
+def effective_reviews(root, view, *, include_current=False):
+    """Replay registered adverse judgments on their original attempt, leaving sealed rows intact."""
+    from .four_results import apply_counterevidence, assess_batch
+    from ui_test_core.suite import selected_suite
+
+    failures = []
+    owned = [segment for segment in view["segments"] if not segment.get("external")]
+    for segment in owned if include_current else owned[:-1]:
+        if segment.get("historical") or segment["candidate"] != view["candidate"]:
+            continue
+        folder = ProjectLayout(root).run_dir(segment["stage"], segment["run_id"])
+        record = load_strict_json(_source(folder, "stage.json"))
+        if not record.get("anomaly_review") and not (folder / "anomaly-decisions.json").exists():
+            continue
+        source = _source(folder, "observations.json")
+        latest = selected_suite().load_package("review").review_anomalies(source)
+        require(not latest.get("sync_required"), "TASK_REVIEW")
+        if not any(a["decision"] == "confirm_fail" for a in latest["effective"].values()):
+            continue
+        cases = assess_batch(load_strict_json(source), folder)
+        apply_counterevidence(cases, latest["effective"])
+        for case in cases:
+            for step in case["assessment"]["steps"]:
+                if step.get("counterevidence"):
+                    failures.append(dict(run_id=segment["run_id"], revision=latest["revision"],
+                                         case_id=case["case_id"], branch_id=case["branch_id"],
+                                         attempt_ref=case["attempt_ref"], step_id=step["step_id"]))
+    return dict(view, business="failed", reviewed_failures=failures) if failures else view
+
+
 def task_edition(batch, folder, cases):
     """A report may show another actor's effect but can never grant continuation rights."""
     from .observations import projection_matches
@@ -96,14 +126,26 @@ def task_edition(batch, folder, cases):
     try:
         h, steps = _context(folder, batch)
         _sources(root, batch)
+        h = dict(h, project=str(root))
+        view = restore_lineage(h, view)
         missing = _missing_values(root, batch, view["segments"][-1])
         for i, segment in enumerate(view["segments"][:-1]):
+            if segment.get("historical"):
+                # The unbound creation is verified against its direct successor,
+                # even if this report belongs to a much later run.
+                successor = view["segments"][i + 1]
+                owner = h if successor["run_id"] == batch["run_id"] else _registered(
+                    root, successor["stage"], successor["run_id"])[0]
+                prior = prior_segment(dict(owner, project=str(root)))
+                require(i == 0 and prior and same(prior["segments"], [segment]), "TASK_SOURCE")
+                continue
             prior = _registered(root, segment["stage"], segment["run_id"])[1]
             prior_folder = ProjectLayout(root).run_dir(segment["stage"], segment["run_id"])
             missing.update(_missing_values(root, load_strict_json(prior_folder / "observations.json"), segment))
             require(prior["task_id"] == view["task_id"] and
                     same(prior["segments"], view["segments"][:i + 1]), "TASK_SOURCE")
         view = related_effects(root, h, view, steps, read_run=_registered)
+        view = effective_reviews(root, view)
     except (ValueError, KeyError, OSError, TypeError, IndexError, AttributeError):
         # Historical decisions stay visible but missing sources cannot prove independent completion.
         return dict(view, independent=False, complete=False, continuous=False,
@@ -112,7 +154,7 @@ def task_edition(batch, folder, cases):
                     limitations=[*view["limitations"], "原件或分段归属无法核实，仅列封存历史，不能据此续验"])
     if missing:
         checked = [sid for sid in view["checked"] if sid not in missing]
-        failed = any(s["business"] == "failed" and s["step_id"] not in missing
+        failed = bool(view.get("reviewed_failures")) or any(s["business"] == "failed" and s["step_id"] not in missing
                      for seg in view["segments"] if not seg.get("external") and seg["candidate"] == view["candidate"]
                      for s in seg["steps"])
         view = dict(view, independent=False, complete=False, continuous=False, checked=checked,

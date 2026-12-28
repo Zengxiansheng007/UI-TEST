@@ -90,14 +90,16 @@ def _references(segment, kind, root, base, current):
                 proofs.append(_link(base, path, label) + " " + _text(proof["pointer"]))
             except (ValueError, OSError, KeyError, TypeError):
                 proofs.append(_text(label) + " · 读值原件缺失或冲突")
-        links.append(f'<li>{step} · {_link(base, evidence, ref["file"])} · 原判 {BUSINESS[row["business"]]}'
+        verdict = "历史判定见原报告" if segment.get("historical") else "原判 " + BUSINESS[row["business"]]
+        links.append(f'<li>{step} · {_link(base, evidence, ref["file"])} · {verdict}'
                      + "".join(" · " + proof for proof in proofs) + "</li>")
     stop = f'中断 · 停点 {_text(segment["stop"])}' if segment["stop"] else "无中断"
     if segment["stop"] and segment["steps"] and not segment.get("external"):
         stop += " · " + _text(segment["steps"][-1]["step_id"])
+    candidate = "历史未记录" if segment.get("historical") else _text(segment["candidate"])
     return (f'<h3>{kind} · {title}</h3><p>{stop} · {_text(stage)} · '
             f'{_link(base, stage_file, "运行登记")} · {_link(base, source, "观察原件")} · '
-            f'{_link(base, folder / Path(segment["plan"]).name, "当时计划")} · 候选 {_text(segment["candidate"])}</p>'
+            f'{_link(base, folder / Path(segment["plan"]).name, "当时计划")} · 候选 {candidate}</p>'
             f'<ul>{"".join(links)}</ul>')
 
 
@@ -113,11 +115,17 @@ def task_html(view, run_id, cases, gaps, root, base):
                  ' · <a href="#task-sources">查原段、尝试与停点</a></p>')
     for reason in view["limitations"]:
         parts.append(f'<p class="evidence-limit">{_text(reason)}</p>')
+    for row in view.get("reviewed_failures", []):
+        parts.append(f'<p>可靠反证改判失败 · {_text(row["run_id"])} · 第 {_text(row["revision"])} 版 · '
+                     f'{_text(row["case_id"])} / {_text(row["branch_id"])} · 尝试 {_text(row["attempt_ref"])} · '
+                     f'原步骤 {_text(row["step_id"])}</p>')
     sources = []
     for segment in view["segments"]:
         current = segment["run_id"] == run_id
         kind = "本段实际记录" if current else "他方代办" if segment.get("external") else "原段引用"
-        if segment["candidate"] != view["candidate"]:
+        if segment.get("historical"):
+            kind += " · 历史创建"
+        elif segment["candidate"] != view["candidate"]:
             kind += " · 换候选"
         if segment.get("external") or segment["candidate"] != view["candidate"]:
             kind += "（不计独立覆盖）"
@@ -131,6 +139,9 @@ def task_html(view, run_id, cases, gaps, root, base):
     parts.append('<div id="task-writes"><h3>各次写入</h3>')
     for w in view["writes"]:
         state = {"unknown": "未知，停止依赖项", "accepted": "已受理", "rejected": "已拒绝"}.get(w["state"], w["state"])
+        if w.get("readback_run"):
+            state += (f'（原段未知，后续只读核实 · {w["readback_run"]} / {w["readback_step"]} · '
+                      f'{w["observed_at"]} · 候选 {w["readback_candidate"]} · 依据 {w["evidence_ref"]["file"]}）')
         parts.append('<p>' + ' · '.join(_text(x) for x in
                      (w["run_id"], w["step_id"], w["actor"], w["object"], w["effect"], state)) + '</p>')
     for unknown in view.get("unverified_effects", []):
