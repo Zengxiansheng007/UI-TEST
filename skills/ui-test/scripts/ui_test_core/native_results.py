@@ -211,6 +211,132 @@ def _receipt_pair(step, fact, name, trace):
                 and receipt_after_write(times, actions[-1].get("evidence") or {}, receipt, step, fact.get("value")))
 
 
+class NativeTimingError(ValueError):
+    """A structurally intact observation cannot be attributed to this step."""
+
+
+def _instant(value):
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", value):
+        raise ValueError("invalid native time")
+    return datetime.fromisoformat(value)
+
+
+def _current_tasks(step, name, tasks):
+    """Only final readings belong after the action. A before-query has its own window."""
+    try:
+        starts, ends = [], []
+        for window in (step, step.get("signals") or {}):
+            if "started_at" in window or "ended_at" in window:
+                starts.append(_instant(window["started_at"]))
+                ends.append(_instant(window["ended_at"]))
+        for action in step.get("subactions", []):
+            if action.get("dispatched"):
+                starts.append(_instant(action["evidence"]["ended_at"]))
+        for read in step.get("limited_reads", []):
+            if read["result_id"] == name and read["outcome"] == "restored":
+                starts.append(_instant(read["ended_at"]))
+        if "checks" in step:
+            check, = [c for c in step["checks"] if c["phase"] == "after" and c["id"] == name]
+            ends.append(_instant(check["at"]))
+        lower, upper = max(starts, default=None), min(ends, default=None)
+        for task in tasks:
+            start, end = _instant(task["started_at"]), _instant(task["ended_at"])
+            if start > end or (lower and start < lower) or (upper and end > upper):
+                raise ValueError("outside native window")
+            lower = end
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} native time") from exc
+
+
+def _chrome_snapshot(case, step, row, trace, project):
+    """Real MCP calls store timing with the tool result, shared by all its fields."""
+    from pathlib import Path
+    from .strict_json import loads_strict
+
+    assertion = row["assertion"]
+    ref = assertion["execution_ref"]
+    receipt = step.get("action_receipt_ref")
+    if not (isinstance(trace, dict) and trace.get("native_version") == 2
+            and all(same_value(assertion.get(k), v) for k, v in trace.items())
+            and trace.get("execution_ref") == ref and trace.get("tool") == "take_snapshot"
+            and type(trace.get("pageId")) is int
+            and same_value(trace["pageId"], case["browser_binding"]["pageId"])
+            and trace["host"]["source"] == "chrome-devtools-mcp" and trace["host"]["version"]
+            and trace["action_receipt_ref"] == (receipt or ref)
+            and ref not in (receipt, trace.get("before_ref"))
+            and re.fullmatch("[a-f0-9]{64}", trace["snapshot_sha256"])):
+        raise ValueError("native snapshot")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,159}", ref):
+        raise ValueError("native reference")
+    root = Path(project).resolve()
+    path = (root / row["evidence"]["file"]).parent / ref
+    if path.is_symlink() or not path.resolve().is_relative_to(root):
+        raise ValueError("native reference")
+    record = loads_strict(path.read_text(encoding="utf8"))
+    if (record["ref"] != ref or record["run_id"] != case["run_id"]
+            or record["tool"] != trace["tool"] or not same_value(record["pageId"], trace["pageId"])
+            or not same_value(record["args"]["pageId"], trace["pageId"])):
+        raise ValueError("native record")
+    source = record["source"]
+    location = root / source["file"]
+    if (Path(source["file"]).anchor or location.is_symlink() or not location.resolve().is_relative_to(root)
+            or location.suffix.lower() != ".jsonl" or type(source["line"]) is not int or source["line"] < 1):
+        raise ValueError("native source")
+    with location.open("rb") as stream:
+        line = next((line for i, line in enumerate(stream, 1) if i == source["line"]), b"").rstrip(b"\r\n")
+    original = loads_strict(line.decode("utf8"))
+    if (sha256(line).hexdigest() != source["line_sha256"] or original["name"] != trace["tool"]
+            or not all(same_value(original[k], record[k]) for k in ("ref", "started_at", "ended_at", "raw", "args"))
+            or original["raw"].get("isError")):
+        raise ValueError("native source")
+    text, = [part["text"] for part in original["raw"]["content"] if part["type"] == "text"]
+    if sha256(text.encode("utf8")).hexdigest() != trace["snapshot_sha256"]:
+        raise ValueError("native snapshot digest")
+    _current_tasks(step, row["result_id"], [original])
+
+
+def _verify_tasks(stage, case, step, spec, fact, trace, row, project):
+    name = spec["id"]
+    assertion = fact["assertion"]
+    if (trace is None and ("started_at" in step or "ended_at" in step)
+            and "started_at" not in assertion and "ended_at" not in assertion):
+        raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} missing native time")
+    if stage == "explore-chrome":
+        if "native_version" in assertion or isinstance(trace, dict) and "native_version" in trace:
+            try:
+                _chrome_snapshot(case, step, row, trace, project)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} native snapshot") from exc
+        if isinstance(trace, list) and sum(same_value(task, assertion) for task in trace) != 1:
+            raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} native trace")
+        if "started_at" in assertion or "ended_at" in assertion:
+            _current_tasks(step, name, [assertion])
+        return
+    if spec.get("source") == "midscene-receipt":
+        return  # Separate capture, order and visible-event checks in _receipt_pair.
+    if spec.get("source") == "midscene-assert":
+        _current_tasks(step, name, [assertion])
+        return
+    if trace is None and "query" not in fact and "started_at" not in assertion and "ended_at" not in assertion:
+        return  # Legacy assertion without an SDK task trace.
+    query = fact.get("query")
+    if query is None and "started_at" not in assertion and "ended_at" not in assertion:
+        # A tool-only trace is readable, but cannot establish an SDK observation.
+        raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} native query unavailable")
+    raw = {k: v for k, v in assertion.items() if k != "before"}
+    _require(isinstance(trace, list) and isinstance(query, dict) and query.get("tool") == "aiQuery"
+             and query.get("result_id") == raw.get("result_id") == name
+             and step.get("action_receipt_ref") == fact.get("action_receipt_ref")
+             and all("phase" not in task and "receipt_frame" not in task
+                     and all(isinstance(task.get(k), str) and task[k].strip()
+                             and sum(t.get(k) == task[k] for t in trace) == 1
+                             for k in ("request_id", "execution_ref", "task_ref")) for task in (query, raw))
+             and any(same_value(trace[i:i+2], [query, raw]) for i in range(len(trace)-1)),
+             step["step_id"], "native query and assertion")
+    _current_tasks(step, name, [query, raw])
+
+
 def _native_observation(stage, case, step, plan, spec, row, project):
     """Verify the SDK reading independently of the final event attribution."""
     actor, strategy, tools = TOOLS[stage]
@@ -247,12 +373,12 @@ def _native_observation(stage, case, step, plan, spec, row, project):
         _require(stage == "midscene" and spec.get("wait") != "receipt" and "query" not in fact
                  and aid.get("result_id") == spec["id"] and isinstance(trace, list)
                  and fact.get("action_receipt_ref") == step.get("action_receipt_ref")
-                 and raw in trace and "receipt_frame" not in raw
+                 and any(same_value(t, raw) for t in trace) and "receipt_frame" not in raw and "phase" not in raw
                  and all(isinstance(raw.get(k), str) and raw[k].strip()
                          and sum(t.get(k) == raw[k] for t in trace) == 1
                          for k in ("request_id", "execution_ref", "task_ref"))
                  and re.fullmatch("[a-f0-9]{64}", raw.get("demand_sha256", ""))
-                 and raw.get("started_at") and raw["started_at"] <= raw.get("ended_at", ""),
+                 and raw.get("started_at") and raw.get("ended_at"),
                  sid, "native structured observation")
     approved = plan.get("result_checks")
     if dual_checks(approved):
@@ -272,6 +398,7 @@ def _native_observation(stage, case, step, plan, spec, row, project):
              sid, "native expected")
     matches = _matches(spec, actual, sid)
     _require(matches == aid["passed"], sid, "native comparison")
+    _verify_tasks(stage, case, step, spec, fact, trace, row, project)
     return fact, trace
 
 

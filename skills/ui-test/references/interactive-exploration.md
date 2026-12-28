@@ -328,6 +328,12 @@ Use host.continuationFields({step_id}) on both list lookups and on the edit form
 
 For ordinary Midscene fields, the original and plan may specify source "midscene-assert" with an explicit short area and target. Check the SDK's structured visible observation and assertion together. A boolean alone leaves a gap. Never use this source for an immediate receipt or Chrome.
 
+### 原生断言的时间归属
+
+复开时按原判据逐项核实原件和本步观察窗。普通实值应在本步末次实际动作及该项获准的可见性恢复之后、该项记录核对结果之前取得。Midscene 将结构化断言或查询及断言与 SDK 任务逐一比对，写前基准不能充当读后结果。即时回执另按原采集帧和反馈事件核验。
+
+Chrome v2 依据同页快照及本次 MCP 调用原件核对时间。保留同运行目录的调用记录、所指项目内源行及其摘要。只读首返允许快照号与回执号相同，实际动作后必须另取快照。历史记录沿用已有字段，不补写工具时间。原稿 v1.3 的时点冲突仅使该项缺证，保留原始回执、其余可核实项与已证不符，照常交付。
+
 ### 临场最少只读
 
 交互式原生步骤沿用已核准的输入和原件。要允许在本次任务内临场恢复可见性，在冻结请求的 `scope.limited_read` 指明 `account`、`recipient`（均为授权引用）、`limit`（本次剩余次数）和 `phase`。不得在输入里写脚本或预填答案。继续核对本次模型与数据可见范围、额度、身份和撤销。未配此范围不派发新增滚动。

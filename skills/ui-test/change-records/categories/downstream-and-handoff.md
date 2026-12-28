@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-954 | downstream-and-handoff | fixed | 按本次动作和观察窗核对原生断言 | applied |
 | 2026-12-28 | CR-20261228-955 | downstream-and-handoff | fixed | 撤销后停止采集，绑定本轮审批并核对原稿查询 | applied |
 | 2026-12-28 | CR-20261228-856 | downstream-and-handoff | fixed | 创建与编辑的首次首页逐位置比较 | applied |
 | 2026-12-28 | CR-20261228-855 | downstream-and-handoff | changed | 同页补读归回原判据并核对查询次数 | applied |
@@ -1562,3 +1563,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 新原生查询和 P1 适配器按更新契约提供依据，保留历史读取。
 - Validation: checks/195-r2 的受控双路线、封存回放与候选包核对。
 - Detail record: [CR-20261228-955](../entries/2026/2026-12/CR-20261228-955-limited-read-review.md)
+
+### CR-20261228-954 - 按本次动作和观察窗核对原生断言
+
+- Section changed: downstream-and-handoff
+- Before: 旧断言可因自身起止有序而通过。
+- After: 逐项核对原生任务或同页快照及其在本次动作后的观察时点。
+- Why: #194 AC4 排除旧反馈。
+- Impact: 原稿分项缺证照常交付，保留其他结论及历史原件。
+- Validation: checks/194-r2 的离线工作流、回归和真实记录副本。
+- Detail record: [CR-20261228-954](../entries/2026/2026-12/CR-20261228-954-native-time.md)

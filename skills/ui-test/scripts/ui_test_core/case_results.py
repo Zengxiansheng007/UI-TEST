@@ -258,9 +258,15 @@ def validate_results(plan, observation, project=None, case=None, *, versioned=Fa
             if checks is None:
                 continue
             if (separate or native) and case and project and observation.get("verification_actor") in {"codex", "midscene"}:
-                from ui_test_core.native_results import verify_native
+                from ui_test_core.native_results import verify_native, NativeTimingError
                 stage = "midscene" if observation["verification_actor"] == "midscene" else "explore-chrome"
-                verify_native(stage, case, observation, plan, check, row, project)
+                try:
+                    verify_native(stage, case, observation, plan, check, row, project)
+                except NativeTimingError:
+                    # Preserve the original receipt. The versioned assessment
+                    # requalifies each item and reports only this one as missing.
+                    if (case.get("original_requirements") or {}).get("version") != "1.3":
+                        raise
             elif "case_plan_sha256" in plan:
                 identity = {}
                 if case and "case_binding" in plan:
