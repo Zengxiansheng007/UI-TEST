@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-252 | downstream-and-handoff | fixed | 保留补核依据和旧版创建回执 | applied |
 | 2026-12-29 | CR-20261229-204 | downstream-and-handoff | fixed | 分列原编辑和后续查明结果 | applied |
 | 2026-12-29 | CR-20261229-202 | downstream-and-handoff | fixed | 接续报告的来源与有效改判 | applied |
 | 2026-12-29 | CR-20261229-199 | downstream-and-handoff | fixed | 暂缓争议保留同版独立意见 | applied |
@@ -877,3 +878,13 @@ Record changes to downstream-and-handoff.
 - Impact: 只读交付和复核查询，原写入权限与封存不变。
 - Validation: 见两路补读与凭据冲突离线对照。
 - Detail record: [CR-20261229-204](../entries/2026/2026-12/CR-20261229-204-prior-readback.md)
+
+### CR-20261229-252 - 保留补核依据和旧版创建回执
+
+- Section changed: downstream-and-handoff
+- Before: 编辑结算后仍未核，未绑定候选的旧创建未进入任务汇总。
+- After: 按同笔编辑的原断言核实覆盖，历史创建保留已用次数及回执。
+- Why: #117 v1.4 W033、H21 要求跨段核算和逐笔追溯。
+- Impact: 保留原判，跨候选不合并覆盖，沿用已有派发校验。
+- Validation: 两路原生读值与历史封存受控对照，见明细。
+- Detail record: [CR-20261229-252](../entries/2026/2026-12/CR-20261229-252-verified-coverage.md)

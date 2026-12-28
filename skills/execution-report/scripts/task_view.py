@@ -79,6 +79,12 @@ def _references(segment, kind, root, base, current):
         step = (f'<a href="{anchor}">{_text(label)}</a>' if current else
                 _link(base, report, label, anchor) if available else _text(label))
         proofs = []
+        for event in segment["writes"]:
+            if event["step_id"] == row["step_id"] and event.get("receipt"):
+                from .task_edition import _source
+                receipt = event["receipt"]
+                path = _source(folder, receipt["file"], receipt["sha256"])
+                proofs.append(_link(base, path, "原写入回执"))
         from .task_edition import native_source
         for result in observed.get("results", []):
             proof = result.get("evidence")

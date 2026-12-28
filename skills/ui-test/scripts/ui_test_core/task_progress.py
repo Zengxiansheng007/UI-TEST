@@ -103,6 +103,11 @@ def prior_segment(h, *, preflight=False, original_format=False):
                     task_identity(previous) == h["task_binding"]["task_id"], "TASK_IDENTITY")
             return historical_creation(root, folder, previous, source, ref)
     if not binding:
+        if stage == "midscene" and key == "resume_create" and "resume_prefix" not in scope and not original_format:
+            require("task_binding" not in previous and "task_progress" not in source and
+                    all(previous["scope"].get(k) == scope.get(k) for k in
+                        ("account_ref", "target_ref", "environment", "case_version", "poc")), "TASK_IDENTITY")
+            return historical_creation(root, folder, previous, source, ref)
         return {}
     marker_file = root / "临时" / "workflow" / ref["run_id"] / "task-binding.json"
     validate_existing_path_containment(root, marker_file)
@@ -195,7 +200,6 @@ def summarize(binding, executor, required, segments, limitations):
             failed |= step["business"] == "failed"
             if step["covered"]:
                 checked.add(sid)
-    remaining = [sid for sid in required if sid not in checked]
     resolved = False
     for segment in segments:
         if segment.get("external") or not segment.get("prior_reconciliation"):
@@ -206,7 +210,15 @@ def summarize(binding, executor, required, segments, limitations):
         events[i] = dict(events[i], state="accepted", readback_run=segment["run_id"],
                          readback_step=proof["readback_step"], evidence_ref=proof["evidence_ref"],
                          readback_candidate=segment["candidate"], observed_at=proof["observed_at"])
+        # Only same-candidate evidence can close the original step's coverage.
+        source, = [s for s in segments if s["run_id"] == proof["run_id"]]
+        if (proof.get("verified_business") in ("passed", "failed") and
+                source["candidate"] == segment["candidate"] == binding["candidate"] and
+                source["stage"] == segment["stage"] == stage and not source.get("external")):
+            checked.add(proof["step_id"])
+            failed |= proof["verified_business"] == "failed"
         resolved = True
+    remaining = [sid for sid in required if sid not in checked]
     if resolved:
         limitations = [reason for reason in limitations if reason != UNKNOWN_EFFECT]
     if any(w["state"] == "unknown" for w in events):
@@ -269,7 +281,42 @@ def _prior_receipt(folder, h, batch, prior, step):
     require(final["run_id"] == h["run_id"] and final["step_id"] == step["step_id"]
             and closure.get("basis") == "durable_readback" and
             all(same(closure.get(key), link[key]) for key in ("id", "object_id", "evidence_ref")), "TASK_READBACK")
-    return dict(link, readback_step=step["step_id"], observed_at=facts["observed_at"])
+    proof = dict(link, readback_step=step["step_id"], observed_at=facts["observed_at"])
+    if original["candidate"] == h["task_binding"]["candidate"]:
+        verdict = _verified_edit(old, original, proof)
+        if verdict:
+            proof["verified_business"] = verdict
+    return proof
+
+
+def _verified_edit(folder, original, proof):
+    """Replay the original assertions with only the verified write state resolved."""
+    from .interactive_publish import seal
+    from .suite import selected_suite
+    path = folder / "observations.json"
+    if not path.is_file():
+        return None
+    batch = load_strict_json(path)
+    seal(folder, batch, create=False)
+    require(same(batch["task_progress"]["segments"][-1], original), "TASK_SOURCE")
+    sid = proof["step_id"]
+    (index, case, step), = [(i, c, s) for i, c in enumerate(batch["cases"])
+                            for s in c["steps"] if s["step_id"] == sid]
+    if (not case.get("original_requirements") or step["write_state"] != "unknown"
+            or step["write"]["id"] != proof["id"] or
+            step.get("write_result", {}).get("acceptance") not in ("unknown", "accepted")):
+        return None
+    # Keep the original observation, page gaps, native comparisons and receipt
+    # levels. A durable readback cannot replace an absent notice or first page.
+    effective = dict(step, write_state="accepted")
+    projected = dict(case, steps=[effective if s is step else s for s in case["steps"]])
+    report = owned(selected_suite(), "execution-report", "four_results")
+    result = report._attempt(projected, batch, True, index, folder)
+    row, = [r for r in result["steps"] if r["step_id"] == sid]
+    if (row["disposition"] == "executed" and row["business"] in ("passed", "failed")
+            and not any(gap.startswith((sid + " · ", sid + " / ")) for gap in result["evidence"]["gaps"])):
+        return row["business"]
+    return None
 
 
 def _required(plan):
@@ -278,18 +325,26 @@ def _required(plan):
 
 
 def historical_creation(root, folder, h, batch, ref):
-    """Identify the unversioned creation already verified by Chrome. Never import a verdict."""
-    plan_file = folder / "chrome-plan.json"
+    """Identify a creation already replayed against its original receipts. Never import a verdict."""
+    midscene = h["stage"] == "midscene"
+    executor = "midscene" if midscene else "chrome"
+    plan_file = folder / (executor + "-plan.json")
     validate_existing_path_containment(root, plan_file)
-    require(digest(plan_file.read_bytes()) == ref["plan_sha256"], "TASK_SOURCE")
+    require(digest(plan_file.read_bytes()) == h["plan_sha256"], "TASK_SOURCE")
     plan = load_strict_json(plan_file)
     segment = current_segment(None, folder, h, plan, batch, historical=True)
     event, = segment["writes"]
     require(event["effect"] == "create" and event["state"] == "accepted" and
-            event["step_id"] == ref["step_id"] and event["actor"] == "chrome-devtools-mcp",
-            "TASK_SOURCE")
+            event["step_id"] == ref["step_id"] and
+            event["actor"] == ("midscene" if midscene else "chrome-devtools-mcp"), "TASK_SOURCE")
+    if midscene:
+        dispatched, = [s for case in batch["cases"] for s in case["steps"] if s["step_id"] == ref["step_id"]]
+        require(event["id"] == ref["write"] and event["object"] == ref["object"] and
+                dispatched["write"]["subject"] == ref["subject"], "TASK_SOURCE")
+        receipt = "interactive-result-01.json"
+        event["receipt"] = dict(file=receipt, sha256=batch["source_files"][receipt])
     segment["historical"] = True
-    return dict(executor="chrome", required=_required(plan), segments=[segment], limitations=[])
+    return dict(executor=executor, required=_required(plan), segments=[segment], limitations=[])
 
 
 def _compose(binding, executor, required, segment, prior):
@@ -307,8 +362,14 @@ def _compose(binding, executor, required, segment, prior):
 
 def restore_lineage(h, view):
     """Read-only expansion of an old short projection, after its own verification."""
-    ref = h["scope"].get("chrome_continuation")
+    scope = h["scope"]
+    ref = scope.get("chrome_continuation")
     if not ref:
+        if (len(view["segments"]) == 1 and "resume_create" in scope and
+                not {"resume_prefix", "resume_cancelled", "resume_second"} & scope.keys()):
+            prior = prior_segment(h)
+            if prior and prior["segments"][0].get("historical"):
+                return _compose(h["task_binding"], view["executor"], view["required"], view["segments"][-1], prior)
         return view
     expected = [ref["run_id"]]
     if "retry_after" in ref:
@@ -323,25 +384,35 @@ def restore_lineage(h, view):
 def progress(suite, folder, h, plan, batch):
     segment = current_segment(suite, folder, h, plan, batch)
 
+    prior = prior_segment(h)
     proofs = [s for case in batch["cases"] for s in case["steps"] if "prior_reconciliation" in s]
+    if proofs:
+        step, = proofs
+        segment["prior_reconciliation"] = _prior_receipt(folder, h, batch, prior, step)
+    result = _compose(h["task_binding"], plan["executor"], _required(plan), segment, prior)
+    if not {"chrome_continuation", "resume_create"} & h["scope"].keys():
+        return result
+    # Keep old editions replayable. Select the legacy representation only by
+    # matching the complete original seal after all source checks have passed.
+    suffix = "chrome" if h["stage"] == "explore-chrome" else "midscene"
+    stamp = folder / ("." + suffix + "-projection.sha256")
+    if stamp.is_file() and not stamp.is_symlink():
+        expected = stamp.read_bytes()
 
-    def compose(prior):
-        if proofs:
-            step, = proofs
-            segment["prior_reconciliation"] = _prior_receipt(folder, h, batch, prior, step)
-        return _compose(h["task_binding"], plan["executor"], _required(plan), segment, prior)
+        def matches(view):
+            return digest(json.dumps(dict(batch, task_progress=view), sort_keys=True).encode()).encode() == expected
 
-    if "chrome_continuation" in h["scope"] and not proofs:
-        # Identical immutable inputs must still reproduce an older seal byte-for-byte.
-        # Only a matching existing digest selects this representation. New seals use
-        # the immediate predecessor and include verified history.
-        stamp = folder / ".chrome-projection.sha256"
-        if stamp.is_file() and not stamp.is_symlink():
-            old = compose(prior_segment(h, original_format=True))
-            encoded = json.dumps(dict(batch, task_progress=old), sort_keys=True).encode()
-            if digest(encoded).encode() == stamp.read_bytes():
+        if not matches(result):
+            previous = prior_segment(h, original_format=True)
+            legacy = dict(segment)
+            if proofs:
+                old_proof = dict(segment["prior_reconciliation"])
+                old_proof.pop("verified_business", None)
+                legacy["prior_reconciliation"] = old_proof
+            old = _compose(h["task_binding"], plan["executor"], _required(plan), legacy, previous)
+            if matches(old):
                 return old
-    return compose(prior_segment(h))
+    return result
 
 
 def _effect_path(root, task, obj, effect):
