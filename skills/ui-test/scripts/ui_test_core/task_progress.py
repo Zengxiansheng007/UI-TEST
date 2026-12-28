@@ -435,8 +435,11 @@ def _fulfillment(suite, h, batch, segment, prior):
     verifier = suite.skill_path("explore") / "scripts" / "attempt_binding.cjs"
     script = ("const a=JSON.parse(require('node:fs').readFileSync(0,'utf8'));"
               "process.stdout.write(JSON.stringify(require(process.argv[1]).verifyCancelledProjection(process.argv[2],a)))")
-    result = subprocess.run(["node", "-e", script, str(verifier), h["project"]],
-                            input=json.dumps(attempt).encode(), capture_output=True, timeout=90)
+    try:
+        result = subprocess.run(["node", "-e", script, str(verifier), h["project"]],
+                                input=json.dumps(attempt).encode(), capture_output=True, timeout=90)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("E_INTERACTIVE_TASK_SOURCE") from exc
     require(result.returncode == 0 and result.stdout == b"true", "TASK_SOURCE")
     segment["fulfilled_cancelled"] = old
 

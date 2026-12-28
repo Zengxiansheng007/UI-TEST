@@ -6,7 +6,8 @@ from ui_test_core.interactive_flow import require
 from ui_test_core.interactive_projection import same
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json
-from ui_test_core.task_progress import prior_segment, related_effects, restore_lineage, summarize, task_identity
+from ui_test_core.task_progress import (UNKNOWN_EFFECT, prior_segment, related_effects, restore_lineage,
+                                        summarize, task_identity)
 from ui_test_core.workflow import digest, load_exploration
 
 
@@ -130,24 +131,51 @@ def effective_reviews(root, view, *, include_current=False):
 _UNAVAILABLE = (ValueError, KeyError, OSError, TypeError, IndexError, AttributeError)
 
 
-def _segment_sources(root, batch, h, view, i, missing):
+def _historical_prefix(root, batch, h, view, end):
+    """The first bound successor owns the complete pre-binding prefix."""
+    segments = view["segments"]
+    require(end < len(segments), "TASK_SOURCE")
+    successor = segments[end]
+    if end == len(segments) - 1:
+        _sources(root, batch, missing=set())
+        owner = h
+    else:
+        owner, progress, _ = _registered(root, successor["stage"], successor["run_id"], missing=set())
+        require(same(progress["segments"], segments[:end + 1]), "TASK_SOURCE")
+    require(owner["task_binding"]["task_id"] == view["task_id"], "TASK_SOURCE")
+    # Reopen every original recursively, including any cancelled attempt.
+    prior = prior_segment(dict(owner, project=str(root)))
+    require(prior and same(prior["segments"], segments[:end]), "TASK_SOURCE")
+
+
+def _segment_sources(root, batch, view, i, missing):
     segment = view["segments"][i]
+    require(not segment.get("historical"), "TASK_SOURCE")
     if i == len(view["segments"]) - 1:
         _sources(root, batch, missing)
         return batch
-    if segment.get("historical"):
-        # The unbound creation is verified against its direct successor.
-        successor = view["segments"][i + 1]
-        owner = h if successor["run_id"] == batch["run_id"] else _registered(
-            root, successor["stage"], successor["run_id"])[0]
-        prior = prior_segment(dict(owner, project=str(root)))
-        require(i == 0 and prior and same(prior["segments"], [segment]), "TASK_SOURCE")
-        return None
     prior = _registered(root, segment["stage"], segment["run_id"], missing=missing)[1]
     require(prior["task_id"] == view["task_id"] and
             same(prior["segments"], view["segments"][:i + 1]), "TASK_SOURCE")
     folder = ProjectLayout(root).run_dir(segment["stage"], segment["run_id"])
     return load_strict_json(_source(folder, "observations.json"))
+
+
+def _unavailable(view, verified, limitations, checked, failed):
+    """Keep the original count, but revoke readback credit if either endpoint was lost."""
+    def key(event):
+        return event["run_id"], event["step_id"], event["id"]
+    resolved = {key(w) for w in verified if w.get("readback_run")}
+    original = {key(w): w for segment in view["segments"] for w in segment["writes"]}
+    writes = [original[key(w)] if w.get("readback_run") and key(w) not in resolved else w
+              for w in view["writes"]]
+    reasons = [*view["limitations"], *limitations]
+    if any(w["state"] == "unknown" for w in writes) and UNKNOWN_EFFECT not in reasons:
+        reasons.append(UNKNOWN_EFFECT)
+    return dict(view, independent=False, complete=False, continuous=False, checked=checked, writes=writes,
+                remaining=[sid for sid in view["required"] if sid not in checked],
+                business="failed" if failed else "undetermined", source_unavailable=True,
+                limitations=reasons)
 
 
 def _partial(view, verified, limitations):
@@ -162,10 +190,7 @@ def _partial(view, verified, limitations):
     facts = summarize(binding, view["executor"], view["required"], verified, limitations.copy())
     checked = [sid for sid in view["checked"] if sid in facts["checked"]]
     failed = view.get("reviewed_failures") or facts["business"] == "failed"
-    return dict(view, independent=False, complete=False, continuous=False, checked=checked,
-                remaining=[sid for sid in view["required"] if sid not in checked],
-                business="failed" if failed else "undetermined", source_unavailable=True,
-                limitations=[*view["limitations"], *limitations])
+    return _unavailable(view, facts["writes"], limitations, checked, failed)
 
 
 def task_edition(batch, folder, cases):
@@ -180,12 +205,17 @@ def task_edition(batch, folder, cases):
         h = dict(h, project=str(root))
         view = restore_lineage(h, view)
         verified, failures, gaps = [], [], []
-        for i, segment in enumerate(view["segments"]):
+        segments = view["segments"]
+        first = next((i for i, s in enumerate(segments) if not s.get("historical")), len(segments))
+        if first:
+            try:
+                _historical_prefix(root, batch, h, view, first)
+            except _UNAVAILABLE:
+                gaps.append("原件或分段归属无法核实 · " + "、".join(s["run_id"] for s in segments[:first]))
+        for i, segment in enumerate(segments[first:], first):
             missing = set()
             try:
-                original = _segment_sources(root, batch, h, view, i, missing)
-                if original is None:
-                    continue
+                original = _segment_sources(root, batch, view, i, missing)
                 missing.update(_missing_values(root, original, segment, view["checked"]))
                 if i < len(view["segments"]) - 1:
                     review = effective_reviews(root, dict(candidate=view["candidate"], segments=[segment]),
@@ -204,10 +234,8 @@ def task_edition(batch, folder, cases):
             view = _partial(view, verified, gaps)
     except _UNAVAILABLE:
         # No trustworthy task identity or lineage for an independent recount.
-        return dict(view, independent=False, complete=False, continuous=False,
-                    business="failed" if view["business"] == "failed" else "undetermined",
-                    checked=[], remaining=list(view["required"]), source_unavailable=True,
-                    limitations=[*view["limitations"], "原件或分段归属无法核实，仅列封存历史，不能据此续验"])
+        return _unavailable(view, [], ["原件或分段归属无法核实，仅列封存历史，不能据此续验"],
+                            [], view["business"] == "failed")
     if any(c.get("assessment", {}).get("case_business") == "failed" for c in cases):
         view = dict(view, business="failed")
     return view

@@ -529,3 +529,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261229-303 · 按取消凭据核算一次履行并恢复旧创建链](entries/2026/2026-12/CR-20261229-303-midscene-lineage.md)
 
 - [CR-20261229-322 · 覆盖续验裁决与原件缺失并存的回归](entries/2026/2026-12/CR-20261229-322-partial-review.md)
+
+- [CR-20261229-332 · 隔离取消校验超时并覆盖续验报告和索引](entries/2026/2026-12/CR-20261229-332-historical-readback.md)
