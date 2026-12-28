@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261229-343 · 为迟到冲突合成回归补齐前段与取消引用](entries/2026/2026-12/CR-20261229-343-late-conflict-predecessor.md)
+
 - [CR-20261229-342 · 按原稿核对成功提示并区分已退场的旧节点](entries/2026/2026-12/CR-20261229-342-native-notice-baseline.md)
 
 - [CR-20261229-341 · 查回创建和编辑后逐条核对原生成功提示](entries/2026/2026-12/CR-20261229-341-native-readback-notice.md)
