@@ -92,6 +92,9 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
             other = resume_source(scope, plan["run_id"], stage, plan.get("serial_batch"), "resume_second")
             batch["resume_second"] = other
             state["subjects"][other["object"]] = other["subject"]
+    if "chrome_continuation" in scope:
+        from .chrome_continuation import seed, replay
+        seed(reservation, binding, batch, state)
     indexed = {}
     tail = None
     if "late_responses" in end:
@@ -128,6 +131,8 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         if tail and n == len(records):
             blocked = late_responses(row, state, tail=tail)
             require(stop == (row["stop"] or ("E_INTERACTIVE_LATE_RESPONSE" if blocked else None)), "LATE_RESPONSE")
+        if "chrome_continuation" in scope:
+            replay(folder.parent.parent, state, row, scope, step)
         reconcile_readback(row, step, item, scope, state, read)
         indexed[key] = item
         case.update(browser_binding=binding, case_version=spec["case_version"])

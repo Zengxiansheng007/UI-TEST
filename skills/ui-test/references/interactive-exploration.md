@@ -313,3 +313,11 @@ v1.3 串行删除在确认前以 `identity` 绑定创建时查明的稳定标识
 原生查回动作已经派发、随后验证断线时，只按真实工具回执核对原计划、同对象和同路线。保留停点和未判定，不补造查回结论。查回证明与进度回调期间继续被动监听。已经签收的步骤不改写，收尾事件存入 `interactive-end.json` 的 `late_responses`，按原请求、序号和时间复核。同次删除明确拒绝、冲突或已匹配的非 2xx 响应使原成功判定失效，保留提示及查回原件，暂停依赖步骤，禁止重删。仅超时或缺少受理标记不单独推翻已查明的删除。
 
 旧版原件沿用原契约，不按新字段补造历史观察。
+
+### Chrome serial continuation after a verified create
+
+Use only for an interrupted serial POC batch whose only dispatched write was a creation settled by its planned durable readback. Keep the project root, sealed delivery, original request, bound files and claims intact. Prepare new files under a separate relative directory with a fresh run, approval reference and approved request digest. Set `scope.chrome_continuation` to exactly `run_id`, `step_id` of creation, and the original raw `request_sha256`, `plan_sha256` and `observations_sha256`. Keep the same scope except for the new approval and the two remaining write IDs and targets (edit then delete). Keep a read-only prefix if needed, then every original step after the creation readback, in order. Preserve case identities, version, original assertions, action and permission details. Only the run, attempt references, start times and corresponding step selections may change.
+
+The selected suite replays the original sealing checks before reservation, on entry, before each write and on publication. It derives the subject, account, visible identity, record and stable ID from the sealed evidence. Reserve the continuation once. Never replace a missing claim or switch to another project. A stopped continuation is evidence for review, not permission to run again.
+
+Implement `host.continuationFields({step_id})` on the two fresh list lookups and the edit form opening. Return null elsewhere. Provide same-page `object` and, on lists, `identity` locators using the text/value effect-field shape. For `object_id`, give a source, the expected ID and either `kind: attribute` with a unique visible edit link locator and `attribute: href`, or `kind: page-hash` on the form. Require a single matching id parameter in the hash and verify again before save. Keep the original edit comparison and selection evidence for deletion, the pre-click guards, and the planned pending write proof carrying the same ID. An unresolved write stops dependent actions without a retry. Preserve separate deliveries for the two runs.

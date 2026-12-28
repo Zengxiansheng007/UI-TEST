@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-830 | scripts-and-validation | fixed | 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除 | applied |
 | 2026-12-28 | CR-20261228-829 | scripts-and-validation | fixed | 核对 Chrome 批量批准原件并提前检查跨阶段占号 | applied |
 | 2026-12-28 | CR-20261228-828 | scripts-and-validation | fixed | 按原请求收尾并防止错占 Chrome 批量审批 | applied |
 | 2026-12-28 | CR-20261228-826 | scripts-and-validation | fixed | 在交接前检查 Chrome 顶层读法并保留封存重开 | applied |
@@ -1769,3 +1770,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 拒绝原批准重复交接，改正冲突运行号后保留未交接批准。
 - Validation: 本地合成回执与串行入口验证见 receipt-W22/result.md。
 - Detail record: [CR-20261228-829](../entries/2026/2026-12/CR-20261228-829-chrome-approval.md)
+
+### CR-20261228-830 - 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除
+
+- Section changed: scripts-and-validation
+- Before: 原创建已由独立只读步骤核实，后续因只读步骤中断。Chrome 新运行仍要求先在本次创建。
+- After: 新申请只引用旧运行和原件摘要。由项目回放原交付，并绑定新一轮的现场身份、写入和封存。
+- Why: #117 v1.3 运管范围要求同对象延续，禁止重建。
+- Impact: 仅限同项目串行 Chrome 测试。原件、Midscene 接续、旧计划和已有防重均保留。
+- Validation: 见 receipt-W23/result.md 和本条详细记录。
+- Detail record: [CR-20261228-830](../entries/2026/2026-12/CR-20261228-830-chrome-continuation.md)

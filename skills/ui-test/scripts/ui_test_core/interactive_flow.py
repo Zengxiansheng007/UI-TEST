@@ -165,7 +165,7 @@ def verified_resume(scope, run, claim, attempt, decision):
             and attempt.get("decisions") == decision["decisions"], "RESUME_BINDING")
 
 
-def authorized(plan, packets, scope, executor, run):
+def authorized(plan, packets, scope, executor, run, *, continuation=None):
     """Flatten only the ordered call authorized by the original packets."""
     cases = plan["cases"]
     require(plan["run_id"] == run and plan["approval_ref"] == scope["approval_ref"] and plan["executor"] == executor)
@@ -180,6 +180,9 @@ def authorized(plan, packets, scope, executor, run):
             and (bool(cases) if serial else len(cases) in (1, 2)))
     seen = set()
     creation_entries = {}
+    if "chrome_continuation" in scope:
+        require(continuation and executor == "chrome" and serial and scope.get("poc"), "CHROME_CONTINUATION")
+        seen.add((continuation["object"], "create"))
     require("resume_cancelled" not in scope or "resume_create" in scope, "RESUME_CANCELLED")
     if "resume_create" in scope:
         ref = resume_source(scope, run, executor, serial)
@@ -315,7 +318,14 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     packets = load_strict_json(path_in(project, manifest["file"]))
     source = path_in(project, exp["steps"])
     plan = load_strict_json(source)
-    steps = authorized(plan, packets, scope, executor, run)
+    trace = project / "临时" / "workflow" / run
+    validate_existing_path_containment(project, trace)
+    claim = dict(request_sha256=result["request_sha256"], plan_sha256=files[exp["steps"]])
+    continuation = None
+    if "chrome_continuation" in scope:
+        from .chrome_continuation import marker, verify
+        continuation = verify(project, scope, plan, packets, claim, existing=(trace / "explore-claim.json").exists())
+    steps = authorized(plan, packets, scope, executor, run, continuation=continuation)
     from .case_delivery import validate_case_sources
     validate_case_sources(project, stage, run, plan["cases"])
     if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or
@@ -325,13 +335,10 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         if result["consent"]["stopped_before"]:
             return dict(result, reason="E_MIDSCENE_CONSENT")
     attempt = result.get("consent", {}).get("attempt")
-    claim = dict(request_sha256=result["request_sha256"], plan_sha256=files[exp["steps"]])
     if "resume_create" in scope:
         require(result["consent"].get("allowed") is True, "RESUME_BINDING")
         verified_resume(scope, run, claim, attempt, result["consent"])
         require(attempt["files"] == files, "RESUME_BINDING")
-    trace = project / "临时" / "workflow" / run
-    validate_existing_path_containment(project, trace)
     approval = digest((attempt["dispatch_ref"] if attempt else scope["approval_ref"]).encode())
     reservation = trace.parent / ("interactive-" + approval + ".json")
     new = False
@@ -340,6 +347,8 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         if executor == "chrome":
             from .case_results import validate_chrome_checks
             validate_chrome_checks(plan)
+            if continuation:
+                require(take_claim(marker(project, scope["chrome_continuation"]), claim), "CHROME_CONTINUATION")
         trace.mkdir(parents=True, exist_ok=True)
         take_claim(reservation, claim)
         new = take_claim(trace / "explore-claim.json", claim)
