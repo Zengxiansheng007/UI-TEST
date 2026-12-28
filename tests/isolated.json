@@ -40,6 +40,8 @@
     "skills/explore-chrome/tests/test_native_effects.py",
     "skills/ui-test/tests/native_order.test.cjs",
     "skills/ui-test/tests/test_native_order.py",
+    "skills/ui-test/tests/test_native_timing.py",
+    "skills/ui-test/tests/test_visible_order.py",
     "skills/explore-chrome/tests/semantic.test.cjs",
     "skills/explore-chrome/tests/semantic_review.test.cjs",
     "skills/explore-chrome/tests/test_semantic.py",

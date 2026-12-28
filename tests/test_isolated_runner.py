@@ -176,3 +176,14 @@ def test_current_web_selection():
                          "skills/artifact-governance/tests/test_evidence_history.py"],
     }.items():
         assert set(entries) <= set(manifest[group]), group
+
+
+def test_segment_checks_run_in_the_offline_suite():
+    manifest = json.loads(Path(__file__).with_name("isolated.json").read_bytes())
+    for group, names in {
+        "execution": ["test_native_timing.py", "test_visible_order.py", "task_progress.test.cjs"],
+        "linked": ["test_task_actor.py"],
+        "report": ["test_task_progress.py", "test_task_report.py", "test_chrome_continuation.py"],
+    }.items():
+        expected = {"skills/ui-test/tests/" + name for name in names}
+        assert expected <= set(manifest[group]), group
