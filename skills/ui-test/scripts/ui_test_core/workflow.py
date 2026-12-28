@@ -10,7 +10,6 @@ import subprocess
 import sys
 
 from .artifact_layout import ProjectLayout, batch_stage_id, dispatch_task_ref
-from .codex_dispatch_state import publish
 from .stage_origin import report_path
 from .routing import select_exploration, select_packet
 
@@ -205,6 +204,7 @@ def build_script(suite, build, project, env, observations, delivery):
 
 
 def finish_formal(suite, project, layout, trace, env, formal, obs, delivery, fingerprint, result):
+    from .codex_dispatch_state import publish
     nodes = formal["nodes"]
     selected = [row["node"] for row in nodes]
     if len(set(selected)) != len(selected) or any("::" not in node for node in selected):
@@ -405,6 +405,7 @@ def evaluate_consent(suite, project, data, result):
 
 
 def workflow(suite, request_path, approved_sha256):
+    from .codex_dispatch_state import publish
     raw = request_path.read_bytes()
     fingerprint = digest(raw)
     result = {"status": "stopped", "request_sha256": fingerprint, "deliveries": {}}

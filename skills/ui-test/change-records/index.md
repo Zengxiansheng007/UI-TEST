@@ -514,3 +514,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261229-222 · 跨段核实已占用的编辑](entries/2026/2026-12/CR-20261229-222-pending-edit-readback.md)
 
 - [CR-20261229-251 · 按原始断言核算跨段编辑和旧版创建](entries/2026/2026-12/CR-20261229-251-verified-coverage.md)
+
+- [CR-20261229-291 · 离线读取不预加载派发控制器](entries/2026/2026-12/CR-20261229-291-offline-reader.md)
