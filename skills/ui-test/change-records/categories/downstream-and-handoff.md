@@ -11,6 +11,7 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-28 | CR-20261228-957 | downstream-and-handoff | fixed | 从两路封存原件核对他方办理 | applied |
+| 2026-12-28 | CR-20261228-997 | downstream-and-handoff | fixed | 保留同路线接续前段的原始停点 | applied |
 | 2026-12-28 | CR-20261228-954 | downstream-and-handoff | fixed | 按本次动作和观察窗核对原生断言 | applied |
 | 2026-12-28 | CR-20261228-955 | downstream-and-handoff | fixed | 撤销后停止采集，绑定本轮审批并核对原稿查询 | applied |
 | 2026-12-28 | CR-20261228-856 | downstream-and-handoff | fixed | 创建与编辑的首次首页逐位置比较 | applied |
@@ -1584,3 +1585,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 对外提供只读核对，原判和封存不变，已占用写入拒绝派发。
 - Validation: 受控两路交叉代办、缺件、冲突和重开，详见 T57-actor。
 - Detail record: [CR-20261228-957](../entries/2026/2026-12/CR-20261228-957-task-actor.md)
+
+### CR-20261228-997 - 保留同路线接续前段的原始停点
+
+- Section changed: downstream-and-handoff
+- Before: 后段的正常写入会被归给他方。
+- After: 回执核实后按完整封存前缀区分同线接续和他方办理。
+- Why: #197 AC1、AC3、AC5，W033。
+- Impact: 原段保留当时结果，后段保留累计结果。防重与授权不变。
+- Validation: 双路线只读复查与隔离入口的代办、换版、缺证及多段对照。
+- Detail record: [CR-20261228-997](../entries/2026/2026-12/CR-20261228-997-task-lineage.md)

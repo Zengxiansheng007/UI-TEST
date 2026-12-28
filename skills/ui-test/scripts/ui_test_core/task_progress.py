@@ -11,6 +11,9 @@ from .strict_json import load_strict_json
 from .workflow import digest, load_exploration, owned
 
 
+UNKNOWN_EFFECT = "写入效果未知，只读核实，停止依赖项"
+
+
 def candidate(suite, child):
     """Fingerprint installed executable bytes, independently of case labels and approvals."""
     entries = []
@@ -175,7 +178,7 @@ def summarize(binding, executor, required, segments, limitations):
                 checked.add(sid)
     remaining = [sid for sid in required if sid not in checked]
     if any(w["state"] == "unknown" for w in events):
-        limitations.append("写入效果未知，只读核实，停止依赖项")
+        limitations.append(UNKNOWN_EFFECT)
     complete = not remaining and not limitations and bool(required)
     return dict(binding, executor=executor, required=required, segments=segments, writes=events,
                 checked=[sid for sid in required if sid in checked], remaining=remaining, complete=complete,
@@ -294,6 +297,26 @@ def _external_event(root, origin, source, receipt, key, account, created):
     return segment, step, event
 
 
+def _same_continuation(view, later):
+    """Both projections were replayed from sealed originals, including prior_segment links."""
+    prefix, chain = view["segments"], later["segments"]
+    if not prefix or len(chain) <= len(prefix) or later.get("unverified_effects"):
+        return False
+    # An uncertain result still belongs to the actor. Only the later run carries that stop.
+    if any(reason != UNKNOWN_EFFECT for reason in later["limitations"]):
+        return False
+    if not all(same(view[k], later[k]) for k in ("task_id", "candidate", "executor", "required")):
+        return False
+    # The plan digest belongs to each run. Compare every frozen segment, not just its run ID.
+    if not same(prefix, chain[:len(prefix)]) or not all(s["stop"] for s in chain[:-1]):
+        return False
+    actor = "midscene" if view["executor"] == "midscene" else "chrome-devtools-mcp"
+    return all(not s.get("external") and s["stage"] == prefix[0]["stage"]
+               and s["candidate"] == view["candidate"]
+               and all(w["actor"] == actor for w in s["writes"])
+               for s in chain)
+
+
 def related_effects(root, h, view, steps):
     """Read only this task's planned effects. Never add another run's coverage."""
     known = {(w["object"], w["effect"]): w for w in view["writes"]}
@@ -319,6 +342,9 @@ def related_effects(root, h, view, steps):
                 runs[run] = _verified_run(root, stage, run)
             segment, step, event = _external_event(root, h, runs[run], receipt, key, accounts[name],
                                                    known.get((key[0], "create")))
+            # A verified descendant owns its later writes. Keep the queried stop as it was.
+            if _same_continuation(view, runs[run][1]):
+                continue
             item = external.setdefault(run, dict(segment, external=True, steps=[], writes=[]))
             item["steps"].append(step)
             item["writes"].append(event)

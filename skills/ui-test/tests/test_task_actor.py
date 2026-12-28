@@ -167,3 +167,68 @@ def test_same_route_other_candidate_is_effect_only(tmp_path, monkeypatch):
     assert [s["candidate"] for s in view["segments"]] == ["1" * 64, "2" * 64]
     assert not view["independent"] and "C03" in view["remaining"]
     assert len(view["writes"]) == 6 and view["writes"][-1]["actor"] == "chrome-devtools-mcp"
+
+
+def test_same_route_new_run_without_a_shared_prefix_is_not_a_continuation(tmp_path, monkeypatch):
+    prepare(tmp_path, monkeypatch, "chrome", "chrome")
+    view = reopen(tmp_path, "owner")["deliveries"]["explore"]["task_progress"]
+    assert len(view["writes"]) == 6 and view["segments"][1]["external"]
+    assert not view["independent"] and not view["complete"] and not view["checked"]
+
+
+@pytest.mark.parametrize("route,stage", [("chrome", "explore-chrome"), ("midscene", "midscene")])
+def test_reading_an_interruption_keeps_its_own_sealed_prefix(tmp_path, monkeypatch, route, stage):
+    """Supply controlled sealed projections at the lookup boundary. Both receipt checks still run."""
+    from ui_test_core import task_progress
+
+    original, folder, _, _ = prepare(tmp_path, monkeypatch, route, route)
+    first = load(original / "observations.json")["task_progress"]
+    later = load(folder / "observations.json")["task_progress"]
+    assert first["required"] == later["required"]
+    assert first["segments"][0]["stop"] and not first["writes"]
+    later["segments"] = first["segments"] + later["segments"]
+    from functools import lru_cache
+    verify = lru_cache(maxsize=2)(task_progress._verified_run)
+
+    def sealed(root, selected, run):
+        h, view, steps = verify(root, selected, run)
+        return h, later if run == "other" else view, steps
+
+    monkeypatch.setattr(task_progress, "_verified_run", sealed)
+
+    def read():
+        return task_progress.read_task_progress(tmp_path, stage, "owner")
+
+    assert read() == first
+    assert task_progress.read_task_progress(tmp_path, stage, "other") == later
+    middle = dict(first["segments"][0], run_id="middle")
+    later["segments"].insert(1, middle)
+    assert read() == first
+    middle["candidate"] = "0" * 64
+    assert read()["segments"][-1]["external"]
+    middle["candidate"] = first["candidate"]
+    middle["stop"] = None
+    assert read()["segments"][-1]["external"]
+    later["segments"].pop(1)
+    later["segments"][0] = dict(first["segments"][0], plan_sha256="0" * 64)
+    assert read()["segments"][-1]["external"]
+    later["segments"][0] = first["segments"][0]
+    later["required"] = {}
+    assert read()["segments"][-1]["external"]
+    later["required"] = first["required"]
+    later["limitations"] = ["候选版本不同，保留原执行者与写入，不合并为独立完成"]
+    assert read()["segments"][-1]["external"]
+
+    # A still-unknown delete is spent by the same actor. The stop belongs to the later run.
+    later["limitations"] = ["写入效果未知，只读核实，停止依赖项"]
+    later["segments"][-1]["writes"][-1]["state"] = later["writes"][-1]["state"] = "unknown"
+    later["segments"][-1]["stop"] = "E_TEST_STOP"
+    assert read() == first
+    tail = task_progress.read_task_progress(tmp_path, stage, "other")
+    assert tail["writes"][-1]["state"] == "unknown" and tail["limitations"]
+    with pytest.raises(ValueError, match="EFFECT_SPENT"):
+        task_progress.check_unspent(tmp_path, first["task_id"], load(folder / "interactive-reservation.json")["scope"])
+    bad = folder / "interactive-07.json"
+    emit(folder, bad.name, dict(load(bad), object_ref="unverified"))
+    verify.cache_clear()
+    assert read()["unverified_effects"]

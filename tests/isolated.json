@@ -92,6 +92,7 @@
     "tests/test_offline_originals.py"
   ],
   "linked": [
+    "skills/ui-test/tests/test_task_actor.py",
     "skills/ui-test/tests/test_chrome_batch.py",
     "skills/ui-test/tests/test_linked_batch.py",
     "skills/ui-test/tests/chrome_continuation.test.cjs",

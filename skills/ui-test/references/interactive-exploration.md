@@ -362,4 +362,6 @@ P1 接续时保留首段批准快照。新段用另一份 authority_file 绑定�
 
 同一任务有其他运行代办时，经授权重开原段的 workflow，查 deliveries.explore.task_progress。报告或登记在获准读取的原项目中可调用 ui_test_core.task_progress.read_task_progress(project, stage, run_id) 获取相同只读视图。没有新增代办或待核占用时，workflow 保留原交付结构，沿用 observations.json 的 task_progress。禁止将查询结果写回原件或当作接续许可。
 
+同一任务、候选、路线和身份接续时，核实原件、占用与回执。若原段封存的全部历史和原计划与后段的对应前缀完全一致，各次中断可核实，查原运行仍显示当时停点。按后段运行号查累计结果。后段效果未知时仍归原执行者，保留已用次数并停止依赖动作。不同运行号本身不能证明代办，同一执行器也不能证明接续。
+
 按原计划的对象和效果查占用，再核原段、代办段的任务、候选、登记、执行器原件、创建来源和主体回执。segments[].external 为 true 的段只引用同一任务对应写入及实际处理步骤。按 run_id 查 candidate，按 writes 的 object、effect、state 核已用次数和效果。拒绝也占次数，未知只读核实。unverified_effects 表示占用与原件无法一致确认，停止依赖动作，不归给任何人。目标消失不能证明他方清理。新请求不得包含已占用事项；未派发例外仍须原撤销账本核实。
