@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261229-344 · 保留取消台账替身的原始断言异常](entries/2026/2026-12/CR-20261229-344-ledger-timeout-type.md)
+
 - [CR-20261229-343 · 为迟到冲突合成回归补齐前段与取消引用](entries/2026/2026-12/CR-20261229-343-late-conflict-predecessor.md)
 
 - [CR-20261229-342 · 按原稿核对成功提示并区分已退场的旧节点](entries/2026/2026-12/CR-20261229-342-native-notice-baseline.md)
