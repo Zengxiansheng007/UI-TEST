@@ -64,7 +64,7 @@ def native_source(root, folder, proof):
     return _source(folder, relative.name, proof["sha256"])
 
 
-def _missing_values(root, batch, segment):
+def _missing_values(root, batch, segment, checked=()):
     """Recheck the distinct business evidence files. A damaged observation affects only its own step."""
     folder = ProjectLayout(root).run_dir(batch["stage"], batch["run_id"])
     rows = {s["step_id"]: s for case in batch["cases"] for s in case["steps"]}
@@ -74,7 +74,7 @@ def _missing_values(root, batch, segment):
     missing = set()
     for item in segment["steps"]:
         sid = item["step_id"]
-        if not item["covered"]:
+        if not item["covered"] and sid not in checked:
             continue
         for result in rows[sid].get("results", []):
             if (sid, result["result_id"]) not in required or not isinstance(result.get("evidence"), dict):
@@ -141,7 +141,7 @@ def task_edition(batch, folder, cases):
                 continue
             prior = _registered(root, segment["stage"], segment["run_id"])[1]
             prior_folder = ProjectLayout(root).run_dir(segment["stage"], segment["run_id"])
-            missing.update(_missing_values(root, load_strict_json(prior_folder / "observations.json"), segment))
+            missing.update(_missing_values(root, load_strict_json(prior_folder / "observations.json"), segment, view["checked"]))
             require(prior["task_id"] == view["task_id"] and
                     same(prior["segments"], view["segments"][:i + 1]), "TASK_SOURCE")
         view = related_effects(root, h, view, steps, read_run=_registered)

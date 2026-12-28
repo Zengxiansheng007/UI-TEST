@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-251 | downstream-and-handoff | fixed | 按原始断言核算跨段编辑和旧版创建 | applied |
 | 2026-12-29 | CR-20261229-231 | downstream-and-handoff | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
 | 2026-12-29 | CR-20261229-203 | downstream-and-handoff | fixed | 只读核实前段编辑 | applied |
 | 2026-12-29 | CR-20261229-201 | downstream-and-handoff | fixed | 任务接续的逐段来源 | applied |
@@ -1705,3 +1706,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: durable_readback.cjs、interactive.cjs、interactive_projection.py 与离线入口用例
 - Validation: 离线复现与回归见明细。
 - Detail record: [CR-20261229-222](../entries/2026/2026-12/CR-20261229-222-pending-edit-readback.md)
+
+### CR-20261229-251 - 按原始断言核算跨段编辑和旧版创建
+
+- Section changed: downstream-and-handoff
+- Before: 编辑结算后仍未核，未绑定候选的旧创建未进入任务汇总。
+- After: 按同笔编辑的原断言核实覆盖，历史创建保留已用次数及回执。
+- Why: #117 v1.4 W033、H21 要求跨段核算和逐笔追溯。
+- Impact: 保留原判，跨候选不合并覆盖，沿用已有派发校验。
+- Validation: 两路原生读值与历史封存受控对照，见明细。
+- Detail record: [CR-20261229-251](../entries/2026/2026-12/CR-20261229-251-verified-coverage.md)
