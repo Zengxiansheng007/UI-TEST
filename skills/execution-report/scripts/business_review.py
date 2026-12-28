@@ -236,8 +236,23 @@ def review_material(cases, *, exploration=True):
 def review_version(document, index, summary):
     # Refreshing the validation badge is not a new execution or a correction.
     body = re.sub(r'<strong id="validation-status">[^<]*</strong>', "", document, count=1)
-    from .review_panel import strip_progress
-    return digest(encoded([digest(strip_progress(body).encode()), index, summary]))
+    from .review_panel import STAMP, bind_decisions, journal, strip_progress
+    material = strip_progress(body)
+    version = digest(encoded([digest(material.encode()), index, summary]))
+    # Older reports stamped even an unresolved deferral. Only reconcile a genuine
+    # full-history stamp to an exact original receipt, never across a body/index
+    # change or in preference to an opinion already issued for the stored edition.
+    if STAMP.search(material):
+        log = journal(document)
+        received = {event["result"]["version"] for event in log["events"]}
+        old = "<!--decisions:" + digest(encoded(log["history"])) + "-->"
+        if version not in received and STAMP.findall(material) == [old]:
+            canonical = bind_decisions(material, log)
+            if canonical != material:
+                prior = digest(encoded([digest(canonical.encode()), index, summary]))
+                if prior in received:
+                    return prior
+    return version
 
 
 def _versioned_facts(material, summary, batch):

@@ -11,3 +11,9 @@
 5. 从原链接核对验收概览、覆盖数、问题跳转和末尾逐项原文。执行原判、批末异常、裁决后的有效统计、本版已核实通过分别核查。原判的明确失败仅在逐一确认该步确属误失败时才可能更正，独立意见本身无权调整结果。保留其他阻断，不得用截图问题抹去业务结果，不得改写正式 V5。
 6. 本批代理争议用 review_status(stage) 的 groups 待审，original_groups 可查已决。按来源、影响和建议同组展示，依据指定 occurrence_id 拆分。从当前结果复制 run_id、revision、source_sha256 和当组 group_id，displayed 填展示的成员，selected 只填获答成员。使用用户答复稳定标识 reply_id、脱敏的 basis 与明确的 decision。暂缓 defer、要求补证 request_evidence、维持原判 unrelated、确认缺陷 defect、明确通过 confirm_pass 或明确失败 confirm_fail。revise 为布尔值，改判需用户明确提出。调用 engine.decide_review(stage, reply) 并查回状态，原观察异常用 review 的 decide_anomalies 处理。已决同项不重复询问。
 7. 原阶段中 review-*.snapshot 保留更新前 HTML 原字节，原链接末尾保留按版意见和答复，保留协调者交接原件和宿主凭据。若写入中断，先核对登记摘要与原件，再恢复当次交付，不能重试业务。补图、改判或改正文后查看 invalidated 和 retained。按阶段、用例、分支、尝试、步骤、图和裁决核对变更，取最新 review_delivery(stage)，用新目录复查变化范围及其整例结论。格式另查新版全页导航与显示。未请求不触发。状态更新不改变所查版本。仅当本版两位独立角色均完成且无问题时才可报告双检合格，仍须核实宿主原始证据。
+
+## 暂缓与历史查阅
+
+用户明确暂缓且未改判时，按第 6 步记录一次 defer、revise=false。答复写入 history，revision 递增。争议继续待审，已收意见仍按原材料版本展示。pending 表示尚缺的角色，争议见 groups。不能把已收到两份意见称为双检合格。
+
+旧版曾将暂缓写入材料摘要。保留旧 HTML 和登记原件，使用 review_status(stage) 与 review_delivery(stage) 只读核查。若旧摘要与完整答复对应，排除未改判的暂缓后正文、索引和执行汇总与原意见版本精确匹配，可查回原意见。另核交接原件和图片。旧 HTML 上当时的待检提示仍保留。无需再次收件或向用户重问。改判、补图或更改正文仍按第 7 步处理。

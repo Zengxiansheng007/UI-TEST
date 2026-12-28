@@ -7,10 +7,12 @@ from .business_review import digest, encoded
 def fingerprints(summary, index, log, role):
     material = index["review_material"]
     original = {r["anchor"]: r for r in material["original"]}
+    from .review_panel import material_decisions
+    answers = material_decisions(log)
     impacts = defaultdict(list)
     for event in log["events"]:
         for row in event.get("disputes", []):
-            for answer in log["history"]:
+            for answer in answers:
                 if row["occurrence_id"] in answer["selected"]:
                     impacts[row["ref"]].append(answer["reply_id"])
     pictures = defaultdict(list)

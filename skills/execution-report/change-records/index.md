@@ -184,3 +184,5 @@ See the current detail record for the scope of installation testing.
 - [CR-20261228-856 · 原步骤呈现首次首页可见行序](entries/2026/2026-12/CR-20261228-856-visible-order.md)
 
 - [CR-20261228-998 · 分段展示探索任务和业务原件](entries/2026/2026-12/CR-20261228-998-stage-lineage.md)
+
+- [CR-20261229-199 · 暂缓争议保留同版独立意见](entries/2026/2026-12/CR-20261229-199-deferred-review.md)
