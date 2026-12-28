@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-201 | downstream-and-handoff | fixed | 任务接续的逐段来源 | applied |
 | 2026-12-28 | CR-20261228-859 | downstream-and-handoff | fixed | 复核标准快照的归属和取证时间 | applied |
 | 2026-12-28 | CR-20261228-995 | downstream-and-handoff | changed | 在隔离副本复核分段写入归属 | applied |
 | 2026-12-28 | CR-20261228-957 | downstream-and-handoff | fixed | 从两路封存原件核对他方办理 | applied |
@@ -1639,3 +1640,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅 Chrome 指定接续。已经触及首项的任务仍须停下。
 - Validation: 定向封存、查询、非派发和回放对照。见明细。
 - Detail record: [CR-20261229-999](../entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)
+
+### CR-20261229-201 - 任务接续的逐段来源
+
+- Section changed: downstream-and-handoff
+- Before: 续验只读首段或末段，前段复核改判不能传递。
+- After: 按直接前段恢复尝试和停点，历史创建只计已用写入，原封存可验证，查询不重派。
+- Why: #117 v1.4 要求逐段回查及原判、有效结论分列。
+- Impact: 只读交付和复核查询，原写入权限与封存不变。
+- Validation: 见三段和反证离线对照。
+- Detail record: [CR-20261229-201](../entries/2026/2026-12/CR-20261229-201-segment-lineage.md)

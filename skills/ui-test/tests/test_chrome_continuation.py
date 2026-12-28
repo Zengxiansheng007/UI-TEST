@@ -5,6 +5,8 @@ from pathlib import Path
 import runpy
 import subprocess
 
+import pytest
+
 from ui_test_core.suite import selected_suite
 from ui_test_core.workflow import workflow
 
@@ -16,7 +18,7 @@ def emit(path, data):
     path.write_text(json.dumps(data), encoding="utf8")
 
 
-def source(root, *, edit_only=False):
+def source(root, *, edit_only=False, legacy=False):
     plan, packets, scope = fixtures["serial_items"](root)
     indices = [0, 4, 5, 2, 6]
     plan["cases"] = [plan["cases"][i] for i in indices]
@@ -56,6 +58,13 @@ def source(root, *, edit_only=False):
     folder = Path(h["output"])
     host = Path(__file__).with_name("interactive_non_dispatch.cjs")
     subprocess.run(["node", str(host), str(folder), "serial-read-ok", "continuation"], check=True, timeout=30)
+    if legacy:
+        # Emulate pre-binding registration before the first projection is sealed.
+        reservation = folder / "interactive-reservation.json"
+        raw = json.loads(reservation.read_bytes())
+        del raw["task_binding"]
+        emit(reservation, raw)
+        (root / "临时/workflow" / plan["run_id"] / "task-binding.json").rename(root / "fixture-unused.json")
     result = fixtures["execute"](root, items)
     assert "explore" in result["deliveries"], result
     assert json.loads((folder / "observations.json").read_bytes())["cases"][0]["steps"][0]["write_state"] == "accepted"
@@ -245,9 +254,10 @@ def test_bind_legacy_query_roles_without_editing_the_sealed_tail():
     with pytest.raises(ValueError, match="CHROME_CONTINUATION"):
         compare(tail, pinned)
 
-def test_sealed_undispatched_stop_needs_its_own_proof_and_single_successor(tmp_path_factory):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_sealed_undispatched_stop_needs_its_own_proof_and_single_successor(tmp_path_factory, legacy):
     root = tmp_path_factory.mktemp("retry")
-    folder, items = source(root)
+    folder, items = source(root, legacy=legacy)
     pending = follow(root, folder, items)
     handoff = submit(root, pending)["exploration_handoff"]
     current = Path(handoff["output"])
@@ -271,6 +281,31 @@ def test_sealed_undispatched_stop_needs_its_own_proof_and_single_successor(tmp_p
     later[2]["chrome_continuation"].update(retry_after=ref["retry_after"])
     assert "exploration_handoff" not in submit(root, later, "fourth")
     assert len(list((root / "临时/workflow").glob("chrome-continuation-*.json"))) == 2
+    third = Path(accepted["exploration_handoff"]["output"])
+    subprocess.run(["node", str(host), str(third), "serial-read-ok", "continuation"], check=True, timeout=90)
+    final = submit(root, retry, "third")
+    assert "explore" in final["deliveries"], final
+    view = json.loads((third / "observations.json").read_bytes())["task_progress"]
+    assert [s["run_id"] for s in view["segments"]] == ["unit-run", "next", "third"]
+    assert [w["id"] for w in view["writes"]] == ["create-A"]
+    assert not view["continuous"] and not view["independent"]
+    assert all(s["stop"] for s in view["segments"])
+    assert all(sid in view["required"] for sid in items[0]["order"])
+    from ui_test_core.task_progress import read_task_progress
+    assert read_task_progress(root, "explore-chrome", "third") == view
+    from ui_test_core.workflow import owned
+    lookup = owned(selected_suite(), "run-catalog", "lookup").lookup
+    assert lookup(root, stage="third", read_only=True)["matches"][0]["task_progress"] == view
+    page = Path(final["deliveries"]["explore"]["report"]).read_text(encoding="utf8")
+    assert "原报告 unit-run" in page and "原报告 next" in page and "尝试 next" in page
+    if legacy:
+        assert "A03" in view["remaining"] and "历史" in page
+        readback = folder / "interactive-readback-01.json"
+        readback.rename(folder / "fixture-readback.missing")
+        broken = lookup(root, stage="third", read_only=True)["matches"][0]["task_progress"]
+        assert broken["source_unavailable"] and not broken["independent"]
+        with pytest.raises(ValueError):
+            read_task_progress(root, "explore-chrome", "third")
 
 
 def test_stopped_tail_cannot_repeat_even_one_dispatched_query_or_preparation():
