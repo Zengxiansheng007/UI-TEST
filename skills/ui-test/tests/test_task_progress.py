@@ -111,3 +111,46 @@ def test_reopen_cannot_adopt_a_replaced_candidate(tmp_path):
     result = pub["execute"](tmp_path, items)
     assert "explore" not in result["deliveries"] and "exploration_handoff" not in result
     assert not (folder / "observations.json").exists()
+
+
+@pytest.mark.parametrize("route", ["explore", "explore-chrome"])
+def test_report_judgment_changes_candidate_on_both_routes(tmp_path, route):
+    from ui_test_core.task_progress import candidate
+    from ui_test_core.suite import Suite
+
+    for name in ("ui-test", route, "execution-report"):
+        base = tmp_path / name
+        (base / "scripts").mkdir(parents=True)
+        (base / "SKILL.md").write_text(name)
+        (base / "scripts/main.py").write_text("# initial")
+    root = tmp_path / "ui-test"
+    (root / "references").mkdir()
+    (root / "references/capabilities.json").write_text(json.dumps(
+        dict(schema_version=1, entries=[dict(name="execution-report")])))
+    (root / "references/suite-layout.json").write_text("{}")
+    report = tmp_path / "execution-report/scripts"
+    verdict = report / "four_results.py"
+    verdict.write_text("# first")
+    suite = Suite(root)
+    def verify_dispatch(stamp):
+        # The real Node dispatch guard must agree with Python on both routes.
+        js = Path(__file__).resolve().parents[1] / "scripts/interactive.cjs"
+        handoff = dict(suite=str(root), child_skill=str(tmp_path / route),
+                       task_binding=dict(candidate=stamp))
+        return subprocess.run(["node", "-e", "require(process.argv[1]).verifyCandidate("
+                               "JSON.parse(require('node:fs').readFileSync(0,'utf8')))", str(js)],
+                              input=json.dumps(handoff), text=True, capture_output=True, timeout=45)
+
+    before = candidate(suite, tmp_path / route)
+    assert verify_dispatch(before).returncode == 0
+    verdict.write_text("# revised")
+    current = candidate(suite, tmp_path / route)
+    assert before != current
+    rejected = verify_dispatch(before)
+    assert rejected.returncode and "E_INTERACTIVE_TASK_CANDIDATE" in rejected.stderr
+    assert verify_dispatch(current).returncode == 0
+    (report / "page_proof.py").write_text("# coverage rules")
+    other = candidate(suite, tmp_path / route)
+    assert other != current
+    (report / "notes.md").write_text("unrelated")
+    assert candidate(suite, tmp_path / route) == other

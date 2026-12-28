@@ -133,7 +133,10 @@ function finishWrite(h,action,subject,outcome) {
 
 function verifyCandidate(h) {
   const files=[];
-  for (const root of [h.suite,h.child_skill]) {
+  const layout=read(join(h.suite,'references','suite-layout.json'));
+  const report=fs.realpathSync(resolve(h.suite,layout['execution-report']??'../execution-report'));
+  requireFact(fs.statSync(join(report,'SKILL.md')).isFile(),'TASK_CANDIDATE');
+  for (const root of [h.suite,h.child_skill,report]) {
     const dir=join(root,'scripts');
     for (const name of fs.readdirSync(dir,{recursive:true})) {
       if (!/\.(py|cjs|js|mjs|json)$/.test(name) || !fs.statSync(join(dir,name)).isFile()) continue;
@@ -1194,4 +1197,4 @@ async function runInteractive(host) {
   return end;
 }
 
-module.exports={readChecks,claimWrite,finishWrite,reservation,settleWrite,expectedRejection,recordBusinessData,runInteractive};
+module.exports={verifyCandidate,readChecks,claimWrite,finishWrite,reservation,settleWrite,expectedRejection,recordBusinessData,runInteractive};
