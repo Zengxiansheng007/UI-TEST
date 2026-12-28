@@ -195,6 +195,19 @@ def summarize(binding, executor, required, segments, limitations):
             if step["covered"]:
                 checked.add(sid)
     remaining = [sid for sid in required if sid not in checked]
+    resolved = False
+    for segment in segments:
+        if segment.get("external") or not segment.get("prior_reconciliation"):
+            continue
+        proof = segment["prior_reconciliation"]
+        i, = [i for i, w in enumerate(events) if all(w[k] == proof[k] for k in ("run_id", "step_id", "id"))]
+        require(events[i]["state"] == "unknown" and events[i]["effect"] == "edit", "TASK_READBACK")
+        events[i] = dict(events[i], state="accepted", readback_run=segment["run_id"],
+                         readback_step=proof["readback_step"], evidence_ref=proof["evidence_ref"],
+                         readback_candidate=segment["candidate"], observed_at=proof["observed_at"])
+        resolved = True
+    if resolved:
+        limitations = [reason for reason in limitations if reason != UNKNOWN_EFFECT]
     if any(w["state"] == "unknown" for w in events):
         limitations.append(UNKNOWN_EFFECT)
     complete = not remaining and not limitations and bool(required)
@@ -202,6 +215,60 @@ def summarize(binding, executor, required, segments, limitations):
                 checked=[sid for sid in required if sid in checked], remaining=remaining, complete=complete,
                 independent=complete, continuous=complete and len(segments) == 1 and not segments[0]["stop"],
                 business="failed" if failed else "passed" if complete else "undetermined", limitations=list(dict.fromkeys(limitations)))
+
+
+def _record(folder, ref):
+    path = folder / ref["file"]
+    validate_existing_path_containment(folder, path)
+    require(path.parent == folder and path.resolve() == path and digest(path.read_bytes()) == ref["sha256"],
+            "TASK_READBACK")
+    return load_strict_json(path)
+
+
+def _prior_receipt(folder, h, batch, prior, step):
+    """The projector has verified the actual queries. Bind their receipt to exactly one earlier edit."""
+    link = step["prior_reconciliation"]
+    ref = link["evidence_ref"]
+    require(prior and prior["task_id"] == h["task_binding"]["task_id"] and
+            ref["file"] == "interactive-readback-00.json" and
+            batch["source_files"][ref["file"]] == ref["sha256"], "TASK_READBACK")
+    facts = _record(folder, ref)
+    original, = [s for s in prior["segments"] if s["run_id"] == link["run_id"]]
+    event, = [w for w in original["writes"] if w["id"] == link["id"] and w["step_id"] == link["step_id"]]
+    actor = "midscene" if h["stage"] == "midscene" else "chrome-devtools-mcp"
+    require(original["stage"] == h["stage"] and not original.get("external") and original["stop"]
+            and event["actor"] == actor and event["effect"] == "edit" and event["state"] == "unknown"
+            and step["action_actor"] in (actor, "none") and not step.get("write"), "TASK_READBACK")
+    require(facts.get("prior_records") and present(facts.get("observed_at")), "TASK_READBACK")
+    origin = facts["prior_records"][0]
+    keys = ("run_id", "plan_sha256", "request_sha256")
+    require(all(origin[k] == original[k] and facts[k] == h[k] for k in keys), "TASK_READBACK")
+    records = origin["records"]
+    old = ProjectLayout(folder.parent.parent).run_dir(h["stage"], origin["run_id"])
+    rows = {s["step_id"]: s["source_record"] for s in original["steps"]}
+    require(1 <= len(records) <= 2 and same(rows[link["step_id"]], records[0]), "TASK_READBACK")
+    raw = _record(old, records[0])
+    action = raw["actions"][-1]
+    write = raw["write"]
+    pending = write["pending_readback"]
+    require(raw["step_id"] == facts["source_step_id"] == link["step_id"] and raw["run_id"] == origin["run_id"]
+            and action["disposition"] == "dispatched" and action["dispatched"] is True
+            and write["outcome"] == "unknown" and write["id"] == action["write"] == link["id"] == facts["id"]
+            and action["id"] == write["action_id"] == facts["action_id"]
+            and action["evidence"]["receipt"]["ref"] == facts["operation_ref"] and present(facts["operation_ref"])
+            and pending["object_id"] == facts["object_id"] == link["object_id"] and present(link["object_id"])
+            and pending["steps"] == facts["readonly_steps"] and pending["steps"][-1] == step["step_id"],
+            "TASK_READBACK")
+    if len(records) == 2:
+        first_read = pending["steps"][0]
+        require(same(rows[first_read], records[1]) and _record(old, records[1])["step_id"] == first_read,
+                "TASK_READBACK")
+    final = _record(folder, step["source_record"])
+    closure = final.get("reconciliation") or {}
+    require(final["run_id"] == h["run_id"] and final["step_id"] == step["step_id"]
+            and closure.get("basis") == "durable_readback" and
+            all(same(closure.get(key), link[key]) for key in ("id", "object_id", "evidence_ref")), "TASK_READBACK")
+    return dict(link, readback_step=step["step_id"], observed_at=facts["observed_at"])
 
 
 def _required(plan):
@@ -255,10 +322,15 @@ def restore_lineage(h, view):
 def progress(suite, folder, h, plan, batch):
     segment = current_segment(suite, folder, h, plan, batch)
 
+    proofs = [s for case in batch["cases"] for s in case["steps"] if "prior_reconciliation" in s]
+
     def compose(prior):
+        if proofs:
+            step, = proofs
+            segment["prior_reconciliation"] = _prior_receipt(folder, h, batch, prior, step)
         return _compose(h["task_binding"], plan["executor"], _required(plan), segment, prior)
 
-    if "chrome_continuation" in h["scope"]:
+    if "chrome_continuation" in h["scope"] and not proofs:
         # Identical immutable inputs must still reproduce an older seal byte-for-byte.
         # Only a matching existing digest selects this representation. New seals use
         # the immediate predecessor and include verified history.

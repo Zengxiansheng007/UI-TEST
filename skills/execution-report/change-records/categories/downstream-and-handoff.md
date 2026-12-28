@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-204 | downstream-and-handoff | fixed | 分列原编辑和后续查明结果 | applied |
 | 2026-12-29 | CR-20261229-202 | downstream-and-handoff | fixed | 接续报告的来源与有效改判 | applied |
 | 2026-12-29 | CR-20261229-199 | downstream-and-handoff | fixed | 暂缓争议保留同版独立意见 | applied |
 | 2026-12-28 | CR-20261228-998 | downstream-and-handoff | changed | 分段展示探索任务和业务原件 | applied |
@@ -866,3 +867,13 @@ Record changes to downstream-and-handoff.
 - Impact: 只读交付和复核查询，原写入权限与封存不变。
 - Validation: 见三段和反证离线对照。
 - Detail record: [CR-20261229-202](../entries/2026/2026-12/CR-20261229-202-segment-lineage.md)
+
+### CR-20261229-204 - 分列原编辑和后续查明结果
+
+- Section changed: downstream-and-handoff
+- Before: 跨段查明原编辑后，汇总仍显示未知。
+- After: 累计编辑按原次计数，展示查回段、步骤、候选、时间与查回凭据。
+- Why: #117 v1.4 要求保留原段未知和已用次数，后续核实效果可查。
+- Impact: 只读交付和复核查询，原写入权限与封存不变。
+- Validation: 见两路补读与凭据冲突离线对照。
+- Detail record: [CR-20261229-204](../entries/2026/2026-12/CR-20261229-204-prior-readback.md)

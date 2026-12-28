@@ -139,6 +139,9 @@ def task_html(view, run_id, cases, gaps, root, base):
     parts.append('<div id="task-writes"><h3>各次写入</h3>')
     for w in view["writes"]:
         state = {"unknown": "未知，停止依赖项", "accepted": "已受理", "rejected": "已拒绝"}.get(w["state"], w["state"])
+        if w.get("readback_run"):
+            state += (f'（原段未知，后续只读核实 · {w["readback_run"]} / {w["readback_step"]} · '
+                      f'{w["observed_at"]} · 候选 {w["readback_candidate"]} · 依据 {w["evidence_ref"]["file"]}）')
         parts.append('<p>' + ' · '.join(_text(x) for x in
                      (w["run_id"], w["step_id"], w["actor"], w["object"], w["effect"], state)) + '</p>')
     for unknown in view.get("unverified_effects", []):
