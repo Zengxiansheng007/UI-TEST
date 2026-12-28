@@ -336,3 +336,10 @@ For ordinary Midscene fields, the original and plan may specify source "midscene
 - 首次列表与短暂提示先留原件。仅对本次原稿内 `wait: direct`、有明确 `area` 和 `target` 的必要业务事实检查。受信宿主的 `inspectLimitedRead({step_id,result_id,object_ref,...})` 只读既有现场和自然反馈，充分时返回 `null`。不足时返回本页实际唯一 `element_id` 和非敏感 `observation_ref`，逐项核实 `missing`、`natural_insufficient`、`first_preserved`、`transient_preserved`、`read_only`、`safe_arrival` 均为真，`changes_read_state`、`autosave` 和 `expands_disclosure` 均为假。禁止一律返回固定许可。现场不明或时点已丢失时保留缺项。
 - 同步 `permitLimitedRead` 每次依据当前批准原件、对象与剩余额度核准同一请求、元素及原观察。不得由待测页面赋权。两路均核对当前文档、唯一目标和视口。Chrome 仅用官方 MCP 的 `evaluate_script`，Midscene 只用同一已绑定 SDK 视口。只允许一次固定滚动，不同时配置旧 `prepareNativeView`。回到原区域后按原计划进行原生断言，不再滚动。原生事实、执行者、实际时点与缺口随 `limited_reads` 登记至同一原步骤。定位不证明业务结果。
 - 原稿受限查询在原稿和步骤的 `query_ids` 依序列出触发动作 ID，准备与菜单定位动作列在原稿 `arrival_ids`。标题和来源分两次查询时列两个触发，组合查询一次只列一个。未要求的追加查询不得列入。触发和写入恢复前，受信宿主用 `dispatchState` 同步回查既有记录，仅原动作确未派发且仍获准时返回 `{outcome:"not-dispatched",allowed:true,ref:原件引用}`。未就绪先在获准范围等待、重新观察和定位。已派发的受限查询只查现有结果，写入未知先核原件，仍未知停依赖项。临场核实不触发点击、自动保存、主动接口、拦截、重放或重提。
+
+#### 本轮许可与重开
+
+- P1 由受信宿主从已批准的原件导出本轮快照。把项目内相对路径写入 `scope.limited_read.authority_file`，在批准请求的 `explore.files` 绑定文件原始字节摘要。快照仅含 `run_id`、`executor`、`plan_sha256`（本轮步骤文件原始字节）、`order`、`approval_ref`、`target_ref`、`disclosure` 和完整 `limited_read`。对照本次计划、项目和选择原件，不能从计划自行推导批准。旧轮、异路线、选择不符或缺项在运行登记前停止。已封存原件只读重开，不补造审批。
+- P1 的 `permitLimitedRead` 还接收 `check: "phase"`，逐步骤依据当前真实授权复查上述快照，即使 `inspectLimitedRead` 返回 `null` 也要检查。实际恢复视口时仍逐项检查元素、对象、身份及接收方。原位置与页面必须一致，只居中滚动一次，仍未完整可见则保留缺口。核验返回、采图、落盘和送审前再次检查。许可失效后不得尝试恢复采图、转交复核或继续传给模型。
+- 新原生查询必须绑定原稿触发清单。确需准备动作时，原稿还要有与步骤完全相同的有序 `actions`，最后一项为查询触发。宿主按 `dispatchState` 的本次计划摘要、身份、步骤、对象、动作、`role` 逐次查原件，菜单抵达 `arrival` 还须明确返回 `non_trigger: true`。保留旧版明确允许全部跳过后观察的条件检查，不能借它派发无声明的查询。
+- 对已派发的受限查询，宿主只能在同一对象和动作的原件可查、仍允许读结果时返回 `{outcome:"dispatched",allowed:true,ref:原回执引用}`，可一并返回一致的 `object_ref`、`action_id`。已派发的前缀及对应准备动作不重做。全已派发时只读取当前结果，不滚动，不使用旧回执冒充新动作。原记录在 `prior_queries`，`query_dispatches` 区分历史与本轮，本轮 `dispatch_count` 不累计旧动作。未知、错对象、引用重复、授权失效或不能还原的时点均保留缺口。

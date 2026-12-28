@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-955 | downstream-and-handoff | fixed | 撤销后停止采集，绑定本轮审批并核对原稿查询 | applied |
 | 2026-12-28 | CR-20261228-856 | downstream-and-handoff | fixed | 创建与编辑的首次首页逐位置比较 | applied |
 | 2026-12-28 | CR-20261228-855 | downstream-and-handoff | changed | 同页补读归回原判据并核对查询次数 | applied |
 | 2026-12-28 | CR-20261228-830 | downstream-and-handoff | fixed | 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除 | applied |
@@ -1540,3 +1541,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 已封存的旧运行保留原有结论。行序判定无权认领写入对象。
 - Validation: test_visible_order.py、test_native_order.py、native_order.test.cjs、test_interactive_publish.py、visible_identity.test.cjs。只覆盖隔离样本。
 - Detail record: [CR-20261228-856](../entries/2026/2026-12/CR-20261228-856-visible-order.md)
+
+### CR-20261228-955 - 撤销后停止采集，绑定本轮审批并核对原稿查询
+
+- Section changed: downstream-and-handoff
+- Before: 补读后撤销可触发异常复核，计划与查询证据核对不完整。
+- After: 同步核准取图与传输，单次居中，核对本轮 P1 原件并分别记录新旧查询。
+- Why: #195 复审与合成现场的视口边界失败。
+- Impact: 新原生查询和 P1 适配器按更新契约提供依据，保留历史读取。
+- Validation: checks/195-r2 的受控双路线、封存回放与候选包核对。
+- Detail record: [CR-20261228-955](../entries/2026/2026-12/CR-20261228-955-limited-read-review.md)

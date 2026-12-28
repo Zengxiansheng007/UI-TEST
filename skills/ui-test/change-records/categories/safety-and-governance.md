@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-955 | safety-and-governance | fixed | 撤销后停止采集，绑定本轮审批并核对原稿查询 | applied |
 | 2026-12-28 | CR-20261228-855 | safety-and-governance | changed | 同页补读归回原判据并核对查询次数 | applied |
 | 2026-12-28 | CR-20261228-830 | safety-and-governance | fixed | 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除 | applied |
 | 2026-12-28 | CR-20261228-829 | safety-and-governance | fixed | 核对 Chrome 批量批准原件并提前检查跨阶段占号 | applied |
@@ -1213,3 +1214,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 不补办业务，不增加用例步骤。保留未配置时的旧路径。
 - Validation: checks/T55/first.log、green.log 和 register.log。
 - Detail record: [CR-20261228-855](../entries/2026/2026-12/CR-20261228-855-limited-read.md)
+
+### CR-20261228-955 - 撤销后停止采集，绑定本轮审批并核对原稿查询
+
+- Section changed: safety-and-governance
+- Before: 补读后撤销可触发异常复核，计划与查询证据核对不完整。
+- After: 同步核准取图与传输，单次居中，核对本轮 P1 原件并分别记录新旧查询。
+- Why: #195 复审与合成现场的视口边界失败。
+- Impact: 新原生查询和 P1 适配器按更新契约提供依据，保留历史读取。
+- Validation: checks/195-r2 的受控双路线、封存回放与候选包核对。
+- Detail record: [CR-20261228-955](../entries/2026/2026-12/CR-20261228-955-limited-read-review.md)

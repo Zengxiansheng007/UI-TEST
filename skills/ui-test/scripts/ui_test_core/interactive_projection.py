@@ -108,8 +108,26 @@ def midscene(row, evidence, action, read, state):
     return invoke["start_ms"]
 
 
+def remaining_actions(row, step):
+    planned = step["actions"]
+    if "prior_queries" not in row:
+        return planned
+    prior = row["prior_queries"]
+    ids = step.get("query_ids")
+    require(step["operation"] == "query" and isinstance(ids, list) and isinstance(prior, list) and prior
+            and [p["id"] for p in prior] == ids[:len(prior)]
+            and len(set(p["ref"] for p in prior)) == len(prior)
+            and all(set(p) == {"id", "object_ref", "ref"} and p["object_ref"] == row["object_ref"]
+                    and text(p["ref"]) for p in prior)
+            and not row.get("write") and "limited_reads" not in row and not any(a.get("write") for a in planned)
+            and not any(c.get("require_change") or c.get("wait") == "receipt" for c in step["result_checks"])
+            and ("native_readback" not in row or row["native_readback"]["object_id"] == row["object_ref"]),
+            "PRIOR_DISPATCH")
+    return planned[1 + [a["id"] for a in planned].index(prior[-1]["id"]):]
+
+
 def actions(row, step, state, read):
-    recorded, planned = row["actions"], step["actions"]
+    recorded, planned = row["actions"], remaining_actions(row, step)
     require(isinstance(recorded, list) and len(recorded) <= len(planned)
             and (row["stop"] or len(recorded) == len(planned)), "ACTIONS")
     lower = row["signals"]["started_at"]
@@ -364,7 +382,7 @@ def checks(row, step):
         # Other interruptions can legitimately contain a prefix.
         required = set(step.get("required_for_next", []))
         unmet = {c["id"] for c in row["checks"] if c["phase"] == "after" and not c["passed"]}
-        require(len(row["actions"]) == len(step["actions"])
+        require(len(row["actions"]) == len(remaining_actions(row, step))
                 and all(a["disposition"] in ("dispatched", "skipped") for a in row["actions"])
                 and required <= set(after) and required & unmet, "DEPENDENCY")
     if not row["stop"]:
@@ -1785,8 +1803,14 @@ def project(folder, row, spec, step, scope, basis, state, read):
     if "query_ids" in step:
         query_ids = step["query_ids"]
         results = {a["id"]: a["disposition"] for a in row["actions"] if a["id"] in query_ids}
+        if "prior_queries" in row:
+            prior = result["prior_queries"] = row["prior_queries"]
+            require(original["query_ids"] == query_ids, "PRIOR_DISPATCH")
+            results.update({p["id"]: "previously-dispatched" for p in prior})
+            reasons.append("已派发查询仅核当前结果 · " + "、".join(p["id"] + " " + p["ref"] for p in prior)
+                           + f' · 本次新增 {sum(v == "dispatched" for v in results.values())}')
         result["query_dispatches"] = {key: results.get(key, "not-run") for key in query_ids}
-        reasons.append(f'原稿查询 {len(query_ids)} 次，已派发 {sum(v == "dispatched" for v in results.values())} 次 · '
+        reasons.append(f'原稿查询 {len(query_ids)} 次，已派发 {sum(v in ("dispatched", "previously-dispatched") for v in results.values())} 次 · '
                        + "、".join(f"{k} {v}" for k, v in result["query_dispatches"].items()))
     if "surface_retries" in row:
         retries = row["surface_retries"]
@@ -1828,7 +1852,7 @@ def project(folder, row, spec, step, scope, basis, state, read):
         result.update({k: native[k] for k in ("verification_actor", "results", "object_id", "native_trace") if k in native})
         # Record who actually observed the page even when a required probe
         # was skipped. The read cannot establish an attempted interaction.
-        if not step["actions"] or (row["actions"] and all(a["disposition"] == "skipped" for a in row["actions"])):
+        if not remaining_actions(row, step) or (row["actions"] and all(a["disposition"] == "skipped" for a in row["actions"])):
             result["observation_actor"] = "midscene" if row["stage"] == "midscene" else "chrome-devtools-mcp"
     elif values and any(c["phase"] == "after" for c in row["checks"]):
         require(not (spec.get("original_case") and step.get("result_checks")) or row["stop"], "NATIVE_READ")

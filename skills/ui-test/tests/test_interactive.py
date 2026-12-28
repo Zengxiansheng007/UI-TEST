@@ -222,13 +222,15 @@ def test_serial_stops_on_scope_drift(tmp_path, fault):
         authorized(plan, packets, scope, "chrome", plan["run_id"])
 
 
-def execute(tmp_path, items, *, runner="host.cjs", consent=None):
+def execute(tmp_path, items, *, runner="host.cjs", consent=None, authority=None):
     from ui_test_core.workflow import workflow
     from ui_test_core.suite import selected_suite
 
     suite = selected_suite()
     plan, packets, scope = items
     data = {"plan.json": plan, "packets.json": packets}
+    if authority is not None:
+        data["decision.json"] = authority
     for name, value in data.items():
         (tmp_path / name).write_text(json.dumps(value), encoding="utf8")
     (tmp_path / runner).write_text("// No actions in the preparation test.", encoding="utf8")
@@ -481,3 +483,35 @@ def test_resumed_autosave_uses_the_ledger_bound_target():
         authorized(plan, packets, scope, "midscene", plan["run_id"])
     step["permission"]["entry"] = scope["target_ref"]
     assert authorized(plan, packets, scope, "midscene", plan["run_id"])
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("fault", ["old", "other-route", "reopen", "no-answer", "valid"])
+def test_p1_selection_checked_before_run_creation(tmp_path, executor, fault):
+    from copy import deepcopy
+    import hashlib
+
+    plan, packets, scope = example(tmp_path, executor)
+    rule = dict(phase="p1-after", account="operator", recipient="existing", limit=1,
+                authority_file="decision.json", project_ref="current-project", selection_ref="this-round",
+                decisions={k: "approve" for k in plan["order"]})
+    scope.update(limited_read=rule)
+    if fault == "reopen":
+        rule.update(reopened=True)
+    if fault == "no-answer":
+        del rule["decisions"]["read"]
+    proof = dict(run_id=plan["run_id"], executor=executor, order=plan["order"],
+                 plan_sha256=hashlib.sha256(json.dumps(plan).encode()).hexdigest(),
+                 approval_ref=scope["approval_ref"], target_ref=scope["target_ref"],
+                 disclosure=scope["disclosure"], limited_read=deepcopy(rule))
+    if fault == "old":
+        proof["limited_read"]["selection_ref"] = "previous-round"
+    if fault == "other-route":
+        proof["executor"] = "chrome" if executor == "midscene" else "midscene"
+    result = execute(tmp_path, (plan, packets, scope), authority=proof)
+    if fault == "valid":
+        assert result["reason"] == "E_WORKFLOW_INTERACTIVE_HANDOFF_REQUIRED", result
+    else:
+        assert "LIMITED_SCOPE" in result["reason"], result
+        assert not list(tmp_path.glob("运行/*/interactive-reservation.json"))
+        assert not list(tmp_path.glob("临时/workflow/*/explore-claim.json"))

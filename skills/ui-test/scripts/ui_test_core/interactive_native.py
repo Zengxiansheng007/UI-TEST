@@ -43,7 +43,7 @@ def conditional_observation(req, plan, actions):
             and {c["id"] for c in plan["result_checks"]} == {c["id"] for c in req["result_checks"]})
 
 
-def check_plan(case, executor=None):
+def check_plan(case, executor=None, *, historical=False):
     if executor in ("chrome", "explore-chrome"):
         validate_chrome_checks(case)
     if not native_case(case):
@@ -58,14 +58,19 @@ def check_plan(case, executor=None):
         require([r["id"] for r in s.get("result_checks", [])] == s["checks"]
                 and bool(s["actions"]) == (s["operation"] != "read"), "NATIVE_CHECKS")
         checks = s.get("result_checks", [])
-        if "query_ids" in s or "query_ids" in req:
+        if ("query_ids" in s or "query_ids" in req or (not historical and s["operation"] == "query"
+                and not conditional_observation(req, s, s["actions"]))):
             from .interactive_flow import identity
             ids, arrival = req.get("query_ids"), req.get("arrival_ids", [])
             require(isinstance(ids, list) and ids and isinstance(arrival, list)
                     and all(identity(k) for k in ids + arrival)
                     and len(set(ids + arrival)) == len(ids) + len(arrival)
                     and s["operation"] == "query" and s.get("query_ids") == ids
-                    and not any(a.get("write") or a.get("optional") and a["id"] in ids for a in s["actions"])
+                    and (historical or not arrival or (req.get("actions") == s["actions"]
+                         and s["actions"][-1]["id"] == ids[-1]))
+                    and not any(a.get("write") or a["id"] in ids and
+                                (a.get("optional") or a["kind"] not in ("click", "fill", "press_key"))
+                                for a in s["actions"])
                     and [a["id"] for a in s["actions"] if a["id"] not in arrival] == ids
                     and [a["id"] for a in s["actions"] if a["id"] in arrival] == arrival, "QUERY_SCOPE")
         if "observe_if_skipped" in s or "observe_if_skipped" in req:

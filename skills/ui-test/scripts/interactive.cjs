@@ -356,6 +356,7 @@ async function runInteractive(host) {
     (!needsRead || typeof host.read==='function') &&
     (!h.scope.writes.length || [host.subject,host.matchTraffic,host.writeProof].every(f=>typeof f==='function')) &&
     (!chrome && !h.scope.credential_entry || Number.isSafeInteger(pageId)),'HOST');
+  const phaseAuthority=require('./limited_read.cjs').phaseAuthority(host,h,plan);
   const binding=await pageBinding(page,pageId);
   if (!chrome) binding.page_ref??=randomUUID();
   const origin=new URL(page.url()).origin;
@@ -400,7 +401,8 @@ async function runInteractive(host) {
     // Chrome refreshes the page binding and snapshot after beforeDispatch.
     // Recheck synchronously at the final host boundary, after any POC awaits.
     const beforeTool=tool=>{
-      if (tool!=='evaluate_script' && tool!=='take_snapshot') context.beforeTool();
+      if (tool==='evaluate_script' || tool==='take_snapshot') context.checkReadSubject();
+      else context.beforeTool();
     };
     if (!poc) return typeof host.call==='function'?{call(tool,args){
       beforeTool(tool);
@@ -500,7 +502,7 @@ async function runInteractive(host) {
     let activeChecks=step.result_checks;
     const source=owner.original_case?.steps?.find(s=>s.step_id===key);
     const visual=[step,source].some(s=>s?.evidence_required==='original-page');
-    let denied;
+    let denied,priorPermit;
     try { checkPermission(); } catch (error) { denied=error; }
     const window=await beginWindow(h,page,binding,step,host,session,poc,!!denied);
     windowSignal=window.signal;
@@ -517,7 +519,17 @@ async function runInteractive(host) {
     }
     // A newly requested read needs current consent. Already dispatched
     // actions still require their own same-object result reconciliation.
+    function verifyReadPermit() {
+      if (denied) throw denied;
+      try { phaseAuthority?.(key); priorPermit?.(); readPermit?.(); }
+      catch (error) {
+        // A revoked permission stays revoked, including on the failure image path.
+        denied=error;
+        throw error;
+      }
+    }
     function checkRead() {
+      verifyReadPermit();
       if (!row.actions.some(a=>a.dispatched || a.disposition==='unknown')) checkPermission();
     }
     async function checks(phase) {
@@ -528,7 +540,7 @@ async function runInteractive(host) {
         const actor=await actorFor(step);
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
-        if (prepareRead) {
+        if (prepareRead && !row.prior_queries) {
           try {
             readPermit=await prepareRead({row,step,source,subject,window,checkPermission});
           } catch(error) {
@@ -540,8 +552,9 @@ async function runInteractive(host) {
         // Midscene publishes the verified prefix while it runs. Chrome
         // has no partial result contract. Stage it until host checks finish.
         const target=chrome?{...row,checks:row.checks.slice()}:row;
+        const observedStep=row.prior_queries && !row.actions.length?{...step,actions:[],operation:'read'}:step;
         const results=await track(actor,require('./interactive_native.cjs').readNative({
-          actor,row:target,step,source,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
+          actor,row:target,step:observedStep,source,attempt_ref,subject,chrome,checkPermission,baseline:nativeBaseline,pair,signal:window.signal,
           readOrder:host.readOrder?.bind(host),
           async checkPartial(items,before=row.checks) {
             if (poc) await poc.clean(items);
@@ -549,12 +562,13 @@ async function runInteractive(host) {
           },
           cleanOrder:poc && (async facts=>{await poc.clean(facts);await validate();})
         }));
+        verifyReadPermit();
         window.signal.throwIfAborted();
         const stable=equal(document,window.mainDocument())?document:null;
         if (deletion) target.native_readback.feedback_document=stable;
         target.native_readback.notice_document=stable;
         if (chrome) {
-          require('./interactive_native.cjs').stageSnapshot(row,step,pageId,target.native_readback);
+          require('./interactive_native.cjs').stageSnapshot(row,observedStep,pageId,target.native_readback);
           if (poc) await poc.clean(results);
           requireFact(orderedReadbacks(row.actions,[...target.checks,...results],false),'CHECK_TIME');
         }
@@ -611,13 +625,15 @@ async function runInteractive(host) {
           image.caption=[object_ref,point,image.observation].join(' · ');
         }
       }
-      const result=await collect({image,images:row.images,reviewPage,repairPage:poc && host.repairPage?async input=>{
-          await validate();
+      const result=await collect({image,images:row.images,reviewPage,repairPage:!missing && host.repairPage?async input=>{
+          verifyReadPermit();
+          if (poc) await validate();
+          verifyReadPermit();
           return host.repairPage(input);
-        }:host.repairPage,
+        }:undefined,
         readback:row.checks,protect:true,masks,take:(item,review)=>savePage(page,output,item,{
-          masks,check:async()=>{await validate();checkRead();},originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:visual || !!item.repair_of,missingReason:missing})});
-      if (!missing) await window.mark('image_received');
+          masks,authorize:verifyReadPermit,check:async()=>{await validate();checkRead();},originalBusiness:!!poc,review,sample:signal?sample:undefined,requireReview:visual || !!item.repair_of,missingReason:missing})});
+      if (!missing) { verifyReadPermit(); await window.mark('image_received'); }
       if (poc?.stopped()) throw Error(poc.stopped());
       if (point==='receipt' && result.missing_reason && !result.visual_review &&
           Number.isFinite(result.document_time_origin) && result.captured_at &&
@@ -666,6 +682,11 @@ async function runInteractive(host) {
         requireFact(!result.full_page || result.onsite?.decision==='verified','IMAGE_UNVERIFIED');
     }
     function checkPermission() {
+      if (phaseAuthority) {
+        if (denied) throw denied;
+        try { phaseAuthority(key); }
+        catch (error) { denied=error; throw error; }
+      }
       if (!chrome && h.model_decision) {
         try { require(join(h.child_skill,'scripts','first_consent.cjs')).assertCurrent(h.model_decision,key); }
         catch (error) { denied=error;throw error; }
@@ -676,12 +697,65 @@ async function runInteractive(host) {
     let proof;
     // Recheck the external dispatch ledger before recovery and again at
     // the last host boundary. A local reservation cannot prove non-dispatch.
+    function ledger(action,role) {
+      try {
+        const prior=host.dispatchState?.({...ids,action_id:action.id,write:action.write,role,plan_sha256,
+          approval_ref:h.scope.approval_ref,object_ref:row.object_ref,account:h.scope.limited_read?.account});
+        requireFact(prior?.allowed===true && text(prior.ref) &&
+          (prior.object_ref===undefined || prior.object_ref===row.object_ref) &&
+          (prior.action_id===undefined || prior.action_id===action.id),'PRIOR_DISPATCH');
+        return prior;
+      } catch (error) { denied=error; throw error; }
+    }
     function checkDispatch(action) {
-      if (!action || !step.query_ids?.includes(action.id) && !(action.write && prepareRead)) return;
-      const prior=host.dispatchState?.({...ids,action_id:action.id,write:action.write,
-        approval_ref:h.scope.approval_ref,object_ref:row.object_ref});
-      requireFact(prior?.allowed===true && prior.outcome==='not-dispatched' && text(prior.ref),
+      if (!action) return;
+      const role=action.write && prepareRead?'write':step.query_ids?.includes(action.id)?'query':
+        step.query_ids?'arrival':null;
+      if (!role) return;
+      const prior=ledger(action,role);
+      requireFact(prior.outcome==='not-dispatched' && (role!=='arrival' || prior.non_trigger===true),
         'PRIOR_DISPATCH');
+    }
+    function queryActions() {
+      if (owner.original_case?.version!=='1.3' || ![step.operation,source?.operation].includes('query') &&
+          !step.query_ids && !source?.query_ids) return step.actions;
+      requireFact(nativeRead,'QUERY_SCOPE');
+      if (!step.query_ids && step.observe_if_skipped===true && source?.observe_if_skipped===true &&
+          step.actions.every(a=>a.optional===true && !a.write)) return step.actions;
+      const triggers=step.query_ids,arrival=source?.arrival_ids??[];
+      requireFact(step.operation==='query' && source?.operation==='query' && Array.isArray(triggers) &&
+        triggers.length && equal(triggers,source.query_ids) && Array.isArray(arrival) &&
+        new Set([...triggers,...arrival]).size===triggers.length+arrival.length &&
+        step.actions.every(a=>!a.write && (!triggers.includes(a.id) ||
+          !a.optional && ['click','fill','press_key'].includes(a.kind))) &&
+        equal(step.actions.filter(a=>!arrival.includes(a.id)).map(a=>a.id),triggers) &&
+        equal(step.actions.filter(a=>arrival.includes(a.id)).map(a=>a.id),arrival) &&
+        (!arrival.length || equal(source.actions,step.actions) && step.actions.at(-1).id===triggers.at(-1)),
+        'QUERY_SCOPE');
+      const prior=[];
+      let start=0,pending=false;
+      for (const [i,action] of step.actions.entries()) {
+        if (!triggers.includes(action.id)) continue;
+        const state=ledger(action,'query');
+        if (state.outcome==='not-dispatched') { pending=true; continue; }
+        requireFact(state.outcome==='dispatched' && !pending && subject()===row.object_ref &&
+          !prior.some(item=>item.ref===state.ref),'PRIOR_DISPATCH');
+        prior.push({id:action.id,object_ref:row.object_ref,ref:state.ref});
+        start=i+1;
+      }
+      if (prior.length) {
+        requireFact(!host.prepareNativeView && !step.result_checks.some(c=>c.require_change || c.wait==='receipt'),
+          'PRIOR_DISPATCH');
+        row.prior_queries=prior;
+        priorPermit=()=>{
+          requireFact(subject()===row.object_ref,'PRIOR_DISPATCH');
+          for (const item of prior) {
+            const state=ledger(item,'query');
+            requireFact(state.outcome==='dispatched' && state.ref===item.ref,'PRIOR_DISPATCH');
+          }
+        };
+      }
+      return step.actions.slice(start);
     }
     async function guard(action) {
       await validate(login);
@@ -711,7 +785,7 @@ async function runInteractive(host) {
     context={guard,checkReadSubject(){
       window.signal.throwIfAborted();
       if (!active && reading) verifySubject?.(reading);
-      readPermit?.();
+      verifyReadPermit();
     },async permitRead(spec){
       window.signal.throwIfAborted();
       requireFact(!ended && !login && !active && !window.blocked() &&
@@ -723,13 +797,13 @@ async function runInteractive(host) {
       if (pair) await window.checkReceiptDocument();
       window.signal.throwIfAborted();
       verifySubject?.(spec);
-      readPermit?.();
+      verifyReadPermit();
       reading=spec;
       checkPermission();
       return !ended && !window.blocked();
     },beforeTool(){
       window.signal.throwIfAborted();
-      try { checkFollowUp(active); checkDispatch(active); }
+      try { verifyReadPermit(); checkFollowUp(active); checkDispatch(active); }
       catch (error) { blockedBeforeTool=true; throw error; }
     },revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){
       checkPermission();
@@ -784,6 +858,7 @@ async function runInteractive(host) {
         row.actions.push({...action,evidence:null,dispatched:false,disposition:'skipped',reason:skip});
         return;
       }
+      requireFact(!(nativeRead && step.operation==='query' && !step.query_ids),'QUERY_SCOPE');
       row.object_ref=subject()||row.object_ref;
       if (action.write) {
         row.checks=await checks('before');
@@ -908,14 +983,18 @@ async function runInteractive(host) {
         await validate(login);
         await window.mark('observe');
         checkPermission();
-        await host.prepareStep?.(key);
+        row.object_ref=subject()||step.intent;
+        const scheduled=queryActions();
+        if (!row.prior_queries) await host.prepareStep?.(key);
         readback.before(step);
         checkPermission();
         if (poc) await validate(login);
+        verifyReadPermit();
         row.object_ref=subject()||step.intent;
-        if (step.actions.length && !step.credential_entry)
+        if (step.query_ids) for (const action of scheduled) checkDispatch(action);
+        if (scheduled.length && !step.credential_entry)
           await picture('locator',poc?'本步操作前的业务视口，仅用于辅助定位':'本步操作前的脱敏视口，仅用于辅助定位');
-        for (const action of step.actions) {
+        for (const action of scheduled) {
           window.signal.throwIfAborted();
           await dispatch(action);
         }
@@ -983,7 +1062,7 @@ async function runInteractive(host) {
       });
     } catch (error) {
       ended=true;
-      stop=row.stop=poc?.stopped() || code(error);
+      stop=row.stop=poc?.stopped() || code(denied||error);
       if (claimed && !row.write) {
         const recorded=writeAction();
         result(recorded?.disposition==='not-dispatched'?'not-dispatched':'unknown','操作结果未获确认，保留现场');
@@ -998,7 +1077,7 @@ async function runInteractive(host) {
     const noticeReading=nativeReceipt && !row.write?.pending_readback?.expected?.deletion &&
       row.native_readback?.results.find(r=>r.result_id===step.result_checks[0].id);
     const message=['passed','mismatch'].includes(noticeReading?.status)?noticeReading.actual:null;
-    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!window.signal.aborted && !(pair && stop),message));
+    Object.assign(row,await window.finish(!!stop,refusal,row.actions,!denied && !window.signal.aborted && !(pair && stop),message));
     if (poc?.stopped()) stop=row.stop=poc.stopped();
     if (row.signals.late_responses.some(session.blocks) && !stop)
       stop=row.stop='E_INTERACTIVE_LATE_RESPONSE';

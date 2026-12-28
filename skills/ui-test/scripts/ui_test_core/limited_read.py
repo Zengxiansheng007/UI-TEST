@@ -15,6 +15,8 @@ def phase_allowed(rule, step_id, chrome):
     phase = rule.get("phase")
     if phase == "p0":
         return True
+    if type(rule.get("limit")) is not int or rule["limit"] <= 0:
+        return False
     if phase == "p1-before":
         return present(rule.get("plan_ref"))
     return (phase == "p1-after" and present(rule.get("project_ref")) and

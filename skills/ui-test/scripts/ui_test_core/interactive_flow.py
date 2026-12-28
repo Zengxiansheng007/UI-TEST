@@ -165,9 +165,17 @@ def verified_resume(scope, run, claim, attempt, decision):
             and attempt.get("decisions") == decision["decisions"], "RESUME_BINDING")
 
 
-def authorized(plan, packets, scope, executor, run, *, continuation=None):
+def authorized(plan, packets, scope, executor, run, *, continuation=None, historical=False, approval=None):
     """Flatten only the ordered call authorized by the original packets."""
     cases = plan["cases"]
+    rule = scope.get("limited_read")
+    if isinstance(rule, dict) and rule.get("phase") != "p0" and not historical:
+        require(approval is not None and present(rule.get("authority_file")), "LIMITED_SCOPE")
+        document, plan_hash = approval
+        from .interactive_projection import same
+        require(same(document, dict(run_id=run, executor=executor, plan_sha256=plan_hash, order=plan["order"],
+                                    approval_ref=scope["approval_ref"], target_ref=scope["target_ref"],
+                                    disclosure=scope["disclosure"], limited_read=rule)), "LIMITED_SCOPE")
     require(plan["run_id"] == run and plan["approval_ref"] == scope["approval_ref"] and plan["executor"] == executor)
     require(scope["environment"] == "test" and all(present(scope[k]) for k in ("approval_ref", "target_ref", "disclosure")))
     require("credential_entry" not in scope or scope["credential_entry"] == plan["order"][0], "LOGIN")
@@ -216,7 +224,7 @@ def authorized(plan, packets, scope, executor, run, *, continuation=None):
                 and case["case_version"] == scope.get("case_version"), "IDENTITY")
         require(case["steps"] and len(case["steps"]) == len(packet["steps"]))
         from .interactive_native import check_plan
-        check_plan(case, executor)
+        check_plan(case, executor, historical=historical)
         owners.add(case["case_id"])
         entries.add(case["packet_id"])
         for step, original in zip(case["steps"], packet["steps"]):
@@ -227,6 +235,8 @@ def authorized(plan, packets, scope, executor, run, *, continuation=None):
                     and original["risk_level"] not in ("r3-high-impact",), "STEP")
             require(present(step["intent"]) and present(step["expected_result"]), "STEP")
             operations(step, original, scope, not steps)
+            if not historical and original["action"] == "query" and (case.get("original_case") or {}).get("version") == "1.3":
+                require(step["operation"] == "query", "QUERY_SCOPE")
             if "query_ids" in step:
                 require(original["action"] == "query" and (case.get("original_case") or {}).get("version") == "1.3",
                         "QUERY_SCOPE")
@@ -343,7 +353,15 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
     if "chrome_continuation" in scope:
         from .chrome_continuation import marker, verify
         continuation = verify(project, scope, plan, packets, claim, existing=(trace / "explore-claim.json").exists())
-    steps = authorized(plan, packets, scope, executor, run, continuation=continuation)
+    historical = (trace / "explore-claim.json").is_file()
+    approval = None
+    rule = scope.get("limited_read")
+    if isinstance(rule, dict) and rule.get("phase") != "p0" and not historical:
+        name = rule.get("authority_file")
+        require(present(name) and name in files, "LIMITED_SCOPE")
+        approval = load_strict_json(path_in(project, name)), claim["plan_sha256"]
+    steps = authorized(plan, packets, scope, executor, run, continuation=continuation,
+                       historical=historical, approval=approval)
     from .case_delivery import validate_case_sources
     validate_case_sources(project, stage, run, plan["cases"])
     if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or

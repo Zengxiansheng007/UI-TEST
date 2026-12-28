@@ -99,7 +99,7 @@ def _verify(project, scope, plan, current, claim, existing):
     check(same(packets, read(path_in(project, request["plan"]["file"])))
           and read(trace / run / "explore-claim.json") == previous
           and read(trace / ("interactive-" + approval + ".json")) == previous)
-    steps = authorized(old, packets, original, "chrome", run)
+    steps = authorized(old, packets, original, "chrome", run, historical=True)
     create, edit, delete = original["writes"]
     targets = original["write_targets"]
     obj = targets[create]["object"]
