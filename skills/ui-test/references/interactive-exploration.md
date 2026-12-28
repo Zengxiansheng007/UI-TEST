@@ -373,3 +373,7 @@ P1 接续时保留首段批准快照。新段用另一份 authority_file 绑定�
 只有已封存创建的 Chrome 接续可为原来缺少查询声明的完整动作组补充字段。按旧动作顺序将以 .query 结尾的操作列入 query_ids。纯导航或填入组以原末项作为该组触发，不将它当作页面搜索次数。原稿同时绑定完整 actions、query_ids 和其余动作 arrival_ids。旧声明、动作及 Packet 不能改。原查询已经派发时保留原件，不能补造一次新许可。
 
 两路需要读全结果才列出 post_query_ids。它属于原稿步骤，须与最后一次 .query 后所有动作 ID 完全相同，这些动作也属于 arrival_ids。只允许原定的可选 .next 点击，以及可选 .identity.details 和 .identity.back 配对。禁止以准备动作为名发起第二次查询。宿主 dispatchState 须根据独立核准清单核对这一项是结果页操作，提供 non_trigger 为 true 和 result_action 完整原动作。实际控件还要通过同页 guard 与所用执行器的目标核对。缺任一证据即停。存在尾随操作时不得以 prior_queries 恢复到翻页现场。普通查询沿用触发结尾规则。
+
+### 准备阶段停止后的唯一接续
+
+创建原件的 chrome_continuation 可另附 retry_after，包含第一次接续的 run_id、request_sha256、plan_sha256、observations_sha256。两段都须封存并可独立复验。首次接续仅可完成登录、静态读取和原定的公告列表导航，必须在业务尾段的第一项实际派发前确定停止，不能有写入或结果文件。后继沿用原创建及相同顺序和范围，并绑定全新运行号、申请与独立原子预约。不得多次接续，不得占用已有操作次数，不得将跨候选的效果合计为独立覆盖。未满足条件时先停，既有接续及标记保留。

@@ -496,3 +496,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261228-995 · 在隔离副本复核分段写入归属](entries/2026/2026-12/CR-20261228-995-stage-lineage.md)
 
 - [CR-20261228-998 · 封存创建接续与只读结果页面](entries/2026/2026-12/CR-20261228-998-sealed-query-tail.md)
+
+- [CR-20261229-999 · 未触及业务尾段的已封存接续](entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)

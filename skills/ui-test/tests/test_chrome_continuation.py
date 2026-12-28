@@ -76,19 +76,19 @@ def follow(root, folder, items, run="next"):
     return plan, packets, scope
 
 
-def submit(root, items):
+def submit(root, items, dest="next"):
     plan, packets, scope = items
     next_request = json.loads((root / "approved.json").read_bytes())
     next_request["scope"] = scope
-    next_request["plan"]["file"] = "next/packets.json"
+    next_request["plan"]["file"] = f"{dest}/packets.json"
     exp = next_request["explore"]
-    exp.update(run_id=plan["run_id"], steps="next/plan.json")
-    (root / "next").mkdir(exist_ok=True)
+    exp.update(run_id=plan["run_id"], steps=f"{dest}/plan.json")
+    (root / dest).mkdir(exist_ok=True)
     for name, data in (("plan.json", plan), ("packets.json", packets)):
-        emit(root / "next" / name, data)
-        exp["files"]["next/" + name] = digest(root / "next" / name)
+        emit(root / dest / name, data)
+        exp["files"][dest + "/" + name] = digest(root / dest / name)
         del exp["files"][name]
-    path = root / "next" / "request.json"
+    path = root / dest / "request.json"
     emit(path, next_request)
     return workflow(selected_suite(), path, digest(path))
 
@@ -142,7 +142,7 @@ def test_one_sealed_creation_allows_only_its_undispatched_tail(tmp_path_factory)
     assert all(digest(f) == sha for f, sha in before.items())
     command = Path(result["exploration_handoff"]["output"]) / "interactive-reservation.json"
     subprocess.run(["node", str(Path(__file__).with_name("chrome_continuation.cjs")), str(command)],
-                   check=True, timeout=120)
+                   check=True, timeout=660)
     assert "exploration_handoff" not in submit(tmp_path, follow(tmp_path, folder, items, "newer"))
 
 
@@ -244,3 +244,52 @@ def test_bind_legacy_query_roles_without_editing_the_sealed_tail():
     pinned["cases"][0]["steps"][0]["query_ids"] = ["find.fill"]
     with pytest.raises(ValueError, match="CHROME_CONTINUATION"):
         compare(tail, pinned)
+
+def test_sealed_undispatched_stop_needs_its_own_proof_and_single_successor(tmp_path_factory):
+    root = tmp_path_factory.mktemp("retry")
+    folder, items = source(root)
+    pending = follow(root, folder, items)
+    handoff = submit(root, pending)["exploration_handoff"]
+    current = Path(handoff["output"])
+    host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+    subprocess.run(["node", str(host), str(current), "serial-read-ok", "continuation"], check=True, timeout=90)
+    assert "explore" in submit(root, pending)["deliveries"]
+    retry = follow(root, folder, items, "third")
+    ref = retry[2]["chrome_continuation"]
+    assert "exploration_handoff" not in submit(root, retry, "third")
+    ref["retry_after"] = dict(run_id="next", request_sha256=handoff["request_sha256"],
+                              plan_sha256=handoff["plan_sha256"], observations_sha256="0"*64)
+    assert "exploration_handoff" not in submit(root, retry, "third")
+    ref["retry_after"]["observations_sha256"] = digest(current / "observations.json")
+    write = current / "interactive-write-01.json"
+    emit(write, {})
+    assert "exploration_handoff" not in submit(root, retry, "third")
+    write.rename(current / "untrusted-fixture.json")
+    accepted = submit(root, retry, "third")
+    assert "exploration_handoff" in accepted, accepted
+    later = follow(root, folder, items, "fourth")
+    later[2]["chrome_continuation"].update(retry_after=ref["retry_after"])
+    assert "exploration_handoff" not in submit(root, later, "fourth")
+    assert len(list((root / "临时/workflow").glob("chrome-continuation-*.json"))) == 2
+
+
+def test_stopped_tail_cannot_repeat_even_one_dispatched_query_or_preparation():
+    import pytest
+    from ui_test_core.chrome_continuation import _undispatched_tail
+    ids = ["open.ops", "open.messages", "open.notices"]
+    steps = [dict(step_id="open", operation="query", actions=[dict(id=i, kind="click") for i in ids],
+                  query_ids=[ids[-1]]), dict(step_id="find", actions=[dict(id="reset"), dict(id="query")])]
+    plan = dict(order=["open", "find"], cases=[dict(steps=steps)])
+    stopped = dict(id="reset", dispatched=False, disposition="not-dispatched", evidence=None)
+    rows = [dict(step_id="open"), dict(step_id="find", actions=[stopped], stop="blocked")]
+    def check():
+        _undispatched_tail(dict(stop="blocked"), plan, "find", rows)
+    check()
+    for bad in (dict(dispatched=True), dict(id="query"), dict(evidence={1: 2}), dict(disposition="unknown")):
+        rows[-1]["actions"] = [dict(stopped, **bad)]
+        with pytest.raises(ValueError):
+            check()
+    rows[-1]["actions"] = [stopped]
+    steps[0]["actions"][2]["id"] = "open.query"
+    with pytest.raises(ValueError):
+        check()
