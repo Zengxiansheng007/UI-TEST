@@ -8,6 +8,7 @@ Track safety-and-governance decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-211 | safety-and-governance | fixed | 复核同段多次写入和本轮许可 | applied |
 | 2026-12-28 | CR-20261228-819 | safety-and-governance | fixed | 保留原生观察读法摘要 | applied |
 | 2026-12-28 | CR-20261228-816 | safety-and-governance | fixed | 拒绝时只记录固定分类和本次追踪，不重试歧义项。 | applied |
 | 2026-12-27 | CR-20261227-747 | safety-and-governance | fixed | 失效采样不可用于后续断言，保留已发生的写入。 | applied |
@@ -985,3 +986,13 @@ Track safety-and-governance decisions for exploration.
 - Impact: 原执行者、批准范围和历史结论保持不变。
 - Validation: 受控替身与本地封存回放，详见 T57 检查目录。
 - Detail record: [CR-20261228-857](../entries/2026/2026-12/CR-20261228-857-task-progress.md)
+
+### CR-20261229-211 - 复核同段多次写入和本轮许可
+
+- Section changed: safety-and-governance
+- Before: 仅能引用首笔创建，换轮快照被当成不同的输入。
+- After: 按原始顺序复核创建、编辑、查回及停点，批准快照逐段核验。
+- Why: #117 v1.4 的 W033、W034 要求同对象接续且按轮核权。
+- Impact: 仅处理原任务的 Midscene 串行批次，不新增写入许可。
+- Validation: 复现拦截后，以离线批次和原件篡改反例核对，证据见明细。
+- Detail record: [CR-20261229-211](../entries/2026/2026-12/CR-20261229-211-midscene-resume.md)

@@ -430,7 +430,7 @@ def workflow(suite, request_path, approved_sha256):
         plan = request["plan"]
         executor = exp.get("executor")
         _, method = select_exploration(executor)
-        if {"resume_create", "resume_cancelled", "resume_second", "chrome_continuation"} & request["scope"].keys() and exp.get("mode") != "interactive":
+        if {"resume_create", "resume_prefix", "resume_cancelled", "resume_second", "chrome_continuation"} & request["scope"].keys() and exp.get("mode") != "interactive":
             raise ValueError("E_INTERACTIVE_RESUME")
         if exp.get("mode") == "interactive":
             from .interactive_flow import interactive_workflow

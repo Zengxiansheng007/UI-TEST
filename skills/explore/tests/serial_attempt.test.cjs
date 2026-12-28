@@ -266,7 +266,7 @@ test('a redirected input directory is rejected even inside the project',t=>{
 });
 
 // A local interrupted batch. All receipts and page reads below are synthetic.
-function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false) {
+function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false, options={}) {
   const {root,journal}=fixture(t,['isolated']);
   const task_id='isolated',actor='interactive-midscene';
   const create={object:'generated.A',effect:'create'}, second={object:'generated.B',effect:'create'};
@@ -282,6 +282,28 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false) {
       source_ref:'case/'+(i<2?'common_preconditions':'steps')+'/'+(i+1),
       actions:write?[{id:step_id+'-click',kind:'click',intent:step_id,require_hit:true,write}]:[]};
   });
+  const {edited,missed,phase,pending}=options;
+  if (phase) Object.assign(source,{disclosure:'local',limited_read:{phase,recipient:'existing',account:'operator',
+    limit:1,authority_file:'approval.json',...(phase==='p1-before'?{plan_ref:'approved-plan'}:
+      {project_ref:'approved-project',selection_ref:'selection',decisions:Object.fromEntries(original.map(s=>[s.step_id,'approve']))})}});
+  if (edited) {
+    edit.rename={from:'Full',to:'New'};
+    original[7].step_id='D04';
+    const tail=pending?['D05','D06','D07','D07-return','D08']:['D05','D06'];
+    if (pending) {
+      original[3].readonly_steps=['list','lookup'];
+      original[7].readonly_steps=tail;
+    }
+    for (const step_id of tail) original.push({...original[5],step_id,
+      ...(step_id==='D05' && {display_order:{visible_order:true,edit:true}})});
+    for (const id of ['A','B']) {
+      const write='remove'+id,step_id='clean'+id,target={object:'generated.'+id,effect:'delete'};
+      source.writes.push(write);
+      source.write_targets[write]=target;
+      original.push({...original[7],step_id,permission:{...original[7].permission,...target},
+        actions:[{id:step_id+'-click',kind:'click',write}]});
+    }
+  }
   if(secondStop) {
     original[6].source_ref='case/special_preconditions/3';
     original.splice(6,1,{...original[5],step_id:'prepare',source_ref:'case/special_preconditions/2'},original[6],
@@ -307,6 +329,17 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false) {
     mutate(input,decisions,plan);
     for(const [name,data] of Object.entries({[runner]:'// local',[file]:packets,[prefix+'steps.json']:plan}))
       files[name]=save(path.join(root,name),data);
+    if(phase) {
+      const {limited_read,approval_ref,target_ref,disclosure}=input.execution.scope;
+      const name=limited_read.authority_file;
+      const proof={run_id:input.stale?'old':runId,executor:'midscene',plan_sha256:files[prefix+'steps.json'],
+        order:plan.order,approval_ref,target_ref,disclosure,limited_read};
+      files[name]=save(path.join(root,name),proof);
+      if(repair_review && !input.unreviewed) {
+        repair_review.copies[name]='independent.json';
+        save(path.join(root,'independent.json'),proof);
+      }
+    }
     input.execution.request_sha256=save(path.join(root,request),{runId});
     return reserve(input,{allowed:true,blocked_cases:[],task_id,journal,decisions});
   };
@@ -317,45 +350,78 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false) {
   fs.mkdirSync(directory,{recursive:true});
   const put=(name,obj)=>save(path.join(directory,name),obj);
   put('midscene-plan.json',fs.readFileSync(path.join(root,a.steps_file),'utf8'));
-  put('interactive-reservation.json',{attempt:a,stage,project:root,run_id,dispatch_ref,request_sha256,plan_sha256,
+  const task_binding={task_id,candidate:hash('local-candidate')};
+  fs.mkdirSync(path.join(root,'临时','workflow',run_id),{recursive:true});
+  save(path.join(root,'临时','workflow',run_id,'task-binding.json'),task_binding);
+  put('interactive-reservation.json',{attempt:a,stage,project:root,run_id,dispatch_ref,request_sha256,plan_sha256,task_binding,
     request:path.join(root,'request.json'),plan:path.join(directory,'midscene-plan.json'),scope:a.scope});
   const start_sha256=put('interactive-start.json',{stage,run_id,request_sha256,plan_sha256});
   const resume={run_id,dispatch_ref,step_id:'submit',write:'first',object:'generated.A',
     subject:'Full title',account:'Test user',identity:'2026-01-02 10:00:00'};
   const records=[];
-  for (const [i,s] of original.slice(0,6).entries()) {
+  const stopped=edited?(missed?8:9):5;
+  const prefix=[{step_id:'other',write:'second',...second,subject:'Second title',identity:'B-2',account:resume.account},
+    {step_id:'D04',write:'edit',...edit,subject:resume.subject,identity:resume.identity,account:resume.account}];
+  if(pending) prefix[1].pending=true;
+  const record={title:resume.subject,source:'local',published:'today',type:'sample',region:'here'};
+  for (const [i,s] of original.slice(0,stopped+1).entries()) {
     const row={step_id:s.step_id,case_id:'case',branch_id:'main',attempt_ref:run_id,
       sequence:i+1,stage,run_id,plan_sha256,request_sha256,actions:[],write:null,
       checks:[{id:'actual',actor:'playwright',phase:'after',actual:resume.subject,passed:true}],
-      stop:i===5?'E_INTERACTIVE_NOT_UNIQUE':null};
-    if(i===3) {
-      claimEffect(a,s.step_id,resume.subject);
-      const action=s.actions[0], id=action.write, action_id=action.id, subject=resume.subject;
+      stop:i===stopped?'E_INTERACTIVE_NOT_UNIQUE':null};
+    if(missed && i===8) row.checks=[];
+    if(pending) {
+      row.object_ref=resume.subject;
+      row.binding={page_ref:'local'};
+      if(i===5) {
+        const prior_records=records.slice(3),id='first',object_id='stable-A';
+        const file='interactive-readback-04.json',sha256=put(file,{prior_records,id,object_id,run_id,
+          source_step_id:'submit',operation_ref:'midscene-receipt.json',action_id:'submit-click',plan_sha256,
+          request_sha256,binding:row.binding,readonly_steps:original[3].readonly_steps,
+          queries:[{step_id:'lookup',complete:true,title:resume.subject,ids:[object_id],rows:[record]}]});
+        row.reconciliation={id,subject:resume.subject,basis:'durable_readback',prior_records,object_id,
+          steps:original[3].readonly_steps,evidence_ref:{file,sha256}};
+      }
+    }
+    if(i===3 || edited && (i===6 || i===7)) {
+      const {subject,identity,object}=i===3?resume:prefix[i-6];
+      const display=i===7?'New title':subject;
+      row.checks[0].actual=display;
+      claimEffect(a,s.step_id,subject);
+      const action=s.actions[0], id=action.write, action_id=action.id;
       const receipt={run_id,case_id:row.case_id,step_id:s.step_id,action_id,actor:'midscene',verified:true,returned:true};
-      const ref='midscene-receipt.json',sha256=put(ref,receipt);
+      const ref=i===3?'midscene-receipt.json':'receipt-'+id+'.json',sha256=put(ref,receipt);
       row.actions=[{...action,dispatched:true,disposition:'dispatched',evidence:{actor:'midscene',receipt:{...receipt,ref,sha256}}}];
       row.write={id,action_id,subject,outcome:'accepted',traffic:[{write:id,transport:'finished',accepted:true}]};
-      row.effect_checks=['before','after'].map(phase=>{
+      row.effect_checks=(i===3?['before','after']:i===6?['before','before','after']:['before','before']).map((phase,j)=>{
         const field=(actual,ref)=>({phase,actor:'playwright',passed:true,count:1,actual,expected:actual,ref});
         return {phase,action:action_id,write:id,step_id:s.step_id,verified:true,
-          fields:{object:field(subject,create.object),...(phase==='before'?
-            {account:field(resume.account,'operator'),state:field(true)}:{identity:field(resume.identity)})}};
+          remaining:source.writes.slice(source.writes.indexOf(id)+Number(j>0)),
+          fields:{object:field(display,object),...(phase==='before'?
+            {account:field(resume.account,'operator'),state:field(true)}:{identity:field(identity)})}};
       });
-      put('interactive-write-01.json',{run_id,id,action_id,subject});
-      put('interactive-result-01.json',{run_id,id,action_id,subject,outcome:'accepted'});
+      const number=source.writes.indexOf(id)+1;
+      put('interactive-write-0'+number+'.json',{run_id,id,action_id,subject});
+      if (pending && s.readonly_steps) {
+        row.write.outcome='unknown';
+        row.write.pending_readback={steps:s.readonly_steps,title:display,object_id:'stable-A',
+          expected:{...record,query_steps:i===3?['lookup']:['D06','D08']}};
+      }
+      put('interactive-result-0'+number+'.json',{run_id,id,action_id,subject,outcome:row.write.outcome});
     }
     if (native && row.write) {
       row.checks[0].actor='midscene';
       const assertion={tool:'aiAssert',execution_ref:'read',passed:true};
-      const fact={case_id:'case',run_id,step_id:'submit',attempt_id:run_id,branch_id:'main',verification_actor:'midscene',
-        id:'actual',value:resume.subject,assertion,action_receipt_ref:'midscene-receipt.json'};
-      const file='facts.json',sha256=put(file,[fact]);
-      row.native_readback={verification_actor:'midscene',action_receipt_ref:'midscene-receipt.json',results:[
-        {verification_actor:'midscene',result_id:'actual',actual:resume.subject,expected:resume.subject,
+      const value=row.checks[0].actual,action_receipt_ref=row.actions[0].evidence.receipt.ref;
+      const fact={case_id:'case',run_id,step_id:s.step_id,attempt_id:run_id,branch_id:'main',verification_actor:'midscene',
+        id:'actual',value,assertion,action_receipt_ref};
+      const file=i===3?'facts.json':'facts-'+i+'.json',sha256=put(file,[fact]);
+      row.native_readback={verification_actor:'midscene',action_receipt_ref,results:[
+        {verification_actor:'midscene',result_id:'actual',actual:value,expected:value,
          status:'passed',assertion,evidence:{pointer:'/0/value',file:path.relative(root,path.join(directory,file)),sha256}}]};
     }
     changeRow(row);
-    const file='interactive-0'+(i+1)+'.json',sha256=put(file,row);
+    const file='interactive-'+String(i+1).padStart(2,'0')+'.json',sha256=put(file,row);
     records.push({file,sha256});
     recordStep(a,row,{file,sha256});
   }
@@ -363,7 +429,10 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false) {
   fs.mkdirSync(path.join(root,'rev2'));
   function next(mutate) {
     const scope={...source,resume_create:{...resume},writes:['second','edit'],write_targets:{second,edit}};
-    return submit('new',structuredClone([...original.slice(0,2),...original.slice(5)]),scope,technicalReview(a),mutate);
+    if(phase) scope.limited_read=structuredClone(source.limited_read);
+    if(edited) Object.assign(scope,{writes:source.writes.slice(3),resume_prefix:structuredClone(prefix),
+      write_targets:{removeA:source.write_targets.removeA,removeB:source.write_targets.removeB}});
+    return submit('new',structuredClone([...original.slice(0,2),...original.slice(edited?9:5)]),scope,technicalReview(a),mutate);
   }
   return {root,journal,next,original,resume,directory,save,submit,
     begin:attempt=>start(attempt,root,path.join(root,attempt.runner),actor)};
@@ -735,4 +804,108 @@ test('second acceptance requires an undispatched read stop and ordered, unique a
     t.mock.timers.reset();
   }
   assert.throws(()=>secondFixture(t,({row})=>{if(row.stop) row.actions[0].dispatched=true;}).next(),/E_RESUME/);
+});
+
+for (const phase of ['p1-before','p1-after']) {
+  test('a resumed serial batch may bind only a current P1 snapshot: '+phase,t=>{
+    const {next,root,resume}=resumeFixture(t,undefined,false,true,{phase});
+    const move=({execution:e})=>e.scope.limited_read.authority_file='rev2/current.json';
+    for (const key of ['account','recipient','phase','selection_ref','limit','decisions','plan_ref']) {
+      assert.throws(()=>next(input=>{
+        move(input);
+        input.execution.scope.limited_read[key]=key==='decisions'?{change:'deny'}:'different';
+      }),/E_RESUME_CREATE|E_ATTEMPT_/);
+    }
+    assert.throws(()=>next(input=>{move(input);input.stale=true;}),/E_RESUME_CREATE|E_ATTEMPT_/);
+    assert.throws(()=>next(input=>{move(input);input.unreviewed=true;}),/E_ATTEMPT_UNREVIEWED/);
+    const attempt=next(move);
+    assert.deepEqual(verifyResumeCreate(root,attempt),resume);
+    const file=path.join(root,'approval.json');
+    fs.appendFileSync(file,' ');
+    assert.throws(()=>verifyResumeCreate(root,attempt));
+  });
+}
+
+for (const missed of [false,true]) test('D04 accepted, D05 '+(missed?'missing':'observed')+
+  ': continue at D06 with only the original cleanup',t=>{
+  const {next,resume,root,begin,directory}=resumeFixture(t,undefined,false,true,{edited:true,missed});
+  for(const mutate of [
+    ({execution:e})=>e.scope.resume_prefix.pop(),
+    ({execution:e})=>e.scope.resume_prefix[0].identity='other',
+    ({execution:e})=>e.scope.resume_prefix[1].rename.to='other',
+    ({execution:e})=>e.scope.writes.unshift('edit'),
+    ({execution:e})=>e.scope.writes.unshift('first'),
+    ({execution:e})=>e.scope.resume_create.account='other',
+    ({cases})=>cases[0].case_version='different'
+  ]) assert.throws(()=>next(mutate),/E_RESUME_CREATE|E_ATTEMPT_/);
+  const attempt=next();
+  assert.deepEqual(attempt.order,['login','open','D06','cleanA','cleanB']);
+  assert.deepEqual(attempt.scope.writes,['removeA','removeB']);
+  begin(attempt);
+  for (const id of ['submit','other','D04']) assert.throws(()=>claimEffect(attempt,id,resume.subject),/E_ATTEMPT_SCOPE/);
+  claimEffect(attempt,'cleanA',resume.subject);
+  assert.deepEqual(verifyResumeCreate(root,attempt),resume);
+  claimEffect(attempt,'cleanB','Second title');
+  assert.deepEqual(verifyResumeCreate(root,attempt),resume);
+  fs.appendFileSync(path.join(directory,'receipt-edit.json'),' ');
+  assert.throws(()=>verifyResumeCreate(root,attempt));
+});
+
+test('unknown edit or unverifiable earlier creation cannot start a continuation',t=>{
+  for (const change of [
+    row=>{if(row.step_id==='D04') row.write.outcome='unknown';},
+    row=>{if(row.step_id==='D04') row.write.traffic[0].accepted=false;},
+    row=>{if(row.step_id==='D04') row.effect_checks[0].fields.account.actual='different';},
+    row=>{if(row.step_id==='other') row.effect_checks.at(-1).fields.identity.actual='other';}
+  ]) {
+    const {next,journal}=resumeFixture(t,change,false,true,{edited:true});
+    const before=fs.readFileSync(journal);
+    assert.throws(()=>next(),/E_RESUME_CREATE/);
+    assert.deepEqual(fs.readFileSync(journal),before);
+  }
+});
+for (const missed of [true,false]) test('pending D04 only carries the original readonly tail, D05 missing='+missed,t=>{
+  const {root,next,begin,directory}=resumeFixture(t,undefined,false,true,{edited:true,missed,pending:true});
+  assert.throws(()=>next(({execution:e})=>delete e.scope.resume_prefix[1].pending),/E_RESUME_CREATE/);
+  const attempt=next(),verified={};
+  begin(attempt);
+  verifyResumeCreate(root,attempt,verified);
+  assert.deepEqual(attempt.order,['login','open','D06','D07','D07-return','D08','cleanA','cleanB']);
+  assert.equal(verified.pending.source.step_id,'D04');
+  assert.equal(verified.pending.object_id,'stable-A');
+  assert.equal(verified.pending.refs.length,missed?1:2);
+  assert.equal(verified.pending.record.title,'Full title');
+  fs.appendFileSync(path.join(directory,'interactive-readback-04.json'),' ');
+  assert.throws(()=>verifyResumeCreate(root,attempt),/E_RESUME_CREATE/);
+});
+
+test('a pending edit needs the same identifier and an undispatched remaining query',t=>{
+  for (const change of [
+    r=>{if(r.step_id==='D04') r.write.pending_readback.object_id='other';},
+    r=>{if(r.step_id==='D06') r.actions=[{dispatched:true,disposition:'dispatched'}];},
+    r=>{if(r.step_id==='D06') r.prior_queries=[{ref:'issued'}];},
+    r=>{if(r.step_id==='D06') r.actions=[{disposition:'unknown'}];}
+  ]) {
+    const {next}=resumeFixture(t,change,false,true,{edited:true,pending:true});
+    assert.throws(()=>next(),/E_RESUME_CREATE/);
+  }
+});
+
+test('pending edit can be restricted to the exact original verification without cleanup',t=>{
+  const {root,next}=resumeFixture(t,undefined,false,true,{edited:true,pending:true});
+  const restrict=({execution:e,cases},decisions,plan)=>{
+    e.scope.writes=[];
+    e.scope.write_targets={};
+    for (const seq of [decisions,plan.order,cases[0].steps,cases[0].original_case.steps,e.packets[0].steps])
+      seq.splice(-2);
+  };
+  assert.throws(()=>next((input,d,p)=>{restrict(input,d,p);d.pop();}),/E_RESUME_CREATE/);
+  const attempt=next(restrict),verified={};
+  verifyResumeCreate(root,attempt,verified);
+  assert.deepEqual(attempt.order,['login','open','D06','D07','D07-return','D08']);
+  assert.deepEqual(attempt.scope.writes,[]);
+  assert.equal(verified.sources[0].object_id,'stable-A');
+  assert.throws(()=>claimEffect(attempt,'cleanA','Full title'),/E_ATTEMPT_SCOPE/);
+  fs.writeFileSync(path.join(root,'临时','workflow','old','task-binding.json'),'{}');
+  assert.throws(()=>verifyResumeCreate(root,attempt),/E_RESUME_CREATE/);
 });

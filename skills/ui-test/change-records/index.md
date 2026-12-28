@@ -502,3 +502,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261228-999 · 分步查询的首发时间核验](entries/2026/2026-12/CR-20261228-999-split-clock.md)
 
 - [CR-20261229-999 · 未触及业务尾段的已封存接续](entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)
+
+- [CR-20261229-212 · 核对原对象并接续待查编辑](entries/2026/2026-12/CR-20261229-212-midscene-resume.md)

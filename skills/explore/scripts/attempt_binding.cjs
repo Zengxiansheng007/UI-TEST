@@ -23,7 +23,40 @@ function approvedReview(previous,executor,review) {
     text(review.ref) && text(review.reason);
 }
 
-function serialInputDirectory(root,previous,current,review,witness) {
+// Only a P1 continuation can replace the detached approval. It is still a
+// reviewed changed file. Neither old bytes nor a moved copy can grant a run.
+function approvalFile(root,attempt) {
+  const {scope,files,runner,steps_file,plan_file,order,run_id,executor}=attempt;
+  const {limited_read,approval_ref,target_ref,disclosure}=scope;
+  const name=limited_read?.authority_file;
+  requireResume(['p1-before','p1-after'].includes(limited_read?.phase) && text(name) &&
+    ![runner,steps_file,plan_file].includes(name) && Object.hasOwn(files,name) &&
+    !name.split('/').some(part=>!part || part==='.' || part==='..' || /[:\\]/.test(part)));
+  const file=fileIn(root,name), bytes=fs.readFileSync(file);
+  requireResume(file===path.resolve(root,name) && hash(bytes)===files[name] &&
+    equal(JSON.parse(bytes),{run_id,executor,plan_sha256:files[steps_file],order,
+      approval_ref,target_ref,disclosure,limited_read}));
+  return name;
+}
+
+function approvalMove(root,previous,current) {
+  const prior=previous.scope?.limited_read;
+  if (!current.scope?.resume_create || !['p1-before','p1-after'].includes(prior?.phase)) return;
+  const from=approvalFile(root,previous),to=approvalFile(root,current);
+  requireResume(!Object.hasOwn(previous.files,to) &&
+    equal(current.scope.limited_read,{...prior,authority_file:to}));
+  return {from,to};
+}
+
+function resumedScope(current,original) {
+  const limited=original.limited_read;
+  // approvalMove has verified both files before the scope comparison.
+  return {...original,approval_ref:current.scope.approval_ref,
+    ...(['p1-before','p1-after'].includes(limited?.phase) &&
+      {limited_read:{...limited,authority_file:current.scope.limited_read.authority_file}})};
+}
+
+function serialInputDirectory(root,previous,current,review,witness,approval) {
   if (!Object.hasOwn(review??{},'input_directory')) return '';
   const dir=review.input_directory;
   if (!previous || !approvedReview(previous,current.executor,review)) throw Error('E_ATTEMPT_UNREVIEWED');
@@ -32,12 +65,13 @@ function serialInputDirectory(root,previous,current,review,witness) {
       witness?.receipt_sha256!==hash(JSON.stringify(previous)) || witness.dispatch_ref!==previous.dispatch_ref ||
       previous.task_id!==current.task_id || witness.run_id!==previous.run_id)
     throw Error('E_ATTEMPT_IDENTITY');
-  if (!equal(Object.keys(current.files).sort(),Object.keys(previous.files).map(name=>dir+'/'+name).sort()))
+  const moved=name=>name===approval?.from?approval.to:dir+'/'+name;
+  if (!equal(Object.keys(current.files).sort(),Object.keys(previous.files).map(moved).sort()))
     throw Error('E_ATTEMPT_IDENTITY');
   for (const name of Object.keys(previous.files)) {
     if (name.split('/').some(part=>!part || part==='.' || part==='..' || /[:\\]/.test(part)))
       throw Error('E_ATTEMPT_PATH');
-    for (const file of [name,dir+'/'+name]) {
+    for (const file of [name,moved(name)]) {
       if (fileIn(root,file)!==path.resolve(root,file)) throw Error('E_ATTEMPT_PATH');
     }
   }
@@ -58,11 +92,14 @@ function legacySerialPlan(root,previous,current,prefix) {
     equal(previous.intent,JSON.parse(JSON.stringify(intent(saved))));
 }
 
-function reviewedChanges(root,previous,current,content,review,witness) {
-  const prefix=serialInputDirectory(root,previous,current,review,witness);
+function reviewedChanges(root,previous,current,content,review,witness,verified) {
+  const approval=previous && approvalMove(root,previous,current);
+  const prefix=serialInputDirectory(root,previous,current,review,witness,approval);
   const resume=Object.hasOwn(current.scope??{},'resume_create');
   const cancelled=Object.hasOwn(current.scope??{},'resume_cancelled');
   const second=Object.hasOwn(current.scope??{},'resume_second');
+  if (Object.hasOwn(current.scope??{},'resume_prefix') && (!resume || cancelled || second ||
+      !Array.isArray(current.scope.resume_prefix) || !current.scope.resume_prefix.length)) throw Error('E_RESUME_CREATE');
   if (second && (!resume || cancelled || !current.scope.resume_second)) throw Error('E_RESUME_CREATE');
   if (cancelled && (!resume || !current.scope.resume_cancelled)) throw Error('E_RESUME_CANCELLED');
   if (resume && (!prefix || !previous)) throw Error('E_RESUME_CREATE');
@@ -73,7 +110,7 @@ function reviewedChanges(root,previous,current,content,review,witness) {
       (!prefix && !equal(Object.keys(files).sort(),Object.keys(previous.files).sort())) ||
       moved(previous.runner)!==runner || moved(previous.plan_file)!==plan_file || moved(previous.steps_file)!==steps_file)
     throw Error('E_ATTEMPT_IDENTITY');
-  const changes = Object.keys(files).filter(key=>files[key]!==previous.files[key.slice(prefix.length)]);
+  const changes = Object.keys(files).filter(key=>key===approval?.to || files[key]!==previous.files[key.slice(prefix.length)]);
   // Source and execution plans have their own semantic comparisons. A change
   // to executable code or another dependency needs a separate reviewed copy.
   for (const name of changes) {
@@ -88,7 +125,7 @@ function reviewedChanges(root,previous,current,content,review,witness) {
   if (resume) {
     if (second) checkSecond(root,current,previous,witness);
     else if (cancelled) checkCancelled(root,current,previous);
-    else checkResume(root,current,previous,review,witness);
+    else checkResume(root,current,previous,review,witness,undefined,verified);
     return changes;
   }
   const scope = item => {
@@ -631,44 +668,131 @@ function nativeCreation(root,row,subject,action) {
   });
 }
 
-function acceptedCreate(root,dir,row,ref,accountRef,native) {
+function acceptedWrite(root,dir,row,ref,accountRef,native,number,display,edit) {
   const {write,step_id,run_id,subject,object,identity,account}=ref;
   const [action]=row.actions.filter(a=>a.write);
   const {ref:file,sha256,...receipt}=action?.evidence?.receipt??{};
   const result=row.write;
   requireResume(row.actions.filter(a=>a.write).length===1 && !row.stop &&
-    (native ? nativeCreation(root,row,subject,action) :
+    (native ? nativeCreation(root,row,display,action) :
       row.checks.every(c=>c.passed===true) && row.checks.some(c=>c.phase==='after' &&
-        c.actor==='playwright' && c.actual===subject)) &&
+        c.actor==='playwright' && c.actual===display)) &&
     action.write===write && action.disposition==='dispatched' && action.dispatched===true &&
     receipt.actor==='midscene' && receipt.returned===true && receipt.verified===true &&
     receipt.run_id===run_id && receipt.action_id===action.id && receipt.step_id===step_id &&
     receipt.case_id===row.case_id && text(file) && path.basename(file)===file &&
     result?.id===write && result.subject===subject && result.action_id===action.id &&
-    result.outcome==='accepted' && result.traffic?.length===1 &&
-    result.traffic[0].write===write && result.traffic[0].accepted===true && result.traffic[0].transport==='finished');
+    result.outcome===(result.pending_readback?'unknown':'accepted') && Array.isArray(result.traffic) &&
+    (result.pending_readback && result.traffic.length===0 || result.traffic.length===1 &&
+      result.traffic[0].write===write && result.traffic[0].accepted===true && result.traffic[0].transport==='finished'));
   const bytes=fs.readFileSync(fileIn(root,path.join(dir,file)));
   requireResume(hash(bytes)===sha256 && equal(JSON.parse(bytes),receipt));
   for (const kind of ['write','result']) {
-    const saved=read(fileIn(root,path.join(dir,'interactive-'+kind+'-01.json')));
+    const saved=read(fileIn(root,path.join(dir,'interactive-'+kind+'-'+String(number).padStart(2,'0')+'.json')));
     requireResume(saved.run_id===run_id && saved.id===write && saved.action_id===action.id &&
-      saved.subject===subject && (kind!=='result' || saved.outcome==='accepted'));
+      saved.subject===subject && (kind!=='result' || saved.outcome===result.outcome));
   }
   const guards=row.effect_checks;
-  requireResume(guards.length>=2 && guards[0].phase==='before' && guards.at(-1).phase==='after');
+  requireResume(guards.length>=2 && guards[0].phase==='before' && guards.at(-1).phase===(edit?'before':'after'));
   for (const [i,guard] of guards.entries()) {
-    const after=i===guards.length-1;
+    const after=!edit && i===guards.length-1;
     const matches=(field,value)=>field?.count===1 && field.actor==='playwright' && field.passed===true &&
       field.phase===guard.phase && field.actual===value && field.expected===value;
     const f=guard.fields;
     requireResume(guard.verified===true && guard.step_id===step_id && guard.write===write &&
       guard.phase===(after?'after':'before') && guard.action===action.id &&
-      f.object.ref===object && matches(f.object,subject) &&
+      f.object.ref===object && matches(f.object,display) &&
       (after?matches(f.identity,identity):f.account.ref===accountRef && matches(f.account,account) && matches(f.state,true)));
+  }
+  return action;
+}
+
+// Keep an initially unknown outcome on disk. Only the original, complete
+// read-only suffix and its independent evidence can settle it here.
+function settledReadback(root,batch,index,action,display) {
+  const {dir,rows,terminal}=batch;
+  const source=rows[index],write=source.write,request=write.pending_readback;
+  const steps=request.steps, end=index+steps.length;
+  const closure=rows[end]?.reconciliation, refs=terminal.records.slice(index,end);
+  requireResume(steps.length && request.title===display && closure?.id===write.id &&
+    closure.subject===write.subject && closure.basis==='durable_readback' && text(closure.object_id) &&
+    (!request.object_id || request.object_id===closure.object_id) && equal(closure.steps,steps) &&
+    equal(closure.prior_records,refs) && steps.every((id,i)=>{
+      const row=rows[index+i+1];
+      return row.step_id===id && !row.stop && !row.write && row.object_ref===write.subject;
+    }));
+  const name='interactive-readback-'+String(index+1).padStart(2,'0')+'.json';
+  const data=fs.readFileSync(fileIn(root,path.join(dir,name)));
+  requireResume(closure.evidence_ref.file===name && closure.evidence_ref.sha256===hash(data));
+  const facts=JSON.parse(data), id=closure.object_id;
+  requireResume(facts.run_id===source.run_id && facts.source_step_id===source.step_id &&
+    facts.operation_ref===action.evidence.receipt.ref && facts.action_id===action.id &&
+    facts.object_id===id && facts.id===write.id && equal(facts.prior_records,refs) &&
+    facts.plan_sha256===source.plan_sha256 && facts.request_sha256===source.request_sha256 &&
+    equal(facts.readonly_steps,steps) && equal(facts.binding,source.binding) &&
+    equal(facts.queries.map(q=>q.step_id),request.expected.query_steps));
+  const hits=facts.queries.filter(q=>q.title===display);
+  const record=hits[0]?.rows[0];
+  requireResume(record?.title===display && hits.every(q=>q.complete===true && equal(q.ids,[id]) &&
+    equal(q.rows,[record])) && ['source','type','published'].every(k=>text(record[k]) && record[k]===request.expected[k]));
+  return {object_id:id,record};
+}
+
+function prefixReceipts(root,batch,previous,effects,refs,stop,verified) {
+  const {rows,plan,terminal,dir}=batch, {writes,account_ref,write_targets}=previous.scope;
+  const steps=plan.cases.flatMap(c=>c.steps),objects=new Map();
+  for (const [i,ref] of refs.entries()) {
+    const {decision,claim,step}=effects[i],write=writes[i],target=write_targets[write];
+    const index=previous.order.indexOf(step.step_id),row=rows[index],prior=objects.get(target.object);
+    const edit=target.effect==='edit',pending=ref.pending===true;
+    requireResume(index>=0 && index<stop && claim?.object===ref.subject && ref.write===write &&
+      ref.step_id===step.step_id && decision.allowed && decision.scope.account===account_ref &&
+      decision.scope.environment===previous.scope.environment && decision.scope.entry===previous.scope.target_ref &&
+      !decision.scope.recipients && ref.account===refs[0].account && text(ref.identity) &&
+      step.actions.find(a=>a.write===write)?.id===row.write?.action_id &&
+      (edit ? prior && prior.identity===ref.identity && prior.subject===ref.subject :
+        target.effect==='create' && !prior && ![...objects.values()].some(r=>r.subject===ref.subject)));
+    if (i) requireResume(equal(ref,{...target,write,step_id:step.step_id,subject:claim.object,
+      identity:ref.identity,account:refs[0].account,...(pending && {pending:true})}));
+    const native=plan.cases.find(c=>c.steps.includes(steps[index])).original_case?.version==='1.3';
+    const display=target.rename?ref.subject.replace(target.rename.from,()=>target.rename.to):ref.subject;
+    requireResume(!target.rename || edit && ref.subject.split(target.rename.from).length===2);
+    const readback=row.write.pending_readback;
+    requireResume(!pending || readback && native && edit && i===refs.length-1);
+    if (readback) requireResume(native && equal(steps[index].readonly_steps,readback.steps) &&
+      readback.title===display && row.object_ref===ref.subject);
+    const action=acceptedWrite(root,dir,row,{...ref,run_id:previous.run_id},account_ref,native,
+      i+1,display,edit);
+    const saved={...ref};
+    if (pending) {
+      const ids=readback.steps,first=steps[index+1];
+      requireResume(prior.object_id && readback.object_id===prior.object_id &&
+        ['title','source','type','published','region'].every(k=>text(prior.record[k])) &&
+        ids.length>1 && (stop===index+1 || stop===index+2) && !first.actions.length &&
+        equal(steps.slice(index+1,index+1+ids.length).map(s=>s.step_id),ids) &&
+        steps.slice(index+1,index+1+ids.length).every(s=>!s.actions.some(a=>a.write) &&
+          !s.autosave && !s.credential_entry && s.permission?.effect==='read' &&
+          (!s.permission.object || s.permission.object===target.object)) &&
+        !rows[stop].actions.some(a=>a.dispatched || a.disposition==='unknown') &&
+        !rows[stop].prior_queries?.length && !rows[stop].reconciliation);
+      if (verified) verified.pending={source:row,target,refs:terminal.records.slice(index,stop),
+        record:prior.record,object_id:prior.object_id};
+    } else if (readback) {
+      const settled=settledReadback(root,batch,index,action,display);
+      requireResume(!edit || prior.object_id===settled.object_id &&
+        equal({...prior.record,title:display},settled.record));
+      Object.assign(saved,settled);
+    }
+    if(!pending) objects.set(target.object,saved);
+  }
+  if (verified && refs.length>1) {
+    verified.candidate=batch.binding?.candidate;
+    verified.sources=[...objects.values()].filter(r=>r.object_id &&
+      ['title','source','type','published','region'].every(k=>text(r.record[k])));
   }
 }
 
-function checkResume(root,current,previous,review,witness,successor) {
+function checkResume(root,current,previous,review,witness,successor,verified) {
   const ref=current.scope.resume_create;
   const keys=['account','dispatch_ref','identity','object','run_id','step_id','subject','write'];
   requireResume(ref && equal(Object.keys(ref).sort(),keys) && keys.every(k=>text(ref[k])) &&
@@ -681,20 +805,23 @@ function checkResume(root,current,previous,review,witness,successor) {
     ref.run_id,ref.dispatch_ref,undefined,current.dispatch_ref?current:undefined,successor);
   const {step,decision,claim}=effects[0];
   const scope=previous.scope, {writes,write_targets}=scope;
-  const targets={...write_targets};
-  delete targets[ref.write];
+  const refs=[ref,...(current.scope.resume_prefix??[])];
+  const used=refs.length,targets={...write_targets};
+  for (const key of writes.slice(0,used)) delete targets[key];
   requireResume(equal(attempt,previous) && step.step_id===ref.step_id && claim?.object===ref.subject &&
     decision.allowed && decision.scope.effect==='create' && decision.scope.object===ref.object &&
     step.actions.some(a=>a.write===ref.write) &&
     decision.scope.account===scope.account_ref && decision.scope.environment===scope.environment &&
-    decision.scope.entry===scope.target_ref && effects.slice(1).every(e=>!e.claim) &&
+    decision.scope.entry===scope.target_ref && used<=effects.length && effects.slice(used).every(e=>!e.claim) &&
     writes[0]===ref.write && write_targets[ref.write].object===ref.object && write_targets[ref.write].effect==='create' &&
     equal(ordered.flatMap(s=>s.actions.filter(a=>a.write).map(a=>a.write)),writes) &&
     effects.length===writes.length && new Set(writes).size===writes.length &&
     effects.every(({decision,step},i)=>step.actions.some(a=>a.write===writes[i]) &&
       decision.scope.object===write_targets[writes[i]]?.object && decision.scope.effect===write_targets[writes[i]]?.effect) &&
-    equal(current.scope,{...scope,approval_ref:current.scope.approval_ref,resume_create:ref,
-      writes:writes.slice(1),write_targets:targets}));
+    equal(current.scope,{...resumedScope(current,scope),resume_create:ref,
+      ...(used>1 && {resume_prefix:refs.slice(1)}),
+      ...(refs.at(-1).pending && !current.scope.writes.length ? {writes:[],write_targets:{}} :
+        {writes:writes.slice(used),write_targets:targets})}));
   const history=fs.readFileSync(journal,'utf8').trim().split('\n').map(line=>JSON.parse(line));
   const claims=history.filter(r=>r.effect_reservation);
   const ids=history.filter(r=>r.dispatch_ref && r.p1Review===current.p1Review);
@@ -702,25 +829,35 @@ function checkResume(root,current,previous,review,witness,successor) {
     ids.filter(r=>r.dispatch_ref===ref.dispatch_ref || r.run_id===ref.run_id).length===1 &&
     history.every(r=>r.task_id===current.task_id) && claims[0]?.attempt_ref===ref.dispatch_ref &&
     claims[0].run_id===ref.run_id && claims[0].step_id===ref.step_id &&
-    claims.slice(1).every((r,i)=>{
-      const owner=i>0 && successor?successor:current;
+    claims.length>=used && claims.every((r,i)=>{
+      const owner=i<used?previous:i>used && successor?successor:current;
       return owner.dispatch_ref && r.attempt_ref===owner.dispatch_ref &&
-        r.run_id===owner.run_id && r.step_id===effects[i+1]?.step.step_id;
+        r.run_id===owner.run_id && r.step_id===effects[i]?.step.step_id;
     }));
-  const {dir,plan,stop,rows,terminal}=sealedBatch(root,previous);
+  const batch=sealedBatch(root,previous);
+  const {plan,stop,rows,terminal}=batch;
+  if (used>1) {
+    const marker=read(fileIn(root,path.join('临时','workflow',previous.run_id,'task-binding.json')));
+    requireResume(marker.task_id===previous.task_id && text(marker.candidate) && equal(marker,batch.binding));
+  }
   const create=previous.order.indexOf(ref.step_id);
   requireResume(create<stop && text(terminal.stop) && previous.decisions[stop].scope.effect==='read' &&
-    rows.every((row,i)=>(i===create || (!row.write && !row.actions.some(a=>a.write))) &&
+    rows.every((row,i)=>(refs.some(r=>r.step_id===row.step_id) || (!row.write && !row.actions.some(a=>a.write))) &&
       (i===stop || !row.stop && observed.get(row.step_id)==='observed')));
-  requireResume(rows[create].write?.action_id===step.actions.find(a=>a.write===ref.write).id);
-  const owner=plan.cases.find(c=>c.steps.some(s=>s.step_id===ref.step_id));
-  acceptedCreate(root,dir,rows[create],ref,scope.account_ref,owner.original_case?.version==='1.3');
+  prefixReceipts(root,batch,previous,effects,refs,stop,verified);
 
   // Only the initial login/common checks can precede the read that stopped.
   const steps=plan.cases.flatMap(c=>c.steps);
   const cut=steps.findIndex(s=>s.step_id!==scope.credential_entry && !/\/common_preconditions\/\d+$/.test(s.source_ref));
   requireResume(cut>=0 && cut<=create && previous.decisions.slice(0,cut).every(d=>d.scope.effect==='read'));
-  const keep=new Set([...previous.order.slice(0,cut),...previous.order.slice(stop)]);
+  // A first return belongs to the original write. A later screen cannot
+  // recreate it, even when a stop prevented the first reading entirely.
+  const last=refs.at(-1),before=previous.order.indexOf(last.step_id);
+  const missed=stop===before+1 && !steps[stop].actions.length &&
+    (steps[stop].display_order?.visible_order || last.pending);
+  const restricted=last.pending && !current.scope.writes.length;
+  const end=restricted?before+1+steps[before].readonly_steps.length:previous.order.length;
+  const keep=new Set([...previous.order.slice(0,cut),...previous.order.slice(stop+Number(!!missed),end)]);
   const retained=s=>keep.has(s.step_id);
   const projected=cases=>remainingCases(cases,retained);
   requireResume(equal(current.order,[...keep]) && equal(current.intent,projected(previous.intent)) &&
@@ -751,7 +888,7 @@ function sealedBatch(root,previous) {
     requireResume(hash(bytes)===record.sha256);
     return JSON.parse(bytes);
   });
-  return {dir,plan,stop,rows,terminal};
+  return {dir,plan,stop,rows,terminal,binding:sealed.task_binding};
 }
 
 function samePlan(root,current,cases) {
@@ -921,7 +1058,7 @@ function checkCancelled(root,current,previous,successor) {
     current.instruction_ref===previous.instruction_ref && current.p1Review===previous.p1Review &&
     current.serial_batch===true && equal(current.order,previous.order) &&
     equal(current.intent,previous.intent) && equal(current.decisions,previous.decisions) &&
-    equal(current.scope,{...previous.scope,resume_cancelled:ref,approval_ref:current.scope.approval_ref}) &&
+    equal(current.scope,{...resumedScope(current,previous.scope),resume_cancelled:ref}) &&
     current.scope.writes[0]===ref.write && current.scope.write_targets[ref.write].effect==='create');
   const {journal,effects,observed}=reconcileEffects(root,current.task_id,ref.run_id,ref.dispatch_ref,
     undefined,successor??(current.dispatch_ref?current:undefined));
@@ -962,7 +1099,8 @@ function orderedTimes(...times) {
 function secondReceipt(root,previous,dir,row,ref,history,decision) {
   const {run_id,step_id,write}=ref;
   const scope=decision.scope;
-  acceptedCreate(root,dir,row,ref,scope.account);
+  requireResume(!row.write?.pending_readback);
+  acceptedWrite(root,dir,row,ref,scope.account,false,1,ref.subject,false);
   const [action]=row.actions;
   const receipt=action.evidence.receipt;
   const {locate,execution,hit}=receipt;
@@ -1017,7 +1155,7 @@ function checkSecond(root,current,previous,witness) {
     base.writes[0]===ref.write && equal(base.write_targets[ref.write],{object:ref.object,effect:'create'}));
   const targets={...base.write_targets};
   delete targets[ref.write];
-  requireResume(equal(current.scope,{...base,approval_ref:current.scope.approval_ref,
+  requireResume(equal(current.scope,{...resumedScope(current,base),
     resume_second:ref,writes:base.writes.slice(1),write_targets:targets}) &&
     Object.values(targets).every(t=>t.effect!=='create'));
   const journal=fileIn(root,path.join('临时','workflow','midscene-consent',hash(current.task_id)+'.jsonl'));
@@ -1074,7 +1212,9 @@ function checkSecond(root,current,previous,witness) {
   samePlan(root,current,project(plan.cases));
 }
 
-function verifyResumeCreate(outputRoot,attempt) {
+function verifyResumeCreate(outputRoot,attempt,verified) {
+  if (Object.hasOwn(attempt.scope??{},'resume_prefix') && !attempt.scope.resume_create)
+    throw Error('E_RESUME_CREATE');
   if (Object.hasOwn(attempt.scope??{},'resume_second') && !attempt.scope.resume_create)
     throw Error('E_RESUME_CREATE');
   if (Object.hasOwn(attempt.scope??{},'resume_cancelled') && !attempt.scope.resume_create)
@@ -1095,7 +1235,7 @@ function verifyResumeCreate(outputRoot,attempt) {
     requireResume(hash(bytes)===digest);
     content.set(name,bytes);
   }
-  reviewedChanges(root,previous,attempt,content,attempt.repair_review,witness);
+  reviewedChanges(root,previous,attempt,content,attempt.repair_review,witness,verified);
   return attempt.scope.resume_create;
 }
 

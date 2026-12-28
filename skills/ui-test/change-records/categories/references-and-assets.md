@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-212 | references-and-assets | fixed | 核对原对象并接续待查编辑 | applied |
 | 2026-12-28 | CR-20261228-859 | references-and-assets | fixed | 复核标准快照的归属和取证时间 | applied |
 | 2026-12-28 | CR-20261228-995 | references-and-assets | changed | 在隔离副本复核分段写入归属 | applied |
 | 2026-12-28 | CR-20261228-957 | references-and-assets | fixed | 从两路封存原件核对他方办理 | applied |
@@ -1124,3 +1125,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅 Chrome 指定接续。已经触及首项的任务仍须停下。
 - Validation: 定向封存、查询、非派发和回放对照。见明细。
 - Detail record: [CR-20261229-999](../entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)
+
+### CR-20261229-212 - 核对原对象并接续待查编辑
+
+- Section changed: references-and-assets
+- Before: 接续入口只识别创建，清理时无法复核已改名对象。
+- After: 核对原候选和每笔结果，用旧身份和新显示名复验，待查编辑先只读核实。
+- Why: #117 v1.4 的 W033、W034 要求同对象接续且按轮核权。
+- Impact: 仅处理原任务的 Midscene 串行批次，不新增写入许可。
+- Validation: 复现拦截后，以离线批次和原件篡改反例核对，证据见明细。
+- Detail record: [CR-20261229-212](../entries/2026/2026-12/CR-20261229-212-midscene-resume.md)

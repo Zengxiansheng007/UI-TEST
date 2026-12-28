@@ -515,3 +515,70 @@ def test_p1_selection_checked_before_run_creation(tmp_path, executor, fault):
         assert "LIMITED_SCOPE" in result["reason"], result
         assert not list(tmp_path.glob("运行/*/interactive-reservation.json"))
         assert not list(tmp_path.glob("临时/workflow/*/explore-claim.json"))
+
+
+@pytest.mark.parametrize("fault", [None, "changed-identity", "account", "reissue", "missing-create", "empty"])
+def test_resume_prefix_only_retains_read_and_cleanup(tmp_path, fault):
+    from ui_test_core.interactive_flow import authorized
+    plan, packets, scope = resume_items(tmp_path)
+    first = scope["resume_create"]
+    prefix = [dict(step_id="B03", write="create-B", object="generated.B", effect="create",
+                   subject="Second", identity="B-2", account=first["account"]),
+              dict(step_id="D03", write="edit-A", object=first["object"], effect="edit",
+                   subject=first["subject"], identity=first["identity"], account=first["account"],
+                   rename={"from": "First", "to": "Renamed"})]
+    scope["resume_prefix"] = prefix
+    for _ in range(3):
+        for seq in (plan["cases"], plan["order"], packets):
+            seq.pop(0)
+        del scope["write_targets"][scope["writes"].pop(0)]
+    if fault == "changed-identity":
+        prefix[1]["identity"] = "different"
+    elif fault == "account":
+        prefix[0]["account"] = "different"
+    elif fault == "reissue":
+        prefix[1]["write"] = "delete-A"
+    elif fault == "missing-create":
+        prefix.pop(0)
+    elif fault == "empty":
+        prefix.clear()
+    else:
+        assert list(authorized(plan, packets, scope, "midscene", plan["run_id"])) == plan["order"]
+        assert scope["writes"] == ["delete-A", "delete-B"]
+        return
+    with pytest.raises(ValueError, match="E_INTERACTIVE_(WRITE|RESUME)"):
+        authorized(plan, packets, scope, "midscene", plan["run_id"])
+
+
+@pytest.mark.parametrize("fault", [None, "candidate", "actor", "unconfirmed", "extra", "changed", "pending"])
+def test_checked_prefix_rechecks_the_prior_candidate_and_actual_effects(fault):
+    from ui_test_core.interactive_flow import checked_prefix
+    scope = resume_items(None)[2]
+    first = scope["resume_create"]
+    edit = dict(step_id="D04", effect="edit", object=first["object"], write="rename")
+    scope["resume_prefix"] = [edit]
+    events = [dict(id=r["write"], object=r["object"], effect=r.get("effect", "create"), step_id=r["step_id"],
+                   run_id=first["run_id"], actor="midscene", state="accepted") for r in (first, edit)]
+    prior = dict(candidate="same", executor="midscene", segments=[{}], writes=events)
+    if fault == "candidate":
+        prior["candidate"] = "other"
+    elif fault == "actor":
+        events[-1]["actor"] = "other"
+    elif fault == "extra":
+        events.append(events[0])
+    elif fault == "changed":
+        events[-1]["object"] = "other"
+    elif fault in ("unconfirmed", "pending"):
+        events[-1]["state"] = "unknown"
+        if fault == "pending":
+            edit["pending"] = True
+    if fault in (None, "pending"):
+        checked_prefix(scope, prior, "same")
+    else:
+        with pytest.raises(ValueError, match="RESUME_BINDING"):
+            checked_prefix(scope, prior, "same")
+    if fault == "pending":
+        with pytest.raises(ValueError, match="RESUME_BINDING"):
+            checked_prefix(scope, prior, "other")
+        scope.update(writes=[], write_targets={})
+        checked_prefix(scope, prior, "other")

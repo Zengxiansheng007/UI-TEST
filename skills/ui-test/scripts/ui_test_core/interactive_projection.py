@@ -862,6 +862,10 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
     require(not ("resume_second" in scope and "resume_cancelled" in scope), "RESUME_EFFECT")
     if original:
         source = prior
+    elif "resume_prefix" in scope:
+        source = next((r for r in scope["resume_prefix"]
+                       if r["effect"] == "create" and r["object"] == target["object"]), None)
+        require(source and source["account"] == prior["account"] and target["effect"] != "create", "RESUME_EFFECT")
     elif "resume_second" in scope:
         source = scope["resume_second"]
         require(source["object"] == target["object"] and source["account"] == prior["account"]
@@ -901,16 +905,17 @@ def resume_effect(row, step, scope, target, state, claimed_at, finished_at):
     require(len(proofs) == 1 + hit + created + withdrawn, "RESUME_EFFECT")
     number = state["writes"]
     displayed = source["subject"]
-    for key in scope["writes"][:number]:
-        edit = scope["write_targets"][key]
+    edits = [scope["write_targets"][key] for key in scope["writes"][:number]]
+    for edit in [*scope.get("resume_prefix", []), *edits]:
         if edit["object"] == target["object"] and "rename" in edit:
             rename = edit["rename"]
             require(displayed.count(rename["from"]) == 1, "RESUME_EFFECT")
             displayed = displayed.replace(rename["from"], rename["to"])
     expected = dict(object=displayed, account=prior["account"], state=step.get("effect_guard", {}).get("state"))
+    resumed = original or "resume_second" in scope or "resume_prefix" in scope
     if (target["effect"] == "delete" or step.get("autosave") or
-            target["effect"] == "edit" and state.get("native_resume") and (original or "resume_second" in scope)):
-        expected["identity"] = (source["identity"] if original or "resume_second" in scope
+            target["effect"] == "edit" and state.get("native_resume") and resumed):
+        expected["identity"] = (source["identity"] if resumed
                                 else state.get("current_identity"))
     guard_fields(row, step, proofs[0], "before", scope["writes"][number-1:], expected,
                  row["signals"]["started_at"], claimed_at)

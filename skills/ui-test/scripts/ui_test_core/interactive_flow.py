@@ -130,6 +130,57 @@ def resume_source(scope, run, executor, serial, key="resume_create"):
     return ref
 
 
+def resume_prefix(scope, plan, seen, entries):
+    """References only. The task journal and sealed prior segment must agree separately."""
+    first = scope["resume_create"]
+    prefix = scope["resume_prefix"]
+    require(isinstance(prefix, list) and prefix and
+            not {"resume_second", "resume_cancelled", "chrome_continuation"} & scope.keys(), "RESUME_PREFIX")
+    created = {first["object"]: first}
+    steps, writes = {first["step_id"]}, {first["write"]}
+    for row in prefix:
+        keys = {"object", "subject", "account", "identity", "step_id", "write", "effect"}
+        require(isinstance(row, dict) and keys <= row.keys() <= keys | {"rename", "pending"}
+                and all(present(row[k]) for k in keys)
+                and all(identity(row[k]) for k in ("step_id", "object", "write"))
+                and row["account"] == first["account"] and row["step_id"] not in steps
+                and row["step_id"] not in plan["order"] and row["write"] not in writes
+                and row["write"] not in scope["writes"], "RESUME_PREFIX")
+        obj, effect = row["object"], row["effect"]
+        steps.add(row["step_id"])
+        writes.add(row["write"])
+        if effect == "create":
+            require(row.keys() == keys and obj not in created and all(k == "create" for _, k in seen)
+                    and all(r["subject"] != row["subject"] for r in created.values()), "RESUME_PREFIX")
+            created[obj] = row
+            entries[obj] = scope["target_ref"]
+        else:
+            require(effect == "edit" and obj in created and (obj, effect) not in seen
+                    and all(row[k] == created[obj][k] for k in ("subject", "identity")), "RESUME_PREFIX")
+            if "pending" in row:
+                require(row is prefix[-1] and row["pending"] is True, "RESUME_PREFIX")
+            if "rename" in row:
+                change = row["rename"]
+                require(isinstance(change, dict) and change.keys() == {"from", "to"}
+                        and all(present(v) for v in change.values()) and change["from"] != change["to"]
+                        and row["subject"].count(change["from"]) == 1, "RESUME_PREFIX")
+        seen.add((obj, effect))
+
+
+def checked_prefix(scope, prior, candidate):
+    """Match every claimed effect to its sealed result, including a still-open edit."""
+    refs = [dict(scope["resume_create"], effect="create"), *scope.get("resume_prefix", [])]
+    verify_only = refs[-1].get("pending") is True and not scope["writes"] and not scope["write_targets"]
+    require(prior and present(prior["candidate"]) and (prior["candidate"] == candidate or verify_only)
+            and prior["executor"] == "midscene"
+            and len(prior["segments"]) == 1 and len(prior["writes"]) == len(refs), "RESUME_BINDING")
+    for ref, event in zip(refs, prior["writes"], strict=True):
+        require(event["actor"] == "midscene" and event["run_id"] == refs[0]["run_id"]
+                and event["id"] == ref["write"]
+                and all(event[k] == ref[k] for k in ("step_id", "object", "effect"))
+                and event["state"] == ("unknown" if ref.get("pending") else "accepted"), "RESUME_BINDING")
+
+
 def cancelled_source(scope, run, steps):
     """Validate references only. The selected ledger must prove non-dispatch."""
     ref = scope["resume_cancelled"]
@@ -206,6 +257,9 @@ def authorized(plan, packets, scope, executor, run, *, continuation=None, histor
         require(ref["step_id"] not in plan["order"], "RESUME")
         seen.add((ref["object"], "create"))
         creation_entries[ref["object"]] = scope["target_ref"]
+    if "resume_prefix" in scope:
+        require("resume_create" in scope, "RESUME_PREFIX")
+        resume_prefix(scope, plan, seen, creation_entries)
     if "resume_second" in scope:
         require("resume_create" in scope and "resume_cancelled" not in scope, "RESUME_SECOND")
         second = resume_source(scope, run, executor, serial, "resume_second")
@@ -371,6 +425,12 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
                 scope["task_id"] == (request.get("midscene_consent") or {}).get("task_id")), "TASK_IDENTITY")
     from .case_delivery import validate_case_sources
     validate_case_sources(project, stage, run, plan["cases"])
+    if not historical and "resume_prefix" in scope:
+        from .task_progress import candidate, prior_segment
+        binding = dict(task_id=request["midscene_consent"]["task_id"],
+                       candidate=candidate(suite, suite.skill_path(child)))
+        prior = prior_segment(dict(project=str(project), stage=stage, scope=scope, task_binding=binding), preflight=True)
+        checked_prefix(scope, prior, binding["candidate"])
     if executor == "midscene" and ("poc" in scope or "midscene_consent" in request or
                                     any("permission" in s for case in plan["cases"] for s in case["steps"])):
         from .workflow import initial_consent
@@ -382,7 +442,7 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
         require(result["consent"].get("allowed") is True, "RESUME_BINDING")
         verified_resume(scope, run, claim, attempt, result["consent"])
         require(attempt["files"] == files, "RESUME_BINDING")
-        if "snapshot" in attempt and not (trace / "explore-claim.json").exists():
+        if "snapshot" in attempt and not historical and "resume_prefix" not in scope:
             from .task_progress import prior_segment
             prior_segment(dict(project=str(project), stage=stage, scope=scope, attempt=attempt,
                                task_binding={"task_id": attempt["task_id"]}), preflight=True)
