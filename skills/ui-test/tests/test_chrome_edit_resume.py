@@ -213,3 +213,41 @@ def test_interrupted_edit_can_finish_reads_without_cleanup_permission(tmp_path_f
     assert not list(current.glob("interactive-write-*.json"))
     assert not list(current.glob("interactive-result-*.json"))
     assert "exploration_handoff" not in submit(root, follow(root, folder, items, "again"), "again")
+
+    _check_missing_readback(root, folder, current, task)
+    assert {f: digest(f) for f in trace.glob("*-effect-*.json")} == locks
+
+
+def _check_missing_readback(root, folder, current, task):
+    from ui_test_core.suite import selected_suite
+    from ui_test_core.task_progress import UNKNOWN_EFFECT
+    from ui_test_core.workflow import owned
+    suite = selected_suite()
+    reports = suite.load_package("execution-report")
+    lookup = owned(suite, "run-catalog", "lookup").lookup
+    stage = current / "stage.json"
+    report = root / json.loads(stage.read_bytes())["report_ref"]
+    sealed = (current / "observations.json").read_bytes()
+    for i, sid in ((1, "D08"), (0, "D04"), (1, "D07")):
+        row, = [s for s in task["segments"][i]["steps"] if s["step_id"] == sid]
+        source = (folder, current)[i] / row["source_record"]["file"]
+        hidden = source.with_suffix(".missing")
+        source.rename(hidden)
+        try:
+            reports.rebuild_daily(stage)
+            view = json.loads((current / "execution-summary.json").read_bytes())["task_progress"]
+            assert view["source_unavailable"] and not view["independent"] and len(view["writes"]) == 2
+            edit = view["writes"][1]
+            lost = sid != "D07"
+            assert edit["state"] == ("unknown" if lost else "accepted")
+            assert ("readback_run" not in edit) is lost and (UNKNOWN_EFFECT in view["limitations"]) is lost
+            if lost:
+                assert "D04" in view["remaining"]
+            assert ("原段未知，后续只读核实" in report.read_text("utf8")) is not lost
+            suite.load_package("run-catalog").refresh_catalog(root)
+            assert lookup(root, stage="next", read_only=True)["matches"][0]["task_progress"] == view
+        finally:
+            hidden.rename(source)
+    reports.rebuild_daily(stage)
+    assert (current / "observations.json").read_bytes() == sealed
+    assert "原段未知，后续只读核实" in report.read_text("utf8")

@@ -12,6 +12,13 @@ from ui_test_core.suite import selected_suite
 from ui_test_core import task_progress
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _load_report_before_stubbing_predecessors():
+    # Package imports bind the verifier once. Never cache a test's temporary
+    # prior_segment in the report reader used by subsequent tests.
+    selected_suite().load_package("execution-report")
+
+
 @pytest.mark.parametrize("executor,stage,actor", [("chrome", "explore-chrome", "chrome-devtools-mcp"),
                                                  ("midscene", "midscene", "midscene")])
 def test_effect_only_after_verified_cross_segment_readback(tmp_path, monkeypatch, executor, stage, actor):
@@ -277,6 +284,37 @@ def test_unknown_locator_and_its_verified_fulfillment_count_once(tmp_path, monke
 
     with pytest.raises(ValueError):
         run()  # No cancellation journal or empty lookup.
+
+    timeouts = []
+    def timed_out(*args, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired("node", kwargs["timeout"])
+    monkeypatch.setattr(subprocess, "run", timed_out)
+    with pytest.raises(ValueError, match="TASK_SOURCE"):
+        run()
+    # The same verifier is reached during offline expansion of an old short edition.
+    # Its timeout must withhold credit without aborting the report.
+    def save(name, item):
+        data = json.dumps(item).encode()
+        (new / name).write_bytes(data)
+        return sha256(data).hexdigest()
+    header = dict(h, plan_sha256=save("midscene-plan.json", plan))
+    tail = task_progress.current_segment(selected_suite(), new, header, plan, batch)
+    short = summarize(binding, "midscene", {"B03":owner}, [tail], [])
+    sealed = dict(batch, stage="midscene", run_id="fulfilled", plan_sha256=header["plan_sha256"],
+                  request_sha256="r", task_progress=short,
+                  source_files={"interactive-reservation.json": save("interactive-reservation.json", header)})
+    save("observations.json", sealed)
+    (new / ".midscene-projection.sha256").write_text(sha256(json.dumps(sealed, sort_keys=True).encode()).hexdigest())
+    with monkeypatch.context() as legacy:
+        legacy.setattr(task_progress, "prior_segment", lambda *a, **kw: dict(
+            prior, segments=[dict(previous, historical=True, candidate=None)]))
+        result = selected_suite().load_package("execution-report").task_edition(sealed, new, [])
+        assert result["source_unavailable"] and not result["independent"]
+        assert "不能据此续验" in result["limitations"][-1]
+        assert result["writes"] == short["writes"] and timeouts == [90, 90]
+    (new / ".midscene-projection.sha256").unlink()
+
     def checked(args, **kwargs):
         assert json.loads(kwargs["input"]) == attempt and str(tmp_path) in args
         return SimpleNamespace(returncode=0, stdout=b"true")
@@ -359,9 +397,62 @@ def test_resume_from_a_short_cancelled_projection_recovers_first_original(tmp_pa
     assert prior["segments"][1]["writes"][0]["state"] == "unknown"
     assert (folder / "observations.json").read_bytes() == short
     assert (first / "observations.json").read_bytes() == frozen
+    if not bound:
+        _check_historical_report(tmp_path, prior, continuation, folder, pub)
     changed = dict(scope, resume_create=dict(created, identity="unrelated"), resume_cancelled=cancelled)
     with pytest.raises(ValueError):
         task_progress.prior_segment(dict(link, scope=changed))
     (first / "interactive-result-01.json").rename(tmp_path / "missing.json")
     with pytest.raises((ValueError, OSError)):
         task_progress.prior_segment(continuation)
+
+
+def _check_historical_report(root, prior, h, cancelled, pub):
+    # Two real pre-binding publications above, then a controlled sealed tail.
+    from ui_test_core.workflow import owned
+    from pathlib import Path
+    import runpy
+    suite = selected_suite()
+    reports = suite.load_package("execution-report")
+    emit, load = pub["emit"], pub["load"]
+    run, stage = "tail", "midscene"
+    folder = ProjectLayout(root).reserve_run(stage, run, exclusive=True)
+    helpers = runpy.run_path(str(Path(__file__).parents[2] / "review/tests/test_decisions.py"))
+    case = helpers["sample"](2, verdict=None)
+    case.update(run_id=run, attempt_ref=run)
+    plan = emit(folder, "midscene-plan.json", dict(cases=[dict(steps=[dict(step_id="Q1", actions=[])])]))
+    identity = dict(stage=stage, run_id=run, plan_sha256=plan["sha256"], request_sha256="b"*64)
+    reservation = emit(folder, "interactive-reservation.json", dict(h, attempt=dict(task_id="job"), **identity))
+    tail = dict(identity, candidate=h["task_binding"]["candidate"], plan=plan["file"],
+                steps=[], writes=[], stop="E_TEST_STOP")
+    view = summarize(h["task_binding"], stage, prior["required"], prior["segments"] + [tail], [])
+    batch = dict(identity, cases=[case], task_progress=view, source_files={reservation["file"]:reservation["sha256"]})
+    (folder / ".midscene-projection.sha256").write_text(sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest())
+    trace = root / "临时/workflow" / run
+    trace.mkdir(parents=True)
+    emit(trace, "task-binding.json", h["task_binding"])
+    delivery = reports.deliver_observations(suite, batch, folder)
+
+    def check(damaged):
+        reports.rebuild_daily(Path(delivery["stage_record"]))
+        current = load(folder / "execution-summary.json")["task_progress"]
+        assert bool(current.get("source_unavailable")) is damaged, current["limitations"]
+        assert not current["independent"] and not current["checked"] and current["writes"] == view["writes"]
+        doc = Path(delivery["report_html"]).read_text("utf8")
+        assert ("原件或分段归属无法核实" in doc) is damaged
+        if not damaged:
+            assert "原报告 unit-run" in doc and "原报告 interrupted" in doc and "原写入回执" in doc
+        suite.load_package("run-catalog").refresh_catalog(root)
+        lookup = owned(suite, "run-catalog", "lookup").lookup
+        assert lookup(root, stage=run, read_only=True)["matches"][0]["task_progress"] == current
+
+    check(False)
+    for original in (cancelled / "interactive-01.json",
+                     ProjectLayout(root).run_dir(stage, "unit-run") / "interactive-result-01.json"):
+        saved = original.read_bytes()
+        try:
+            original.write_bytes(b"{}")
+            check(True)
+        finally:
+            original.write_bytes(saved)
+    check(False)

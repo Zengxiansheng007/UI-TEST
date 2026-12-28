@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-332 | scripts-and-validation | fixed | 隔离取消校验超时并覆盖续验报告和索引 | applied |
 | 2026-12-29 | CR-20261229-311 | scripts-and-validation | fixed | 从双件封存恢复交互交付 | applied |
 | 2026-12-29 | CR-20261229-303 | scripts-and-validation | fixed | 按取消凭据核算一次履行并恢复旧创建链 | applied |
 | 2026-12-29 | CR-20261229-322 | scripts-and-validation | validation | 覆盖续验裁决与原件缺失并存的回归 | applied |
@@ -2098,3 +2099,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 缺件不能判通过或独立完成，保留原判和写入归属。
 - Validation: 本地受控样本及校验日志见明细。
 - Detail record: [CR-20261229-322](../entries/2026/2026-12/CR-20261229-322-partial-review.md)
+
+### CR-20261229-332 - 隔离取消校验超时并覆盖续验报告和索引
+
+- Section changed: scripts-and-validation
+- Before: 取消校验超时直接抛出，历史链与编辑补核缺少报告及登记对照。
+- After: 把超时归为来源不可核，验证旧记录、补核两端及无关步骤缺件后的有效判断。
+- Why: #199 复审发现旧段和后续补核的报告状态与原件不一致。
+- Impact: 只读核验及报告、索引，保留执行次数和历史原判。
+- Validation: 见明细中的隔离回归和包校验日志。
+- Detail record: [CR-20261229-332](../entries/2026/2026-12/CR-20261229-332-historical-readback.md)

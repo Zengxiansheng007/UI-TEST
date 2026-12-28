@@ -200,3 +200,5 @@ See the current detail record for the scope of installation testing.
 - [CR-20261229-312 · 按完整报告核验登记重试](entries/2026/2026-12/CR-20261229-312-sealed-retry.md)
 
 - [CR-20261229-321 · 续验报告保留独立可核的生效裁决](entries/2026/2026-12/CR-20261229-321-partial-review.md)
+
+- [CR-20261229-331 · 核对历史前缀并撤回失证的补核状态](entries/2026/2026-12/CR-20261229-331-historical-readback.md)

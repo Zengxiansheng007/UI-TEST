@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-331 | downstream-and-handoff | fixed | 核对历史前缀并撤回失证的补核状态 | applied |
 | 2026-12-29 | CR-20261229-321 | downstream-and-handoff | fixed | 续验报告保留独立可核的生效裁决 | applied |
 | 2026-12-29 | CR-20261229-292 | downstream-and-handoff | fixed | 验证精简套件独立读取批次和单份会话 | applied |
 | 2026-12-29 | CR-20261229-252 | downstream-and-handoff | fixed | 保留补核依据和旧版创建回执 | applied |
@@ -910,3 +911,13 @@ Record changes to downstream-and-handoff.
 - Impact: 缺件不能判通过或独立完成，保留原判和写入归属。
 - Validation: 本地受控样本及校验日志见明细。
 - Detail record: [CR-20261229-321](../entries/2026/2026-12/CR-20261229-321-partial-review.md)
+
+### CR-20261229-331 - 核对历史前缀并撤回失证的补核状态
+
+- Section changed: downstream-and-handoff
+- Before: 报告只接受一段无绑定历史，补核失证后仍显示已受理。
+- After: 从首个绑定后继重读连续历史段，按仍有原件的补核关联显示当前写入状态。
+- Why: #199 复审发现旧段和后续补核的报告状态与原件不一致。
+- Impact: 只读核验及报告、索引，保留执行次数和历史原判。
+- Validation: 见明细中的隔离回归和包校验日志。
+- Detail record: [CR-20261229-331](../entries/2026/2026-12/CR-20261229-331-historical-readback.md)
