@@ -379,7 +379,7 @@ def test_hint_is_bound_to_each_native_result(assess, tmp_path, stage, variant):
     from copy import deepcopy
     from ui_test_core.interactive_native import check_plan
 
-    path, batch, step = interactive(tmp_path, stage)
+    path, batch, step = interactive(tmp_path, stage, kinds=("click",))
     case, = batch["cases"]
     req, = case["original_requirements"]["steps"]
     original, = req["result_checks"]
@@ -394,9 +394,12 @@ def test_hint_is_bound_to_each_native_result(assess, tmp_path, stage, variant):
         del planned["read_hint"]
     if variant in ("add", "change", "space"):
         planned["read_hint"] = {"change": "Only second row.", "space": hint.strip()}.get(variant, hint)
-    case["planned_steps"][0]["result_checks"] = [planned]
+    # Keep the query contract valid even when testing a legacy hint-free result.
+    req["query_ids"] = ["action-1"]
+    case["planned_steps"][0].update(result_checks=[planned], query_ids=["action-1"])
     plan = dict(step_id="s", operation="query", intent=req["action"], expected_result=req["expected_result"],
-                checks=["count"], actions=[dict(kind="click")], result_checks=[planned])
+                checks=["count"], actions=[dict(id="action-1", kind="click")],
+                query_ids=["action-1"], result_checks=[planned])
     packet = dict(case_id="C", original_case=case["original_requirements"], steps=[plan])
     if stage == "explore-chrome" and variant in ("valid", "wrong-fact", "absent-fact"):
         for executor in ("chrome", stage):
