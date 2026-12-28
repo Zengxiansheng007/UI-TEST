@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-856 | references-and-assets | fixed | 创建与编辑的首次首页逐位置比较 | applied |
 | 2026-12-28 | CR-20261228-820 | references-and-assets | fixed | 校验依赖停点并在派发前检查 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-817 | references-and-assets | fixed | 复核原稿读法、可选操作及快照归属 | applied |
 | 2026-12-27 | CR-20261227-756 | references-and-assets | fixed | 说明自然请求追加、归属撤回与旧记录的核验方式。 | applied |
@@ -981,3 +982,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
 - Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)及 receipt-W18/result.md。
 - Detail record: [CR-20261228-820](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)
+
+### CR-20261228-856 - 创建与编辑的首次首页逐位置比较
+
+- Section changed: references-and-assets
+- Before: 同显行阻断全部行序判定，缺行和局部内容差异可能被当作待核。
+- After: 计划指定可见范围后，保留基准与首返、完整列、出现位置、可靠标识和未判定原因。
+- Why: #196，W035 与 H20。
+- Impact: 已封存的旧运行保留原有结论。行序判定无权认领写入对象。
+- Validation: test_visible_order.py、test_native_order.py、native_order.test.cjs、test_interactive_publish.py、visible_identity.test.cjs。只覆盖隔离样本。
+- Detail record: [CR-20261228-856](../entries/2026/2026-12/CR-20261228-856-visible-order.md)

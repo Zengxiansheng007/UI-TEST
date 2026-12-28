@@ -185,6 +185,17 @@ def test_sealed_acceptance_layer(assess, tmp_path, level, receipt, state, verdic
 
 @pytest.mark.parametrize("stage,verdict", [("midscene", "undetermined"), ("explore-chrome", "failed")])
 def test_returned_rows_reach_report_and_catalog(tmp_path, stage, verdict):
+    deliver_list(tmp_path, stage, verdict)
+
+
+@pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])
+@pytest.mark.parametrize("edit", [False, True])
+@pytest.mark.parametrize("verdict", ["passed", "failed"])
+def test_visible_first_return_reaches_both_deliveries(tmp_path, stage, edit, verdict):
+    deliver_list(tmp_path, stage, verdict, visible=True, edit=edit)
+
+
+def deliver_list(tmp_path, stage, verdict, *, visible=False, edit=False):
     from importlib import import_module
     from pathlib import Path
     from ui_test_core.artifact_layout import ProjectLayout
@@ -216,6 +227,20 @@ def test_returned_rows_reach_report_and_catalog(tmp_path, stage, verdict):
     row = dict(checks=[dict(phase="after", kind="native", id="heading", private=False, actor=actor, actual="First")],
                native_readback=dict(verification_actor=actor, results=step["results"]), stage=stage,
                object_ref="First", stop=None, display_order=dict(before=peers, after=after, page=1, size=3))
+    if visible:
+        stamp = "2025-01-01 08:00"
+        baseline = [[title, stamp] for title in ("Second", "Same", "Other", "Same", "Last")]
+        returned = [["First", stamp], *baseline[:4]]
+        if edit:
+            baseline[4] = ["Old", stamp]
+            row["object_ref"] = "Old"
+        if verdict == "failed":
+            returned[3], returned[4] = returned[4], returned[3]
+        row["checks"][0].update(expected="First", passed=True)
+        row["display_order"].update(before=baseline, after=returned, size=5, capture="first-return",
+            baseline=dict(page=1, size=5, filters={}), filters={}, server=1735689600000,
+            original_time=stamp if edit else None, interference=False)
+        policy.update(size=5, edit=edit, visible_order=dict(individual=False, peer="Second"))
     project_order(row, dict(display_order=policy), step)
     marker = ".chrome-projection.sha256" if stage == "explore-chrome" else ".midscene-projection.sha256"
     (folder / marker).write_text(sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest(), "ascii")
@@ -229,6 +254,13 @@ def test_returned_rows_reach_report_and_catalog(tmp_path, stage, verdict):
     assert saved["assessment_summary"] == match["assessment_summary"]
     assert saved["cases"][0]["assessment"] == match["attempts"][0]["assessment"]
     assert "首次返回" in html and "相对行序" in html and "Second" in html
+    if visible:
+        projected = match["attempts"][0]["assessment"]["steps"][0]["order_comparison"]
+        assert projected["observed"] == row["display_order"]
+        assert projected["visible"]["groups"] == [dict(positions=[3, 5], count=2)]
+        assert "组内个体先后不可辨" in html and "同显位置" in html
+        assert ("差异位置" in html) == (verdict == "failed")
+        assert "原行位置" in html if edit else "正常翻出" in html
 
 
 @pytest.mark.parametrize("stage", ["midscene", "explore-chrome"])

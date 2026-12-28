@@ -474,3 +474,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261224-292 · 保留交互式写入的原生回执和已核同名对照](entries/2026/2026-12/CR-20261224-292-interactive.md)
 
 - [CR-20261224-724 · 主入口按原稿选择断言方式，保留页面绑定与按需回读](entries/2026/2026-12/CR-20261224-724-exploration-navigation.md)
+
+- [CR-20261228-856 · 创建与编辑的首次首页逐位置比较](entries/2026/2026-12/CR-20261228-856-visible-order.md)

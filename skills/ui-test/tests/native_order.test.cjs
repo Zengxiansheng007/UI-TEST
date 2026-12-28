@@ -74,3 +74,62 @@ test('bound technical reading cannot replace the mandatory list heading',async()
   await assert.rejects(readNative(x),/INTERACTIVE_NATIVE/);
   assert.equal(reads,1);
 });
+
+for (const stage of ['explore-chrome','midscene']) {
+  const chrome=stage==='explore-chrome';
+  test(stage+' keeps the native heading independent of the first-return rows',async()=>{
+    const {x,facts}=input();
+    x.chrome=chrome;
+    x.step.display_order.visible_order={individual:false};
+    Object.assign(facts,{capture:'first-return',interference:false,
+      baseline:{page:1,size:5,filters:{}},before:[['B'],['X'],['Y'],['X']],
+      after:[['newer'],['B'],['X'],['Y'],['X']]});
+    let reads=0;
+    x.readOrder=async()=>{reads++;return facts;};
+    x.actor.verify=async()=>{
+      facts.after[2][0]='later query';
+      return {verification_actor:chrome?'codex':'midscene',results:[{
+        result_id:'heading',actual:'newer',expected:'newer',status:'passed'}]};
+    };
+    const [check]=await readNative(x);
+    assert.equal(check.actor,chrome?'codex':'midscene');
+    assert.equal(check.actual,'newer');
+    assert.equal(reads,1);
+    assert.equal(x.row.display_order.after[2][0],'X');
+    assert.equal(x.row.display_order.after[4][0],'X');
+    assert.deepEqual(x.row.actions,[]);
+  });
+
+  for(const effect of ['edit','delete']) {
+    test(stage+' refuses ambiguous background rows before '+effect,async()=>{
+      const {effectGuard}=require('../scripts/effect_guard.cjs');
+      const {readChecks}=require('../scripts/interactive.cjs');
+      const page={url:()=> 'https://example.invalid/'},object='sample',subject='X';
+      const decisions=['create',effect].map(kind=>({step_id:kind,allowed:true,scope:{
+        object,entry:page.url(),account:'operator',environment:'test',effect:kind,count:1}}));
+      const writes=['create',effect],write_targets=Object.fromEntries(writes.map(k=>[k,{effect:k,object}]));
+      const handoff={stage,scope:{environment:'test',writes,write_targets},model_decision:{decisions}};
+      const host={subject:()=>subject,effectFields:async({scope})=>{
+        const field=(id,expected)=>({source:'synthetic list',kind:'text',expected,ref:scope[id],
+          locator:{page:()=>page,count:async()=>id==='object' && scope.effect===effect?2:1,
+            isVisible:async()=>true,innerText:async()=>expected}});
+        return {object:field('object',subject),account:field('account','Owner'),state:field('state','Ready'),
+          identity:field('identity','09:12')};
+      }};
+      const guard=effectGuard({handoff,host,page,plan:{serial_batch:true},readChecks,validate:async()=>{}});
+      const claims=[];
+      async function verify(index){
+        const {step_id,scope}=decisions[index],action={id:step_id,write:step_id};
+        const step={step_id,actions:[action],permission:scope,effect_guard:{state:'Ready'}};
+        const row={object_ref:subject};
+        await guard.verify(row,step,action,'before');
+        guard.claim(step_id);
+        claims.push(step_id);
+        await guard.verify(row,step,action,'after');
+      }
+      await verify(0);
+      await assert.rejects(verify(1),/E_INTERACTIVE_EFFECT_AMBIGUOUS/);
+      assert.deepEqual(claims,['create']);
+    });
+  }
+}
