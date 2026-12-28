@@ -520,3 +520,4 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261229-261 · Chrome 编辑后接续原计划的只读查回](entries/2026/2026-12/CR-20261229-261-chrome-read-only-tail.md)
 
 - [CR-20261229-262 · 无剩余写入时仍复核 Chrome 原件](entries/2026/2026-12/CR-20261229-262-chrome-read-only-runtime.md)
+- [CR-20261229-282 · Chrome P1 接续按封存原件扣除已派发补读](entries/2026/2026-12/CR-20261229-282-read-budget.md)

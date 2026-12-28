@@ -95,6 +95,22 @@ def _undispatched_tail(end, prior, first, rows):
     check(rows[-1]["stop"] == end["stop"])
 
 
+def _remaining_reads(previous, scope, rows):
+    """Cap each segment at its sealed predecessor's unused grant, also on retry."""
+    rule = previous.get("limited_read")
+    if not isinstance(rule, dict) or rule.get("phase") not in ("p1-before", "p1-after"):
+        return
+    current = scope["limited_read"]
+    limit = current["limit"]
+    check(type(limit) is int and type(rule["limit"]) is int and rule["limit"] < 2**53
+          and present(current["authority_file"]) and current["authority_file"] != rule["authority_file"]
+          and same(current, dict(rule, authority_file=current["authority_file"], limit=limit)))
+    # Reprojection verifies each event's actor, ordinal, decision, and outcome.
+    # An attempted read has spent its allowance even when it got no result.
+    spent = sum(event["outcome"] != "denied" for row in rows for event in row.get("limited_reads", []))
+    check(0 < limit <= rule["limit"] - spent)
+
+
 def _prior_stop(layout, project, read, scope, plan, keys, first):
     from .task_progress import _verified_run
     ref = dict(scope["chrome_continuation"])
@@ -119,6 +135,7 @@ def _prior_stop(layout, project, read, scope, plan, keys, first):
     # The original reservation must remain independently replayable, including
     # all raw evidence, dispatch claims, the registered delivery and its seal.
     _verified_run(project, stage, run)
+    _remaining_reads(previous["scope"], scope, rows)
     return folder
 
 
@@ -234,10 +251,8 @@ def _verify(project, scope, plan, current, claim, existing):
             expected_scope["task_id"] = binding["task_id"]
     rule = original.get("limited_read")
     if isinstance(rule, dict) and rule.get("phase") in ("p1-before", "p1-after"):
-        # Every run has its own approval document. The permission itself stays identical.
-        current_rule = scope.get("limited_read")
-        check(isinstance(current_rule, dict) and present(current_rule.get("authority_file")))
-        expected_scope["limited_read"] = dict(rule, authority_file=current_rule["authority_file"])
+        # Check the new snapshot against the original grant and sealed usage below.
+        expected_scope["limited_read"] = scope["limited_read"]
     check(scope["approval_ref"] != original["approval_ref"]
           and all(t["object"] == obj for t in targets.values())
           and same(scope, dict(expected_scope, chrome_continuation=ref, approval_ref=scope["approval_ref"],
@@ -254,6 +269,7 @@ def _verify(project, scope, plan, current, claim, existing):
         validate_existing_path_containment(project, Path(delivery[key]))
     verify_sealed(folder, old, steps, stage, previous, original)
     items = sorted((s for c in obs["cases"] for s in c["steps"]), key=lambda s: s["sequence"])
+    _remaining_reads(original, scope, items)
     writes = [item for item in items if item.get("write")]
     check([w["write"]["id"] for w in writes] == consumed and writes[-1]["step_id"] == step["step_id"])
     if edited:

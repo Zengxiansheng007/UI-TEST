@@ -188,6 +188,8 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
       return {repair:'One stable list remeasurement'};
     }
   },
+  permitLimitedRead:()=>orderMode==='continuation',
+  dispatchState:({role})=>({allowed:orderMode==='continuation' && role==='write',ref:'fixture',outcome:'not-dispatched'}),
   prepareStep:key=>{
     stepKey=key;
     if (editStop && !handoff.scope.chrome_continuation && key==='D06') throw Error('E_TEST_STOP');

@@ -201,3 +201,4 @@ Archive recovery requires the saved observations and their referenced evidence.
 - [CR-20261228-857 · 原生创建实值与剩余计划核对](entries/2026/2026-12/CR-20261228-857-task-progress.md)
 
 - [CR-20261229-211 · 复核同段多次写入和本轮许可](entries/2026/2026-12/CR-20261229-211-midscene-resume.md)
+- [CR-20261229-281 · Midscene P1 接续按封存原件扣除已派发补读](entries/2026/2026-12/CR-20261229-281-read-budget.md)

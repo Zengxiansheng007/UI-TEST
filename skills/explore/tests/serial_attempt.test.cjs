@@ -284,7 +284,7 @@ function resumeFixture(t, changeRow=()=>{}, secondStop=false, native=false, opti
   });
   const {edited,missed,phase,pending}=options;
   if (phase) Object.assign(source,{disclosure:'local',limited_read:{phase,recipient:'existing',account:'operator',
-    limit:1,authority_file:'approval.json',...(phase==='p1-before'?{plan_ref:'approved-plan'}:
+    limit:options.limit??1,authority_file:'approval.json',...(phase==='p1-before'?{plan_ref:'approved-plan'}:
       {project_ref:'approved-project',selection_ref:'selection',decisions:Object.fromEntries(original.map(s=>[s.step_id,'approve']))})}});
   if (edited) {
     edit.rename={from:'Full',to:'New'};
@@ -909,3 +909,31 @@ test('pending edit can be restricted to the exact original verification without 
   fs.writeFileSync(path.join(root,'临时','workflow','old','task-binding.json'),'{}');
   assert.throws(()=>verifyResumeCreate(root,attempt),/E_RESUME_CREATE/);
 });
+
+for (const phase of ['p1-before','p1-after']) {
+  const previous=(t,outcome='restored',limit=2)=>resumeFixture(t,row=>{
+    if (row.step_id!==(outcome==='restored'?'list':'lookup')) return;
+    row.limited_reads=[{outcome,actor:'midscene',approval_ref:'old',object_ref:'Full title',result_id:'actual',
+      ...(outcome!=='denied' && {ordinal:1})}];
+  },false,true,{phase,limit});
+  const move=limit=>({execution:e})=>Object.assign(e.scope.limited_read,{authority_file:'rev2/current.json',limit});
+  test(phase+' remaining reads accept a smaller bound and verify the original again',t=>{
+    const {next,root,resume,directory}=previous(t);
+    const current=next(move(1));
+    assert.deepEqual(verifyResumeCreate(root,current),resume);
+    fs.appendFileSync(path.join(directory,'interactive-05.json'),' ');
+    assert.throws(()=>verifyResumeCreate(root,current),/E_RECONCILE_STEP|E_RESUME_CREATE/);
+  });
+  test(phase+' remaining reads cannot be reset or minted from a failed attempt',t=>{
+    for (const outcome of ['restored','attempted']) {
+      const {next,journal}=previous(t,outcome);
+      const before=fs.readFileSync(journal);
+      for(const limit of [2,3,0,true,0.5]) assert.throws(()=>next(move(limit)),/E_RESUME_CREATE/);
+      assert.deepEqual(fs.readFileSync(journal),before);
+      assert.equal(next(move(1)).scope.limited_read.limit,1);
+    }
+    assert.throws(()=>previous(t,'attempted',1).next(move(1)),/E_RESUME_CREATE/);
+    assert.equal(previous(t,'denied').next(move(2)).scope.limited_read.limit,2);
+    assert.equal(previous(t,'denied').next(move(1)).scope.limited_read.limit,1);
+  });
+}

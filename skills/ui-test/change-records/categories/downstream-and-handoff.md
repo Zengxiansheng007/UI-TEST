@@ -12,6 +12,7 @@
 |---|---|---|---|---|---|
 | 2026-12-29 | CR-20261229-251 | downstream-and-handoff | fixed | 按原始断言核算跨段编辑和旧版创建 | applied |
 | 2026-12-29 | CR-20261229-271 | downstream-and-handoff | fixed | 首次封存前复核实际判定版本 | applied |
+| 2026-12-29 | CR-20261229-282 | P1 接续补读 | fixed | Chrome P1 接续按封存原件扣除已派发补读 | applied |
 | 2026-12-29 | CR-20261229-231 | downstream-and-handoff | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
 | 2026-12-29 | CR-20261229-203 | downstream-and-handoff | fixed | 只读核实前段编辑 | applied |
 | 2026-12-29 | CR-20261229-201 | downstream-and-handoff | fixed | 任务接续的逐段来源 | applied |
@@ -1749,3 +1750,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 只读接续与原有清理授权分别验证。
 - Validation: 见明细中的离线入口与回归证据。
 - Detail record: [CR-20261229-262](../entries/2026/2026-12/CR-20261229-262-chrome-read-only-runtime.md)
+
+### CR-20261229-282 - Chrome P1 接续按封存原件扣除已派发补读
+
+- Section changed: scripts/ui_test_core/chrome_continuation.py、tests/test_chrome_continuation.py、tests/interactive_non_dispatch.cjs、references/interactive-exploration.md
+- Before: 逐字比较前段额度会拒绝收窄的本轮快照，原额度也可能在换号后重新可用。
+- After: 逐段复核本轮上限，扣除前段已派发的成功和失败补读，保留其余授权边界及段内序号。
+- Why: 落实 #117 v1.4 对 P1 各阶段许可、已用和剩余次数的核对要求。
+- Impact: 仅影响 P1 已封存接续，不改 P0、写入许可或既有证据。
+- Validation: Chrome 合成封存原件接续、额度和范围回归
+- Detail record: [CR-20261229-282](../entries/2026/2026-12/CR-20261229-282-read-budget.md)
