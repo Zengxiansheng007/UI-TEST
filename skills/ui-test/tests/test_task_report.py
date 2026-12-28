@@ -53,7 +53,7 @@ def test_task_delivery_retains_stop_and_external_writes_after_relocation(tmp_pat
 
 
 def test_prior_adverse_review_updates_tail_report_and_index(tmp_path):
-    """Controlled two-stage projections, real review journal, report refresh and catalog."""
+    """Controlled three-stage projections, real review journal, report refresh and catalog."""
     import json
     from hashlib import sha256
     from ui_test_core.task_progress import summarize
@@ -68,7 +68,7 @@ def test_prior_adverse_review_updates_tail_report_and_index(tmp_path):
     stage = "explore-chrome"
     binding = dict(task_id="task", candidate="a" * 64)
     owner = dict(case_id="C2", branch_id="main", case_version="v1")
-    required = dict(first=owner, last=owner)
+    required = dict(first=owner, middle=owner, last=owner)
     segments = []
 
     def deliver(run):
@@ -101,23 +101,57 @@ def test_prior_adverse_review_updates_tail_report_and_index(tmp_path):
                  "record.json": source["sha256"]}
         row = dict(owner, step_id=run, attempt_ref=run, source_record=source, business="passed", covered=True)
         segments.append(dict(identity, candidate=binding["candidate"], plan="chrome-plan.json", steps=[row],
-                             writes=[], stop="E_TEST_STOP" if run == "first" else None))
+                             writes=[], stop=None if run == "last" else "E_TEST_STOP"))
         view = summarize(binding, "chrome", required, segments.copy(), [])
         batch = dict(identity, cases=[case], task_progress=view, source_files=files)
         (folder / ".chrome-projection.sha256").write_text(sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest())
         return reports.deliver_observations(suite, batch, folder)
 
-    first, last = deliver("first"), deliver("last")
+    first, middle, last = deliver("first"), deliver("middle"), deliver("last")
     source = Path(first["observations"])
     original = source.read_bytes()
     tail = Path(last["stage_record"])
     assert load(tail.parent / "execution-summary.json")["task_progress"]["business"] == "passed"
+
+    def check_gap(record, gap, business, replacement=None):
+        saved = record.read_bytes()
+        if replacement is None:
+            record.unlink()
+        else:
+            record.write_bytes(replacement)
+        try:
+            reports.rebuild_daily(tail)
+            partial = load(tail.parent / "execution-summary.json")["task_progress"]
+            assert partial["business"] == business
+            assert partial["checked"] == [sid for sid in required if sid != gap]
+            assert partial["remaining"] == [gap] and partial["source_unavailable"]
+            assert not any(partial[k] for k in ("complete", "continuous", "independent"))
+            expected_runs = ["first"] if business == "failed" else []
+            assert [f["run_id"] for f in partial.get("reviewed_failures", [])] == expected_runs
+            assert partial["segments"][0]["steps"][0]["business"] == "passed"
+            doc = Path(last["report_html"]).read_text("utf8")
+            assert ("可靠反证改判失败 · first" in doc) == (business == "failed")
+            assert "任务已核 2/3" in doc
+            suite.load_package("run-catalog").refresh_catalog(tmp_path)
+            assert lookup(tmp_path, stage="last", read_only=True)["matches"][0]["task_progress"] == partial
+        finally:
+            record.write_bytes(saved)
+
     state = review.review_anomalies(source)
     for n, decision in enumerate(("defer", "defect", "confirm_fail", "reopen"), 1):
         answer = helpers["reply"](state, decision, ref="answer" + str(n), revise=n > 1)
         if decision == "confirm_fail":
             answer["counterevidence"] = dict(required_id="page_result", observed_id="verified")
         state = review.decide_anomalies(source, answer)
+        if decision == "confirm_fail":
+            for gap, delivery in (("middle", middle), ("last", last), ("first", first)):
+                record = Path(delivery["observations"]).parent / "record.json"
+                check_gap(record, gap, "undetermined" if gap == "first" else "failed")
+            # A binding conflict must also disqualify the affected review.
+            check_gap(tmp_path / "临时/workflow/first/task-binding.json", "first", "undetermined",
+                      json.dumps(dict(binding, task_id="different")).encode())
+        if decision == "reopen":
+            check_gap(Path(middle["observations"]).parent / "record.json", "middle", "undetermined")
         expected = "failed" if decision == "confirm_fail" else "passed"
         assert state["cases"][0]["business"] == expected
         reports.rebuild_daily(tail)

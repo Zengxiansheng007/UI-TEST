@@ -12,6 +12,7 @@ Changes affecting scripts-and-validation.
 |---|---|---|---|---|---|
 | 2026-12-29 | CR-20261229-311 | scripts-and-validation | fixed | 从双件封存恢复交互交付 | applied |
 | 2026-12-29 | CR-20261229-303 | scripts-and-validation | fixed | 按取消凭据核算一次履行并恢复旧创建链 | applied |
+| 2026-12-29 | CR-20261229-322 | scripts-and-validation | validation | 覆盖续验裁决与原件缺失并存的回归 | applied |
 | 2026-12-29 | CR-20261229-241 | scripts-and-validation | fixed | 按 MCP 回执核对合成删除时间并登记跨段回归 | applied |
 | 2026-12-29 | CR-20261229-291 | scripts-and-validation | fixed | 离线读取不预加载派发控制器 | applied |
 | 2026-12-29 | CR-20261229-251 | scripts-and-validation | fixed | 按原始断言核算跨段编辑和旧版创建 | applied |
@@ -2087,3 +2088,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 仅核对既有原件，原占用和写入限制不变。
 - Validation: 见明细中的隔离正反例。
 - Detail record: [CR-20261229-303](../entries/2026/2026-12/CR-20261229-303-midscene-lineage.md)
+
+### CR-20261229-322 - 覆盖续验裁决与原件缺失并存的回归
+
+- Section changed: scripts-and-validation
+- Before: 任一分段原件异常时丢失其他段的已核项和有效改判。
+- After: 通过三段受控投影、真实裁决和报告重建，分别遮蔽首、中、尾段步骤原件，另测归属冲突、重开后缺件及原件恢复。逐次比较日常版、摘要、登记与封存原判。
+- Why: #117 v1.4 第 232、306 行要求按项重算，报告与登记一致。
+- Impact: 缺件不能判通过或独立完成，保留原判和写入归属。
+- Validation: 本地受控样本及校验日志见明细。
+- Detail record: [CR-20261229-322](../entries/2026/2026-12/CR-20261229-322-partial-review.md)
