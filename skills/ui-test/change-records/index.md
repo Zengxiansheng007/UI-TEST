@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261228-859 · 复核标准快照的归属和取证时间](entries/2026/2026-12/CR-20261228-859-standard-snapshot.md)
+
 - [CR-20261228-855 · 同页补读归回原判据并核对查询次数](entries/2026/2026-12/CR-20261228-855-limited-read.md)
 
 - [CR-20261228-829 · 核对 Chrome 批量批准原件并提前检查跨阶段占号](entries/2026/2026-12/CR-20261228-829-chrome-approval.md)

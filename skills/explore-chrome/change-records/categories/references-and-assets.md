@@ -8,6 +8,7 @@ Track references and assets changes in `explore-chrome`.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-860 | references-and-assets | fixed | 将标准计划的快照绑定到本次调用 | applied |
 | 2026-12-28 | CR-20261228-824 | references-and-assets | fixed | 按新计划的实际补探范围核对 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-822 | references-and-assets | fixed | 在 Chrome 首次派发前拒绝无法核实的原生读法 | applied |
 | 2026-12-27 | CR-20261227-171 | references-and-assets | fixed | 预先绑定同一文档内的目标路由 | applied |
@@ -690,3 +691,13 @@ Track references and assets changes in `explore-chrome`.
 - Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
 - Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
 - Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)
+
+### CR-20261228-860 - 将标准计划的快照绑定到本次调用
+
+- Section changed: references-and-assets
+- Before: 交互式观察通过分立回执定位。标准读取与快照共用编号，封存记录缺官方原行指针。
+- After: 标准观察按本次计划、动作、时点和原行摘要复核。只读可共用，点击后仍核独立快照。
+- Why: #199 的标准读取和点击后取证在复开时未判定。
+- Impact: 标准计划、登记回查与 P1 证据引用。无新增业务派发。
+- Validation: 两个动作的实际离线入口、错误原行与错归属反例，见明细。
+- Detail record: [CR-20261228-860](../entries/2026/2026-12/CR-20261228-860-standard-snapshot.md)

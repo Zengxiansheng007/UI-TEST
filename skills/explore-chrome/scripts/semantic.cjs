@@ -154,7 +154,7 @@ async function reviewed(nodes,check,step,snapshot,pageId,reviewSnapshot) {
     ...(judgment && {attribute:'judgment'}),excerpt:selected.map(n=>n.line),
     review:{uids:ids,basis:answer.basis,observed:answer.observed}};
 }
-async function assertions({step,before,after,binding,identity,actionRef,project,output,host,reviewSnapshot}) {
+async function assertions({step,before,after,binding,identity,actionRef,project,output,host,reviewSnapshot,capture}) {
   checkChromeStep(step);
   const nodes=tree(after,step.verify?.frame);
   requireState(!before || after.ref!==before.ref && after.ref!==actionRef,'缺操作后的独立快照');
@@ -162,7 +162,7 @@ async function assertions({step,before,after,binding,identity,actionRef,project,
   const object_id=nativeObject(step);
   const prior=before && tree(before,step.verify?.frame);
   const native_trace={native_version:2,tool:'take_snapshot',execution_ref:after.ref,action_receipt_ref:actionRef,
-    snapshot_sha256:hash(after.text),before_ref:before?.ref,pageId:binding.pageId,host:{source:host.source,version:host.version}};
+    ...(capture && {capture}),snapshot_sha256:hash(after.text),before_ref:before?.ref,pageId:binding.pageId,host:{source:host.source,version:host.version}};
   for (const check of step.result_checks) {
     const {id:result_id,expected,source,wait}=check;
     const result={result_id,expected,source,wait,verification_actor:'codex'};
@@ -375,7 +375,9 @@ async function performNative(opts,context,row) {
     row.action_tool=action;
     row.dispatch_count=1;
     const input=action==='fill' ? args.value : undefined;
+    let started_at=new Date().toISOString();
     const answer=await dispatch(bound,action,args);
+    let ended_at=new Date().toISOString();
     if (answer?.ref) row.action_receipt_ref=answer.ref;
     if (answer?.actor && answer.actor!=='chrome-devtools-mcp' ||
         answer?.uid && answer.uid!==row.locator.uid || answer?.pageId!==undefined && answer.pageId!==pageId ||
@@ -393,10 +395,18 @@ async function performNative(opts,context,row) {
     await bound.assertCurrent();
     if (typeof input==='string' && input===args.value && args.uid===row.locator.uid)
       row.input_fingerprint=hash(JSON.stringify([answer.ref,args.uid,input]));
+    if (!read) started_at=new Date().toISOString();
     const after=read?answer:await snap();
+    if (!read) ended_at=new Date().toISOString();
+    // A standard read dispatches the snapshot itself. For all other operations
+    // the observation window opens only after the action returns.
+    const source=after?.source;
+    const capture=source && {started_at,ended_at,operation:step.action,step_id:step.step_id,
+      plan_sha256:opts.plan_sha256,selection_ref:row.selection_ref,
+      source:{file:source.file,line:source.line,line_sha256:source.line_sha256}};
     requireState(after?.ref!==row.selection_ref,'读取到初次选择的旧快照，未能核实当前状态');
     const result=await assertions({step,before:read?null:before,after,binding,identity:context.identity,
-      actionRef:answer.ref,project,output,host});
+      actionRef:answer.ref,project,output,host,capture});
     row.readback=result;
     if (step.verify.auxiliary) {
       try {result.auxiliary=await bound.assertBefore(step.verify.auxiliary);}
