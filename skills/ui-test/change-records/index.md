@@ -7,6 +7,7 @@
 ## Latest Changes
 
 - [CR-20261229-241 · 按 MCP 回执核对合成删除时间并登记跨段回归](entries/2026/2026-12/CR-20261229-241-fixture-write-time.md)
+- [CR-20261229-271 · 首次封存前复核实际判定版本](entries/2026/2026-12/CR-20261229-271-verify-first-seal.md)
 
 - [CR-20261229-231 · 按执行与判定版本核对跨段证据和公告身份](entries/2026/2026-12/CR-20261229-231-task-candidate-order.md)
 

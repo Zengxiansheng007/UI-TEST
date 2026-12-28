@@ -262,9 +262,20 @@ def seal(folder, batch, *, create):
 
 
 def finish(suite, project, output, plan, steps, stage, claim, scope):
+    # The publisher can start in a new process long after the last browser action.
+    # Only the original candidate may issue the first assessment for a bound run.
+    from .task_progress import bind
+    reservation = original(output, "interactive-reservation.json", {})
+
+    def verify_candidate():
+        if "task_binding" in reservation:
+            require(same(bind(suite, reservation), reservation["task_binding"]), "TASK_CANDIDATE")
+
+    verify_candidate()
     batch = reconcile(output, plan, steps, stage, claim, scope)
     reporter = suite.load_package("execution-report")
     require(not reporter.scan_sensitive(batch), "SENSITIVE")
+    verify_candidate()
     seal(output, batch, create=True)
     return reporter.deliver_observations(suite, batch, output, archived=(output / "observations.json").is_file())
 

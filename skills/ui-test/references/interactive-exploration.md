@@ -10,6 +10,13 @@ code determines step coverage. Keep previous identifiers, receipts and spent
 effects after an upgrade. Never label an earlier run with the current digest
 or count differing candidates as one independent run.
 
+Before the first seal of a bound run, verify the installed candidate before
+evaluating the receipts and again before saving the projection. If the code
+has changed, retain the original reservation, output and spent effects.
+Restore the original candidate and resume only the publication of this run.
+Do not dispatch actions to recover a report. An existing seal remains subject
+to its own original receipt and projection checks.
+
 An optional `result_checks[].read_hint` is a Midscene-only reading constraint.
 Use the same text, area and target in the original and the plan. Chrome cannot
 verify this text from structured fields or `codex-snapshot`. Reject such a

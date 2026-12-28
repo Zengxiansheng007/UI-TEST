@@ -11,6 +11,7 @@
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-29 | CR-20261229-251 | downstream-and-handoff | fixed | 按原始断言核算跨段编辑和旧版创建 | applied |
+| 2026-12-29 | CR-20261229-271 | downstream-and-handoff | fixed | 首次封存前复核实际判定版本 | applied |
 | 2026-12-29 | CR-20261229-231 | downstream-and-handoff | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
 | 2026-12-29 | CR-20261229-203 | downstream-and-handoff | fixed | 只读核实前段编辑 | applied |
 | 2026-12-29 | CR-20261229-201 | downstream-and-handoff | fixed | 任务接续的逐段来源 | applied |
@@ -1648,6 +1649,16 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅 Chrome 指定接续。已经触及首项的任务仍须停下。
 - Validation: 定向封存、查询、非派发和回放对照。见明细。
 - Detail record: [CR-20261229-999](../entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)
+
+### CR-20261229-271 - 首次封存前复核实际判定版本
+
+- Section changed: downstream-and-handoff
+- Before: 操作后首次发布可以在不同判定版本下封存。
+- After: 按原预约检查首判和封存时的实际候选，版本不符时保留原件。
+- Why: 保证判定版本与该段任务归属一致。
+- Impact: 两路首次交付。已有封存、历史未绑定入口及业务效果均保留。
+- Validation: 复现三例，修复后 8 项通过，定向兼容 7 项通过。
+- Detail record: [CR-20261229-271](../entries/2026/2026-12/CR-20261229-271-verify-first-seal.md)
 
 ### CR-20261229-231 - 按执行与判定版本核对跨段证据和公告身份
 
