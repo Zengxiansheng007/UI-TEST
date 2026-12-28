@@ -356,6 +356,8 @@
 | 2026-12-29 | CR-20261229-999 | downstream-and-handoff | fixed | 未触及业务尾段的已封存接续 | applied |
 | 2026-12-29 | CR-20261229-221 | downstream-and-handoff | fixed | Chrome 编辑后从剩余查回接续 | applied |
 | 2026-12-29 | CR-20261229-222 | downstream-and-handoff | fixed | 跨段核实已占用的编辑 | applied |
+| 2026-12-29 | CR-20261229-261 | downstream-and-handoff | fixed | Chrome 编辑后接续原计划的只读查回 | applied |
+| 2026-12-29 | CR-20261229-262 | downstream-and-handoff | fixed | 无剩余写入时仍复核 Chrome 原件 | applied |
 
 ## Detailed Records
 
@@ -1716,3 +1718,23 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 保留原判，跨候选不合并覆盖，沿用已有派发校验。
 - Validation: 两路原生读值与历史封存受控对照，见明细。
 - Detail record: [CR-20261229-251](../entries/2026/2026-12/CR-20261229-251-verified-coverage.md)
+
+### CR-20261229-261 - Chrome 编辑后接续原计划的只读查回
+
+- Section changed: downstream-and-handoff
+- Before: 原计划没有清理时，已派发且待核的编辑不能接续。
+- After: 以原件中已派发的编辑和待查回记录为依据。只剩查回时保留空写入范围，不增删动作。
+- Why: #117 v1.4 W033
+- Impact: 只读接续与原有清理授权分别验证。
+- Validation: 见明细中的离线入口与回归证据。
+- Detail record: [CR-20261229-261](../entries/2026/2026-12/CR-20261229-261-chrome-read-only-tail.md)
+
+### CR-20261229-262 - 无剩余写入时仍复核 Chrome 原件
+
+- Section changed: downstream-and-handoff
+- Before: 执行器仅在有写入时加载原件，读取下一目标时假设必有写入。
+- After: 接续总是复核原件与占用。空写入时从已核准的待查回记录取得改名和对象身份。
+- Why: #117 v1.4 W033
+- Impact: 只读接续与原有清理授权分别验证。
+- Validation: 见明细中的离线入口与回归证据。
+- Detail record: [CR-20261229-262](../entries/2026/2026-12/CR-20261229-262-chrome-read-only-runtime.md)

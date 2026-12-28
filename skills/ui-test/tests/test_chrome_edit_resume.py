@@ -20,7 +20,7 @@ def run_emitter(handoff):
     return folder
 
 
-def sample(root):
+def sample(root, *, with_cleanup=True):
     plan, packets, scope = fixtures["serial_items"](root)
     cases = plan["cases"]
     create, read, edit, cleanup = [cases[i]["steps"][0] for i in (0, 4, 2, 6)]
@@ -36,7 +36,7 @@ def sample(root):
         dict(kind="click", intent="Lookup", id=name+"-lookup")]) for name in checks)
     select = dict(read, step_id="C02", actions=[dict(kind="click", intent="Find revised record", id="C02-find")])
     cases[6]["steps"] = [select, cleanup, dict(read, step_id="absent")]
-    plan["cases"] = [cases[i] for i in (0, 2, 6)]
+    plan["cases"] = [cases[i] for i in ((0, 2, 6) if with_cleanup else (0, 2))]
     plan["order"] = [s["step_id"] for c in plan["cases"] for s in c["steps"]]
     poc = {k: packets[0]["scope"][k] for k in ("project_group", "product", "system", "environment")}
     poc["source"] = "confirmed-test-data"
@@ -46,7 +46,7 @@ def sample(root):
         packet["scope"]["poc"] = poc
         packet["evidence_policy"] = dict(business_values="poc-original", credential_isolation=True,
                                          screenshot_on_ui_change=True)
-    writes = ["create-A", "edit-A", "delete-A"]
+    writes = ["create-A", "edit-A"] + (["delete-A"] if with_cleanup else [])
     scope.update(task_id="edit-stop", writes=writes, write_targets={k: scope["write_targets"][k] for k in writes},
                  poc=poc, account_ref="operator", target_ref="https://example.invalid/")
     scope["write_targets"]["edit-A"]["rename"] = {"from":"Object", "to":"Revised"}
@@ -64,7 +64,7 @@ def sample(root):
 
 def follow(root, folder, items, run="next"):
     plan, packets, scope = copy.deepcopy(items)
-    scope.update(approval_ref=run, writes=["delete-A"], chrome_continuation=dict(
+    scope.update(approval_ref=run, writes=scope["writes"][2:], chrome_continuation=dict(
         run_id=plan["run_id"], step_id="D04", request_sha256=digest(root / "approved.json"),
         plan_sha256=digest(folder / "chrome-plan.json"), observations_sha256=digest(folder / "observations.json")))
     for name in ("create-A", "edit-A"):
@@ -165,3 +165,51 @@ def test_edit_resume(tmp_path_factory):
     current["write"]["pending_readback"]["object_id"] = "026"
     with pytest.raises(ValueError):
         previous(None, rows[:4])
+
+
+def test_interrupted_edit_can_finish_reads_without_cleanup_permission(tmp_path_factory):
+    root = tmp_path_factory.mktemp("readonly")
+    folder, items = sample(root, with_cleanup=False)
+    request = follow(root, folder, items)
+    assert request[0]["order"] == ["D06", "D07", "D07-return", "D08"]
+    assert request[2]["writes"] == [] and request[2]["write_targets"] == {}
+    before = {f: digest(f) for f in folder.iterdir() if f.is_file()}
+    trace = root / "临时/workflow"
+    locks = {f: digest(f) for f in trace.glob("*-effect-*.json")}
+    assert len(locks) == 4
+    for fault in ("cleanup", "repeat", "old-approval", "stale-proof", "missing-query"):
+        plan, packets, scope = copy.deepcopy(request)
+        if fault in ("cleanup", "repeat"):
+            effect = "delete" if fault == "cleanup" else "edit"
+            scope["writes"].append(effect + "-A")
+            scope["write_targets"][effect + "-A"] = dict(object="generated.A", effect=effect)
+        elif fault == "old-approval":
+            plan["approval_ref"] = scope["approval_ref"] = items[2]["approval_ref"]
+        elif fault == "stale-proof":
+            scope["chrome_continuation"]["observations_sha256"] = "a" * 64
+        else:
+            plan["order"].pop()
+            plan["cases"][0]["steps"].pop()
+            packets[0]["steps"].pop()
+        assert "exploration_handoff" not in submit(root, (plan, packets, scope)), fault
+    assert not (trace / "next").exists()
+    result = submit(root, request)
+    assert "exploration_handoff" in result, result
+    handoff = result["exploration_handoff"]
+    assert handoff["scope"]["writes"] == [] and handoff["scope"]["write_targets"] == {}
+    current = run_emitter(handoff)
+    published = submit(root, request)
+    assert "explore" in published["deliveries"], published
+    obs = json.loads((current / "observations.json").read_bytes())
+    assert not obs["stop"] and [s["step_id"] for s in obs["timeline"]] == request[0]["order"]
+    assert obs["cases"][0]["steps"][-1]["prior_reconciliation"]["id"] == "edit-A"
+    task = obs["task_progress"]
+    assert [w["id"] for w in task["writes"]] == ["create-A", "edit-A"]
+    assert task["writes"][1]["state"] == "accepted" and task["writes"][1]["readback_step"] == "D08"
+    assert task["segments"][0]["writes"][1]["state"] == "unknown"
+    assert not task["segments"][1]["writes"]
+    assert all(digest(f) == sha for f, sha in before.items())
+    assert {f: digest(f) for f in trace.glob("*-effect-*.json")} == locks
+    assert not list(current.glob("interactive-write-*.json"))
+    assert not list(current.glob("interactive-result-*.json"))
+    assert "exploration_handoff" not in submit(root, follow(root, folder, items, "again"), "again")
