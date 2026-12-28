@@ -47,7 +47,15 @@ def test_batch_reader_requires_all_original_sessions(tmp_path):
     output = tmp_path / "delivery"
     command = [sys.executable, str(main / "scripts/ui_test_suite.py"), "--suite", str(main), "execution-report",
                "--task-ref", str(task), "--batch-ref", batch, "--output"]
-    subprocess.run([*command, str(output)], check=True, capture_output=True)
+    built = subprocess.run([*command, str(output)], capture_output=True)
+    assert built.returncode == 0, built.stderr
+    # Reading one original session must also work without the dispatch controller.
+    single = tmp_path / "single"
+    read = subprocess.run([*command[:5], "--session", runs[0]["session_ref"], "--output", str(single)],
+                          capture_output=True)
+    assert read.returncode == 0, read.stderr
+    snapshot = json.loads((single / "execution-summary.json").read_bytes())
+    assert snapshot["run_id"] == "SESSION-first" and [c["node_id"] for c in snapshot["cases"]] == ["first"]
     result = json.loads((output / "execution-summary.json").read_bytes())
     assert result["run_id"] == stage_id and [c["node_id"] for c in result["cases"]] == ["first", "second"]
     assert "双检未完成" in (output / "report.html").read_text("utf8")

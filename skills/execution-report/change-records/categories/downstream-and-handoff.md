@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-292 | downstream-and-handoff | fixed | 验证精简套件独立读取批次和单份会话 | applied |
 | 2026-12-29 | CR-20261229-252 | downstream-and-handoff | fixed | 保留补核依据和旧版创建回执 | applied |
 | 2026-12-29 | CR-20261229-204 | downstream-and-handoff | fixed | 分列原编辑和后续查明结果 | applied |
 | 2026-12-29 | CR-20261229-202 | downstream-and-handoff | fixed | 接续报告的来源与有效改判 | applied |
@@ -888,3 +889,13 @@ Record changes to downstream-and-handoff.
 - Impact: 保留原判，跨候选不合并覆盖，沿用已有派发校验。
 - Validation: 两路原生读值与历史封存受控对照，见明细。
 - Detail record: [CR-20261229-252](../entries/2026/2026-12/CR-20261229-252-verified-coverage.md)
+
+### CR-20261229-292 - 验证精简套件独立读取批次和单份会话
+
+- Section changed: downstream-and-handoff
+- Before: 报告包导入任务核验代码时要求安装 playwright-run。
+- After: 离线读取批次和单份会话无需派发控制器，执行前仍检查能力。
+- Why: #117 v1.4、#199 的隔离回归暴露精简套件读取失败。
+- Impact: 保留原始会话、报告身份、摘要、顺序及缺失能力校验。
+- Validation: 精简套件成功读取，冲突与缺件保守拒绝，见明细。
+- Detail record: [CR-20261229-292](../entries/2026/2026-12/CR-20261229-292-offline-reader.md)

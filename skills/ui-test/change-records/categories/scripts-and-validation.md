@@ -11,6 +11,7 @@ Changes affecting scripts-and-validation.
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
 | 2026-12-29 | CR-20261229-241 | scripts-and-validation | fixed | 按 MCP 回执核对合成删除时间并登记跨段回归 | applied |
+| 2026-12-29 | CR-20261229-291 | scripts-and-validation | fixed | 离线读取不预加载派发控制器 | applied |
 | 2026-12-29 | CR-20261229-251 | scripts-and-validation | fixed | 按原始断言核算跨段编辑和旧版创建 | applied |
 | 2026-12-29 | CR-20261229-271 | scripts-and-validation | fixed | 首次封存前复核实际判定版本 | applied |
 | 2026-12-29 | CR-20261229-282 | P1 接续补读 | fixed | Chrome P1 接续按封存原件扣除已派发补读 | applied |
@@ -2054,3 +2055,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 仅影响 P1 已封存接续，不改 P0、写入许可或既有证据。
 - Validation: Chrome 合成封存原件接续、额度和范围回归
 - Detail record: [CR-20261229-282](../entries/2026/2026-12/CR-20261229-282-read-budget.md)
+
+### CR-20261229-291 - 离线读取不预加载派发控制器
+
+- Section changed: scripts-and-validation
+- Before: 报告包导入任务核验代码时要求安装 playwright-run。
+- After: 离线读取批次和单份会话无需派发控制器，执行前仍检查能力。
+- Why: #117 v1.4、#199 的隔离回归暴露精简套件读取失败。
+- Impact: 保留原始会话、报告身份、摘要、顺序及缺失能力校验。
+- Validation: 精简套件成功读取，冲突与缺件保守拒绝，见明细。
+- Detail record: [CR-20261229-291](../entries/2026/2026-12/CR-20261229-291-offline-reader.md)

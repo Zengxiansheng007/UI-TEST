@@ -2,7 +2,6 @@
 import re
 import runpy
 
-from .codex_dispatch_state import publish
 from .path_planner import validate_existing_path_containment
 from .routing import select_exploration, select_packet
 from .strict_json import load_strict_json
@@ -397,6 +396,7 @@ def authorized(plan, packets, scope, executor, run, *, continuation=None, histor
 
 
 def interactive_workflow(suite, project, layout, request, result, request_path):
+    from .codex_dispatch_state import publish
     exp, manifest, scope = request["explore"], request["plan"], request["scope"]
     require(manifest["kind"] == "packets" and not request.get("build") and not request.get("formal"))
     run, executor = exp["run_id"], exp["executor"]
