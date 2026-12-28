@@ -249,6 +249,58 @@ def _current_tasks(step, name, tasks):
         raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} native time") from exc
 
 
+def _host_call(root, source):
+    from pathlib import Path
+    from .strict_json import loads_strict
+
+    relative = Path(source["file"])
+    location = root / relative
+    if (relative.anchor or ".." in relative.parts or location.resolve(strict=True) != location or not location.is_relative_to(root)
+            or not location.is_file() or location.suffix.lower() != ".jsonl"
+            or type(source["line"]) is not int or source["line"] < 1):
+        raise ValueError("native source")
+    with location.open("rb") as stream:
+        line = next((line for i, line in enumerate(stream, 1) if i == source["line"]), b"").rstrip(b"\r\n")
+    if sha256(line).hexdigest() != source["line_sha256"]:
+        raise ValueError("native source")
+    return loads_strict(line.decode("utf8"))
+
+
+def _standard_snapshot(folder, case, step, trace, original):
+    """Bind a standard semantic observation to the reserved operation and its own call window."""
+    from .strict_json import loads_strict
+
+    capture = trace["capture"]
+    path = folder / "chrome-plan.json"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("native plan")
+    data = path.read_bytes()
+    plan = loads_strict(data.decode("utf8"))
+    owner, = [c for c in plan.get("cases", [plan])
+              if all(c[key] == case[key] for key in ("case_id", "branch_id", "attempt_ref"))]
+    approved, = [s for s in owner["steps"] if s["step_id"] == step["step_id"]]
+    action = approved["action"]
+    actor = "chrome-devtools-mcp"
+    tool = {"read": "take_snapshot", "click": "click", "fill": "fill", "select": "fill"}[action]
+    ref, receipt = trace["execution_ref"], step["action_receipt_ref"]
+    if not (sha256(data).hexdigest() == capture["plan_sha256"] and plan["run_id"] == case["run_id"]
+            and approved["target"]["strategy"] == "semantic" and approved["verify"]["native"] is True
+            and step["step_id"] == capture["step_id"] and step["operation"] == action == capture["operation"]
+            and step["phase"] == "control" and step["target_actor"] == "codex"
+            and step["action_actor"] == step["observation_actor"] == actor
+            and step["action_tool"] == tool and not step.get("subactions")
+            and step.get("dispatch_outcome") != "not-dispatched" and not step.get("deviation")
+            and type(step["dispatch_count"]) is int and step["dispatch_count"] == 1
+            and step["selection_ref"] == capture["selection_ref"] and ref != step["selection_ref"]
+            and receipt and (ref == receipt) == (action == "read")
+            and (action != "read" or (approved["risk_level"] == "r0-read-only"
+                 and "write" not in approved["verify"] and not step.get("write_result")
+                 and "before_ref" not in trace and step["locator"]["snapshot_receipt_ref"] == step["selection_ref"]))
+            and _instant(capture["started_at"]) <= _instant(original["started_at"])
+            <= _instant(original["ended_at"]) <= _instant(capture["ended_at"])):
+        raise ValueError("native control snapshot")
+
+
 def _chrome_snapshot(case, step, row, trace, project):
     """Real MCP calls store timing with the tool result, shared by all its fields."""
     from pathlib import Path
@@ -264,7 +316,7 @@ def _chrome_snapshot(case, step, row, trace, project):
             and same_value(trace["pageId"], case["browser_binding"]["pageId"])
             and trace["host"]["source"] == "chrome-devtools-mcp" and trace["host"]["version"]
             and trace["action_receipt_ref"] == (receipt or ref)
-            and ref not in (receipt, trace.get("before_ref"))
+            and ref != trace.get("before_ref")
             and re.fullmatch("[a-f0-9]{64}", trace["snapshot_sha256"])):
         raise ValueError("native snapshot")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,159}", ref):
@@ -273,22 +325,22 @@ def _chrome_snapshot(case, step, row, trace, project):
     path = (root / row["evidence"]["file"]).parent / ref
     if path.is_symlink() or not path.resolve().is_relative_to(root):
         raise ValueError("native reference")
-    record = loads_strict(path.read_text(encoding="utf8"))
-    if (record["ref"] != ref or record["run_id"] != case["run_id"]
-            or record["tool"] != trace["tool"] or not same_value(record["pageId"], trace["pageId"])
-            or not same_value(record["args"]["pageId"], trace["pageId"])):
-        raise ValueError("native record")
-    source = record["source"]
-    location = root / source["file"]
-    if (Path(source["file"]).anchor or location.is_symlink() or not location.resolve().is_relative_to(root)
-            or location.suffix.lower() != ".jsonl" or type(source["line"]) is not int or source["line"] < 1):
-        raise ValueError("native source")
-    with location.open("rb") as stream:
-        line = next((line for i, line in enumerate(stream, 1) if i == source["line"]), b"").rstrip(b"\r\n")
-    original = loads_strict(line.decode("utf8"))
-    if (sha256(line).hexdigest() != source["line_sha256"] or original["name"] != trace["tool"]
-            or not all(same_value(original[k], record[k]) for k in ("ref", "started_at", "ended_at", "raw", "args"))
-            or original["raw"].get("isError")):
+    if "capture" in trace:
+        if not isinstance(trace["capture"], dict):
+            raise ValueError("native capture")
+        original = _host_call(root, trace["capture"]["source"])
+        _standard_snapshot(path.parent, case, step, trace, original)
+    else:
+        if receipt == ref:
+            raise ValueError("native action reused")
+        record = loads_strict(path.read_text(encoding="utf8"))
+        original = _host_call(root, record["source"])
+        if (record["run_id"] != case["run_id"] or record["tool"] != trace["tool"]
+                or not same_value(record["pageId"], trace["pageId"])
+                or not all(same_value(original[k], record[k]) for k in ("ref", "started_at", "ended_at", "raw", "args"))):
+            raise ValueError("native record")
+    if (original["name"] != trace["tool"] or original["ref"] != ref or original["raw"].get("isError")
+            or not same_value(original["args"]["pageId"], trace["pageId"])):
         raise ValueError("native source")
     text, = [part["text"] for part in original["raw"]["content"] if part["type"] == "text"]
     if sha256(text.encode("utf8")).hexdigest() != trace["snapshot_sha256"]:
@@ -306,7 +358,7 @@ def _verify_tasks(stage, case, step, spec, fact, trace, row, project):
         if "native_version" in assertion or isinstance(trace, dict) and "native_version" in trace:
             try:
                 _chrome_snapshot(case, step, row, trace, project)
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as exc:
                 raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} native snapshot") from exc
         if isinstance(trace, list) and sum(same_value(task, assertion) for task in trace) != 1:
             raise NativeTimingError(f"E_CASE_RESULT: {step['step_id']} / {name} native trace")

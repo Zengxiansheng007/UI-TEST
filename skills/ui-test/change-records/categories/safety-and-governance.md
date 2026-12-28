@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-859 | safety-and-governance | fixed | 复核标准快照的归属和取证时间 | applied |
 | 2026-12-28 | CR-20261228-957 | safety-and-governance | fixed | 从两路封存原件核对他方办理 | applied |
 | 2026-12-28 | CR-20261228-997 | safety-and-governance | fixed | 保留同路线接续前段的原始停点 | applied |
 | 2026-12-28 | CR-20261228-954 | safety-and-governance | fixed | 按本次动作和观察窗核对原生断言 | applied |
@@ -1268,3 +1269,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 原段保留当时结果，后段保留累计结果。防重与授权不变。
 - Validation: 双路线只读复查与隔离入口的代办、换版、缺证及多段对照。
 - Detail record: [CR-20261228-997](../entries/2026/2026-12/CR-20261228-997-task-lineage.md)
+
+### CR-20261228-859 - 复核标准快照的归属和取证时间
+
+- Section changed: safety-and-governance
+- Before: 交互式观察通过分立回执定位。标准读取与快照共用编号，封存记录缺官方原行指针。
+- After: 标准观察按本次计划、动作、时点和原行摘要复核。只读可共用，点击后仍核独立快照。
+- Why: #199 的标准读取和点击后取证在复开时未判定。
+- Impact: 标准计划、登记回查与 P1 证据引用。无新增业务派发。
+- Validation: 两个动作的实际离线入口、错误原行与错归属反例，见明细。
+- Detail record: [CR-20261228-859](../entries/2026/2026-12/CR-20261228-859-standard-snapshot.md)

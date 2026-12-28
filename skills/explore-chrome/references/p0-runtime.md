@@ -378,3 +378,20 @@ For a sealed attempt use `inspectChromeBatch(handoff)` from the batch entry. It 
 ### Reserved edit navigation
 
 For a verified Chrome creation continuation, the main workflow supplies the live edit-link check. Choose the link in the current complete row. The actor checks the fresh UID, cell texts, same-row link, approved route and stable ID before consuming that click's new state. Never use a guessed destination or a second hash declaration for this click. Keep the ordinary same-document rules for all other navigation. Anonymous layout wrappers alone do not identify a different target. Named areas, dialogs, field labels, cell values, disabled state and uniqueness remain significant. Keep reading instructions in the approved step and compare exact business values from the current snapshot.
+
+### Standard semantic snapshot evidence
+
+For each take_snapshot call keep the original MCP response in the approved
+project. Alongside ref and text the host returns source with file (a project
+relative JSONL path), line (one-based) and line_sha256 (UTF-8 bytes excluding
+the line ending). The referenced object holds ref, name, args including pageId,
+started_at and ended_at in UTC Z time, and raw including the snapshot text.
+Record actual timestamps inside the call window. Never reconstruct missing
+records or search for another file with the same name. Exclude credentials
+and use this evidence only within the existing data permission.
+
+The standard runner binds this pointer to the current step, actual selection,
+approved plan and call window. One read operation uses its dispatched snapshot.
+After a click, fill or selection keep the distinct post-action snapshot.
+Missing attribution leaves that fact unverified. Do not repeat an action
+to fill an evidence gap.

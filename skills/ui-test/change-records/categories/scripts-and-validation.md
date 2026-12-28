@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-859 | scripts-and-validation | fixed | 复核标准快照的归属和取证时间 | applied |
 | 2026-12-28 | CR-20261228-995 | scripts-and-validation | changed | 在隔离副本复核分段写入归属 | applied |
 | 2026-12-28 | CR-20261228-957 | scripts-and-validation | fixed | 从两路封存原件核对他方办理 | applied |
 | 2026-12-28 | CR-20261228-997 | scripts-and-validation | fixed | 保留同路线接续前段的原始停点 | applied |
@@ -1879,3 +1880,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 沿用各段登记，不合并运行，不重做页面操作。
 - Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
 - Detail record: [CR-20261228-995](../entries/2026/2026-12/CR-20261228-995-stage-lineage.md)
+
+### CR-20261228-859 - 复核标准快照的归属和取证时间
+
+- Section changed: scripts-and-validation
+- Before: 交互式观察通过分立回执定位。标准读取与快照共用编号，封存记录缺官方原行指针。
+- After: 标准观察按本次计划、动作、时点和原行摘要复核。只读可共用，点击后仍核独立快照。
+- Why: #199 的标准读取和点击后取证在复开时未判定。
+- Impact: 标准计划、登记回查与 P1 证据引用。无新增业务派发。
+- Validation: 两个动作的实际离线入口、错误原行与错归属反例，见明细。
+- Detail record: [CR-20261228-859](../entries/2026/2026-12/CR-20261228-859-standard-snapshot.md)
