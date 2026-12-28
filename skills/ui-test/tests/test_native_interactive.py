@@ -1080,11 +1080,69 @@ def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path, filter
     assert stops.count("E_INTERACTIVE_WRITE_UNKNOWN") == 5
 
 
+def synthetic_cancelled_history(monkeypatch, handoff, plan, args, *, check_refusal):
+    """Mirror native_stop's synthetic predecessor and ledger, keeping _fulfillment real."""
+    import json
+    from types import SimpleNamespace
+    from ui_test_core import task_progress
+    from ui_test_core.interactive_publish import reconcile
+    from ui_test_core.suite import selected_suite
+
+    # Import before installing the temporary source reader so subsequent
+    # report loads cannot cache a fixture as their production verifier.
+    suite = selected_suite()
+    suite.load_package("execution-report")
+    created = handoff["scope"]["resume_create"]
+    cancelled = handoff["scope"]["resume_cancelled"]
+    attempt = handoff["attempt"]
+    assert attempt["previous_ref"] == cancelled["dispatch_ref"]
+    assert attempt["task_id"] == handoff["task_binding"]["task_id"]
+    assert (created["run_id"], created["object"], created["write"]) == ("previous", "first", "prior")
+    assert (cancelled["run_id"], cancelled["subject"], cancelled["step_id"], cancelled["write"]) == (
+        "interrupted", "A", "S", "save")
+    assert cancelled["check"] == "read-check/sample/B.json" and "snapshot" in attempt
+    owner = dict(case_id="C", branch_id="main", case_version="v1")
+    required = {sid: owner for sid in ["Old", *plan["order"]]}
+
+    def segment(ref, obj, state, stop):
+        event = dict(id=ref["write"], run_id=ref["run_id"], step_id=ref["step_id"], actor="midscene",
+                     object=obj, effect="create", state=state, initial=state)
+        return dict(run_id=ref["run_id"], stage="midscene", candidate=None, historical=True,
+                    steps=[], writes=[event], stop=stop)
+
+    original = segment(created, "first", "accepted", "E_TEST_STOP")
+    interrupted = segment(cancelled, "second", "unknown", "E_MIDSCENE_UNCONFIRMED")
+    prior = task_progress.summarize(handoff["task_binding"], "midscene", required,
+                                    [original, interrupted], [])
+
+    def read_previous(header, **kwargs):
+        assert header == handoff
+        return prior
+
+    monkeypatch.setattr(task_progress, "prior_segment", read_previous)
+    # With a matching segment, the real Node verifier still rejects a missing journal.
+    if check_refusal:
+        with pytest.raises(ValueError, match="E_INTERACTIVE_TASK_SOURCE"):
+            reconcile(*args)
+
+    # The Node ledger and single fulfillment are independently exercised by
+    # explore/tests/serial_attempt.test.cjs. Only this exact read is simulated.
+    def ledger(command, *, input, capture_output, timeout):
+        assert command[:2] == ["node", "-e"] and "verifyCancelledProjection" in command[2]
+        assert command[3:] == [str(suite.skill_path("explore") / "scripts/attempt_binding.cjs"), handoff["project"]]
+        assert capture_output and timeout == 90
+        bound = json.loads(input) == attempt
+        return SimpleNamespace(returncode=0, stdout=json.dumps(bound).encode())
+
+    monkeypatch.setattr(task_progress, "subprocess", SimpleNamespace(run=ledger))
+    return interrupted
+
+
 @pytest.mark.parametrize("extra", ["", "match/close/repeat", "candidate/close/single",
                                     "match/await/single", "candidate/await/repeat",
                                     "match/early/repeat", "candidate/early/single", "match/verify/repeat",
                                     "candidate/await/pending", "match/close/pending"])
-def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra):
+def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra, monkeypatch):
     import json
     import os
     import subprocess
@@ -1126,9 +1184,30 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra):
     approved = authorized(plan, [packet], scope, "midscene", "local")
     claim = {k: h[k] for k in ("plan_sha256", "request_sha256")}
     args = (folder, plan, approved, h["stage"], claim, scope)
+    # The empty parameter also exercises missing, unmatched and reused predecessors.
+    if not extra:
+        with pytest.raises(ValueError, match="E_INTERACTIVE_TASK_SOURCE"):
+            reconcile(*args)
+    interrupted = synthetic_cancelled_history(monkeypatch, h, plan, args, check_refusal=not extra)
+    if not extra:
+        with monkeypatch.context() as wrong:
+            wrong.setitem(interrupted["writes"][0], "object", "other")
+            with pytest.raises(ValueError, match="E_INTERACTIVE_TASK_SOURCE"):
+                reconcile(*args)
     batch = reconcile(*args)
     step, = batch["cases"][0]["steps"]
-    assert not batch["task_progress"]["independent"] and batch["task_progress"]["limitations"]
+    view = batch["task_progress"]
+    assert not view["independent"] and view["limitations"]
+    assert view["segments"][-2] == interrupted
+    assert view["segments"][-1]["fulfilled_cancelled"] == interrupted["writes"][0]
+    assert [(w["run_id"], w["id"], w["state"]) for w in view["writes"]] == [
+        ("previous", "prior", "accepted"), ("local", "save", "unknown")]
+    if not extra:
+        from ui_test_core.task_progress import summarize
+        duplicate = deepcopy(view["segments"])
+        del duplicate[-1]["fulfilled_cancelled"]
+        with pytest.raises(ValueError, match="E_INTERACTIVE_TASK_DUPLICATE"):
+            summarize(h["task_binding"], "midscene", view["required"], duplicate, [])
     assert step["dispatch_count"] == 1 and step["write_state"] == "unknown"
     assert step["stop"] == ("E_INTERACTIVE_EXTRA_WRITE_REQUEST" if extra else "E_INTERACTIVE_RECEIPT_WINDOW")
     assert not (folder / "interactive-write-02.json").exists()

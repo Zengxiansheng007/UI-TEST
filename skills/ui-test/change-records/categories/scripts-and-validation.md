@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-343 | scripts-and-validation | validation | 为迟到冲突合成回归补齐前段与取消引用 | applied |
 | 2026-12-29 | CR-20261229-342 | scripts-and-validation | fixed | 按原稿核对成功提示并区分已退场的旧节点 | applied |
 | 2026-12-29 | CR-20261229-341 | scripts-and-validation | fixed | 查回创建和编辑后逐条核对原生成功提示 | applied |
 | 2026-12-29 | CR-20261229-332 | scripts-and-validation | fixed | 隔离取消校验超时并覆盖续验报告和索引 | applied |
@@ -2131,3 +2132,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 保留同屏错误、旧判及来源缺失时的待审。
 - Validation: 见明细中的合成封存、定向回归及校验日志。
 - Detail record: [CR-20261229-342](../entries/2026/2026-12/CR-20261229-342-native-notice-baseline.md)
+
+### CR-20261229-343 - 为迟到冲突合成回归补齐前段与取消引用
+
+- Section changed: scripts-and-validation
+- Before: 迟到冲突样本使用合成取消引用，却未给 Python 复核提供对应的前段。
+- After: 明确区分合成前段和真实台账校验，增查前件缺失、对象错配和重复履行。
+- Why: #199 隔离回归发现十个参数被正确的来源核验提前阻止。
+- Impact: 仅修正测试输入，保留生产来源要求、原断言、写入账本和历史。
+- Validation: 详见明细中的隔离回归及校验日志。
+- Detail record: [CR-20261229-343](../entries/2026/2026-12/CR-20261229-343-late-conflict-predecessor.md)
