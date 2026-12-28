@@ -484,3 +484,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261228-856 · 创建与编辑的首次首页逐位置比较](entries/2026/2026-12/CR-20261228-856-visible-order.md)
 
 - [CR-20261228-857 · 按原任务核齐串行探索段](entries/2026/2026-12/CR-20261228-857-task-progress.md)
+
+- [CR-20261228-955 · 撤销后停止采集，绑定本轮审批并核对原稿查询](entries/2026/2026-12/CR-20261228-955-limited-read-review.md)

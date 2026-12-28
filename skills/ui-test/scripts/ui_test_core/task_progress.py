@@ -76,7 +76,7 @@ def prior_segment(h, *, preflight=False):
                 and source_scope.get("resume_second") is None and
                 (key != "resume_create" or "resume_create" not in source_scope) and
                 (key != "resume_cancelled" or "resume_cancelled" not in source_scope), "TASK_SOURCE")
-        steps = authorized(plan, packets, source_scope, stage, ref["run_id"])
+        steps = authorized(plan, packets, source_scope, stage, ref["run_id"], historical=True)
         claim = {k: previous[k] for k in ("request_sha256", "plan_sha256")}
         verify_sealed(folder, plan, steps, stage, claim, source_scope)
     binding = previous.get("task_binding")

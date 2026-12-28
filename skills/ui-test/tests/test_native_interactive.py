@@ -1370,3 +1370,89 @@ def test_denied_limited_read_registers_a_gap_without_dispatch(tmp_path):
         verify_sealed(*args)
         html = Path(delivery["report_html"]).read_text(encoding="utf8")
         assert "临场只读" in html and "保留缺项" in html
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("defect", ["missing", "extra-arrival", "legacy", "menu"])
+def test_query_needs_approved_triggers_and_arrival_actions(tmp_path, executor, defect):
+    from copy import deepcopy
+    plan, packets, scope = plan_data(tmp_path, executor)
+    step = plan["cases"][0]["steps"][0]
+    req = plan["cases"][0]["original_case"]["steps"][0]
+    packets[0]["steps"][0].update(action="query", risk_level="r2-ui-write-test")
+    step.update(operation="query", actions=[dict(id="menu", kind="click", intent="Open options"),
+                                            dict(id="submit", kind="click", intent="Find")])
+    req.update(operation="query")
+    if defect in ("extra-arrival", "menu"):
+        req["query_ids"] = step["query_ids"] = ["submit"]
+        req["arrival_ids"] = ["menu"]
+        if defect == "menu":
+            req["actions"] = deepcopy(step["actions"])
+    if defect in ("legacy", "menu"):
+        authorized(plan, packets, scope, executor, plan["run_id"], historical=defect == "legacy")
+    else:
+        with pytest.raises(ValueError, match="QUERY_SCOPE"):
+            authorized(plan, packets, scope, executor, plan["run_id"])
+
+
+@pytest.mark.parametrize("mode", ["query-sent", "outside"])
+def test_prior_query_or_restored_read_registered_without_new_action(tmp_path, mode):
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_publish import reconcile, finish, verify_sealed
+    from ui_test_core.suite import selected_suite
+
+    subprocess.run(["node", "--test", f"--test-name-pattern=limited read in normal workflow: .*/{mode}$", str(Path(__file__).with_name("native_stop.test.cjs"))],
+                   check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path)))
+    folders = list(tmp_path.glob("native-stop-*/运行/*"))
+    assert len(folders) == 2
+    for folder in folders:
+        handoff = json.loads((folder / "interactive-reservation.json").read_bytes())
+        plan = json.loads((folder / "plan.json").read_bytes())
+        case, = plan["cases"]
+        spec, = case["steps"]
+        claim = {k: handoff[k] for k in ("plan_sha256", "request_sha256")}
+        args = (folder, plan, {"S": (case, spec)}, handoff["stage"], claim, handoff["scope"])
+        step, = reconcile(*args)["cases"][0]["steps"]
+        assert step["dispatch_count"] == 0 and not step["subactions"]
+        if mode == "query-sent":
+            assert step["query_dispatches"] == {"combined": "previously-dispatched"}
+            assert step["prior_queries"] == [dict(id="combined", ref="original-combined", object_ref="A")]
+        else:
+            record, = step["limited_reads"]
+            assert record["actual"] == "A" and record["evidence"]["file"] == "fact.json"
+        assert step["action_actor"] == "none" and step["observation_actor"] in ("chrome-devtools-mcp", "midscene")
+        delivery = finish(selected_suite(), Path(handoff["project"]), *args)
+        verify_sealed(*args)
+        html = Path(delivery["report_html"]).read_text(encoding="utf8")
+        if mode == "query-sent":
+            assert "original-combined" in html and "本次新增 0" in html
+        else:
+            assert "临场只读" in html and "所见 A" in html and "fact.json" in html
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("phase", ["p1-before", "p1-after"])
+def test_p1_approval_bound_to_frozen_plan_before_reservation(tmp_path, executor, phase):
+    from copy import deepcopy
+    plan, packets, scope = plan_data(tmp_path, executor)
+    rule = dict(account="operator", recipient="existing", phase=phase, limit=1, authority_file="approval.json")
+    if phase == "p1-before":
+        rule.update(plan_ref="plan")
+    else:
+        rule.update(project_ref="project", selection_ref="approval", decisions={k: "approve" for k in plan["order"]})
+    scope.update(limited_read=rule)
+    receipt = dict(run_id=plan["run_id"], executor=executor, plan_sha256="a"*64, order=plan["order"],
+                   approval_ref=scope["approval_ref"], target_ref=scope["target_ref"],
+                   disclosure=scope["disclosure"], limited_read=deepcopy(rule))
+    args = plan, packets, scope, executor, plan["run_id"]
+    authorized(*args, approval=(receipt, "a"*64))
+    for field in ("account", "recipient", "plan_ref", "project_ref", "selection_ref", "decisions"):
+        stale = deepcopy(receipt)
+        stale["limited_read"][field] = "old"
+        with pytest.raises(ValueError, match="LIMITED_SCOPE"):
+            authorized(*args, approval=(stale, "a"*64))
+    for proof in (None, (receipt, "b"*64), (dict(receipt, run_id="other"), "a"*64)):
+        with pytest.raises(ValueError, match="LIMITED_SCOPE"):
+            authorized(*args, approval=proof)

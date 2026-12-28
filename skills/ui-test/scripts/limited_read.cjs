@@ -20,7 +20,7 @@ function region({id,prior}) {
   const before=measure();
   if (!prior) return before;
   if (!before || before.visible || Object.keys(before).some(key=>before[key]!==prior[key])) return null;
-  Element.prototype.scrollIntoView.call(node,{block:'nearest',inline:'nearest',behavior:'instant'});
+  Element.prototype.scrollIntoView.call(node,{block:'center',inline:'center',behavior:'instant'});
   return measure();
 }
 
@@ -33,6 +33,27 @@ function allowed(rule,id,chrome) {
   if (rule.phase==='p1-before') return text(rule.plan_ref);
   return rule.phase==='p1-after' && text(rule.project_ref) &&
     (!chrome && !rule.new_target || decision==='approve' && text(rule.selection_ref));
+}
+
+// The approved request binds the detached P1 decision. Reopen it before
+// starting an actor and recheck live permission even when no scrolling is needed.
+function phaseAuthority(host,h,plan) {
+  const {scope,run_id,plan_sha256,files,project,stage}=h,rule=scope.limited_read;
+  if (rule===undefined || rule?.phase==='p0') return;
+  const name=rule?.authority_file,chrome=stage==='explore-chrome';
+  if (!text(name) || !Object.hasOwn(files,name)) fail();
+  const path=require('node:path').resolve(project,name),fs=require('node:fs');
+  const expected={run_id,executor:plan.executor,plan_sha256,order:plan.order,approval_ref:scope.approval_ref,
+    target_ref:scope.target_ref,disclosure:scope.disclosure,limited_read:rule};
+  const current=step_id=>{
+    if (!allowed(rule,step_id,chrome) || fs.realpathSync(path)!==path) fail();
+    const bytes=fs.readFileSync(path);
+    if (require('node:crypto').createHash('sha256').update(bytes).digest('hex')!==files[name] ||
+        !equal(JSON.parse(bytes),expected) ||
+        host.permitLimitedRead?.(structuredClone({...expected,...rule,stage,step_id,check:'phase'}))!==true) fail();
+  };
+  for (const step_id of plan.order) current(step_id);
+  return current;
 }
 
 function limitedRead({host,h,validate,agent}) {
@@ -124,4 +145,4 @@ function limitedRead({host,h,validate,agent}) {
     }
   };
 }
-module.exports={limitedRead};
+module.exports={limitedRead,phaseAuthority};

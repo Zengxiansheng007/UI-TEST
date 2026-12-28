@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 
-from .interactive_flow import authorized, present, require
+from .interactive_flow import authorized, present, read_approval, require
 from .interactive_projection import same, guard_fields
 from .path_planner import validate_existing_path_containment
 from .strict_json import load_strict_json
@@ -101,14 +101,21 @@ def _verify(project, scope, plan, current, claim, existing):
     check(same(packets, read(path_in(project, request["plan"]["file"])))
           and read(trace / run / "explore-claim.json") == previous
           and read(trace / ("interactive-" + approval + ".json")) == previous)
-    steps = authorized(old, packets, original, "chrome", run)
+    steps = authorized(old, packets, original, "chrome", run, historical=True)
     create, *tail = original["writes"]
     targets = original["write_targets"]
     obj = targets[create]["object"]
+    expected_scope = dict(original)
+    rule = original.get("limited_read")
+    if isinstance(rule, dict) and rule.get("phase") in ("p1-before", "p1-after"):
+        # Every run has its own approval document. The permission itself stays identical.
+        current_rule = scope.get("limited_read")
+        check(isinstance(current_rule, dict) and present(current_rule.get("authority_file")))
+        expected_scope["limited_read"] = dict(rule, authority_file=current_rule["authority_file"])
     check(scope["approval_ref"] != original["approval_ref"]
           and [targets[k]["effect"] for k in original["writes"]] in (["create", "edit"], ["create", "edit", "delete"])
           and all(t["object"] == obj for t in targets.values())
-          and same(scope, dict(original, chrome_continuation=ref, approval_ref=scope["approval_ref"],
+          and same(scope, dict(expected_scope, chrome_continuation=ref, approval_ref=scope["approval_ref"],
                                writes=tail, write_targets={k: targets[k] for k in tail})))
     step = steps[ref["step_id"]][1]
     check(step["actions"][-1]["write"] == create)
@@ -195,7 +202,8 @@ def runtime(h):
         validate_existing_path_containment(project, path)
         check(load_strict_json(path) == claim)
     prior = verify(project, h["scope"], plan, packets, claim, existing=True)
-    authorized(plan, packets, h["scope"], "chrome", h["run_id"], continuation=prior)
+    approval_doc = read_approval(project, h["scope"], exp["files"], h["plan_sha256"])
+    authorized(plan, packets, h["scope"], "chrome", h["run_id"], continuation=prior, approval=approval_doc)
     return prior
 
 def seed(h, binding, batch, state):
