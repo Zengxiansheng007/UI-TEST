@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-312 | scripts-and-validation | fixed | 按完整报告核验登记重试 | applied |
 | 2026-12-29 | CR-20261229-292 | scripts-and-validation | fixed | 验证精简套件独立读取批次和单份会话 | applied |
 | 2026-12-29 | CR-20261229-252 | scripts-and-validation | fixed | 保留补核依据和旧版创建回执 | applied |
 | 2026-12-29 | CR-20261229-301 | scripts-and-validation | fixed | 让读值提示样本按实际动作声明查询范围 | applied |
@@ -180,6 +181,16 @@ The selected report owner reads recorded observations or V5 sessions independent
 | 2026-12-24 | CR-20261224-737 | scripts-and-validation | fixed | 按计划中的唯一业务标题核实列表 | applied |
 
 ## Detailed Records
+
+### CR-20261229-312 - 按完整报告核验登记重试
+
+- Section changed: scripts/stage_report.py
+- Before: 同一页面在登记中断后重试被误判为冲突。
+- After: 完整渲染后逐字节比对，冲突时不写入摘要、索引或报告。
+- Why: #199 原运行交付恢复。
+- Impact: 保留首次判定版本及原始回执，来源不一致时拒绝重发。
+- Validation: 重发与冲突、模块归属，见明细。
+- Detail record: [CR-20261229-312](../entries/2026/2026-12/CR-20261229-312-sealed-retry.md)
 
 ### CR-20261229-301 - 让读值提示样本按实际动作声明查询范围
 

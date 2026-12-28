@@ -249,9 +249,12 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
     return batch
 
 
+def projection_stamp(folder, stage):
+    return folder / (".midscene-projection.sha256" if stage == "midscene" else ".chrome-projection.sha256")
+
+
 def seal(folder, batch, *, create):
-    name = ".midscene-projection.sha256" if batch["stage"] == "midscene" else ".chrome-projection.sha256"
-    stamp = folder / name
+    stamp = projection_stamp(folder, batch["stage"])
     expected = digest(json.dumps(batch, sort_keys=True).encode()).encode()
     if create and not stamp.exists():
         with stamp.open("xb") as file:
@@ -266,9 +269,12 @@ def finish(suite, project, output, plan, steps, stage, claim, scope):
     # Only the original candidate may issue the first assessment for a bound run.
     from .task_progress import bind
     reservation = original(output, "interactive-reservation.json", {})
+    # Registration can fail after both originals have been saved. In that
+    # case require the same read-only verification as a registered reopening.
+    retry = (output / "observations.json").is_file() and projection_stamp(output, stage).is_file()
 
     def verify_candidate():
-        if "task_binding" in reservation:
+        if not retry and "task_binding" in reservation:
             require(same(bind(suite, reservation), reservation["task_binding"]), "TASK_CANDIDATE")
 
     verify_candidate()
@@ -276,8 +282,8 @@ def finish(suite, project, output, plan, steps, stage, claim, scope):
     reporter = suite.load_package("execution-report")
     require(not reporter.scan_sensitive(batch), "SENSITIVE")
     verify_candidate()
-    seal(output, batch, create=True)
-    return reporter.deliver_observations(suite, batch, output, archived=(output / "observations.json").is_file())
+    seal(output, batch, create=not retry)
+    return reporter.deliver_observations(suite, batch, output, archived=retry or (output / "observations.json").is_file())
 
 
 def verify_sealed(output, plan, steps, stage, claim, scope):
