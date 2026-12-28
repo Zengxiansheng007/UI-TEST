@@ -28,7 +28,8 @@ function fixture(t) {
     child_skill:join(__dirname,'../../explore'),attempt,model_decision:{task_id:'task',decisions}};
   let available=true,verified=0,claims=0;
   const saved=binding.verifyResumeCreate;
-  binding.verifyResumeCreate=(root,current)=>{
+  binding.verifyResumeCreate=(root,current,context)=>{
+    if(context) context.candidate='same';
     assert.equal(root,project);
     assert.deepEqual(current,attempt);
     if (!available) throw Error('E_RESUME_ORIGINAL');
@@ -167,4 +168,30 @@ test('resumed autosave uses the original entry, not the next decision as its own
   assert.equal(f.counts()[1],1);
   grant.entry=h.scope.target_ref;
   assert.equal((await edit.verify(guard)).verified,true);
+});
+
+test('after an accepted rename, cleanup matches the new name and original identity',async t=>{
+  const f=fixture(t),h=f.handoff;
+  h.task_binding={candidate:'other'};
+  h.scope.writes.splice(0,2);
+  h.attempt.decisions.splice(0,2);
+  const {subject,account,identity,object}=h.scope.resume_create;
+  h.scope.resume_prefix=[
+    {...h.scope.write_targets['create-B'],write:'create-B',step_id:'B03',subject:'Old B',identity:'First\nB',account},
+    {...h.scope.write_targets['edit-A'],write:'edit-A',step_id:'D04',subject,identity,account,object}];
+  delete h.scope.write_targets['create-B'];
+  delete h.scope.write_targets['edit-A'];
+  h.attempt.scope=structuredClone(h.scope);
+  assert.throws(f.init,/RESUME/);
+  h.task_binding.candidate='same';
+  const guard=f.init();
+  const stale=f.next('delete-A');
+  f.data.display='Old A';
+  await assert.rejects(stale.verify(guard),/SUBJECT/);
+  const wrong=f.next('delete-A');
+  f.data.identity='other';
+  await assert.rejects(wrong.verify(guard),/IDENTITY/);
+  await f.next('delete-A').execute(guard);
+  await f.next('delete-B').execute(guard);
+  assert.equal(f.counts()[1],2);
 });

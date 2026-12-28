@@ -21,20 +21,30 @@ function verifyScope({decision,action,environment,url,step,target}) {
 // the resume fields as evidence, or turn a prior receipt into a new claim.
 function verifiedResume(h,plan=h.attempt) {
   const {scope,attempt}=h;
+  if (Object.hasOwn(scope,'resume_prefix'))
+    requireFact(scope.resume_create && !scope.chrome_continuation && h.stage==='midscene','RESUME');
   if (Object.hasOwn(scope,'chrome_continuation')) return require('./chrome_continuation.cjs').verified(h);
   if (![scope,attempt?.scope].some(v=>v && ['resume_create','resume_second','resume_cancelled']
     .some(k=>Object.hasOwn(v,k)))) return;
   requireFact(h.stage==='midscene' && scope.poc && scope.environment==='test' &&
-    plan?.serial_batch===true && !plan.linked_call && scope.writes.length && scope.write_targets &&
+    plan?.serial_batch===true && !plan.linked_call &&
+    (scope.writes.length || scope.resume_prefix?.at(-1)?.pending===true) && scope.write_targets &&
     attempt?.executor==='midscene' && attempt.mode==='interactive' && attempt.serial_batch===true &&
     !attempt.linked_call && attempt.run_id===h.run_id && attempt.task_id===h.model_decision?.task_id &&
     equal(attempt.scope,scope),'RESUME');
+  const verified={};
   const original=require(join(h.child_skill,'scripts','attempt_binding.cjs'))
-    .verifyResumeCreate(h.project,attempt);
+    .verifyResumeCreate(h.project,attempt,verified);
   requireFact(original && equal(original,scope.resume_create) &&
     [original.object,original.subject,original.identity,original.account].every(text) &&
     !scope.writes.includes(original.write) && !Object.values(scope.write_targets).some(
       t=>t.object===original.object && t.effect==='create'),'RESUME');
+  requireFact(!!verified.pending===!!scope.resume_prefix?.some(row=>row.pending),'RESUME');
+  if (scope.resume_prefix) {
+    requireFact(text(verified.candidate) && text(h.task_binding?.candidate) &&
+      (!scope.writes.length || verified.candidate===h.task_binding.candidate),'RESUME');
+    return {...original,pending:verified.pending,sources:verified.sources};
+  }
   return original;
 }
 
@@ -47,7 +57,7 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
   if (original && handoff.stage==='explore-chrome') subjects.set(original.object,original);
   else if (original) {
     const {resume_second:second,write_targets:targets}=handoff.scope;
-    const sources=[original];
+    const sources=[original,...(handoff.scope.resume_prefix??[]).filter(row=>row.effect==='create')];
     if (Object.hasOwn(handoff.scope,'resume_second')) {
       requireFact(second && !handoff.scope.resume_cancelled && second.account===original.account &&
         [second.object,second.subject,second.identity].every(text) && second.object!==original.object &&
@@ -58,6 +68,7 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
     for (const source of sources) {
       const next=handoff.attempt.decisions.find(d=>d.allowed && d.scope.object===source.object &&
         ['edit','delete'].includes(d.scope.effect));
+      if (!next && original.pending && !writes.length) continue;
       requireFact(next && !next.scope.recipients,'RESUME');
       // verifyResumeCreate binds the original creation grant to this target.
       subjects.set(source.object,{...source,scope:{...next.scope,entry:handoff.scope.target_ref}});
@@ -92,7 +103,7 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
         requireFact(!after && saved?.subject===subject && (!step.autosave || scope.entry===saved.scope.entry) &&
           ['project','account','environment','recipients']
           .every(k=>scope[k]===saved.scope[k]),'SUBJECT');
-        const edit=writes.slice(0,index+1).map(id=>handoff.scope.write_targets[id])
+        const edit=[...(handoff.scope.resume_prefix??[]),...writes.slice(0,index+1).map(id=>handoff.scope.write_targets[id])]
           .find(t=>t.object===scope.object && t.effect==='edit');
         if (edit?.rename) {
           const {from,to}=edit.rename;
@@ -112,7 +123,8 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
     const names=after ? ['object','identity'] : ['object','account','state'];
     // 输入或失焦本身会写入，同名记录必须在触发前与创建回执匹配。
     const resumedEdit=original && handoff.stage==='midscene' && scope.effect==='edit' && saved &&
-      (original.object===scope.object || handoff.scope.resume_second?.object===scope.object);
+      (original.object===scope.object || handoff.scope.resume_second?.object===scope.object ||
+        handoff.scope.resume_prefix?.some(item=>item.effect==='create' && item.object===scope.object));
     if (!after && (linked && index || serial && (scope.effect==='delete' || step.autosave || resumedEdit))) names.push('identity');
     if (scope.recipients) {
       if (!after && index && linked && !fields.recipients) {

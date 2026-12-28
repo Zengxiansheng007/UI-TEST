@@ -28,6 +28,74 @@ def reconcile(folder, plan, steps, stage, claim, scope):
         raise ValueError("E_INTERACTIVE_MATERIAL") from exc
 
 
+def prior_readback(folder, reservation, prior, state, keys):
+    """Rebuild the pending edit exclusively from the sealed original, never a caller snapshot."""
+    from .artifact_layout import ProjectLayout
+    from .path_planner import validate_existing_path_containment
+    from .strict_json import load_strict_json
+
+    scope = reservation["scope"]
+    ref = scope["resume_prefix"][-1]
+    root = folder.parent.parent
+    run = scope["resume_create"]["run_id"]
+    directory = ProjectLayout(root).run_dir("midscene", run)
+    steps = prior["segments"][0]["steps"]
+    records = {s["step_id"]: s["source_record"] for s in steps}
+
+    def raw(pointer):
+        path = directory / pointer["file"]
+        validate_existing_path_containment(root, path)
+        require(path.resolve().parent == directory and not path.is_symlink()
+                and digest(path.read_bytes()) == pointer["sha256"], "RESUME_BINDING")
+        return load_strict_json(path)
+
+    from .visible_identity import track
+    selections = state.setdefault("selection_records", {})
+    for event in prior["writes"]:
+        if event["state"] != "accepted":
+            continue
+        source = raw(records[event["step_id"]])
+        obj = event["object"]
+        readback = source["write"].get("pending_readback")
+        if not readback:
+            selections.pop(obj, None)
+            continue
+        closure = raw(records[readback["steps"][-1]])["reconciliation"]
+        evidence = raw(closure["evidence_ref"])
+        stable = closure["object_id"]
+        require(text(stable) and evidence["object_id"] == stable and
+                closure["id"] == event["id"] == evidence["id"], "RESUME_BINDING")
+        target = next(r for r in [dict(scope["resume_create"], effect="create"), *scope["resume_prefix"]]
+                      if r["write"] == event["id"])
+        seed = track(selections.get(obj), source, target, stable, readback["title"], evidence["queries"])
+        if seed:
+            selections[obj] = seed
+        else:
+            selections.pop(obj, None)
+    for obj, saved in selections.items():
+        saved.update(sequence=0, scope=dict(keys, object_ref=state["subjects"][obj]))
+        state.setdefault("readback_ids", {})[obj] = saved["id"]
+    if not ref.get("pending"):
+        return
+    item = records[ref["step_id"]]
+    row = raw(item)
+    request = row["write"]["pending_readback"]
+    ids = request["steps"]
+    index = row["sequence"] - 1
+    suffix = steps[index+1:]
+    require(len(ids) > 1 and len(suffix) in (1, 2)
+            and [step["step_id"] for step in suffix] == ids[:len(suffix)]
+            and row["object_ref"] == ref["subject"] and row["write"]["id"] == ref["write"]
+            and row["write"]["outcome"] == "unknown" and row["step_id"] == ref["step_id"], "RESUME_BINDING")
+    saved = selections.get(ref["object"])
+    stable = request["object_id"]
+    require(saved and saved["id"] == stable, "RESUME_BINDING")
+    record = saved["record"]
+    target = {k: ref[k] for k in ("object", "effect", "rename") if k in ref}
+    return dict(source=row, target=target, refs=[item] + [s["source_record"] for s in suffix[:-1]],
+                record=record, object_id=stable)
+
+
 def _reconcile(folder, plan, steps, stage, claim, scope):
     hashes = {}
     read = lambda name: original(folder, name, hashes)
@@ -89,6 +157,19 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
         batch["resume_create"] = source
         state["native_resume"] = "task_binding" in reservation and "snapshot" in attempt
         state["subjects"] = {source["object"]: source["subject"]}
+        if "resume_prefix" in scope:
+            from .interactive_flow import checked_prefix
+            from .task_progress import prior_segment
+            prior = prior_segment(reservation, preflight=True)
+            checked_prefix(scope, prior, reservation["task_binding"]["candidate"])
+            batch["resume_prefix"] = scope["resume_prefix"]
+            for row in scope["resume_prefix"]:
+                if row["effect"] == "create":
+                    state["subjects"][row["object"]] = row["subject"]
+            pending = prior_readback(folder, reservation, prior, state, keys)
+            if pending:
+                from .interactive_projection import seed_pending
+                seed_pending(state, pending, keys)
         if "resume_second" in scope:
             other = resume_source(scope, plan["run_id"], stage, plan.get("serial_batch"), "resume_second")
             batch["resume_second"] = other

@@ -398,7 +398,7 @@ def test_resume_create_seal_reconciles_only_current_writes(tmp_path, monkeypatch
 @pytest.mark.parametrize("fault", [None, "stopped", "duplicate", "swapped", "missing hit", "missing first",
                                    "first remaining", "hit remaining", "first late", "hit early", "hit late",
                                    "field early", "field late", "wrong action", "wrong account", "wrong subject",
-                                   "wrong identity", "wrong source", "both sources", "unverified"])
+                                   "wrong identity", "wrong source", "both sources", "unverified", "prefix", "old title"])
 def test_resume_second_delete_guards(fault):
     """Two previously accepted creates. Neither creation belongs to the current write list."""
     from ui_test_core.interactive_projection import resume_effect
@@ -426,7 +426,14 @@ def test_resume_second_delete_guards(fault):
     first, hit = proof(10, ["delete-B"]), proof(40, [])
     proofs = [first, hit]
     row = dict(signals=dict(started_at=stamp(0)), step_id="C03b", actions=[entry], write=write, effect_checks=proofs)
-    if fault == "stopped":
+    if fault in ("prefix", "old title"):
+        del scope["resume_second"]
+        scope["resume_prefix"] = [dict(second, effect="create"),
+                                  dict(second, effect="edit", rename={"from": "Second", "to": "Renamed"})]
+        if fault == "prefix":
+            for p in proofs:
+                p["fields"]["object"].update(actual="Renamed", expected="Renamed")
+    elif fault == "stopped":
         proofs.pop()
         entry.update(disposition="unknown", evidence=None)
         write.update(outcome="unknown")
@@ -470,7 +477,7 @@ def test_resume_second_delete_guards(fault):
     def check():
         resume_effect(row, step, scope, target, dict(writes=2), stamp(20), stamp(90))
 
-    if fault in (None, "stopped"):
+    if fault in (None, "stopped", "prefix"):
         check()
     else:
         with pytest.raises(ValueError, match="E_INTERACTIVE_(TIME|RESUME_EFFECT)"):
@@ -2061,3 +2068,60 @@ def test_mixed_messages_visible_after_safe_final_step(tmp_path, executor, strict
     html = Path(result["deliveries"]["explore"]["report"]).read_text("utf8")
     assert "Successful" in html and "Additional error" in html and "540 ms" in html and "840 ms" in html
     assert "网页观察时段" in html and "技术观察时段" in html
+
+
+@pytest.mark.parametrize("missed", [False, True])
+def test_midscene_seeds_original_object_and_keeps_missing_first_return(tmp_path, missed):
+    from ui_test_core.artifact_layout import ProjectLayout
+    from ui_test_core.interactive_publish import prior_readback
+    import hashlib
+    import json
+
+    root = tmp_path.resolve()
+    folder = ProjectLayout(root).run_dir("midscene", "previous")
+    folder.mkdir(parents=True)
+    title = "Old title"
+    creation = dict(subject=title, object="A", write="create", step_id="A11", run_id="previous")
+    edit = dict(creation, step_id="D04", write="edit", effect="edit", pending=True,
+                rename={"from": "Old", "to": "New"})
+    scope = dict(resume_create=creation, resume_prefix=[edit])
+    keys = dict(run_id="new", stage="midscene", binding={"page_ref": "new"}, plan_sha256="new", request_sha256="new")
+    events = [dict(id="create", step_id="A11", object="A", effect="create", state="accepted"),
+              dict(id="edit", step_id="D04", object="A", effect="edit", state="unknown")]
+    rows = []
+
+    def save(name, **data):
+        file = folder / name
+        file.write_text(json.dumps(data), encoding="utf8")
+        return dict(file=name, sha256=hashlib.sha256(file.read_bytes()).hexdigest())
+
+    def step(sid, **data):
+        record = save(sid + ".json", stage="midscene", step_id=sid, object_ref=title, sequence=len(rows)+1,
+                      run_id="previous", plan_sha256="old", request_sha256="old", binding={"page_ref": "old"}, **data)
+        rows.append(dict(step_id=sid, source_record=record))
+
+    signature = dict(title=title, type="sample", source="local", published="today", region="here")
+    ref = save("record.json", object_id="stable-A", id="create",
+               queries=[dict(title=title, ids=["stable-A"], rows=[signature])])
+    step("A11", write=dict(id="create", pending_readback=dict(steps=["A12"], title=title)))
+    step("A12", reconciliation=dict(id="create", object_id="stable-A", evidence_ref=ref))
+    step("D04", write=dict(id="edit", outcome="unknown", pending_readback=dict(
+        object_id="stable-A", steps=["D05", "D06", "D07", "D07-return", "D08"])))
+    step("D05", stop="E_STOP" if missed else None)
+    if not missed:
+        step("D06", stop="E_STOP")
+    prior = dict(segments=[dict(steps=rows)], writes=events)
+
+    def recover():
+        state = dict(subjects={"A": title})
+        pending = prior_readback(folder.parent / "new", dict(scope=scope), prior, state, keys)
+        assert state["selection_records"]["A"]["sequence"] == 0
+        assert state["readback_ids"]["A"] == "stable-A"
+        return pending
+
+    pending = recover()
+    assert pending["source"]["run_id"] == "previous" and pending["record"] == signature
+    assert len(pending["refs"]) == (1 if missed else 2)
+    (folder / "record.json").write_text("{}", encoding="utf8")
+    with pytest.raises(ValueError, match="RESUME_BINDING"):
+        recover()

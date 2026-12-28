@@ -508,3 +508,4 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261229-201 · 任务接续的逐段来源](entries/2026/2026-12/CR-20261229-201-segment-lineage.md)
 
 - [CR-20261229-203 · 只读核实前段编辑](entries/2026/2026-12/CR-20261229-203-prior-readback.md)
+- [CR-20261229-212 · 核对原对象并接续待查编辑](entries/2026/2026-12/CR-20261229-212-midscene-resume.md)

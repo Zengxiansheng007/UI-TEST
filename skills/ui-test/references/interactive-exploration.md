@@ -230,7 +230,7 @@ new attempt. Do not retry an unknown write.
 
 ### 从同一任务已核实的创建结果接续
 
-Midscene 显式串行交互批次中，若先前仅完成一次创建，随后在无写入的步骤停止，可用原项目和任务进入新的执行批次。先核对已封存的原始交互记录、单次成功回执与写入登记。在 scope.resume_create 中引用原 run_id、dispatch_ref、step_id、write、object、subject、account、identity。subject 必须是当时的完整名称，identity 是同页独立读取的稳定标识。此引用本身不提供写入许可。
+Midscene 显式串行交互批次中，若先前完成创建，随后在无写入的步骤停止，可用原项目和任务进入新的执行批次。先核对已封存的原始交互记录、单次成功回执与写入登记。在 scope.resume_create 中引用原 run_id、dispatch_ref、step_id、write、object、subject、account、identity。subject 必须是当时的完整名称，identity 是同页独立读取的稳定标识。此引用本身不提供写入许可。
 
 在原用例和剩余步骤的顺序内保留必要的登录、导航与唯一对象核查。移除已用创建许可及对应动作和决策。只为剩余写入登记新回执。每次写入前重新核对原件，同页校验操作账号、当前名称与目标状态，删除前再核对原始标识。封存时保留 batch.resume_create 及原步骤来源。缺原件、未知结果、重复效果、错误账号或身份、目标不唯一、授权变化时停止关联写入。其他执行器不接受此接续引用。
 
@@ -362,7 +362,11 @@ Chrome v2 依据同页快照及本次 MCP 调用原件核对时间。保留同�
 
 Chrome 用 chrome_continuation 核对已封存创建和原计划内的唯一查回。原计划可以只含创建和编辑，原本还有删除时才能保留删除。接续必须保留原顺序和全部剩余项。先在列表核对原名、身份、稳定标识和编辑链接，进入表单后核对同一标识、账号和原值。Midscene 用 resume_create，编辑前按 effectFields.identity 再核创建所得的稳定标识。原稿、计划与 Packet 一并去除已办部分。
 
-P1 接续时保留首段批准快照。新段用另一份 authority_file 绑定当次运行和计划。保持原选择、对象、接收方和许可范围，启动及派发前仍核对当前授权。前段封存资料只供回读。
+同一 Midscene 原段中首笔创建之后另有已占用的创建或编辑时，按原写入顺序将后续每笔列入 `scope.resume_prefix`。每项取原 `step_id`、`write`、`object`、`effect`、`subject`、`account`、`identity`，改名还须保留原 `rename`。原运行与派发号沿用 `resume_create`，不能与 `resume_cancelled` 或 `resume_second` 混合。当前许可及动作移除已用写入。按创建时完整名称和稳定标识对应每个对象，清理前核对改名后的页面值和当次唯一选择。
+
+已派发的末笔编辑有原始 `pending_readback`，首返后在首次查询派发前中断时，给对应编辑引用加 `pending: true`。保留原首次返回或缺口，复核原创建查回、编辑对象及回执，再仅接原 `readonly_steps` 剩余序列。未取得稳定标识、查询已派发或结果不明时禁止重提。核实成功且完整证据仍在，才可执行同候选原计划内剩余获准清理。只核实既有写入时使用 `writes: []` 和 `write_targets: {}`，仅保留必要准备和剩余核实序列。跨候选只记录原始派发与另行核实的归属，不计独立或连续完成。
+
+P1 接续时保留首段批准快照。新段用另一份 `authority_file` 绑定当次运行和计划。保持原选择、对象、接收方和许可范围，启动及派发前仍核对当前授权。Midscene 将新文件列入本段 `explore.files` 及技术复核的 `repair_review.copies`，新路径可与原名不同。复核副本必须与本段文件字节一致且独立保存。其他输入仍按 `input_directory` 同名迁移。前段封存资料只供回读。
 
 核对 observations.json 的 task_progress。segments[].registration 中的 report_ref 定位报告，steps[].source_record 从该段运行目录定位原件。checked、remaining 按原计划核齐，writes 只列各段实际写入及初始和查回状态。complete、business、continuous 分别看必验项、已证实违反预期和单次连续性。辅助图单独列缺口，不能补造首返事实。未携带候选绑定的历史段不自动取得独立完成资格。封存重发和恢复索引不调用业务工具。
 

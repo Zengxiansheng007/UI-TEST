@@ -13,6 +13,7 @@ Changes affecting scripts-and-validation.
 | 2026-12-29 | CR-20261229-231 | scripts-and-validation | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
 | 2026-12-29 | CR-20261229-203 | scripts-and-validation | fixed | 只读核实前段编辑 | applied |
 | 2026-12-29 | CR-20261229-201 | scripts-and-validation | fixed | 任务接续的逐段来源 | applied |
+| 2026-12-29 | CR-20261229-212 | scripts-and-validation | fixed | 核对原对象并接续待查编辑 | applied |
 | 2026-12-28 | CR-20261228-859 | scripts-and-validation | fixed | 复核标准快照的归属和取证时间 | applied |
 | 2026-12-28 | CR-20261228-995 | scripts-and-validation | changed | 在隔离副本复核分段写入归属 | applied |
 | 2026-12-28 | CR-20261228-957 | scripts-and-validation | fixed | 从两路封存原件核对他方办理 | applied |
@@ -1955,3 +1956,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 只读交付和复核查询，原写入权限与封存不变。
 - Validation: 见两路补读与凭据冲突离线对照。
 - Detail record: [CR-20261229-203](../entries/2026/2026-12/CR-20261229-203-prior-readback.md)
+
+### CR-20261229-212 - 核对原对象并接续待查编辑
+
+- Section changed: scripts-and-validation
+- Before: 接续入口只识别创建，清理时无法复核已改名对象。
+- After: 核对原候选和每笔结果，用旧身份和新显示名复验，待查编辑先只读核实。
+- Why: #117 v1.4 的 W033、W034 要求同对象接续且按轮核权。
+- Impact: 仅处理原任务的 Midscene 串行批次，不新增写入许可。
+- Validation: 复现拦截后，以离线批次和原件篡改反例核对，证据见明细。
+- Detail record: [CR-20261229-212](../entries/2026/2026-12/CR-20261229-212-midscene-resume.md)

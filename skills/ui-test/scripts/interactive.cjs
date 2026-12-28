@@ -74,7 +74,10 @@ function claimWrite(h,action,subject,proof) {
   const original=require('./effect_guard.cjs').verifiedResume(h);
   let created=false;
   if (original) {
-    for (const source of [original,h.scope.resume_second].filter(Boolean)) {
+    if (h.scope.resume_prefix?.some(item=>item.pending))
+      requireFact(liveReadbacks.get(h)?.pendingSettled?.()===true,'WRITE_PRECONDITION');
+    const sources=(h.scope.resume_prefix??[]).filter(item=>item.effect==='create');
+    for (const source of [original,h.scope.resume_second,...sources].filter(Boolean)) {
       const same=source.object===target.object;
       requireFact(same===(source.subject===subject) && !(same && created),'WRITE_PRECONDITION');
       created ||= same;
@@ -192,6 +195,8 @@ function reservation({handoff:h,runner,approvedSha256}) {
   const approved=read(plan);
   requireFact(fileHash(plan)===files[exp.steps] && files[exp.steps]===h.plan_sha256 &&
     approved.executor===exp.executor && approved.run_id===run_id,'PLAN');
+  if (Object.hasOwn(h.scope,'resume_prefix'))
+    requireFact(!chrome && h.scope.resume_create && approved.serial_batch===true,'RESUME');
   if (approved.serial_batch) {
     verifyCandidate(h);
     requireFact(equal(h.task_binding,read(join(trace,run_id,'task-binding.json'))),'TASK_IDENTITY');
@@ -423,6 +428,11 @@ async function runInteractive(host) {
     emit(path,data);
     return {file,sha256:fileHash(path)};
   },continuation);
+  if (effects?.original?.sources?.length) {
+    readback.seedPrior(effects.original.sources.map(({object,subject,object_id:id,record})=>({
+      object,id,record,sequence:0,scope:{run_id,request_sha256,plan_sha256,binding,stage,object_ref:subject}
+    })));
+  }
   liveReadbacks.set(h,readback);
   let stop=null,modelActions=0;
   function protectedAdapter(login) {
