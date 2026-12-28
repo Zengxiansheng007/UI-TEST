@@ -1262,4 +1262,28 @@ function verifyResumeCreate(outputRoot,attempt,verified) {
   return attempt.scope.resume_create;
 }
 
-module.exports = {reserve,stageAttempt,start,claimEffect,recordStep,originalEffects,verifyResumeCreate};
+// Replay the exact cancellation exception without reserving, starting or
+// fulfilling anything. A later continuation may already own the remaining effects.
+function verifyCancelledProjection(outputRoot,current) {
+  const root=fs.realpathSync(outputRoot);
+  const journal=fileIn(root,path.join('临时','workflow','midscene-consent',hash(current.task_id)+'.jsonl'));
+  const runs=fs.readFileSync(journal,'utf8').trim().split('\n').map(JSON.parse)
+    .filter(r=>r.dispatch_ref && r.p1Review===current.p1Review);
+  const index=runs.findIndex(r=>r.dispatch_ref===current.dispatch_ref);
+  requireResume(index>=2 && runs.length-index<=2);
+  const load=w=>{
+    const a=read(fileIn(root,path.join(journal+'.attempts',hash(w.run_id)+'.json')));
+    requireResume(a.task_id===current.task_id && a.dispatch_ref===w.dispatch_ref && a.run_id===w.run_id &&
+      a.snapshot===path.join(journal+'.attempts',a.dispatch_ref) && hash(JSON.stringify(a))===w.receipt_sha256);
+    return a;
+  };
+  const attempt=load(runs[index]),previous=load(runs[index-1]);
+  requireResume(equal(attempt,current) && attempt.previous_ref===previous.dispatch_ref);
+  const next=runs[index+1] && load(runs[index+1]);
+  requireResume(!next || next.previous_ref===attempt.dispatch_ref && next.scope.resume_second?.run_id===attempt.run_id);
+  fileIn(root,fulfillmentPath(attempt));
+  checkCancelled(root,attempt,previous,next);
+  return fulfillment(attempt);
+}
+
+module.exports = {reserve,stageAttempt,start,claimEffect,recordStep,originalEffects,verifyResumeCreate,verifyCancelledProjection};

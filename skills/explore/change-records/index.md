@@ -202,3 +202,5 @@ Archive recovery requires the saved observations and their referenced evidence.
 
 - [CR-20261229-211 · 复核同段多次写入和本轮许可](entries/2026/2026-12/CR-20261229-211-midscene-resume.md)
 - [CR-20261229-281 · Midscene P1 接续按封存原件扣除已派发补读](entries/2026/2026-12/CR-20261229-281-read-budget.md)
+
+- [CR-20261229-304 · 只读复核 Midscene 定位取消和原占用履行](entries/2026/2026-12/CR-20261229-304-midscene-lineage.md)

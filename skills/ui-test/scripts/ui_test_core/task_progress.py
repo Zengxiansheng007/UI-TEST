@@ -1,6 +1,7 @@
 """W033. Reconcile serial attempts without promoting an imported verdict or authorizing dispatch."""
 import json
 import re
+import subprocess
 from pathlib import Path
 
 from .artifact_layout import ProjectLayout
@@ -87,7 +88,9 @@ def prior_segment(h, *, preflight=False, original_format=False):
         require(previous["attempt"]["task_id"] == h["task_binding"]["task_id"]
                 and source_scope.get("resume_second") is None and
                 (key != "resume_create" or "resume_create" not in source_scope) and
-                (key != "resume_cancelled" or "resume_cancelled" not in source_scope), "TASK_SOURCE")
+                (key != "resume_cancelled" or "resume_cancelled" not in source_scope) and
+                (key == "resume_create" or same(source_scope.get("resume_create"), scope["resume_create"])),
+                "TASK_SOURCE")
         steps = authorized(plan, packets, source_scope, stage, ref["run_id"], historical=True)
         claim = {k: previous[k] for k in ("request_sha256", "plan_sha256")}
         verify_sealed(folder, plan, steps, stage, claim, source_scope)
@@ -103,11 +106,25 @@ def prior_segment(h, *, preflight=False, original_format=False):
                     task_identity(previous) == h["task_binding"]["task_id"], "TASK_IDENTITY")
             return historical_creation(root, folder, previous, source, ref)
     if not binding:
-        if stage == "midscene" and key == "resume_create" and "resume_prefix" not in scope and not original_format:
+        if stage == "midscene" and "resume_prefix" not in scope and not original_format:
             require("task_binding" not in previous and "task_progress" not in source and
                     all(previous["scope"].get(k) == scope.get(k) for k in
                         ("account_ref", "target_ref", "environment", "case_version", "poc")), "TASK_IDENTITY")
-            return historical_creation(root, folder, previous, source, ref)
+            if key == "resume_create":
+                return historical_creation(root, folder, previous, source, ref)
+            # This stopped segment predates candidate markers. Reopen its own
+            # verified predecessor; never borrow the caller's candidate or verdict.
+            from .suite import selected_suite
+            context = dict(previous, project=str(root), task_binding={"task_id": previous["attempt"]["task_id"]})
+            prior = prior_segment(context, preflight=True)
+            if key == "resume_cancelled":
+                segment = current_segment(None, folder, previous, plan, source, historical=True)
+                segment["historical"] = True
+            else:
+                segment = historical_creation(root, folder, previous, source, ref)["segments"][0]
+                _fulfillment(selected_suite(), context, source, segment, prior)
+            return dict(executor="midscene", required=prior["required"], limitations=prior["limitations"],
+                        segments=prior["segments"] + [segment])
         return {}
     marker_file = root / "临时" / "workflow" / ref["run_id"] / "task-binding.json"
     validate_existing_path_containment(root, marker_file)
@@ -118,7 +135,8 @@ def prior_segment(h, *, preflight=False, original_format=False):
             all(previous["scope"].get(k) == scope.get(k) for k in
                 ("account_ref", "target_ref", "environment", "case_version", "poc")) and
             progress["segments"][-1]["run_id"] == ref["run_id"], "TASK_IDENTITY")
-    if key == "chrome_continuation" and not original_format and retry:
+    if not original_format and (key in ("resume_cancelled", "resume_second") or
+                                key == "chrome_continuation" and retry):
         return restore_lineage(dict(previous, project=str(root)), progress)
     return progress
 
@@ -175,8 +193,17 @@ def summarize(binding, executor, required, segments, limitations):
     stage = "midscene" if executor == "midscene" else "explore-chrome"
     actor = "midscene" if executor == "midscene" else "chrome-devtools-mcp"
     require(len({s["run_id"] for s in segments}) == len(segments), "TASK_DUPLICATE")
-    for segment in segments:
+    for index, segment in enumerate(segments):
+        successor = segments[index + 1] if index + 1 < len(segments) else {}
         for event in segment["writes"]:
+            # The immutable stop remains unknown. Only the verified successor's
+            # fulfillment accounts for this one claim in the aggregate.
+            if "fulfilled_cancelled" in successor and same(successor["fulfilled_cancelled"], event):
+                require(len(segment["writes"]) == 1 and event["state"] == "unknown"
+                        and event["effect"] == "create" and successor["writes"]
+                        and all(event[k] == successor["writes"][0][k] for k in
+                                ("actor", "step_id", "id", "object", "effect")), "TASK_SOURCE")
+                continue
             key = event["object"], event["effect"]
             require(key not in spent, "TASK_DUPLICATE")
             spent.add(key)
@@ -219,7 +246,7 @@ def summarize(binding, executor, required, segments, limitations):
             failed |= proof["verified_business"] == "failed"
         resolved = True
     remaining = [sid for sid in required if sid not in checked]
-    if resolved:
+    if resolved or any(s.get("fulfilled_cancelled") for s in segments):
         limitations = [reason for reason in limitations if reason != UNKNOWN_EFFECT]
     if any(w["state"] == "unknown" for w in events):
         limitations.append(UNKNOWN_EFFECT)
@@ -365,11 +392,16 @@ def restore_lineage(h, view):
     scope = h["scope"]
     ref = scope.get("chrome_continuation")
     if not ref:
-        if (len(view["segments"]) == 1 and "resume_create" in scope and
-                not {"resume_prefix", "resume_cancelled", "resume_second"} & scope.keys()):
+        if ("resume_create" in scope and "resume_prefix" not in scope and
+                view["segments"][0]["run_id"] != scope["resume_create"]["run_id"]):
             prior = prior_segment(h)
-            if prior and prior["segments"][0].get("historical"):
-                return _compose(h["task_binding"], view["executor"], view["required"], view["segments"][-1], prior)
+            if prior and any(s.get("historical") for s in prior["segments"]):
+                segment = dict(view["segments"][-1])
+                if "resume_cancelled" in scope and segment["writes"]:
+                    from .suite import selected_suite
+                    folder = ProjectLayout(Path(h["project"])).run_dir("midscene", segment["run_id"])
+                    _fulfillment(selected_suite(), h, load_strict_json(folder / "observations.json"), segment, prior)
+                return _compose(h["task_binding"], view["executor"], view["required"], segment, prior)
         return view
     expected = [ref["run_id"]]
     if "retry_after" in ref:
@@ -381,10 +413,39 @@ def restore_lineage(h, view):
     return _compose(h["task_binding"], view["executor"], view["required"], view["segments"][-1], prior)
 
 
+def _fulfillment(suite, h, batch, segment, prior):
+    """Only the ledger owner can prove non-dispatch and one subsequent fulfillment."""
+    ref = h["scope"].get("resume_cancelled")
+    if not ref or not segment["writes"] or not prior and "snapshot" not in h.get("attempt", {}):
+        return
+    require(prior, "TASK_SOURCE")
+    cancelled = prior["segments"][-1]
+    old, = cancelled["writes"]
+    event = segment["writes"][0]
+    row, = [s for c in batch["cases"] for s in c["steps"] if s["step_id"] == ref["step_id"]]
+    attempt = h["attempt"]
+    require(cancelled["stop"] == "E_MIDSCENE_UNCONFIRMED" and old["state"] == old["initial"] == "unknown"
+            and old["run_id"] == cancelled["run_id"] == ref["run_id"]
+            and old["actor"] == event["actor"] == "midscene" and old["effect"] == event["effect"] == "create"
+            and old["id"] == event["id"] == ref["write"] and old["object"] == event["object"]
+            and old["step_id"] == event["step_id"] == ref["step_id"] and row["write"]["subject"] == ref["subject"]
+            and same(attempt["scope"], h["scope"]) and attempt["task_id"] == h["task_binding"]["task_id"]
+            and attempt["run_id"] == h["run_id"] and attempt["dispatch_ref"] == h["dispatch_ref"]
+            and attempt["previous_ref"] == ref["dispatch_ref"], "TASK_SOURCE")
+    verifier = suite.skill_path("explore") / "scripts" / "attempt_binding.cjs"
+    script = ("const a=JSON.parse(require('node:fs').readFileSync(0,'utf8'));"
+              "process.stdout.write(JSON.stringify(require(process.argv[1]).verifyCancelledProjection(process.argv[2],a)))")
+    result = subprocess.run(["node", "-e", script, str(verifier), h["project"]],
+                            input=json.dumps(attempt).encode(), capture_output=True, timeout=90)
+    require(result.returncode == 0 and result.stdout == b"true", "TASK_SOURCE")
+    segment["fulfilled_cancelled"] = old
+
+
 def progress(suite, folder, h, plan, batch):
     segment = current_segment(suite, folder, h, plan, batch)
 
     prior = prior_segment(h)
+    _fulfillment(suite, h, batch, segment, prior)
     proofs = [s for case in batch["cases"] for s in case["steps"] if "prior_reconciliation" in s]
     if proofs:
         step, = proofs
@@ -405,6 +466,7 @@ def progress(suite, folder, h, plan, batch):
         if not matches(result):
             previous = prior_segment(h, original_format=True)
             legacy = dict(segment)
+            legacy.pop("fulfilled_cancelled", None)
             if proofs:
                 old_proof = dict(segment["prior_reconciliation"])
                 old_proof.pop("verified_business", None)
