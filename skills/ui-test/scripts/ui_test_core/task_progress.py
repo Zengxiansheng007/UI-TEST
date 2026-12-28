@@ -17,7 +17,8 @@ UNKNOWN_EFFECT = "写入效果未知，只读核实，停止依赖项"
 def candidate(suite, child):
     """Fingerprint installed executable bytes, independently of case labels and approvals."""
     entries = []
-    for root in (suite.root, child):
+    # four_results._attempt and its report helpers decide which steps count.
+    for root in (suite.root, child, suite.skill_path("execution-report")):
         for file in (root / "scripts").rglob("*"):
             if file.suffix in {".py", ".cjs", ".js", ".mjs", ".json"} and file.is_file():
                 entries.append([root.name + "/" + file.relative_to(root).as_posix(), digest(file.read_bytes())])

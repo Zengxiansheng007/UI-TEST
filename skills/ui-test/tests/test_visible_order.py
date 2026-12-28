@@ -258,3 +258,36 @@ def test_creation_clock_split_queries():
     assert project(source=missing_plan)["status"] == "blocked"
     facts.update(server=now+60001)
     assert project()["status"] == "failed"
+
+
+def test_edit_same_title_time_uses_stable_identity_in_both_lists(sample):
+    row, step = sample
+    step["display_order"]["edit"] = True
+    facts = row["display_order"]
+    old = ["Old", "2025-01-01 00:00", "Post", "Group"]
+    new, peer = facts["after"][:2]
+    facts.update(before=[old, peer, old], after=[new, peer, old], original_time=old[1],
+                 before_ids=["1", "B", "2"], after_ids=["1", "B", "2"])
+    row.update(object_ref="Old", step_id="First")
+    receipt = dict(object_id="1", title="A", steps=["First", "Query"])
+    pending = dict(target=dict(effect="edit"),
+                   source=dict(write=dict(pending_readback=receipt)))
+
+    def check():
+        result = dict(status="passed", **deepcopy(row["native_readback"]))
+        project_order(row, step, result, pending)
+        return result["order_comparison"]
+
+    result = check()
+    assert result["status"] == "passed"
+    assert result["visible"]["removed_position"] == 1
+    assert project(sample)["status"] == "passed"
+    receipt["object_id"] = "not-present"
+    assert check()["status"] == "blocked"
+    receipt["object_id"] = "1"
+    facts.update(after=[new, old, peer], after_ids=["1", "2", "B"])
+    assert check()["visible"]["differences"] == [2, 3]
+    facts.update(after_ids=["2", "1", "B"])
+    assert 1 in check()["visible"]["differences"]
+    facts.update(before_ids=[None, "B", None], after_ids=[None, None, "B"])
+    assert check()["status"] == "blocked"

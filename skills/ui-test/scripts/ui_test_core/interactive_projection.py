@@ -1882,7 +1882,7 @@ def project(folder, row, spec, step, scope, basis, state, read):
         if step.get("display_order", {}).get("local_clock") and not row["stop"]:
             state.setdefault("clock_orders", []).append((row, step, result, state.get("readback")))
         else:
-            project_order(row, step, result)
+            project_order(row, step, result, state.get("readback"))
     return result
 
 

@@ -117,7 +117,7 @@ def filter_state(p, values):
     return False if False in states else None if None in states else True
 
 
-def visible_positions(before, after, p, facts, detail, subject, expected):
+def visible_positions(before, after, p, facts, detail, subject, expected, edited_id=None):
     """Compare complete cells and stable identities without using either list as a write selector."""
     from collections import defaultdict
     rule = p["visible_order"]
@@ -147,6 +147,15 @@ def visible_positions(before, after, p, facts, detail, subject, expected):
     if p["edit"]:
         hits = [index for index, (cells, _) in enumerate(peers)
                 if cells[0] == prior and cells[1] == facts.get("original_time")]
+        # The prior edit receipt outranks a coincidentally similar promoted row.
+        # A unique renamed row also identifies its own visible move, never a write target.
+        identity = edited_id
+        if len(hits) > 1 and not identity and text(expected) and expected != prior:
+            renamed = [key for cells, key in actual if cells[0] == expected]
+            if len(renamed) == 1:
+                identity = renamed[0]
+        if identity and any(peers[i][1] is not None for i in hits):
+            hits = [i for i in hits if peers[i][1] == identity]
         if len(hits) != 1:
             detail["limitation"] = "无法唯一确定基准中的原行"
             return None
@@ -188,6 +197,8 @@ def visible_positions(before, after, p, facts, detail, subject, expected):
             if top:
                 expected_cells.extend((top[0][i], seen[i]) for i in [1, *p["match"]])
                 expected_cells.append((top[1], identifier))
+                if edited_id and identifier:
+                    expected_cells.append((edited_id, identifier))
             elif identifier is not None and any(i == identifier for _, i in peers):
                 differences.append(pos)
                 continue
@@ -205,7 +216,7 @@ def visible_positions(before, after, p, facts, detail, subject, expected):
     return False if differences else None if unknown else True
 
 
-def compare(row, p, facts, *, detail=None):
+def compare(row, p, facts, *, detail=None, edited_id=None):
     checks = dict.fromkeys(["相对行序", "筛选条件", "页码和条数", "时间"])
     if p["check_notice"]:
         checks["提示"] = None
@@ -267,7 +278,7 @@ def compare(row, p, facts, *, detail=None):
         if checks["页码和条数"] and checks["筛选条件"]:
             checks["相对行序"] = visible_positions(
                 before, after, p, facts, detail if detail is not None else {},
-                row["object_ref"], heading.get("expected"))
+                row["object_ref"], heading.get("expected"), edited_id)
         elif detail is not None:
             detail["limitation"] = "首次列表未确认处于默认筛选和首页"
     return checks
@@ -346,7 +357,12 @@ def project_order(row, step, result, pending=None):
                   and result.get("results") == native.get("results") and bool(native.get("results")))
     observed = has_native if native is not None or "visible_order" in policy else has_page
     detail = {}
-    checks = compare(row, policy, facts if observed else None, detail=detail)
+    edited_id = None
+    if policy.get("edit") and (pending or {}).get("target", {}).get("effect") == "edit":
+        request = pending["source"]["write"]["pending_readback"]
+        if request["steps"][0] == row["step_id"] and text(request.get("object_id")):
+            edited_id = request["object_id"]
+    checks = compare(row, policy, facts if observed else None, detail=detail, edited_id=edited_id)
     timing = None
     if (observed and policy.get("local_clock") and facts and facts.get("server") is None
             and ("visible_order" not in policy or facts.get("capture") == "first-return")):

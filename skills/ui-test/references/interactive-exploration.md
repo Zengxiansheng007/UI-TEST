@@ -4,6 +4,12 @@ Use this path for a single test-environment case or one caller with one linked c
 
 ## Before any page action
 
+Serial task identity covers the executable files in the selected main skill,
+the active exploration child and the execution-report package. Its assessment
+code determines step coverage. Keep previous identifiers, receipts and spent
+effects after an upgrade. Never label an earlier run with the current digest
+or count differing candidates as one independent run.
+
 An optional `result_checks[].read_hint` is a Midscene-only reading constraint.
 Use the same text, area and target in the original and the plan. Chrome cannot
 verify this text from structured fields or `codex-snapshot`. Reject such a
@@ -34,7 +40,7 @@ The stage compares peers after removing the promoted row, preserving the first p
 
 For a native first-page comparison (A12 or D05), set `display_order.visible_order` to `{"individual":false}` only when the case permits comparing identical background rows by visible position. Set `individual` to true if the case requires individual order. Include `peer` with the distinct comparison title when applicable and `original_title` on edit when the old title differs from the bound subject. Freeze every visible column, all default filters, page 1, the required page capacity and immutable edit columns in `match`. Plan the native heading read directly after the creation or edit. Keep the original native title assertion and any technical readings.
 
-On each route capture the effective page before the operation and the very first loaded return, before any refresh, reset or query. Return the frozen values via `readOrder(step_id)` with the ordinary fields above plus `baseline` (original page, size and filters), `capture` (`first-return` only for that instant), and `interference` (false only if comparable). Include parallel `before_ids` and `after_ids` arrays for available stable identifiers, null for unknown identities. Preserve every row, position and complete cell as displayed. A null cell denotes missing evidence. Never replace a gap with a later observation. Do not query to disambiguate identical background rows. Neither visible order nor a member of such a group authorizes editing or deletion. Reopen the original step in the report and run catalog for both states, differences and limitations. A read-only reassessment of prior originals leaves them unchanged.
+On each route capture the effective page before the operation and the very first loaded return, before any refresh, reset or query. Return the frozen values via `readOrder(step_id)` with the ordinary fields above plus `baseline` (original page, size and filters), `capture` (`first-return` only for that instant), and `interference` (false only if comparable). Include parallel `before_ids` and `after_ids` arrays for available stable identifiers, null for unknown identities. For equal original titles and times, compare the identifier of the edit with the original row and the promoted row. A uniquely renamed row can identify its visible movement when both lists supply the same identifier. Keep unresolved ties as evidence gaps. Preserve every row, position and complete cell as displayed. A null cell denotes missing evidence. Never replace a gap with a later observation. Do not query to disambiguate identical background rows. Neither visible order nor a member of such a group authorizes editing or deletion. Reopen the original step in the report and run catalog for both states, differences and limitations. A read-only reassessment of prior originals leaves them unchanged.
 
 For a creation with no attributable server timestamp, explicitly opt into `local_clock` only on the first authorized read of a multi-step durable readback. Freeze `queries` (positive count of final-step full searches) and `fields` (distinct zero-based columns from index two for type, source and any additional identity fields). Require `check_notice`. Return the observed epoch millisecond `first_return_ms` immediately from the write's `afterAction`. The creation guard must independently read the displayed time as its identity.
 

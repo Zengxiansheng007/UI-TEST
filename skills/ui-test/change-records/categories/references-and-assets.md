@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-231 | references-and-assets | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
 | 2026-12-28 | CR-20261228-859 | references-and-assets | fixed | 复核标准快照的归属和取证时间 | applied |
 | 2026-12-28 | CR-20261228-995 | references-and-assets | changed | 在隔离副本复核分段写入归属 | applied |
 | 2026-12-28 | CR-20261228-957 | references-and-assets | fixed | 从两路封存原件核对他方办理 | applied |
@@ -1124,3 +1125,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅 Chrome 指定接续。已经触及首项的任务仍须停下。
 - Validation: 定向封存、查询、非派发和回放对照。见明细。
 - Detail record: [CR-20261229-999](../entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)
+
+### CR-20261229-231 - 按执行与判定版本核对跨段证据和公告身份
+
+- Section changed: references-and-assets
+- Before: 接续候选漏核报告判定脚本，编辑同题同时间的公告无法按可用编号确认位置。
+- After: 双端核对三包脚本。按原编辑及首返稳定标识比较，未核实的同名项保留缺口。
+- Why: 防止跨版合并，以及同名不同对象的错序漏判。
+- Impact: 串行探索、原生首返和任务登记。无新增授权、写入或页面动作。
+- Validation: 版本 7 项，行序 42 项。复现和复验详见明细。
+- Detail record: [CR-20261229-231](../entries/2026/2026-12/CR-20261229-231-task-candidate-order.md)
