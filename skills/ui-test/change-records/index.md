@@ -480,3 +480,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261228-830 · 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除](entries/2026/2026-12/CR-20261228-830-chrome-continuation.md)
 
 - [CR-20261228-854 · W036 核实编辑行与原生断言的实际依据](entries/2026/2026-12/CR-20261228-854-native-target.md)
+
+- [CR-20261228-856 · 创建与编辑的首次首页逐位置比较](entries/2026/2026-12/CR-20261228-856-visible-order.md)

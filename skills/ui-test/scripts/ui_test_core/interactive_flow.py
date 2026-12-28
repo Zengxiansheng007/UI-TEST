@@ -283,6 +283,18 @@ def authorized(plan, packets, scope, executor, run, *, continuation=None):
         current = [a["write"] for a in steps[key][1]["actions"] if a.get("write")]
         require(len(current) <= 1, "WRITE")
         source = steps[key][1]
+        policy = source.get("display_order", {})
+        if "visible_order" in policy:
+            # Only new, live comparison plans need a write next to the observation.
+            # Reassessing a previously sealed pair never runs either step.
+            from .interactive_native import native_case
+            preceding = steps[order[pos-1]][1] if pos else {}
+            permission = preceding.get("permission", {})
+            require(native_case(steps[key][0]) and preceding.get("actions")
+                    and preceding["actions"][-1].get("write") and not preceding.get("expected_rejection")
+                    and permission.get("effect") == ("edit" if policy["edit"] else "create")
+                    and source.get("permission", {}).get("object", permission.get("object")) == permission.get("object"),
+                    "ORDER_SCOPE")
         if "readonly_steps" in source:
             suffix = source["readonly_steps"]
             require(serial and current and not source.get("expected_rejection") and not source.get("autosave")

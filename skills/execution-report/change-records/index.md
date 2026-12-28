@@ -180,3 +180,5 @@ See the current detail record for the scope of installation testing.
 
 - [CR-20261223-162 · 按同一对象分列写入结果](entries/2026/2026-12/CR-20261223-162-integration.md)
 - [CR-20261223-989 · 在原步骤保留定位视口缺口](entries/2026/2026-12/CR-20261223-989-viewport-gaps.md)
+
+- [CR-20261228-856 · 原步骤呈现首次首页可见行序](entries/2026/2026-12/CR-20261228-856-visible-order.md)

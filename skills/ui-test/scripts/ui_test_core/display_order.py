@@ -31,11 +31,19 @@ def allowed(step, scope):
     """A frozen, non-login POC read with a single, mandatory text heading."""
     p = step["display_order"]
     if not (scope.get("poc") and not step["actions"] and not step.get("credential_entry")
-            and isinstance(p, dict) and set(p) - {"local_clock"} == {
+            and isinstance(p, dict) and set(p) - {"local_clock", "visible_order"} == {
                 "heading", "columns", "edit", "match", "page", "size", "filters",
                 "offset_minutes", "tolerance_ms", "check_notice"}):
         return False
     labels, match, filters = p["columns"], p["match"], p["filters"]
+    if "visible_order" in p:
+        rule = p["visible_order"]
+        if not (step.get("operation") == "read" and step.get("result_checks") and p["page"] == 1
+                and isinstance(rule, dict) and type(rule.get("individual")) is bool
+                and set(rule) <= {"individual", "peer", "original_title"}
+                and ("peer" not in rule or text(rule["peer"]))
+                and ("original_title" not in rule or p["edit"] and text(rule["original_title"]))):
+            return False
     if "local_clock" in p:
         local = p["local_clock"]
         if not (not p["edit"] and p["check_notice"] and isinstance(labels, list)
@@ -98,13 +106,113 @@ def relative(before, after, p, subject, prior):
     return True if peers == before[:p["size"]-1] else None
 
 
-def compare(row, p, facts):
+def filter_state(p, values):
+    require(isinstance(values, dict) and values.keys() <= p["filters"].keys())
+    states = []
+    for key, choices in p["filters"].items():
+        value = values.get(key)
+        parts = value if isinstance(value, list) else [value]
+        require(all(v is None or isinstance(v, str) for v in parts))
+        states.append(all(v in choices for v in parts) if parts and None not in parts else None)
+    return False if False in states else None if None in states else True
+
+
+def visible_positions(before, after, p, facts, detail, subject, expected):
+    """Compare complete cells and stable identities without using either list as a write selector."""
+    from collections import defaultdict
+    rule = p["visible_order"]
+    baseline = facts.get("baseline", {})
+    require(isinstance(baseline, dict) and set(baseline) <= {"page", "size", "filters"})
+    detail.update(groups=[], differences=[], limitation="")
+    if ("before" not in facts or len(before) > p["size"]
+            or any(type(baseline.get(k)) is not int or baseline[k] != p[k] for k in ("page", "size"))
+            or filter_state(p, baseline.get("filters", {})) is not True):
+        detail["limitation"] = "缺少有效的操作前默认首页"
+        return None
+    if facts.get("interference") is not False:
+        detail["limitation"] = "无法排除同期变动对行序的干扰"
+        return None
+
+    def identified(rows, name):
+        ids = facts.get(name, [None] * len(rows))
+        require(isinstance(ids, list) and len(ids) == len(rows) and all(i is None or text(i) for i in ids))
+        known = [i for i in ids if i is not None]
+        require(len(set(known)) == len(known))
+        return list(zip(rows, ids))
+
+    peers = identified(before, "before_ids")
+    actual = identified(after, "after_ids")
+    prior = rule.get("original_title", subject)
+    top = None
+    if p["edit"]:
+        hits = [index for index, (cells, _) in enumerate(peers)
+                if cells[0] == prior and cells[1] == facts.get("original_time")]
+        if len(hits) != 1:
+            detail["limitation"] = "无法唯一确定基准中的原行"
+            return None
+        top = peers.pop(hits[0])
+        detail["removed_position"] = hits[0] + 1
+    if not text(expected) or any(cells[0] == expected for cells, _ in peers):
+        detail["limitation"] = "无法唯一确定置顶对象"
+        return None
+    if "peer" in rule and sum(cells[0] == rule["peer"] for cells, _ in peers) != 1:
+        detail["limitation"] = "基准中的对照对象缺失或不唯一"
+        return None
+
+    # A full page loses only its final position on insertion. Never collapse duplicates.
+    visible = peers[:p["size"] - 1]
+    if len(peers) > len(visible):
+        detail["off_page"] = len(before)
+    groups = defaultdict(list)
+    unknown = []
+    for pos, (cells, identity) in enumerate(visible, 2):
+        if identity is None and None not in cells:
+            groups[cells].append(pos)
+    for cells, indices in groups.items():
+        # If only one copy remains on the page, we still cannot tell which copy left.
+        if len(indices) > 1 or (cells, None) in peers[len(visible):]:
+            detail["groups"].append(dict(positions=indices, count=len(indices)))
+    if detail["groups"]:
+        detail["limitation"] = "同显背景行仅核对可见内容、位置与次数，组内个体先后不可辨"
+        if rule["individual"]:
+            unknown.extend(i for g in detail["groups"] for i in g["positions"])
+    differences = detail["differences"]
+    for pos in range(1, max(len(actual), len(visible) + 1) + 1):
+        if pos > len(actual) or pos > len(visible) + 1:
+            differences.append(pos)
+            continue
+        seen, identifier = actual[pos - 1]
+        incomplete = None in seen
+        if pos == 1:
+            expected_cells = [(expected, seen[0])]
+            if top:
+                expected_cells.extend((top[0][i], seen[i]) for i in [1, *p["match"]])
+                expected_cells.append((top[1], identifier))
+            elif identifier is not None and any(i == identifier for _, i in peers):
+                differences.append(pos)
+                continue
+        else:
+            original, stable = visible[pos - 2]
+            incomplete |= None in original
+            expected_cells = list(zip(original, seen))
+            expected_cells.append((stable, identifier))
+        if any(a is not None and b is not None and a != b for a, b in expected_cells):
+            differences.append(pos)
+        elif incomplete or any((a is None) != (b is None) for a, b in expected_cells):
+            unknown.append(pos)
+    if unknown:
+        detail["unresolved"] = sorted(set(unknown))
+    return False if differences else None if unknown else True
+
+
+def compare(row, p, facts, *, detail=None):
     checks = dict.fromkeys(["相对行序", "筛选条件", "页码和条数", "时间"])
     if p["check_notice"]:
         checks["提示"] = None
     if facts is None:
         return checks
-    require(isinstance(facts, dict) and set(facts) <= {
+    extra = {"baseline", "capture", "interference", "before_ids", "after_ids"} if "visible_order" in p else set()
+    require(isinstance(facts, dict) and set(facts) - extra <= {
         "before", "after", "page", "size", "filters", "original_time", "server", "notice"})
 
     def rows(name):
@@ -114,10 +222,18 @@ def compare(row, p, facts):
         return [tuple(r) for r in data]
 
     before, after = rows("before"), rows("after")
+    if "visible_order" in p:
+        require(type(facts.get("interference", False)) is bool)
+        if facts.get("capture") != "first-return" or "after" not in facts:
+            if detail is not None:
+                detail["limitation"] = "未记录查询、刷新或重置前的首次返回"
+            return checks
     heading = next((c for c in row.get("checks", []) if c["phase"] == "after" and c["id"] == p["heading"]), None)
     if not heading or not text(heading.get("actual")):
         return checks
     require(heading["private"] is False)
+    if "visible_order" in p and heading["kind"] != "native":
+        return checks
     if heading["kind"] == "native":
         native = row.get("native_readback") or {}
         actor = {"midscene": "midscene", "explore-chrome": "codex"}.get(row.get("stage"))
@@ -131,7 +247,8 @@ def compare(row, p, facts):
             and (notice is None or type(notice) is bool))
     if after and text(after[0][0]):
         require(heading["actual"] == after[0][0])
-        checks["相对行序"] = relative(before, after, p, row["object_ref"], prior)
+        if "visible_order" not in p:
+            checks["相对行序"] = relative(before, after, p, row["object_ref"], prior)
         current = clock(after[0][1], p["offset_minutes"])
         if current is not None:
             if p["edit"]:
@@ -145,15 +262,14 @@ def compare(row, p, facts):
     require(all(v is None or type(v) is int for v in (page, size)))
     if page is not None and size is not None:
         checks["页码和条数"] = page == p["page"] and size == p["size"]
-    filters = facts.get("filters", {})
-    require(isinstance(filters, dict) and filters.keys() <= p["filters"].keys())
-    states = []
-    for key, choices in p["filters"].items():
-        value = filters.get(key)
-        values = value if isinstance(value, list) else [value]
-        require(all(v is None or isinstance(v, str) for v in values))
-        states.append(all(v in choices for v in values) if values and None not in values else None)
-    checks["筛选条件"] = False if False in states else None if None in states else True
+    checks["筛选条件"] = filter_state(p, facts.get("filters", {}))
+    if "visible_order" in p and after and text(after[0][0]):
+        if checks["页码和条数"] and checks["筛选条件"]:
+            checks["相对行序"] = visible_positions(
+                before, after, p, facts, detail if detail is not None else {},
+                row["object_ref"], heading.get("expected"))
+        elif detail is not None:
+            detail["limitation"] = "首次列表未确认处于默认筛选和首页"
     return checks
 
 
@@ -210,9 +326,10 @@ def project_order(row, step, result, pending=None):
         require("display_order" not in row)
         return
     # A guard can stop after the host read and before committing the ordinary check.
-    if row["stop"]:
-        return
     policy, facts = step["display_order"], row.get("display_order")
+    if row["stop"] and not ("visible_order" in policy and row["stop"] == "E_INTERACTIVE_DEPENDENCY"
+                            and row.get("native_readback") and facts):
+        return
     page = result.get("page_result")
     has_page = isinstance(page, dict) and text(page.get("actual"))
     # Native projection keeps its own original results. Do not invent a Playwright page_result.
@@ -220,10 +337,12 @@ def project_order(row, step, result, pending=None):
     has_native = (isinstance(native, dict) and result.get("verification_actor") in ("midscene", "codex")
                   and result["verification_actor"] == native.get("verification_actor")
                   and result.get("results") == native.get("results") and bool(native.get("results")))
-    observed = has_native if native is not None else has_page
-    checks = compare(row, policy, facts if observed else None)
+    observed = has_native if native is not None or "visible_order" in policy else has_page
+    detail = {}
+    checks = compare(row, policy, facts if observed else None, detail=detail)
     timing = None
-    if observed and policy.get("local_clock") and facts and facts.get("server") is None:
+    if (observed and policy.get("local_clock") and facts and facts.get("server") is None
+            and ("visible_order" not in policy or facts.get("capture") == "first-return")):
         timing = local_timing(row, policy, facts, pending)
         if timing:
             checks["时间"] = max(timing["deltas_ms"]) <= policy["tolerance_ms"]
@@ -231,6 +350,9 @@ def project_order(row, step, result, pending=None):
     unknown = [k for k, v in checks.items() if v is None]
     status = "failed" if failed else "blocked" if unknown else "passed"
     result["order_comparison"] = dict(status=status, assertions=checks, observed=facts, heading=policy["heading"])
+    if "visible_order" in policy:
+        detail.update(columns=policy["columns"])
+        result["order_comparison"]["visible"] = detail
     if timing:
         result["order_comparison"]["local_clock"] = timing
     if has_page:

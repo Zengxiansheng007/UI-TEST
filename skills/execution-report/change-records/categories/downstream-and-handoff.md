@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-856 | downstream-and-handoff | fixed | 原步骤呈现首次首页可见行序 | applied |
 | 2026-12-28 | CR-20261228-821 | downstream-and-handoff | fixed | 验证依赖中断时的业务判定和负向尝试缺口 | applied |
 | 2026-12-28 | CR-20261228-818 | downstream-and-handoff | fixed | 保留负向尝试缺口和独立观察 | applied |
 | 2026-12-27 | CR-20261227-758 | downstream-and-handoff | fixed | 分列交互操作、实际工具及已核补拍 | applied |
@@ -822,3 +823,13 @@ Record changes to downstream-and-handoff.
 - Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
 - Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-821-dependency-read.md)及 receipt-W18/result.md。
 - Detail record: [CR-20261228-821](../entries/2026/2026-12/CR-20261228-821-dependency-read.md)
+
+### CR-20261228-856 - 原步骤呈现首次首页可见行序
+
+- Section changed: downstream-and-handoff
+- Before: 原列表以 JSON 展示，未交代同显行位置、变化与身份限制。
+- After: 两条原生路线共用基准与首返表格，原步骤保留原件，登记复核沿用同一比较结果。
+- Why: #196，W035 与 H20。
+- Impact: 已封存的旧运行保留原有结论。行序判定无权认领写入对象。
+- Validation: test_native_receipts.py 中两路创建、编辑正例及跨组错位反例，复查报告与只读登记。只覆盖隔离样本。
+- Detail record: [CR-20261228-856](../entries/2026/2026-12/CR-20261228-856-visible-order.md)

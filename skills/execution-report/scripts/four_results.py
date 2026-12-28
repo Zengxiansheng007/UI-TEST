@@ -388,6 +388,33 @@ def check_text(check):
     return f'预期 {_label(check["expected"])} · 实际 {actual} · {verdict[check["status"]]}'
 
 
+def visible_order_rows(order):
+    detail = order["visible"]
+    facts = order.get("observed") or {}
+    parts = []
+    first = facts.get("capture") == "first-return"
+    for key, label, meta in [("before", "操作前基准", facts.get("baseline") or {}),
+                             ("after", "首次返回" if first else "后续或时点不明，不能代替首返", facts)]:
+        page = {k: meta.get(k) for k in ("filters", "page", "size")}
+        parts.append(f"<dt>{label}</dt><dd>{_label(page)}")
+        headings = ["位置", *detail["columns"], "可靠标识"]
+        parts.append("<table><thead><tr>" + "".join(f"<th>{_label(h)}</th>" for h in headings)
+                     + "</tr></thead><tbody>")
+        ids = facts.get(key + "_ids") or []
+        for i, cells in enumerate(facts.get(key, [])):
+            values = [i + 1, *cells, ids[i] if i < len(ids) else None]
+            parts.append("<tr>" + "".join(f"<td>{_label(v) if v is not None else '未记录'}</td>"
+                                         for v in values) + "</tr>")
+        parts.append("</tbody></table></dd>")
+    for key, label in [("removed_position", "原行位置"), ("off_page", "正常翻出首页的原位置"),
+                       ("differences", "差异位置"), ("unresolved", "未判定位置"), ("limitation", "比较限制")]:
+        if detail.get(key):
+            parts.append(f"<dt>{label}</dt><dd>{_label(detail[key])}</dd>")
+    for group in detail.get("groups", []):
+        parts.append(f'<dt>同显位置</dt><dd>预期 {_label(group["positions"])}，共 {_label(group["count"])} 次</dd>')
+    return parts
+
+
 def business_checks(step):
     rows = [f'<dt>业务必验 · {_label(check["id"])}</dt><dd>{check_text(check)}</dd>'
             for check in step["checks"] if check["kind"] == "business"]
@@ -396,7 +423,11 @@ def business_checks(step):
     if step.get("operation_gap"):
         rows.append(f'<dt>操作缺口</dt><dd>{_label(step["operation_gap"])}</dd>')
     if order := step.get("order_comparison"):
-        rows.append(f'<dt>首次返回 · 列表原值</dt><dd>{_label(order.get("observed"))}</dd>')
+        if "visible" in order:
+            rows.extend(visible_order_rows(order))
+            rows.append(f'<dt>列表原值</dt><dd><details><summary>查看记录</summary>{_label(order.get("observed"))}</details></dd>')
+        else:
+            rows.append(f'<dt>首次返回 · 列表原值</dt><dd>{_label(order.get("observed"))}</dd>')
         if "local_clock" in order:
             rows.append(f'<dt>本机时钟</dt><dd>{_label(order["local_clock"])}</dd>')
     for proof in step.get("counterevidence", []):

@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-856 | downstream-and-handoff | fixed | 创建与编辑的首次首页逐位置比较 | applied |
 | 2026-12-28 | CR-20261228-855 | downstream-and-handoff | changed | 同页补读归回原判据并核对查询次数 | applied |
 | 2026-12-28 | CR-20261228-830 | downstream-and-handoff | fixed | 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除 | applied |
 | 2026-12-28 | CR-20261228-829 | downstream-and-handoff | fixed | 核对 Chrome 批量批准原件并提前检查跨阶段占号 | applied |
@@ -1529,3 +1530,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 不补办业务，不增加用例步骤。保留未配置时的旧路径。
 - Validation: checks/T55/first.log、green.log 和 register.log。
 - Detail record: [CR-20261228-855](../entries/2026/2026-12/CR-20261228-855-limited-read.md)
+
+### CR-20261228-856 - 创建与编辑的首次首页逐位置比较
+
+- Section changed: downstream-and-handoff
+- Before: 同显行阻断全部行序判定，缺行和局部内容差异可能被当作待核。
+- After: 计划指定可见范围后，保留基准与首返、完整列、出现位置、可靠标识和未判定原因。
+- Why: #196，W035 与 H20。
+- Impact: 已封存的旧运行保留原有结论。行序判定无权认领写入对象。
+- Validation: test_visible_order.py、test_native_order.py、native_order.test.cjs、test_interactive_publish.py、visible_identity.test.cjs。只覆盖隔离样本。
+- Detail record: [CR-20261228-856](../entries/2026/2026-12/CR-20261228-856-visible-order.md)
