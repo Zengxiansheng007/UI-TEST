@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-855 | safety-and-governance | changed | 同页补读归回原判据并核对查询次数 | applied |
 | 2026-12-28 | CR-20261228-830 | safety-and-governance | fixed | 核实已封存的 Chrome 创建后仅接续原对象剩余编辑和删除 | applied |
 | 2026-12-28 | CR-20261228-829 | safety-and-governance | fixed | 核对 Chrome 批量批准原件并提前检查跨阶段占号 | applied |
 | 2026-12-28 | CR-20261228-828 | safety-and-governance | fixed | 按原请求收尾并防止错占 Chrome 批量审批 | applied |
@@ -1202,3 +1203,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
 - Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
 - Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)
+
+### CR-20261228-855 - 同页补读归回原判据并核对查询次数
+
+- Section changed: safety-and-governance
+- Before: 两路缺少统一的临场核实范围、动作与原判据记录。
+- After: 冻结范围内只恢复一次可见性。原生读值与批准依据随原步骤复核。
+- Why: #195 临场最少只读与受限查询。
+- Impact: 不补办业务，不增加用例步骤。保留未配置时的旧路径。
+- Validation: checks/T55/first.log、green.log 和 register.log。
+- Detail record: [CR-20261228-855](../entries/2026/2026-12/CR-20261228-855-limited-read.md)

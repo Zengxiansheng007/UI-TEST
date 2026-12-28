@@ -1779,6 +1779,15 @@ def project(folder, row, spec, step, scope, basis, state, read):
     actors = [a for a in children if a["actor"] != "none"]
     last = actors[-1] if actors else {}
     reasons = ["用例版本 " + spec["case_version"], "本步对象 " + row["object_ref"]]
+    if "limited_reads" in row:
+        from .limited_read import project_reads
+        reasons.append(project_reads(row, step, scope, state, result))
+    if "query_ids" in step:
+        query_ids = step["query_ids"]
+        results = {a["id"]: a["disposition"] for a in row["actions"] if a["id"] in query_ids}
+        result["query_dispatches"] = {key: results.get(key, "not-run") for key in query_ids}
+        reasons.append(f'原稿查询 {len(query_ids)} 次，已派发 {sum(v == "dispatched" for v in results.values())} 次 · '
+                       + "、".join(f"{k} {v}" for k, v in result["query_dispatches"].items()))
     if "surface_retries" in row:
         retries = row["surface_retries"]
         require(scope.get("poc") and type(retries) is int and retries > 0, "POC_SCOPE")

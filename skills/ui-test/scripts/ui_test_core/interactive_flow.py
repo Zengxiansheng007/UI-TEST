@@ -227,6 +227,12 @@ def authorized(plan, packets, scope, executor, run, *, continuation=None):
                     and original["risk_level"] not in ("r3-high-impact",), "STEP")
             require(present(step["intent"]) and present(step["expected_result"]), "STEP")
             operations(step, original, scope, not steps)
+            if "query_ids" in step:
+                require(original["action"] == "query" and (case.get("original_case") or {}).get("version") == "1.3",
+                        "QUERY_SCOPE")
+            if "limited_read" in scope:
+                from .limited_read import phase_allowed
+                require(phase_allowed(scope["limited_read"], key, executor == "chrome"), "LIMITED_SCOPE")
             if "display_order" in step:
                 from .display_order import allowed
                 require(allowed(step, scope), "ORDER_SCOPE")

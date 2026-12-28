@@ -14,7 +14,7 @@ const digest=data=>createHash('sha256').update(data).digest('hex');
 const emit=(file,data)=>fs.writeFileSync(file,JSON.stringify(data));
 const load=file=>JSON.parse(fs.readFileSync(file));
 
-function fixture(stage) {
+function fixture(stage,limited) {
   const project=fs.mkdtempSync(join(tmpdir(),'native-stop-')),suite=resolve(__dirname,'..');
   const run_id='local',scope={writes:['save'],approval_ref:'local',case_version:'v1',environment:'sample'};
   const chrome=stage.startsWith('chrome');
@@ -55,6 +55,27 @@ function fixture(stage) {
       step.actions=[];
       delete step.before_checks;
     }
+  }
+  if(limited) {
+    scope.writes=[];
+    Object.assign(scope,{environment:'test',target_ref:'local',disclosure:'test-only',
+      limited_read:{account:'operator',recipient:'existing',limit:limited==='exhausted'?0:1,phase:'p0'}});
+    const rule=scope.limited_read;
+    if(['before','approved'].includes(limited)) rule.phase='p1-before';
+    if(limited==='approved')rule.plan_ref='plan-approved';
+    if(limited==='selected')Object.assign(rule,{phase:'p1-after',project_ref:'project',selection_ref:'selection',
+      decisions:{S:'approve'}});
+    if(['after','denied','review'].includes(limited)){
+      rule.phase='p1-after';
+      rule.project_ref='project';
+      if(limited==='denied')rule.decisions={S:'deny'};
+      if(limited==='review')rule.review_only=true;
+    }
+    step.operation='read';
+    step.actions=[];
+    delete step.before_checks;
+    step.checks=['title'];
+    step.result_checks=step.result_checks.slice(-1);
   }
   const resumed=stage==='late-accepted' && process.env.UI_TEST_SAMPLE_RESUME==='yes';
   if(resumed) {
@@ -527,3 +548,75 @@ test('Chrome interactive read_hint stops before page access or write',async t=>{
   assert.equal(calls,0);
   assert.equal(fs.existsSync(join(handoff.output,'interactive-start.json')),false);
 });
+
+for (const chrome of [true,false]) for (const mode of ['enough','outside','autosave','read-state','unsafe',
+  'disclosure','exhausted','revoked','changed','before','approved','after','denied','review','lost','unknown','selected','stale']) {
+  test('limited read in normal workflow: '+(chrome?'Chrome':'Midscene')+'/'+mode,async t=>{
+    const handoff=fixture(chrome?'chrome-read':'midscene-read',mode),{output,runner,child_skill}=handoff;
+    if (!['autosave','stale'].includes(mode)) t.after(()=>fs.rmSync(handoff.project,{recursive:true,force:true}));
+    const pageId=13,url='https://local.invalid/';
+    const page=new EventEmitter(),frame={page:()=>page,evaluate:()=>({width:120,height:120,origin:1})};
+    const session={send:()=>({targetInfo:{type:'page',targetId:'A',url}}),detach(){}};
+    let visible=false,account='operator';
+    const calls=[];
+    const geometry=()=>({timeOrigin:1,visible,top:visible?10:900,left:10,width:50,height:22});
+    Object.assign(page,{frames:()=>[],mainFrame:()=>frame,url:()=>url,isClosed:()=>false,screenshot:()=>png,
+      context:()=>({newCDPSession:()=>session}),evaluate:async(fn,arg)=>{
+        if(!arg) return {url,timeOrigin:1};
+        if(mode==='changed')account='other';
+        if(mode==='stale' && visible)return {...geometry(),timeOrigin:2};
+        return geometry();
+      }});
+    const actor=require(join(child_skill,'scripts','interactive.cjs'));
+    if(!chrome)t.mock.method(actor,'createInteractiveAgent',()=>({interface:{
+      underlyingPage:page,async evaluateJavaScript(script){assert.match(script,/scrollIntoView/);calls.push('midscene'); visible=true;return geometry();}}}));
+    t.mock.method(actor,'createInteractiveActor',({beforeVerify})=>({
+      ready(){},async close(){},
+      async verify(spec){
+        assert.equal(await beforeVerify(spec),true);
+        calls.push('native');
+        const native_trace=chrome?{native_version:2,pageId,tool:'take_snapshot',snapshot_sha256:digest('snapshot'),
+          action_receipt_ref:'proof.json',execution_ref:'proof.json'}:[{result_id:'title',tool:'aiQuery'}];
+        return {object_id:'A',verification_actor:chrome?'codex':'midscene',native_trace,
+          results:[{result_id:'title',expected:'A',actual:'A',status:'passed'}]};
+      }
+    }));
+    const end=await runInteractive({handoff,runner,approvedSha256:handoff.request_sha256,page,pageId,
+      subject:()=>'A',guard:()=>true,matchTraffic:()=>null,currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),
+      validatePage:()=>true,credentialFree:()=>true,
+      inspectLimitedRead:()=>mode==='enough'?null:{element_id:'title',observation_ref:'first',missing:true,
+        natural_insufficient:true,first_preserved:true,transient_preserved:mode!=='lost',read_only:mode!=='unknown',
+        changes_read_state:mode==='read-state',autosave:mode==='autosave',expands_disclosure:mode==='disclosure',
+        safe_arrival:mode!=='unsafe'},
+      permitLimitedRead:input=>mode!=='revoked' && input.account===account,
+      async call(tool,input){
+        assert.equal(tool,'evaluate_script');
+        assert.match(input.function,/scrollIntoView/);
+        calls.push('mcp');
+        visible=true;
+        return {ref:'scroll-1.json',pageId,text:JSON.stringify(geometry())};
+      },
+      reviewPage:({image})=>({...image,readable:true,context:'sample'})});
+    const row=load(join(output,end.records[0].file));
+    const allowed=['outside','approved','selected'].includes(mode) || mode==='after' && !chrome;
+    assert.equal(end.records.length,1);
+    assert.equal(row.actions.length,0);
+    if(mode==='enough') {
+      assert.deepEqual(calls,['native']);
+      assert.equal(row.limited_reads,undefined);
+    } else if(allowed) {
+      assert.deepEqual(calls,[chrome?'mcp':'midscene','native'],JSON.stringify(end));
+      assert.equal(end.stop,null);
+      assert.equal(row.limited_reads.length,1);
+      assert.equal(row.limited_reads[0].result_id,'title');
+      assert.equal(row.limited_reads[0].outcome,'restored');
+      assert.equal(row.native_readback.results[0].actual,'A');
+    } else if(mode==='stale') {
+      assert.deepEqual(calls,[chrome?'mcp':'midscene']);
+      assert.equal(row.limited_reads[0].outcome,'attempted');
+    } else {
+      assert.deepEqual(calls,[]);
+      assert.equal(row.limited_reads[0].outcome,'denied');
+    }
+  });
+}

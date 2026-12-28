@@ -58,6 +58,16 @@ def check_plan(case, executor=None):
         require([r["id"] for r in s.get("result_checks", [])] == s["checks"]
                 and bool(s["actions"]) == (s["operation"] != "read"), "NATIVE_CHECKS")
         checks = s.get("result_checks", [])
+        if "query_ids" in s or "query_ids" in req:
+            from .interactive_flow import identity
+            ids, arrival = req.get("query_ids"), req.get("arrival_ids", [])
+            require(isinstance(ids, list) and ids and isinstance(arrival, list)
+                    and all(identity(k) for k in ids + arrival)
+                    and len(set(ids + arrival)) == len(ids) + len(arrival)
+                    and s["operation"] == "query" and s.get("query_ids") == ids
+                    and not any(a.get("write") or a.get("optional") and a["id"] in ids for a in s["actions"])
+                    and [a["id"] for a in s["actions"] if a["id"] not in arrival] == ids
+                    and [a["id"] for a in s["actions"] if a["id"] in arrival] == arrival, "QUERY_SCOPE")
         if "observe_if_skipped" in s or "observe_if_skipped" in req:
             require(conditional_observation(req, s, s["actions"]), "CONDITIONAL_QUERY")
         if any(r.get("source") == "midscene-receipt" for r in checks):
