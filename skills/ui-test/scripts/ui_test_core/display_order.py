@@ -310,9 +310,16 @@ def local_timing(row, policy, facts, pending):
     current = clock(top[1], policy["offset_minutes"])
     if current is None or top[0] != title or observed["identity"] != top[1]:
         return
+    # A single lookup step may contain multiple searches. With separate steps,
+    # the readback must cover each declared search in order, without substitutions.
+    sequence = ids[1:] if len(ids) > 2 else [ids[-1]] * local["queries"]
+    declared = request.get("expected", {}).get("query_steps")
+    if (len(set(ids)) != len(ids) or [q["step_id"] for q in queries] != sequence
+            or (len(ids) > 2 or declared is not None) and declared != sequence):
+        return
     fields = dict(title=0, published=1, **local["fields"])
     for q in queries:
-        if (q["step_id"] != ids[-1] or q["title"] != title or len(q["rows"]) != 1 or q.get("complete") is not True
+        if (q["title"] != title or len(q["rows"]) != 1 or q.get("complete") is not True
                 or q.get("ids") != [source["reconciliation"]["object_id"]]
                 or any(not text(top[i]) or q["rows"][0].get(k) != top[i] for k, i in fields.items())):
             return

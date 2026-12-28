@@ -203,3 +203,58 @@ def test_initial_empty_list_is_distinct_from_no_baseline(sample):
     assert project(sample)["status"] == "passed"
     del facts["before"]
     assert project(sample)["status"] == "blocked"
+
+
+def test_creation_clock_split_queries():
+    stamp, now = "2025-01-01 00:00:00", 1735689600000
+    policy = dict(columns=["Name", "Time", "Type", "Source"], check_notice=True, heading="title",
+                  tolerance_ms=60000, offset_minutes=0, edit=False, match=[2], size=10, page=1,
+                  filters={"category": [""]}, local_clock=dict(queries=2, fields=dict(type=2, source=3)),
+                  visible_order=dict(individual=False))
+    before = [[name, stamp, "Post", "Local"] for name in ("X", "Y")]
+    base = dict(filters={"category": ""}, page=1, size=10)
+    facts = dict(**base, before=before, after=[["Top", stamp, "Post", "Local"], *before],
+                 baseline=base, server=None, notice=True, capture="first-return", interference=False)
+    check = dict(phase="after", id="title", kind="native", private=False, actor="midscene",
+                 expected="Top", actual="Top", passed=True)
+    native = dict(verification_actor="midscene", results=[dict(result_id="title", actual="Top")])
+    row = dict(step_id="A12", stage="midscene", stop=None, object_ref="Top", checks=[check],
+               display_order=facts, native_readback=native)
+    request = dict(title="Top", steps=["A12", "A13", "A13-source"],
+                   expected=dict(query_steps=["A13", "A13-source"]))
+    source = dict(step_id="A11", write=dict(pending_readback=request), reconciliation={"object_id": "7"})
+    hit = dict(title="Top", published=stamp, type="Post", source="Local")
+    queries = [dict(step_id=key, title="Top", rows=[hit], ids=["7"], complete=True)
+               for key in ("A13", "A13-source")]
+    clock = dict(submit_ms=now-60000, return_ms=now+60000, identity=stamp)
+    pending = dict(target=dict(effect="create"), source=source, clock=clock, queries=queries)
+
+    def project(**changes):
+        result = dict(status="passed", **native)
+        project_order(row, dict(display_order=policy), result, dict(pending, **changes))
+        return result
+
+    assert project()["status"] == "passed"
+    assert project()["order_comparison"]["local_clock"]["deltas_ms"] == [60000, 60000]
+    assert project(clock=dict(clock, return_ms=now+60001))["status"] == "failed"
+    for change in (queries[::-1], queries[:1], queries[1:]*2, queries[:1]*2):
+        assert project(queries=change)["status"] == "blocked"
+    for i in range(2):
+        for delta in (dict(step_id="other"), dict(complete=False), dict(ids=["8"]),
+                      dict(rows=[hit, hit]), dict(rows=[dict(hit, source="Other")])):
+            broken = deepcopy(queries)
+            broken[i].update(delta)
+            assert project(queries=broken)["status"] == "blocked"
+    for keys in (["A13-source", "A13"], ["A13-source"]*2, ["A13", "other"]):
+        bad = deepcopy(source)
+        bad["write"]["pending_readback"]["expected"]["query_steps"] = keys
+        assert project(source=bad)["status"] == "blocked"
+    # Declaring the same query twice does not supply the other planned observation.
+    bad = deepcopy(source)
+    bad["write"]["pending_readback"]["expected"]["query_steps"] = ["A13-source"]*2
+    assert project(source=bad, queries=queries[1:]*2)["status"] == "blocked"
+    missing_plan = deepcopy(source)
+    del missing_plan["write"]["pending_readback"]["expected"]
+    assert project(source=missing_plan)["status"] == "blocked"
+    facts.update(server=now+60001)
+    assert project()["status"] == "failed"

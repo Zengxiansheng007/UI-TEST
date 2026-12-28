@@ -1890,3 +1890,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: Chrome 旧创建可只补确定的查询说明。两路完整原稿均可列出必要结果页。
 - Validation: 定向封存、查询、非派发和回放对照。见明细。
 - Detail record: [CR-20261228-998](../entries/2026/2026-12/CR-20261228-998-sealed-query-tail.md)
+
+### CR-20261228-999 - 分步查询的首发时间核验
+
+- Section changed: scripts/ui_test_core/display_order.py 中的 local_timing
+- Before: 所有查询结果都必须来自最后一个步骤，分两步的查询即使分别命中同一目标仍缺少判定。
+- After: 按声明的读取顺序核实各次查询，单步内的多次查询仍保留原判据。
+- Why: #140 需要在没有服务器时间时核同次首返、完整标题与指定来源两次查询。
+- Impact: 只读重算创建首发时间，不改变提交、查询或写入次数。
+- Validation: 分步与单步查询、错序、重复、对象与来源不符、超界、服务器优先，见明细。
+- Detail record: [CR-20261228-999](../entries/2026/2026-12/CR-20261228-999-split-clock.md)
