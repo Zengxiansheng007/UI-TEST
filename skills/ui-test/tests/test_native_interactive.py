@@ -1241,3 +1241,29 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra):
             del row["native_readback"]["receipt_conflict"]
         with pytest.raises(ValueError, match="RESUME_EFFECT"):
             verify(row)
+
+
+def test_structured_native_assertion_reopens_only_with_the_matching_task_and_action(tmp_path):
+    import hashlib
+    import json
+    from ui_test_core.native_results import verify_native
+    case = dict(case_id="C", branch_id="b", attempt_ref="try", run_id="r")
+    spec = dict(id="title", area="form", target="title", expected="Sample", source="midscene-assert")
+    stamp = dict(tool="aiAssert", result_id="title", request_id="q", execution_ref="sdk", task_ref="task",
+                 started_at="2026-12-01T00:00:02.000Z", ended_at="2026-12-01T00:00:03.000Z",
+                 demand_sha256="1"*64, passed=True)
+    step = dict(step_id="S", verification_actor="midscene", action_receipt_ref="op", native_trace=[stamp])
+    fact = dict(step_id="S", case_id="C", branch_id="b", attempt_id="try", run_id="r", id="title",
+                area="form", label="title", ready=True, controls=1, verification_actor="midscene",
+                strategy="explore", value="Sample", action_receipt_ref="op", assertion=stamp)
+    raw = json.dumps([fact]).encode()
+    (tmp_path / "fact.json").write_bytes(raw)
+    row = dict(status="passed", result_id="title", expected="Sample", actual="Sample", ownership="label",
+               source="midscene-assert", assertion=stamp, verification_actor="midscene",
+               evidence=dict(pointer="/0/value", file="fact.json", sha256=hashlib.sha256(raw).hexdigest()))
+    verify_native("midscene", case, step, {}, spec, row, tmp_path)
+    for patch in (dict(action_receipt_ref="other"), dict(native_trace=[]),
+                  dict(native_trace=[dict(stamp, result_id="other")]),
+                  dict(native_trace=[stamp, dict(stamp, result_id="other")])):
+        with pytest.raises(ValueError):
+            verify_native("midscene", case, dict(step, **patch), {}, spec, row, tmp_path)

@@ -372,3 +372,19 @@ test('an action carrying read_hint cannot dispatch before native verification',a
   assert.deepEqual(events,previous);
   await actor.close();
 });
+
+test('a rebuilt neutral wrapper does not retarget the same uniquely identified row',async()=>{
+  let revision=0;
+  const {actor,events}=host({
+    chooseTarget(){return {uid:'1_2',basis:'Review item in Group B'};},
+    call(name){
+      if(name!=='take_snapshot')return;
+      const wrap=++revision>1;
+      return {ref:'s'+revision,text:'uid=1_0 table "Review"\n  uid=1_1 row "Group B"'+
+        (wrap?'\n    uid=1_4 generic':'')+'\n      uid=1_2 button "Open"'};
+    }
+  });
+  await actor.ready();
+  await actor.act(task);
+  assert.equal(events.filter(e=>e==='click').length,1);
+});

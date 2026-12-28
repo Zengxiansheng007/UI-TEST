@@ -374,3 +374,7 @@ For a sealed attempt use `inspectChromeBatch(handoff)` from the batch entry. It 
 交互式共用观察器只在写动作已派发后消费新增提示。用动作标记、实际调用时间和原文档中的取图前后标记核对提示节点。原生弹框和普通确认框不能充当回执。提示被遮挡、消失或未能确认时保留现场及缺口。不得因缺图重复写入。沿用脱敏及整页核图要求。
 
 交互监测另记提示节点自身或祖先是否为对话框，不改变异常通道归类。普通确认框、未归属的通用提示及加载状态保留在观察记录，不能认作即时回执。已有同动作来源优先，无来源时只用专门的成功或错误组件识别提示时段，不从文案认定业务结果。
+
+### Reserved edit navigation
+
+For a verified Chrome creation continuation, the main workflow supplies the live edit-link check. Choose the link in the current complete row. The actor checks the fresh UID, cell texts, same-row link, approved route and stable ID before consuming that click's new state. Never use a guessed destination or a second hash declaration for this click. Keep the ordinary same-document rules for all other navigation. Anonymous layout wrappers alone do not identify a different target. Named areas, dialogs, field labels, cell values, disabled state and uniqueness remain significant. Keep reading instructions in the approved step and compare exact business values from the current snapshot.

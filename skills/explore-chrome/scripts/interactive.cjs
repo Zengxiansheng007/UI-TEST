@@ -36,6 +36,9 @@ function targetIdentity(snapshot,uid,tool) {
     const focused=nodes.filter(node=>flags(node).includes('focused'));
     requireFact(focused.length===1 && focused[0]===target,'TARGET');
   }
+  // Anonymous layout wrappers can be rebuilt between observations. They
+  // grant no identity; retain all labels, cells, dialogs and control roles.
+  const wrapper=n=>!text(n.name) && ['generic','none','presentation'].includes(n.role);
   const stack=[],candidates=[];
   for (const [index,node] of nodes.entries()) {
     while (stack.length && stack.at(-1).depth>=node.depth) stack.pop();
@@ -44,12 +47,12 @@ function targetIdentity(snapshot,uid,tool) {
     if (node===target)
       requireFact(!stack.some(n=>flags(n).includes('disabled')) &&
         (!press || flags(node).includes('focused')),'TARGET');
-    const scope=stack.map(n=>[n.role,n.name]);
+    const scope=stack.filter(n=>n.index===index || !wrapper(n)).map(n=>[n.role,n.name]);
     const row=stack.findLast(n=>n.role==='row');
     const fields=[];
     if (row) {
       for (let i=row.index+1;i<nodes.length && nodes[i].depth>row.depth;i++)
-        fields.push([nodes[i].role,nodes[i].name]);
+        if(!wrapper(nodes[i])) fields.push([nodes[i].role,nodes[i].name]);
     }
     candidates.push({node,identity:{scope,fields}});
   }
@@ -61,7 +64,7 @@ function targetIdentity(snapshot,uid,tool) {
 // The workflow owns the live Playwright page, authorization, monitors and
 // durable effect budget. This adapter never opens, navigates or closes a tab.
 function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,beforeDispatch,resolveInput,reviewSnapshot,
-    beforeVerify,navigationHash,host,project,output}) {
+    beforeVerify,navigationHash,editNavigation,host,project,output}) {
   const {assertions,resolveTarget,checkHit}=require('./semantic.cjs');
   let last;
   const capabilities=new Set((tools??[]).map(t=>typeof t==='string'?t:t.name));
@@ -102,6 +105,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
         value===undefined && value_ref===undefined) &&
       (press ? text(key) : key===undefined),'ACTION');
 
+    requireFact(!last?.arrive,'PAGE');
     const original=await current(last?.destination);
     // A protected host may bind this particular click to one exact in-document
     // destination before dispatch. No post-action URL is used to grant permission.
@@ -161,6 +165,8 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       const [role,name]=identity.scope.at(-1);
       await checkHit(call,{pageId,...original},uid,{uid,role,name});
     }
+    const arrive=editNavigation && !secret ? await editNavigation(selection,original,fresh,uid) : undefined;
+    requireFact(!arrive || !destination && !action.write && tool==='click' && typeof arrive==='function','PAGE');
     if (!press && !typing) args.uid=uid;
     await current(original);
     requireFact(!closed,'INACTIVE');
@@ -176,7 +182,7 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       closed=true;
       throw new InteractionError(receipt && result?.outcome==='not-dispatched'?'NOT_DISPATCHED':'UNKNOWN',evidence);
     }
-    last=secret?null:{selection_ref:snapshot.ref,before:fresh,original,destination,stepId:action.step_id,caseId:action.case_id,actionRef:receipt.ref};
+    last=secret?null:{selection_ref:snapshot.ref,before:fresh,original,destination,arrive,stepId:action.step_id,caseId:action.case_id,actionRef:receipt.ref};
     return evidence;
   }
   async function act(action) {
@@ -215,10 +221,11 @@ function createInteractiveActor({page,pageId,call,tools,runId,chooseTarget,befor
       requireFact(host?.source==='chrome-devtools-mcp' && text(host.version) && output && project &&
         [step_id,case_id,branch_id,attempt_id].every(text) && step.result_checks?.length &&
         (read?!action_receipt_ref:last && action_receipt_ref===last.actionRef),'ASSERTION');
-      if (last?.destination) {
+      if (last?.destination || last?.arrive) {
         requireFact(!read && !last.receipt && step_id===last.stepId && (!last.caseId || case_id===last.caseId),'PAGE');
       }
-      const expected=await current(read?null:(last.destination??last.original));
+      const expected=await current(read || last?.arrive?null:(last.destination??last.original));
+      if(last?.arrive) last.arrive(expected);
       requireFact(await beforeVerify(structuredClone(step))===true && !closed,'DENIED');
       const receipt=!read && last.receipt;
       const immediate=step.result_checks.some(c=>c.wait==='receipt' && c.source==='codex-snapshot');

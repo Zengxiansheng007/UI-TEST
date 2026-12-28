@@ -542,3 +542,62 @@ test('changing the read hint cannot reuse a baseline for another field',async t=
   assert.equal(proof.status,'blocked');
   assert.deepEqual(calls,['Query','Tap']);
 });
+
+test('a single SDK assertion must bind the real short label, reading and verdict',async t=>{
+  for (const mode of ['pass','mismatch','boolean','other','modified','truncated','conflict']) {
+    const {options,calls,root}=scenario(t);
+    const {spec,agent}=options;
+    const c=spec.result_checks[0];
+    Object.assign(c,{source:'midscene-assert',read_hint:'完整标题，保留末位数字，排除相邻计数',expected:'记录甲 01'});
+    const actual=mode==='mismatch'?'记录甲 02':'记录甲 01';
+    agent.aiAssert=async prompt=>{
+      assert.ok(prompt.includes(c.read_hint));
+      const pass=!['mismatch','conflict'].includes(mode);
+      const data={area:'首行',label:mode==='other'?'正文':'标题',controls:1,ready:true,
+        value:mode==='truncated'?null:actual};
+      const thought=mode==='boolean'?undefined:JSON.stringify(data);
+      calls.push('Assert');
+      agent.dump.executions.push({id:'x',tasks:[{taskId:'y',type:'Insight',subType:'Assert',status:'finished',
+        param:{dataDemand:prompt},output:pass,thought:mode==='modified'?'{}':thought}]});
+      return {pass,thought};
+    };
+    const row=await nativeResults(options);
+    assert.deepEqual(calls,['Assert']);
+    assert.equal(row.native_trace.length,1);
+    const r=row.results[0];
+    assert.equal(r.status,mode==='pass'?'passed':mode==='mismatch'?'mismatch':mode==='truncated'?'not-ready':'unreadable',mode);
+    if (r.evidence) {
+      const [fact]=JSON.parse(fs.readFileSync(path.join(root,r.evidence.file)));
+      assert.equal(r.actual,actual);
+      assert.equal(fact.value,actual);
+      assert.equal(fact.assertion.request_id,'test-1');
+      assert.ok(!('thought' in fact.assertion));
+      assert.ok(!('query' in fact));
+    } else assert.equal(r.actual,undefined);
+  }
+});
+
+test('SDK 1.17.7 false assertion and missing sibling retain both outcomes without inventing a value',async t=>{
+  for(const mode of ['pass','failed','transport']){
+    const {options}=scenario(t);
+    const {agent,spec}=options;
+    spec.result_checks=['first','second','last'].map(id=>({id,area:'Form',target:id,
+      source:'midscene-assert',expected:'Yes'}));
+    agent.aiAssert=async prompt=>{
+      const key=spec.result_checks[agent.dump.executions.length].id;
+      const negative=key==='second' && mode!=='pass';
+      const thought=JSON.stringify({area:'Form',label:key,controls:1,ready:true,
+        value:key==='last'?null:negative?'No':'Yes'});
+      agent.dump.executions.push({id:key,tasks:[{taskId:key,type:'Insight',subType:'Assert',
+        param:{dataDemand:prompt},thought,...(negative?{status:'failed',errorMessage:mode==='failed'?
+          'Assertion failed: '+thought:'network timeout'}:{status:'finished',output:true})}]});
+      return {pass:!negative,thought};
+    };
+    options.model.insight=async(s,method,text,fn)=>({value:await fn(),request_id:'r'+agent.dump.executions.length});
+    const row=await nativeResults(options);
+    assert.equal(row.status,mode==='failed'?'failed':'blocked');
+    assert.deepEqual(row.results.map(r=>r.status),['passed',mode==='failed'?'mismatch':
+      mode==='transport'?'unreadable':'passed','not-ready']);
+    assert.equal(row.results[2].actual,undefined);
+  }
+});

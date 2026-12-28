@@ -449,7 +449,7 @@ async function runInteractive(host) {
           context?.checkReadSubject();
         }});
       const actor=api.createInteractiveActor({...host,...protectedAdapter(login),agent,runId:run_id,output,
-        project:h.project,beforeVerify:spec=>context.permitRead(spec),
+        project:h.project,editNavigation:continuation?.editNavigation,beforeVerify:spec=>context.permitRead(spec),
         beforeDispatch:action=>context.permit(action),
         verifyHit:async(action,point)=>{
           await context.guard(action);

@@ -243,6 +243,7 @@ Track downstream-and-handoff decisions for exploration.
 | 2026-12-23 | CR-20261223-964 | downstream-and-handoff | changed | Midscene 按完整初稿引用两路原件，只补可恢复读值 | applied |
 | 2026-12-23 | CR-20261223-774 | 证据范围和交接 | fixed | 在 Midscene 逐项核对可复用的页面事实 | applied |
 | 2026-12-24 | CR-20261224-732 | downstream-and-handoff | fixed | 按原稿核实可见技术项并复查有效反证 | applied |
+| 2026-12-28 | CR-20261228-854 | downstream-and-handoff | fixed | 可见事实与原生判断 | applied |
 
 ## Detailed Records
 
@@ -986,3 +987,13 @@ Track downstream-and-handoff decisions for exploration.
 - Impact: 同一原稿的预检、原生观察及报告复核，保留历史原件。
 - Validation: 候选定向检查见 [变更明细](../entries/2026/2026-12/CR-20261228-819-native-observation.md)。
 - Detail record: [CR-20261228-819](../entries/2026/2026-12/CR-20261228-819-native-observation.md)
+
+### CR-20261228-854 - 可见事实与原生判断
+
+- Section changed: downstream-and-handoff
+- Before: 非即时项即使一次得到完整观察，也必须先查询再断言。
+- After: 允许普通项在同一次 SDK 断言中返回可核的可见业务字段。拒绝无读值、错目标、执行错误和判定冲突。保留原即时回执与变化前基线。
+- Why: #117 v1.4 W036、#194
+- Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
+- Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
+- Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)

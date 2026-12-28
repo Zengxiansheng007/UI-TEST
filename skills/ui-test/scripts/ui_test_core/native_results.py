@@ -240,6 +240,20 @@ def _native_observation(stage, case, step, plan, spec, row, project):
              and same_value(fact.get("assertion"), aid),
              sid, "native fact")
     trace = step.get("native_trace")
+    if spec.get("source") == "midscene-assert":
+        # Reopen a structured assertion against the actual SDK task, not
+        # another assertion with the same value or the enclosing verdict.
+        raw = {k: v for k, v in aid.items() if k != "before"}
+        _require(stage == "midscene" and spec.get("wait") != "receipt" and "query" not in fact
+                 and aid.get("result_id") == spec["id"] and isinstance(trace, list)
+                 and fact.get("action_receipt_ref") == step.get("action_receipt_ref")
+                 and raw in trace and "receipt_frame" not in raw
+                 and all(isinstance(raw.get(k), str) and raw[k].strip()
+                         and sum(t.get(k) == raw[k] for t in trace) == 1
+                         for k in ("request_id", "execution_ref", "task_ref"))
+                 and re.fullmatch("[a-f0-9]{64}", raw.get("demand_sha256", ""))
+                 and raw.get("started_at") and raw["started_at"] <= raw.get("ended_at", ""),
+                 sid, "native structured observation")
     approved = plan.get("result_checks")
     if dual_checks(approved):
         actions = step.get("subactions") or []

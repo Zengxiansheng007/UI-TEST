@@ -268,6 +268,7 @@ Track scripts and validation changes in `explore-chrome`.
 |---|---|---|---|---|---|
 | 2026-12-24 | CR-20261224-294 | scripts-and-validation | changed | 按选中文字和唯一行框核对承载元素 | applied |
 | 2026-12-24 | CR-20261224-733 | scripts-and-validation | fixed | 隐藏节点不得证明结果，P1 沿用有效反证 | applied |
+| 2026-12-28 | CR-20261228-854 | scripts-and-validation | fixed | 当前区域与行内入口 | applied |
 
 ## Detailed Records
 
@@ -1092,3 +1093,13 @@ Track scripts and validation changes in `explore-chrome`.
 - Impact: 既有交付不派发操作，原计划和批准不得改写。
 - Validation: 本地合成回执与串行入口验证见 receipt-W21/result.md。
 - Detail record: [CR-20261228-827](../entries/2026/2026-12/CR-20261228-827-chrome-receipt.md)
+
+### CR-20261228-854 - 当前区域与行内入口
+
+- Section changed: scripts-and-validation
+- Before: 布局容器改变会误拒，固定哈希不能表达已核实的实时编辑链接。
+- After: 保留有名区域和行内容，忽略无名布局层。对接主入口在点击前核实本行链接，核对当前到达和动作绑定。
+- Why: #117 v1.4 W036、#194
+- Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
+- Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
+- Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)

@@ -191,6 +191,7 @@ Track safety and governance changes in `explore-chrome`.
 | 2026-12-22 | CR-20261222-881 | safety-and-governance | changed | 按原生业务事实核实受理及预期拒绝 | applied |
 | 2026-12-23 | CR-20261223-965 | safety-and-governance | changed | Chrome 按本轮逐项选择生成原生缺项计划 | applied |
 | 2026-12-23 | CR-20261223-775 | 套件归属、写入边界和真实性 | fixed | 在 Chrome 按所选套件复核页面与技术证据 | applied |
+| 2026-12-28 | CR-20261228-854 | safety-and-governance | fixed | 当前区域与行内入口 | applied |
 
 ## Detailed Records
 
@@ -808,3 +809,13 @@ Track safety and governance changes in `explore-chrome`.
 - Impact: 既有交付不派发操作，原计划和批准不得改写。
 - Validation: 本地合成回执与串行入口验证见 receipt-W21/result.md。
 - Detail record: [CR-20261228-827](../entries/2026/2026-12/CR-20261228-827-chrome-receipt.md)
+
+### CR-20261228-854 - 当前区域与行内入口
+
+- Section changed: safety-and-governance
+- Before: 布局容器改变会误拒，固定哈希不能表达已核实的实时编辑链接。
+- After: 保留有名区域和行内容，忽略无名布局层。对接主入口在点击前核实本行链接，核对当前到达和动作绑定。
+- Why: #117 v1.4 W036、#194
+- Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
+- Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
+- Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)

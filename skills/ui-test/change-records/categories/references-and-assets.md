@@ -197,6 +197,7 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-871 | references-and-assets | changed | 交互取图保留可核实的辅助故障 | applied |
 | 2026-12-22 | CR-20261222-851 | references-and-assets | changed | 写入跨运行防重与同路线删除核验 | applied |
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
+| 2026-12-28 | CR-20261228-854 | references-and-assets | fixed | 编辑入口与断言复开 | applied |
 
 ## Detailed Records
 
@@ -992,3 +993,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅限同项目串行 Chrome 测试。原件、Midscene 接续、旧计划和已有防重均保留。
 - Validation: 见 receipt-W23/result.md 和本条详细记录。
 - Detail record: [CR-20261228-830](../entries/2026/2026-12/CR-20261228-830-chrome-continuation.md)
+
+### CR-20261228-854 - 编辑入口与断言复开
+
+- Section changed: references-and-assets
+- Before: 编辑接续仅检查固定的哈希参数，复开时未核对单次断言任务。
+- After: 按已封存的对象、环境、账号和发布身份检查当前行与其编辑链接。到达后重验表单原值，写入前复核地址和账号。单次断言回放绑定任务和动作。
+- Why: #117 v1.4 W036、#194
+- Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
+- Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
+- Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)

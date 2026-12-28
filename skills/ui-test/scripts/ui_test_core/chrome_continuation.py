@@ -222,9 +222,15 @@ def replay(project, state, row, scope, step):
               and len(checks) < 3 and proof["kind"] == ("list", "form", "list")[len(checks)]
               and (len(checks) == 2) == (selected["sequence"] > 0))
         lower = within(row["signals"]["started_at"], proof["at"], row["signals"]["ended_at"])
-        expected = {"object": selected["record"]["title"]}
+        expected = {"object": selected["record"]["title"], "account": prior["account"]}
         if proof["kind"] == "list":
             expected["identity"] = prior["identity"]
+        else:
+            action = row["actions"][-1]
+            evidence = action["evidence"]
+            check(action["dispatched"] and evidence["tool"] == "click" and
+                  same(proof["entry"], dict(action=action["id"], uid=evidence["uid"],
+                                            snapshot_ref=evidence["snapshot_ref"])))
         for key, value in expected.items():
             field = proof["fields"][key]
             check(field["actual"] == field["expected"] == value and field["actor"] == "playwright"

@@ -337,6 +337,7 @@
 | 2026-12-23 | CR-20261223-773 | 证据范围和交接 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 | 2026-12-24 | CR-20261224-731 | downstream-and-handoff | fixed | 中断投影保留已读事实并分列技术项 | applied |
 | 2026-12-24 | CR-20261224-738 | downstream-and-handoff | fixed | 同版原稿同时绑定业务项和指定技术项 | applied |
+| 2026-12-28 | CR-20261228-854 | downstream-and-handoff | fixed | 编辑入口与断言复开 | applied |
 
 ## Detailed Records
 
@@ -1507,3 +1508,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅限同项目串行 Chrome 测试。原件、Midscene 接续、旧计划和已有防重均保留。
 - Validation: 见 receipt-W23/result.md 和本条详细记录。
 - Detail record: [CR-20261228-830](../entries/2026/2026-12/CR-20261228-830-chrome-continuation.md)
+
+### CR-20261228-854 - 编辑入口与断言复开
+
+- Section changed: downstream-and-handoff
+- Before: 编辑接续仅检查固定的哈希参数，复开时未核对单次断言任务。
+- After: 按已封存的对象、环境、账号和发布身份检查当前行与其编辑链接。到达后重验表单原值，写入前复核地址和账号。单次断言回放绑定任务和动作。
+- Why: #117 v1.4 W036、#194
+- Impact: 两路保持独立判定，凭据隔离和既有写入额度不变。
+- Validation: 本地 SDK 形状、MCP 快照替身与封存回放，详见 T54 检查目录。
+- Detail record: [CR-20261228-854](../entries/2026/2026-12/CR-20261228-854-native-target.md)
