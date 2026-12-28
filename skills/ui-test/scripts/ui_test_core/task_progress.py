@@ -1,5 +1,6 @@
 """W033. Reconcile serial attempts without promoting an imported verdict or authorizing dispatch."""
 import json
+import re
 from pathlib import Path
 
 from .artifact_layout import ProjectLayout
@@ -20,13 +21,17 @@ def candidate(suite, child):
     return digest(json.dumps(sorted(entries), ensure_ascii=False, separators=(",", ":")).encode())
 
 
-def bind(suite, command):
+def task_identity(command):
     scope = command["scope"]
     task = command.get("attempt", {}).get("task_id")
     origin = scope.get("chrome_continuation", {}).get("request_sha256", command["request_sha256"])
     requested = scope.get("task_id", task or origin)
     require(present(requested) and (not task or task == requested), "TASK_IDENTITY")
-    return dict(task_id=requested, candidate=candidate(suite, Path(command["child_skill"])))
+    return requested
+
+
+def bind(suite, command):
+    return dict(task_id=task_identity(command), candidate=candidate(suite, Path(command["child_skill"])))
 
 
 def prior_segment(h, *, preflight=False):
@@ -152,6 +157,9 @@ def summarize(binding, executor, required, segments, limitations):
             require(key not in spent, "TASK_DUPLICATE")
             spent.add(key)
             events.append(event)
+        if segment.get("external"):
+            limitations.append("其他运行代办，仅记录实际归属、版本和写入，不计本段覆盖")
+            continue
         if segment["stage"] != stage or any(w["actor"] != actor for w in segment["writes"]):
             limitations.append("写入执行者或路线不同，保留实际归属与效果")
             continue
@@ -190,3 +198,145 @@ def progress(suite, folder, h, plan, batch):
     segment = current_segment(suite, folder, h, plan, batch)
     segments = (prior or {}).get("segments", []) + [segment]
     return summarize(h["task_binding"], plan["executor"], required, segments, limitations)
+
+
+def _effect_path(root, task, obj, effect):
+    key = json.dumps([task, obj, effect], ensure_ascii=False, separators=(",", ":"))
+    path = root / "临时" / "workflow" / ("task-effect-" + digest(key.encode()) + ".json")
+    validate_existing_path_containment(root, path)
+    return path
+
+
+def check_unspent(root, task, scope):
+    """Early refusal only. The original atomic claim still controls dispatch."""
+    for name, target in scope["write_targets"].items():
+        if scope.get("resume_cancelled", {}).get("write") == name:
+            continue  # Rechecked by the original non-dispatch ledger.
+        for effect in {target["effect"], "delete"}:
+            require(not _effect_path(root, task, target["object"], effect).exists(), "EFFECT_SPENT")
+
+
+def _verified_run(root, stage, run):
+    """Replay sealed sources only. Do not enter workflow, grant consent or reserve a run."""
+    from .interactive_publish import verify_sealed
+    from .chrome_continuation import runtime
+
+    require(stage in ("explore-chrome", "midscene")
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", run), "TASK_SOURCE")
+    layout = ProjectLayout(root)
+    folder = layout.run_dir(stage, run)
+    trace = root / "临时" / "workflow" / run
+
+    def read(path, sha=None):
+        validate_existing_path_containment(root, path)
+        require(path.resolve() == path and path.is_relative_to(root) and path.is_file()
+                and (sha is None or digest(path.read_bytes()) == sha), "TASK_SOURCE")
+        return load_strict_json(path)
+
+    h = read(folder / "interactive-reservation.json")
+    binding = read(trace / "task-binding.json")
+    executor = "chrome" if stage == "explore-chrome" else "midscene"
+    plan_file = folder / (executor + "-plan.json")
+    claim = {k: h[k] for k in ("request_sha256", "plan_sha256")}
+    require(h["stage"] == stage and h["run_id"] == run and h["project"] == str(root)
+            and h["output"] == str(folder) and h["plan"] == str(plan_file)
+            and same(h["task_binding"], binding) and same(read(trace / "explore-claim.json"), claim),
+            "TASK_IDENTITY")
+    require(task_identity(h) == binding["task_id"], "TASK_IDENTITY")
+    scope = h["scope"]
+    approval = digest(h.get("dispatch_ref", scope["approval_ref"]).encode())
+    require(same(read(trace.parent / ("interactive-" + approval + ".json")), claim), "TASK_SOURCE")
+    plan = read(plan_file, h["plan_sha256"])
+    packets = read(trace / "packet.json")
+    continuation = runtime(h) if "chrome_continuation" in scope else None
+    steps = authorized(plan, packets, scope, executor, run, continuation=continuation, historical=True)
+    delivery, source = load_exploration(layout, run, stage)
+    for name in ("observations", "stage", "report", "evidence"):
+        validate_existing_path_containment(root, Path(delivery[name]))
+    verify_sealed(folder, plan, steps, stage, claim, scope)
+    view = source["task_progress"]
+    require(plan["serial_batch"] and all(binding[k] == view[k] for k in ("candidate", "task_id"))
+            and view["segments"][-1]["run_id"] == run, "TASK_SOURCE")
+    return h, view, steps
+
+
+def _external_event(root, origin, source, receipt, key, account, created):
+    """The task lock locates a dispatch. The original row and result determine its effect."""
+    from .chrome_continuation import intent_file
+    h, progress_view, steps = source
+    scope = h["scope"]
+    segment = progress_view["segments"][-1]
+    require(progress_view["task_id"] == origin["task_binding"]["task_id"] and
+            all(same(scope.get(k), origin["scope"].get(k)) for k in
+                ("environment", "target_ref", "poc", "account_ref", "case_version")), "TASK_IDENTITY")
+    event, = [w for w in segment["writes"] if (w["object"], w["effect"]) == key]
+    # Generated object labels can be reused. A dependent effect must descend
+    # from the same accepted creation, never an unrelated same-name record.
+    if key[1] != "create":
+        creation, = [w for w in progress_view["writes"] if w["object"] == key[0] and w["effect"] == "create"]
+        require(creation["state"] == "accepted" and (created is None or same(created, creation)),
+                "TASK_IDENTITY")
+        claim = load_strict_json(_effect_path(root, progress_view["task_id"], key[0], "create"))
+        require(all(claim[k] == creation[k] for k in ("run_id", "id", "step_id")), "TASK_SOURCE")
+    step, = [s for s in segment["steps"] if s["step_id"] == event["step_id"]]
+    require(steps[event["step_id"]][1]["permission"]["account"] == account, "TASK_IDENTITY")
+    path = Path(h["output"]) / step["source_record"]["file"]
+    validate_existing_path_containment(root, path)
+    require(digest(path.read_bytes()) == step["source_record"]["sha256"], "TASK_SOURCE")
+    row = load_strict_json(path)
+    subject = row["write"]["subject"]
+    lock = intent_file(root, scope, subject, key[1])
+    validate_existing_path_containment(root, lock)
+    require(same(load_strict_json(lock), receipt) and receipt["action_id"] == row["write"]["action_id"]
+            and all(receipt[k] == event[k] for k in ("run_id", "id", "step_id"))
+            and event["actor"] == ("midscene" if h["stage"] == "midscene" else "chrome-devtools-mcp"),
+            "TASK_SOURCE")
+    return segment, step, event
+
+
+def related_effects(root, h, view, steps):
+    """Read only this task's planned effects. Never add another run's coverage."""
+    known = {(w["object"], w["effect"]): w for w in view["writes"]}
+    accounts = {a["write"]: s["permission"]["account"] for _, s in steps.values()
+                for a in s["actions"] if a.get("write")}
+    runs, external, unresolved = {}, {}, []
+    for name, target in h["scope"]["write_targets"].items():
+        key = target["object"], target["effect"]
+        if key in known:
+            continue
+        try:
+            path = _effect_path(root, view["task_id"], *key)
+            if not path.exists():
+                continue
+            receipt = load_strict_json(path)
+            run = receipt["run_id"]
+            require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", run), "TASK_SOURCE")
+            require(run not in {s["run_id"] for s in view["segments"]}, "TASK_SOURCE")
+            if run not in runs:
+                layout = ProjectLayout(root)
+                stage, = [s for s in ("midscene", "explore-chrome")
+                          if (layout.run_dir(s, run) / "stage.json").is_file()]
+                runs[run] = _verified_run(root, stage, run)
+            segment, step, event = _external_event(root, h, runs[run], receipt, key, accounts[name],
+                                                   known.get((key[0], "create")))
+            item = external.setdefault(run, dict(segment, external=True, steps=[], writes=[]))
+            item["steps"].append(step)
+            item["writes"].append(event)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+            unresolved.append(dict(object=key[0], effect=key[1]))
+    if not external and not unresolved:
+        return view
+    limitations = list(view["limitations"])
+    if unresolved:
+        limitations.append("写入占用缺少可核原件或归属冲突，停止依赖项")
+    result = summarize(h["task_binding"], view["executor"], view["required"],
+                       view["segments"] + list(external.values()), limitations)
+    if unresolved:
+        result["unverified_effects"] = unresolved
+    return result
+
+
+def read_task_progress(project, stage, run_id):
+    """Shared, read-only lookup for an authorized registered interactive run."""
+    root = Path(project).resolve(strict=True)
+    return related_effects(root, *_verified_run(root, stage, run_id))

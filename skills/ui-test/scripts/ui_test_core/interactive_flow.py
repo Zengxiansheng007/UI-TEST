@@ -386,6 +386,9 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
             from .task_progress import prior_segment
             prior_segment(dict(project=str(project), stage=stage, scope=scope, attempt=attempt,
                                task_binding={"task_id": attempt["task_id"]}), preflight=True)
+    if plan.get("serial_batch") and not historical:
+        from .task_progress import check_unspent, task_identity
+        check_unspent(project, task_identity(dict(claim, scope=scope, attempt=attempt or {})), scope)
     approval = digest((attempt["dispatch_ref"] if attempt else scope["approval_ref"]).encode())
     reservation = trace.parent / ("interactive-" + approval + ".json")
     new = False
@@ -459,6 +462,11 @@ def interactive_workflow(suite, project, layout, request, result, request_path):
             and observations["plan_sha256"] == claim["plan_sha256"], "DELIVERY")
     from .case_delivery import finish_case_delivery
     delivery = finish_case_delivery(observations, output, delivery)
+    if "task_binding" in command:
+        from .task_progress import related_effects
+        view = related_effects(project, command, observations["task_progress"], steps)
+        if view is not observations["task_progress"]:
+            delivery["task_progress"] = view
     delivery.update(execution_method=method)
     result["deliveries"]["explore"] = delivery
     view = project_exploration(suite, delivery, observations)
