@@ -502,3 +502,7 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261228-999 · 分步查询的首发时间核验](entries/2026/2026-12/CR-20261228-999-split-clock.md)
 
 - [CR-20261229-999 · 未触及业务尾段的已封存接续](entries/2026/2026-12/CR-20261229-999-sealed-stop-retry.md)
+
+- [CR-20261229-221 · Chrome 编辑后从剩余查回接续](entries/2026/2026-12/CR-20261229-221-chrome-edit-resume.md)
+
+- [CR-20261229-222 · 跨段核实已占用的编辑](entries/2026/2026-12/CR-20261229-222-pending-edit-readback.md)

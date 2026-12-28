@@ -251,12 +251,53 @@ function durableReadback(plan,scope,host,saveEvidence,continuation) {
     identities.set(object,object_id);
     records.set(object,continuation.seed);
   }
+  function seedPrior(previous) {
+    for (const {object,id,record,scope:context,sequence} of previous) {
+      check(text(object) && text(id) && !records.has(object) && !identities.has(object)
+        && text(record.title) && sequence===0 && context.stage==='midscene');
+      records.set(object,{id,record,scope:context,sequence});
+      identities.set(object,id);
+    }
+  }
   function checkSelection(row,guard){
     const target=scope.write_targets?.[guard.write],fields=guard.fields;
     check(target?.effect==='delete' && selected(records.get(target.object),row,
       reads.get(fields.identity.selection?.step_id),fields,identities.get(target.object)));
   }
-  let active;
+  let active,resuming,settled;
+  // Never issue an earlier action again. The sealed old operation and first return
+  // are a single prerequisite, distinct from every record of the new attempt.
+  function resumePending({source,target,refs,object_id,record},start,hash) {
+    const action=source.actions.at(-1), request=source.write.pending_readback;
+    const ids=request.steps.slice(1), expected=request.expected;
+    const index=plan.order.indexOf(ids[0]);
+    check(!active && !resuming && !source.stop && source.stage===start.stage && source.run_id!==start.run_id &&
+      source.write.outcome==='unknown' && action.dispatched && action.disposition==='dispatched' &&
+      action.id===source.write.action_id && action.write===source.write.id && target.effect==='edit' &&
+      text(object_id) && request.object_id===object_id && record.title===source.object_ref &&
+      [1,2].includes(refs.length) && request.steps[0]!==ids[0] &&
+      ids.includes(expected.form_step) && expected.query_steps.every(id=>ids.includes(id)) &&
+      index>=0 && equal(ids,plan.order.slice(index,index+ids.length)) &&
+      typeof host.readbackProof==='function');
+    validExpected(expected,request.steps,'edit');
+    const {run_id,request_sha256,plan_sha256,binding,stage}=start;
+    const context={run_id,request_sha256,plan_sha256,binding,stage,object_ref:source.object_ref};
+    const prior={run_id:source.run_id,plan_sha256:source.plan_sha256,request_sha256:source.request_sha256,records:refs};
+    identities.set(target.object,object_id);
+    records.set(target.object,{id:object_id,record,scope:context,sequence:0});
+    resuming={index,hash};
+    active={row:{...source,...context,sequence:0},action,target,title:request.title,ids,
+      checks:[],reads:new Map(),refs:[prior],identity:object_id,request,prior};
+  }
+  function pendingSettled() {
+    return !!settled && settled.every(r=>resuming.hash(r.file)===r.sha256);
+  }
+  function prefix(step) {
+    if (!active?.prior) return false;
+    const pos=plan.order.indexOf(step.step_id);
+    check(pos>=0);
+    return pos<resuming.index;
+  }
   function begin(row,step,proof,action,traffic) {
     const ids=step.readonly_steps, target=scope.write_targets?.[action.write];
     // A missed transient cannot stand in for a title or prevent the planned
@@ -311,6 +352,7 @@ function durableReadback(plan,scope,host,saveEvidence,continuation) {
   }
   function before(step) {
     if (!active) return;
+    if (prefix(step)) return check(!step.actions.some(a=>a.write));
     check(step.step_id===active.ids[active.refs.length-1] && !step.credential_entry &&
       (!Object.hasOwn(step.permission??{},'object') || step.permission.object===active.target.object) &&
       host.subject()===active.row.object_ref &&
@@ -343,7 +385,7 @@ function durableReadback(plan,scope,host,saveEvidence,continuation) {
     }
   }
   async function observe(row) {
-    if (!active || active.row===row) return;
+    if (!active || active.row===row || prefix(row)) return;
     const {row:source,action,target,title,ids,checks,identity,refs}=active;
     check(!row.write && row.object_ref===source.object_ref && host.subject()===source.object_ref &&
       equal(row.binding,source.binding) && row.step_id===ids[refs.length-1] &&
@@ -365,9 +407,9 @@ function durableReadback(plan,scope,host,saveEvidence,continuation) {
       text(id) && (identity===null || id===identity) && host.subject()===source.object_ref &&
       [...identities].every(([key,value])=>(target.object===key)===(id===value)));
     const facts=verifyEvidence(structuredClone(proof.evidence),active.request,source,action,target.effect,id,active.reads);
-    if (source.native_readback && target.effect!=='delete')
-      active.record=track(records.get(target.object),source,target,id,title,facts);
-    if (continuation && target.effect==='edit') check(active.record);
+    if (active.prior || source.native_readback && target.effect!=='delete')
+      active.record=track(records.get(target.object),active.prior?row:source,target,id,title,facts);
+    if (active.prior || continuation && target.effect==='edit') check(active.record);
     const evidence_ref=saveEvidence({...facts,source_step_id:source.step_id,action_id:action.id,
       binding:source.binding,plan_sha256:source.plan_sha256,request_sha256:source.request_sha256,
       prior_records:refs.slice(),observed_at:new Date().toISOString()},source.sequence);
@@ -377,14 +419,15 @@ function durableReadback(plan,scope,host,saveEvidence,continuation) {
   function seal(row,receipt) {
     if (!active && !row.stop && !row.write && row.native_readback && row.actions?.some(a=>a.dispatched))
       reads.set(row.step_id,row);
-    if (!active || row.stop) return;
+    if (!active || row.stop || prefix(row)) return;
     active.refs.push(receipt);
     if (!row.reconciliation) return;
     identities.set(active.target.object,row.reconciliation.object_id);
     records.set(active.target.object,active.record);
     if (continuation && active.target.effect==='edit') continuation.edited();
     reads.clear();
-    confirmed.set(active.action.write,{refs:[...active.refs,row.reconciliation.evidence_ref],subject:active.row.object_ref});
+    if (active.prior) settled=[...active.refs.slice(1),row.reconciliation.evidence_ref];
+    else confirmed.set(active.action.write,{refs:[...active.refs,row.reconciliation.evidence_ref],subject:active.row.object_ref});
     active=undefined;
   }
   function reconciled(prior,hash) {
@@ -392,6 +435,6 @@ function durableReadback(plan,scope,host,saveEvidence,continuation) {
     return prior.outcome==='unknown' && item?.subject===prior.subject &&
       item.refs.every(r=>hash(r.file)===r.sha256);
   }
-  return {begin,before,anchor,observe,seal,reconciled,permitsPending,checkSelection,notice};
+  return {begin,before,anchor,observe,seal,reconciled,permitsPending,checkSelection,notice,seedPrior,resumePending,pendingSettled};
 }
 module.exports={durableReadback};
