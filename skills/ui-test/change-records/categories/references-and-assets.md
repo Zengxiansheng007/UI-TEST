@@ -211,6 +211,8 @@ See the linked change records.
 | 2026-12-28 | CR-20261228-857 | references-and-assets | fixed | 按原任务核齐串行探索段 | applied |
 | 2026-12-28 | CR-20261228-998 | references-and-assets | fixed | 封存创建接续与只读结果页面 | applied |
 | 2026-12-29 | CR-20261229-999 | references-and-assets | fixed | 未触及业务尾段的已封存接续 | applied |
+| 2026-12-29 | CR-20261229-221 | references-and-assets | fixed | Chrome 编辑后从剩余查回接续 | applied |
+| 2026-12-29 | CR-20261229-222 | references-and-assets | fixed | 跨段核实已占用的编辑 | applied |
 
 ## Detailed Records
 
@@ -1146,3 +1148,23 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅处理原任务的 Midscene 串行批次，不新增写入许可。
 - Validation: 复现拦截后，以离线批次和原件篡改反例核对，证据见明细。
 - Detail record: [CR-20261229-212](../entries/2026/2026-12/CR-20261229-212-midscene-resume.md)
+
+### CR-20261229-221 - Chrome 编辑后从剩余查回接续
+
+- Section changed: references-and-assets
+- Before: 已封存的编辑会被当作重复占用，无法接续未派发的查询。
+- After: 只读核实原件、对象与剩余许可，原编辑不重发，缺失的首返不补认。
+- Why: #117 v1.4 W033
+- Impact: chrome_continuation.py、chrome_continuation.cjs、effect_guard.cjs 与离线入口用例
+- Validation: 离线复现与回归见明细。
+- Detail record: [CR-20261229-221](../entries/2026/2026-12/CR-20261229-221-chrome-edit-resume.md)
+
+### CR-20261229-222 - 跨段核实已占用的编辑
+
+- Section changed: references-and-assets
+- Before: 同次查回状态只保存在当前运行中。断开后仍需引用原始写入和首返。
+- After: 只读核实原件、对象与剩余许可，原编辑不重发，缺失的首返不补认。
+- Why: #117 v1.4 W033
+- Impact: durable_readback.cjs、interactive.cjs、interactive_projection.py 与离线入口用例
+- Validation: 离线复现与回归见明细。
+- Detail record: [CR-20261229-222](../entries/2026/2026-12/CR-20261229-222-pending-edit-readback.md)

@@ -9,7 +9,9 @@ const {png}=require('../../explore-chrome/tests/page_sample.cjs');
 
 const output=process.argv[2];
 const handoff=JSON.parse(fs.readFileSync(join(output,'interactive-reservation.json'),'utf8'));
-const page=new EventEmitter(), url='https://example.invalid/', identity={url,timeOrigin:1};
+const page=new EventEmitter();
+let url='https://example.invalid/', stepKey;
+const identity={get url(){return url;},timeOrigin:1};
 const frame={page:()=>page,evaluate:()=>({width:120,height:120,origin:1})};
 const session={send:()=>({targetInfo:{type:'page',targetId:'A',url}}),detach(){}};
 Object.assign(page,{frames:()=>[],mainFrame:()=>frame,isClosed:()=>false,url:()=>url,
@@ -87,8 +89,9 @@ function call(tool,{pageId}) {
   }
   if (tool==='take_snapshot' && snapshots===6 && follow==='snapshot') request();
   if (tool==='click') clicks++;
+  if (editStop && tool==='click' && stepKey==='D07') url='https://example.invalid/edit?id=025';
   const outcome=tool==='click' && clicks===2 && !delayed?'not-dispatched':'dispatched';
-  if (delayed && tool==='click' && (clicks===2 || (flash && clicks===4))) {
+  if (delayed && !(editStop && handoff.scope.chrome_continuation) && tool==='click' && (clicks===2 || (flash && clicks===4))) {
     const notify=send;
     if (serial) setImmediate(()=>{
       // Native page traffic is independent of the screenshot outcome.
@@ -115,7 +118,8 @@ function call(tool,{pageId}) {
   const ref='mcp-'+(++calls)+'.json', at=new Date().toISOString();
   const receipt={tool,pageId,ref,run_id:handoff.run_id,outcome,started_at:at,ended_at:at};
   fs.writeFileSync(join(output,ref),JSON.stringify(receipt));
-  return {ref,outcome,text:'uid=1_2 button "Active request"'};
+  const detail='uid=1_0 row "Item"\n  uid=1_1 cell "Revised 025"\n  uid=1_3 cell "10"\n  uid=1_2 link "Edit" url="https://example.invalid/edit?id=025"';
+  return {ref,outcome,text:editStop && stepKey==='D07'?detail:'uid=1_2 button "Active request"'};
 }
 function reviewPage({image}) {
   // Success arrives after the refusal, while the stop image is being checked.
@@ -133,6 +137,20 @@ function reviewPage({image}) {
 const orderMode=confirm && process.argv[4];
 const localClock=orderMode==='clock';
 const readonly_steps=localClock?['F03','G03']:['F03'];
+const editStop=handoff.scope.task_id==='edit-stop';
+// Legacy Playwright-only checks do not invoke the native actor's verify()
+// callback. Exercise the same arrival handshake in this synthetic adapter.
+let finishNavigation;
+if (editStop && handoff.scope.chrome_continuation) {
+  const actor=require('../../explore-chrome/scripts/interactive.cjs');
+  const create=actor.createInteractiveActor;
+  actor.createInteractiveActor=opts=>create({...opts,editNavigation:async(...args)=>{
+    finishNavigation=await opts.editNavigation(...args);
+    // This fixture runs the returned checker in afterAction, below.
+  }});
+}
+const edited='Revised 025';
+const remaining=['D05','D06','D07','D07-return','D08'];
 let published='10';
 if (orderMode) {
   const oldEvaluate=frame.evaluate;
@@ -142,9 +160,20 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   ...(orderMode && {currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),credentialFree:()=>true}),
   page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
-  ...(orderMode==='continuation' && {continuationFields:()=>null}),
+  ...(orderMode==='continuation' && {continuationFields:({step_id})=>{
+    if (!editStop || !['D06','D07','C02'].includes(step_id)) return null;
+    const field=expected=>({source:'Synthetic row',kind:'text',expected,
+      locator:{...locator,innerText:()=>expected,getAttribute:()=>'/edit?id=025'}});
+    return {area:{...locator,locator:()=>({and:()=>({count:()=>1})})},
+      account:field('Tester'),object:field(edited),identity:field('10'),
+      object_id:{...field('025'),kind:step_id==='D07'?'page-url':'attribute',attribute:'href'}};
+  }}),
   subject:()=>currentSubject,
   afterAction:action=>{
+    if (finishNavigation) {
+      finishNavigation({url});
+      finishNavigation=undefined;
+    }
     if (!localClock || !action.write) return;
     const first_return_ms=Date.now();
     published=new Date(first_return_ms).toISOString().slice(0,19).replace('T',' ');
@@ -156,7 +185,10 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
       return {repair:'One stable list remeasurement'};
     }
   },
-  prepareStep:key=>{if (orderMode==='continuation' && key==='G03') throw Error('E_TEST_STOP');
+  prepareStep:key=>{
+    stepKey=key;
+    if (editStop && !handoff.scope.chrome_continuation && key==='D06') throw Error('E_TEST_STOP');
+    if (!editStop && orderMode==='continuation' && key==='G03') throw Error('E_TEST_STOP');
     if (key==='F03' && fault==='serial-read-swap') currentSubject='Other';},
   prepareAction:action=>{
     if (fault==='serial-skip-probe' && action.id==='try-switch') return 'Disabled after two independent reads';
@@ -177,13 +209,13 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
   effectFields:({scope})=>{
     const field=(expected,ref)=>({kind:'text',source:'synthetic',ref,expected,
       locator:{...locator,innerText:()=>expected}});
-    return {object:field('Object 025',scope.object),state:field('Ready'),account:field('Tester',scope.account),
+    return {object:field(editStop && scope.effect!=='create'?edited:'Object 025',scope.object),state:field('Ready'),account:field('Tester',scope.account),
       identity:field(localClock || orderMode==='continuation'?published:'Ref 025')};
   },
   read:(step,phase)=>{
     const state={id:phase==='before'?'verify':'seen',kind:'text',label:'State',expected:'Ready',locator};
     if (confirm && phase==='after') {
-      const value=fault==='serial-read-wrong' && step==='F03'?'Other':'Object 025';
+      const value=editStop && (['D04','C02','C03','absent'].includes(step) || remaining.includes(step))?edited:fault==='serial-read-wrong' && step==='F03'?'Other':'Object 025';
       if (step==='F03' && orderMode && orderMode!=='continuation') {
         const stamp='2025-01-01 00:00:00', before=['X','Y'];
         const peers=orderMode==='reverse'?['Y','X']:orderMode==='duplicate'?['X','X']:before;
@@ -203,13 +235,33 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     return [{id:'caption',kind:'text',label:'Caption',expected:'Created',
       locator:{...locator,count:()=>count,isVisible:()=>false}},state];
   },
-  readbackProof:(id,checks,traffic,action)=>({
+  readbackProof:(id,checks,traffic,action)=>editStop && id==='delete-A'?{
+    evidence:{run_id:handoff.run_id,id,operation_ref:action.evidence.receipt.ref,object_id:'025',readonly_steps:['absent'],
+      queries:[currentSubject,edited].map(title=>({step_id:'absent',title,complete:true,ids:[],rows:[]}))},
+    outcome:'accepted',basis:'durable_readback',actual:'Removal confirmed',object_id:'025'}:id==='edit-A'?{
+    evidence:{run_id:handoff.run_id,id,operation_ref:action.evidence.receipt.ref,object_id:'025',readonly_steps:remaining,
+      queries:[{step_id:'D06',title:edited,ids:['025'],complete:true,
+        rows:[{title:edited,type:'Post',source:'Local',region:'R',published}]},
+        {step_id:'D08',title:currentSubject,complete:true,ids:[],rows:[]}],
+      form:{step_id:'D07',title:edited,type:'Post',source:'Local',body_sha256:'2'.repeat(64)}},
+    outcome:'accepted',basis:'durable_readback',actual:'Revised and reopened',object_id:'025'}:({
     evidence:{run_id:handoff.run_id,id,operation_ref:action.evidence.receipt.ref,object_id:'025',
       readonly_steps,queries:readonly_steps.map(()=>({step_id:readonly_steps.at(-1),title:'Object 025',
         complete:true,ids:['025'],rows:[{title:'Object 025',type:'Post',source:'Local',published,...((localClock||orderMode==='continuation')&&{region:'R'})}]}))},
     outcome:'accepted',basis:'durable_readback',actual:'Unique result after query',
     object_id:fault==='serial-read-mismatch'?'026':'025'}),
-  writeProof:()=>{
+  writeProof:(id,checks,traffic,action)=>{
+    if (editStop && id==='delete-A') {
+      const submit_ms=Date.parse(action.evidence.started_at);
+      return {outcome:'pending',actual:'Deleted',object_id:'025',readonly_steps:['absent'],
+        expected:{query_steps:['absent','absent'],type:'Post',source:'Local',published,
+          deletion:{object_id:'025',title:edited,operation_ref:action.evidence.receipt.ref,submit_ms,
+            notice_ms:Math.max(Date.now(),submit_ms+1),message:'删除成功',network:'unattributed',
+            peers:[currentSubject,edited].map(title=>({title,ids:[],rows:[]}))}}};
+    }
+    if (id==='edit-A') return {outcome:'pending',actual:'Returned to list',object_id:'025',
+      expected:{query_steps:['D06','D08'],type:'Post',source:'Local',published,form_step:'D07',body_sha256:'2'.repeat(64)},
+      readonly_steps:remaining};
     if (confirm) return {outcome:'pending',actual:'First return',object_id:fault==='serial-read-mismatch'?'025':null,
       expected:{query_steps:readonly_steps.map(()=>readonly_steps.at(-1)),type:'Post',source:'Local',published,body_sha256:'1'.repeat(64)},readonly_steps};
     if (fault==='capture-unknown') return {outcome:'unknown',actual:'Not verified'};

@@ -1309,6 +1309,30 @@ def confirm_deletion_notice(source, position):
         source["monitoring"] = dict(source["monitoring"], feedback=dict(feedback, status="clear"))
 
 
+def seed_pending(state, pending, keys):
+    """Rebind only the lookup context. The older operation keeps its own receipt."""
+    row, target, refs = pending["source"], pending["target"], pending["refs"]
+    stable, record = pending["object_id"], pending["record"]
+    write, action = row["write"], row["actions"][-1]
+    request = write["pending_readback"]
+    ids, expected = request["steps"][1:], request["expected"]
+    obj = target["object"]
+    require(not row["stop"] and row["stage"] == keys["stage"] and row["run_id"] != keys["run_id"]
+            and write["outcome"] == "unknown" and action["dispatched"] and action["disposition"] == "dispatched"
+            and action["id"] == write["action_id"] and action["write"] == write["id"] and target["effect"] == "edit"
+            and text(stable) and request["object_id"] == stable and record["title"] == row["object_ref"]
+            and len(refs) in (1, 2) and ids and expected["form_step"] in ids
+            and all(step in ids for step in expected["query_steps"]), "READBACK")
+    context = dict(keys, object_ref=row["object_ref"])
+    prior = {k: row[k] for k in ("run_id", "plan_sha256", "request_sha256")}
+    prior["records"] = refs
+    state.setdefault("selection_records", {})[obj] = dict(id=stable, record=record, scope=context, sequence=0)
+    state.setdefault("readback_ids", {})[obj] = stable
+    state["readback"] = dict(source=dict(row, sequence=0,
+        verification_actor=row.get("native_readback", {}).get("verification_actor")), target=target,
+        refs=[prior], matched=False, prior=prior, operation_ref=action["evidence"]["receipt"]["ref"])
+
+
 def reconcile_readback(row, step, item, scope, state, read):
     """Replay the append-only suffix without rewriting any dispatch or natural receipt."""
     pending = state.get("readback")
@@ -1344,8 +1368,10 @@ def reconcile_readback(row, step, item, scope, state, read):
         before = guards[0]["fields"]
         number = state["writes"]
         expected = write["subject"]
-        for key in scope["writes"][:number]:
-            prior = scope["write_targets"][key]
+        if state.get("continuation", {}).get("edited"):
+            expected = state["continuation"]["edited"]
+        prefix = scope.get("resume_prefix", []) if "resume_create" in scope else []
+        for prior in [*prefix, *(scope["write_targets"][key] for key in scope["writes"][:number])]:
             if target["object"] == prior["object"] and "rename" in prior:
                 change = prior["rename"]
                 require(expected.count(change["from"]) == 1, "READBACK")
@@ -1413,6 +1439,12 @@ def reconcile_readback(row, step, item, scope, state, read):
     original = source["write"]
     request = original["pending_readback"]
     ids = request["steps"]
+    if pending.get("prior"):
+        ids = ids[1:]
+        if not pending.get("started") and row["step_id"] != ids[0]:
+            require(not write and not closure and not any(a.get("write") for a in step["actions"]), "READBACK")
+            return
+        pending["started"] = True
     require(not write and not step.get("credential_entry") and not any(a.get("write") for a in step["actions"])
             and not step.get("autosave") and step.get("permission", {}).get("effect", "read") == "read"
             and step.get("permission", {}).get("object", target["object"]) == target["object"]
@@ -1451,6 +1483,17 @@ def reconcile_readback(row, step, item, scope, state, read):
             source["decision_reason"] += " · 无法唯一确认本次删除成功提示，结果未知，禁止重删"
             del state["readback"]
             return
+    if pending.get("prior"):
+        from .visible_identity import track
+        obj = target["object"]
+        selected = track(state["selection_records"][obj], row, target, stable, request["title"], pending["queries"])
+        require(selected and stable == identities[obj], "READBACK")
+        state["selection_records"][obj] = selected
+        state.pop("selection_reads", None)
+        item["prior_reconciliation"] = dict(run_id=source["run_id"], step_id=source["step_id"],
+            id=original["id"], object_id=stable, evidence_ref=closure["evidence_ref"])
+        del state["readback"]
+        return
     if not deletion and pending.get("origin", {}).get("native_readback"):
         from .visible_identity import track
         records = state.setdefault("selection_records", {})

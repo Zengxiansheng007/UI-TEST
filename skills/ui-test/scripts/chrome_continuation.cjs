@@ -17,14 +17,15 @@ function verified(h){
 function resume(h,host,page,poc,readChecks,validate,binding,prior){
   const {subject,object_id,identity,record}=prior;
   const edit=h.scope.write_targets[h.scope.writes[0]];
-  const renamed=edit.rename?subject.replace(edit.rename.from,()=>edit.rename.to):subject;
-  check(poc && typeof host.continuationFields==='function' && record.title===subject);
+  const initialTitle=prior.edited||subject, settled=!!prior.edited && !prior.pending;
+  const renamed=edit.rename?subject.replace(edit.rename.from,()=>edit.rename.to):initialTitle;
+  check(poc && typeof host.continuationFields==='function' && record.title===(settled?initialTitle:subject));
   const selected=[];
-  let changed=false,opening,arrival,formUrl;
+  let changed=settled,opening,arrival,formUrl;
   function checkBefore(row,step){
     const deleting=step.permission.effect==='delete';
     check(row.object_ref===subject && changed===deleting &&
-      equal(selected,deleting?['list','form','list']:['list','form']));
+      equal(selected,settled?['list']:deleting?['list','form','list']:['list','form']));
     if (!deleting) check(formUrl===page.url() && trusted(page.url()));
   }
   function trusted(value){
@@ -58,9 +59,9 @@ function resume(h,host,page,poc,readChecks,validate,binding,prior){
         matches.push(row);
       }
     }
-    check(matches.length===1 && matches[0].cells.includes(subject) && matches[0].cells.includes(identity));
+    check(matches.length===1 && matches[0].cells.includes(initialTitle) && matches[0].cells.includes(identity));
     await validate();
-    check(await inspect(opening.fields,false,subject,{fields:{}})===opening.href);
+    check(await inspect(opening.fields,false,initialTitle,{fields:{}})===opening.href);
     await validate();
     const route=href=>{
       const url=new URL(href);
@@ -95,13 +96,18 @@ function resume(h,host,page,poc,readChecks,validate,binding,prior){
   }
   async function observe(row,step){
     if (step.credential_entry || step.actions.some(a=>a.write)) return;
+    const expected=prior.pending?.source.write.pending_readback.expected;
     const fields=await host.continuationFields({step_id:row.step_id});
+    if (expected && !changed) {
+      const role=row.step_id===expected.query_steps[0]?'list':row.step_id===expected.form_step?'form':null;
+      check(role ? !!fields && (role==='form')===['page-hash','page-url'].includes(fields.object_id?.kind) : !fields);
+    }
     if (!fields) return;
     await validate();
     const form=['page-hash','page-url'].includes(fields.object_id?.kind);
-    const kind=form?'form':'list', title=changed?renamed:subject;
+    const kind=form?'form':'list', title=changed?renamed:initialTitle;
     check(row.object_ref===subject && (form ? !changed && selected.length===1 :
-      selected.length===(changed?2:0)) && row.actions.some(a=>a.dispatched));
+      selected.length===(changed && !settled?2:0)) && row.actions.some(a=>a.dispatched));
     const proof={kind,object_id,at:new Date().toISOString(),fields:{}};
     const href=await inspect(fields,form,title,proof);
     if(form){

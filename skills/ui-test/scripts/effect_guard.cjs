@@ -95,7 +95,7 @@ function effectGuard({handoff,host,page,readChecks,poc,validate,plan}) {
     const snapshot={phase,action:action.id,write:actual.write,step_id:step.step_id,
       remaining:writes.slice(used.size),at:new Date().toISOString(),fields:{}};
     (row.effect_checks??=[]).push(snapshot);
-    let displayed=subject;
+    let displayed=handoff.stage==='explore-chrome' && original?.edited || subject;
     if (serial) {
       if (scope.effect==='create') {
         requireFact(!saved && ![...subjects.values()].some(s=>s.subject===subject),'SUBJECT');

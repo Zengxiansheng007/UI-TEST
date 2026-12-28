@@ -72,10 +72,9 @@ function claimWrite(h,action,subject,proof) {
   const targets=h.scope.write_targets, target=targets?.[action.write];
   if (targets) requireFact(target && text(target.object),'NOT_APPROVED');
   const original=require('./effect_guard.cjs').verifiedResume(h);
+  if (original?.pending) requireFact(liveReadbacks.get(h)?.pendingSettled?.()===true,'WRITE_PRECONDITION');
   let created=false;
   if (original) {
-    if (h.scope.resume_prefix?.some(item=>item.pending))
-      requireFact(liveReadbacks.get(h)?.pendingSettled?.()===true,'WRITE_PRECONDITION');
     const sources=(h.scope.resume_prefix??[]).filter(item=>item.effect==='create');
     for (const source of [original,h.scope.resume_second,...sources].filter(Boolean)) {
       const same=source.object===target.object;
@@ -433,6 +432,8 @@ async function runInteractive(host) {
       object,id,record,sequence:0,scope:{run_id,request_sha256,plan_sha256,binding,stage,object_ref:subject}
     })));
   }
+  if (effects?.original?.pending) readback.resumePending(effects.original.pending,start,
+    file=>fileHash(join(output,file)));
   liveReadbacks.set(h,readback);
   let stop=null,modelActions=0;
   function protectedAdapter(login) {
