@@ -432,7 +432,8 @@ async function runInteractive(host) {
       }
     };
   }
-  let midsceneActor,windowSignal,actorTask;
+  let midsceneActor,windowSignal,actorTask,midsceneAgent;
+  const prepareRead=require('./limited_read.cjs').limitedRead({host,h,validate,agent:()=>midsceneAgent});
   async function actorFor(step) {
     windowSignal.throwIfAborted();
     const useChrome=chrome || step.credential_entry;
@@ -456,7 +457,7 @@ async function runInteractive(host) {
           return verified;
         }});
       actors.set(actorKey,actor);
-      if (!useChrome) midsceneActor=actor;
+      if (!useChrome) {midsceneActor=actor;midsceneAgent=agent;}
       await track(actor,actor.ready());
     }
     windowSignal.throwIfAborted();
@@ -525,6 +526,15 @@ async function runInteractive(host) {
         const actor=await actorFor(step);
         const deletion=claimed && h.scope.write_targets?.[claimed.write]?.effect==='delete';
         const document=window.mainDocument();
+        if (prepareRead) {
+          try {
+            readPermit=await prepareRead({row,step,source,subject,window,checkPermission});
+          } catch(error) {
+            // The stopped scene must not be sent to a reviewer without permission.
+            denied=error;
+            throw error;
+          }
+        }
         // Midscene publishes the verified prefix while it runs. Chrome
         // has no partial result contract. Stage it until host checks finish.
         const target=chrome?{...row,checks:row.checks.slice()}:row;
@@ -662,6 +672,15 @@ async function runInteractive(host) {
     const writeIndex=step.actions.findIndex(a=>a.write);
     const guarding=action=>effects && writeIndex>=0 && step.actions.findIndex(a=>a.id===action.id)<=writeIndex;
     let proof;
+    // Recheck the external dispatch ledger before recovery and again at
+    // the last host boundary. A local reservation cannot prove non-dispatch.
+    function checkDispatch(action) {
+      if (!action || !step.query_ids?.includes(action.id) && !(action.write && prepareRead)) return;
+      const prior=host.dispatchState?.({...ids,action_id:action.id,write:action.write,
+        approval_ref:h.scope.approval_ref,object_ref:row.object_ref});
+      requireFact(prior?.allowed===true && prior.outcome==='not-dispatched' && text(prior.ref),
+        'PRIOR_DISPATCH');
+    }
     async function guard(action) {
       await validate(login);
       if (guarding(action)) {
@@ -686,10 +705,11 @@ async function runInteractive(host) {
     }
     const verifySubject=!chrome && (host.prepareNativeView!==undefined || nativeReceipt) ?
       require('./interactive_native.cjs').bindSubject(step,subject):null;
-    let blockedBeforeTool=false,reading;
+    let blockedBeforeTool=false,reading,readPermit;
     context={guard,checkReadSubject(){
       window.signal.throwIfAborted();
       if (!active && reading) verifySubject?.(reading);
+      readPermit?.();
     },async permitRead(spec){
       window.signal.throwIfAborted();
       requireFact(!ended && !login && !active && !window.blocked() &&
@@ -701,12 +721,13 @@ async function runInteractive(host) {
       if (pair) await window.checkReceiptDocument();
       window.signal.throwIfAborted();
       verifySubject?.(spec);
+      readPermit?.();
       reading=spec;
       checkPermission();
       return !ended && !window.blocked();
     },beforeTool(){
       window.signal.throwIfAborted();
-      try { checkFollowUp(active); }
+      try { checkFollowUp(active); checkDispatch(active); }
       catch (error) { blockedBeforeTool=true; throw error; }
     },revoked:error=>denied===error && error?.message==='E_CONSENT_REVOKED',checkRetry(){
       checkPermission();
@@ -718,6 +739,7 @@ async function runInteractive(host) {
       window.signal.throwIfAborted();
       requireFact(!armed,'REPEATED_ACTION');
       await guard(action);
+      checkDispatch(action);
       checkFollowUp(action);
       if (!chrome && !step.credential_entry && !action.focused) modelActions++;
       if (action.write) {
@@ -750,6 +772,7 @@ async function runInteractive(host) {
       const action={...planned,step_id:key};
       if (poc) await validate(login);
       checkFollowUp(action);
+      checkDispatch(action);
       const skip=await host.prepareAction?.(structuredClone(action));
       checkFollowUp(action);
       readback.before(step);

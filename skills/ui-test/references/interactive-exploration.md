@@ -313,3 +313,12 @@ v1.3 串行删除在确认前以 `identity` 绑定创建时查明的稳定标识
 原生查回动作已经派发、随后验证断线时，只按真实工具回执核对原计划、同对象和同路线。保留停点和未判定，不补造查回结论。查回证明与进度回调期间继续被动监听。已经签收的步骤不改写，收尾事件存入 `interactive-end.json` 的 `late_responses`，按原请求、序号和时间复核。同次删除明确拒绝、冲突或已匹配的非 2xx 响应使原成功判定失效，保留提示及查回原件，暂停依赖步骤，禁止重删。仅超时或缺少受理标记不单独推翻已查明的删除。
 
 旧版原件沿用原契约，不按新字段补造历史观察。
+
+### 临场最少只读
+
+交互式原生步骤沿用已核准的输入和原件。要允许在本次任务内临场恢复可见性，在冻结请求的 `scope.limited_read` 指明 `account`、`recipient`（均为授权引用）、`limit`（本次剩余次数）和 `phase`。不得在输入里写脚本或预填答案。继续核对本次模型与数据可见范围、额度、身份和撤销。未配此范围不派发新增滚动。
+
+- P0 用 `p0`。P1 编写前用 `p1-before`，两路必须另有本次计划的 `plan_ref`。初稿后用 `p1-after` 和有效的 `project_ref`。Chrome 以及新目标还要有本轮 `selection_ref` 与 `decisions[step_id]="approve"`。逐项决定一经提供，只处理明确批准项。按原有 P1 入口对照原稿与证据，先剔除已覆盖、只有辅助缺口、拒绝、暂缓、未选、不能安全抵达和重开评审项，不为这些项目新建探索运行或报告。
+- 首次列表与短暂提示先留原件。仅对本次原稿内 `wait: direct`、有明确 `area` 和 `target` 的必要业务事实检查。受信宿主的 `inspectLimitedRead({step_id,result_id,object_ref,...})` 只读既有现场和自然反馈，充分时返回 `null`。不足时返回本页实际唯一 `element_id` 和非敏感 `observation_ref`，逐项核实 `missing`、`natural_insufficient`、`first_preserved`、`transient_preserved`、`read_only`、`safe_arrival` 均为真，`changes_read_state`、`autosave` 和 `expands_disclosure` 均为假。禁止一律返回固定许可。现场不明或时点已丢失时保留缺项。
+- 同步 `permitLimitedRead` 每次依据当前批准原件、对象与剩余额度核准同一请求、元素及原观察。不得由待测页面赋权。两路均核对当前文档、唯一目标和视口。Chrome 仅用官方 MCP 的 `evaluate_script`，Midscene 只用同一已绑定 SDK 视口。只允许一次固定滚动，不同时配置旧 `prepareNativeView`。回到原区域后按原计划进行原生断言，不再滚动。原生事实、执行者、实际时点与缺口随 `limited_reads` 登记至同一原步骤。定位不证明业务结果。
+- 原稿受限查询在原稿和步骤的 `query_ids` 依序列出触发动作 ID，准备与菜单定位动作列在原稿 `arrival_ids`。标题和来源分两次查询时列两个触发，组合查询一次只列一个。未要求的追加查询不得列入。触发和写入恢复前，受信宿主用 `dispatchState` 同步回查既有记录，仅原动作确未派发且仍获准时返回 `{outcome:"not-dispatched",allowed:true,ref:原件引用}`。未就绪先在获准范围等待、重新观察和定位。已派发的受限查询只查现有结果，写入未知先核原件，仍未知停依赖项。临场核实不触发点击、自动保存、主动接口、拦截、重放或重提。

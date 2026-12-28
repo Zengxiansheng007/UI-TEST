@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-855 | downstream-and-handoff | changed | 同页补读归回原判据并核对查询次数 | applied |
 | 2026-12-28 | CR-20261228-829 | downstream-and-handoff | fixed | 核对 Chrome 批量批准原件并提前检查跨阶段占号 | applied |
 | 2026-12-28 | CR-20261228-828 | downstream-and-handoff | fixed | 按原请求收尾并防止错占 Chrome 批量审批 | applied |
 | 2026-12-28 | CR-20261228-826 | downstream-and-handoff | fixed | 在交接前检查 Chrome 顶层读法并保留封存重开 | applied |
@@ -1496,3 +1497,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 拒绝原批准重复交接，改正冲突运行号后保留未交接批准。
 - Validation: 本地合成回执与串行入口验证见 receipt-W22/result.md。
 - Detail record: [CR-20261228-829](../entries/2026/2026-12/CR-20261228-829-chrome-approval.md)
+
+### CR-20261228-855 - 同页补读归回原判据并核对查询次数
+
+- Section changed: downstream-and-handoff
+- Before: 两路缺少统一的临场核实范围、动作与原判据记录。
+- After: 冻结范围内只恢复一次可见性。原生读值与批准依据随原步骤复核。
+- Why: #195 临场最少只读与受限查询。
+- Impact: 不补办业务，不增加用例步骤。保留未配置时的旧路径。
+- Validation: checks/T55/first.log、green.log 和 register.log。
+- Detail record: [CR-20261228-855](../entries/2026/2026-12/CR-20261228-855-limited-read.md)

@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-855 | references-and-assets | changed | 同页补读归回原判据并核对查询次数 | applied |
 | 2026-12-28 | CR-20261228-820 | references-and-assets | fixed | 校验依赖停点并在派发前检查 Chrome 读法 | applied |
 | 2026-12-28 | CR-20261228-817 | references-and-assets | fixed | 复核原稿读法、可选操作及快照归属 | applied |
 | 2026-12-27 | CR-20261227-756 | references-and-assets | fixed | 说明自然请求追加、归属撤回与旧记录的核验方式。 | applied |
@@ -981,3 +982,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 核查静态执行计划、实际原件与同批交付。保留既有中断和写入限制。
 - Validation: 本地离线对照见[记录](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)及 receipt-W18/result.md。
 - Detail record: [CR-20261228-820](../entries/2026/2026-12/CR-20261228-820-dependency-read.md)
+
+### CR-20261228-855 - 同页补读归回原判据并核对查询次数
+
+- Section changed: references-and-assets
+- Before: 两路缺少统一的临场核实范围、动作与原判据记录。
+- After: 冻结范围内只恢复一次可见性。原生读值与批准依据随原步骤复核。
+- Why: #195 临场最少只读与受限查询。
+- Impact: 不补办业务，不增加用例步骤。保留未配置时的旧路径。
+- Validation: checks/T55/first.log、green.log 和 register.log。
+- Detail record: [CR-20261228-855](../entries/2026/2026-12/CR-20261228-855-limited-read.md)

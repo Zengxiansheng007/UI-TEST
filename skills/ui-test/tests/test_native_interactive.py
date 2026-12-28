@@ -1241,3 +1241,101 @@ def test_resumed_create_preserves_after_proof_on_late_conflict(tmp_path, extra):
             del row["native_readback"]["receipt_conflict"]
         with pytest.raises(ValueError, match="RESUME_EFFECT"):
             verify(row)
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("fault", ["ok", "object", "time", "tool", "view", "budget", "wrong_ref"])
+def test_limited_read_belongs_to_the_original_step(tmp_path, executor, fault):
+    from ui_test_core.limited_read import project_reads
+    plan, _, scope = plan_data(tmp_path, executor)
+    chrome = executor == "chrome"
+    scope.update(limited_read=dict(account="operator", recipient="same", phase="p0", limit=1))
+    step = plan["cases"][0]["steps"][0]
+    step["result_checks"][0]["wait"] = "direct"
+    geometry = dict(timeOrigin=77, top=900, left=50, height=30, width=150, visible=False)
+    ref = dict(file="facts.json", pointer="/0/value", sha256="a"*64)
+    event = dict(result_id="seen", object_ref="A", approval_ref=scope["approval_ref"], reason="outside",
+                 outcome="restored", actor="chrome-devtools-mcp" if chrome else "midscene", ordinal=1,
+                 observation_ref="original", before=geometry, after=dict(geometry, top=50, visible=True),
+                 at="2026-01-01T00:00:01.000Z", ended_at="2026-01-01T00:00:02.000Z")
+    if chrome:
+        event["tool_ref"] = "mcp-call.json"
+    row = dict(step_id="read", stage="explore-chrome" if chrome else executor,
+               started_at="2026-01-01T00:00:00.000Z", ended_at="2026-01-01T00:00:05.000Z",
+               object_ref="A", limited_reads=[event], checks=[dict(id="seen", phase="after",
+                 at="2026-01-01T00:00:03.000Z", actual=0, passed=True)],
+               native_readback=dict(object_id="A", results=[dict(result_id="seen", actual=0,
+                                                                evidence=ref, status="passed")]))
+    if fault=="object":
+        event["object_ref"]="B"
+    elif fault=="time":
+        event["ended_at"]="2026-01-01T00:00:04.000Z"
+    elif fault=="tool":
+        event["actor"]="playwright"
+    elif fault=="view":
+        event["after"]["timeOrigin"]=1
+    elif fault=="budget":
+        scope["limited_read"]["limit"]=0
+    elif fault=="wrong_ref":
+        event["approval_ref"]="old"
+    if fault!="ok":
+        with pytest.raises(ValueError):
+            project_reads(row, step, scope, {}, {})
+        return
+    result={}
+    detail=project_reads(row, step, scope, {}, result)
+    assert "Qty" in detail and "原观察" in detail and "facts.json" in detail and "符合" in detail
+    assert result["limited_reads"][0]["actual"] == 0
+
+
+@pytest.mark.parametrize("executor", ["chrome", "midscene"])
+@pytest.mark.parametrize("names, count, valid", [
+    (["title", "source"], 2, True), (["combined"], 1, True), (["combined", "extra"], 1, False),
+    (["title", "title"], 2, False), ([], 1, False)])
+def test_only_the_required_query_triggers_may_be_dispatched(tmp_path, executor, names, count, valid):
+    from ui_test_core.interactive_flow import authorized
+    plan, packets, scope = plan_data(tmp_path, executor)
+    source = packets[0]["steps"][0]
+    step = plan["cases"][0]["steps"][0]
+    original = plan["cases"][0]["original_case"]["steps"][0]
+    source.update(action="query", risk_level="r2-ui-write-test")
+    step.update(operation="query", actions=[dict(id=name, kind="click", intent=name) for name in names],
+                query_ids=names)
+    original.update(operation="query", query_ids=names[:count])
+    if valid:
+        authorized(plan, packets, scope, executor, plan["run_id"])
+    else:
+        with pytest.raises(ValueError):
+            authorized(plan, packets, scope, executor, plan["run_id"])
+
+def test_denied_limited_read_registers_a_gap_without_dispatch(tmp_path):
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+    from ui_test_core.interactive_publish import reconcile, finish, verify_sealed
+    from ui_test_core.suite import selected_suite
+
+    path = Path(__file__).with_name("native_stop.test.cjs")
+    subprocess.run(["node", "--test", "--test-name-pattern=limited read in normal workflow: .*/(autosave|stale)$", str(path)],
+                   check=True, env=dict(os.environ, TMP=str(tmp_path), TEMP=str(tmp_path), TMPDIR=str(tmp_path)))
+    folders = list(tmp_path.glob("native-stop-*/运行/*"))
+    assert len(folders) == 4
+    for folder in folders:
+        def load(file):
+            return json.loads((folder / file).read_bytes())
+        handoff, plan = load("interactive-reservation.json"), load("plan.json")
+        case, = plan["cases"]
+        spec, = case["steps"]
+        claim = {k: handoff[k] for k in ("plan_sha256", "request_sha256")}
+        args = (folder, plan, {"S": (case, spec)}, handoff["stage"], claim, handoff["scope"])
+        batch = reconcile(*args)
+        step, = batch["cases"][0]["steps"]
+        assert step["dispatch_count"] == 0 and step["action_actor"] == "none"
+        outcome = step["limited_reads"][0]["outcome"]
+        assert outcome in ("denied", "attempted")
+        assert step["guard_before"]["authorized"] is (outcome == "attempted")
+        assert all(not image.get("capture_id") for image in step["images"])
+        delivery = finish(selected_suite(), Path(handoff["project"]), *args)
+        verify_sealed(*args)
+        html = Path(delivery["report_html"]).read_text(encoding="utf8")
+        assert "临场只读" in html and "保留缺项" in html
