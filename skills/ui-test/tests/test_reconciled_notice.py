@@ -64,22 +64,28 @@ def readback(row, step, *, wrong=False, legacy=False):
         f["frame_event_index"] = f.pop("event_index")
     reconcile_readback(row, step, source, scope, state, None)
     assert source["findings"][0]["status"] == "pending"
+    query, facts = lookup_records(row, source["source_record"], wrong)
+    state["files"]["interactive-readback-01.json"] = query["reconciliation"]["evidence_ref"]["sha256"]
+    reconcile_readback(query, {"actions": []}, {"source_record": {"file": "lookup"}}, scope, state, lambda _: facts)
+    return source
+
+
+def lookup_records(row, first, wrong=False):
     context = {k:row[k] for k in ("run_id", "binding", "request_sha256", "plan_sha256")}
     fields = dict(source="Local", type="Post", published="10", title="A")
-    facts = dict(context, source_step_id="commit", prior_records=[source["source_record"]], id="save",
+    facts = dict(context, source_step_id="commit", prior_records=[first], id="save",
                  action_id="submit", operation_ref="write-A", object_id="42", readonly_steps=["lookup"],
                  observed_at="2026-12-01T00:00:16.000Z",
                  queries=[dict(step_id="lookup", title="A", complete=True, ids=["43" if wrong else "42"], rows=[fields])],
                  form=dict(fields, step_id="lookup", body_sha256="3"*64))
     name = "interactive-readback-01.json"
-    stamp = state["files"][name] = hashlib.sha256(json.dumps(facts).encode()).hexdigest()
+    stamp = hashlib.sha256(json.dumps(facts).encode()).hexdigest()
     closure = dict(evidence_ref=dict(file=name, sha256=stamp), object_id="42", subject="A", steps=["lookup"],
-                   basis="durable_readback", id="save", prior_records=[source["source_record"]], actual="matched")
+                   basis="durable_readback", id="save", prior_records=[first], actual="matched")
     query = dict(context, step_id="lookup", object_ref="A", stop=None, actions=[], write=None, reconciliation=closure,
                  checks=[dict(phase="after", actor="midscene", passed=True, actual="A", expected="A")],
                  started_at=row["ended_at"], ended_at="2026-12-01T00:00:17.000Z")
-    reconcile_readback(query, {"actions": []}, {"source_record": {"file": "lookup"}}, scope, state, lambda _: facts)
-    return source
+    return query, facts
 
 
 @pytest.mark.parametrize("effect", ["create", "edit"])
@@ -183,3 +189,196 @@ def test_reopening_requires_a_full_projection_match(tmp_path, monkeypatch, archi
         publisher.verify_sealed(*args)
     assert batch["cases"][0]["steps"][0]["findings"][0]["status"] == (
         "pending" if archive == "old" else "note")
+
+
+def with_previous(change="hidden"):
+    row, step = sample()
+    frame = row["signals"]["feedback"][0]
+    event, = frame["events"]
+    frame["baseline"] = [dict(node=2, text=event["text"], visible=True)]
+    frame["events"].insert(0, dict(event, node=2, visible=False, text="", change=change, at_ms=15,
+                                   wall_ms=1796083200400))
+    row["findings"][0]["event_index"] = 1
+    return row, step
+
+
+@pytest.mark.parametrize("actual,comparison,text,valid", [
+    ("新建成功！", "contains", "新建成功！", True),
+    (" 新建成功。", "contains", " 新建成功。", True),
+    ("新建成功！", "equal", "新建成功！", False),
+    ("新建成功！", "contains", "新建成功", False),
+    ("未新建成功", "contains", "未新建成功", False),
+    ("新建成功，但已撤回", "contains", "新建成功，但已撤回", False),
+    ("新建成功！！", "contains", "新建成功！！", False),
+    ("更新成功！", "contains", "更新成功！", False),
+])
+def test_compare_by_plan_but_bind_event_to_complete_reading(actual, comparison, text, valid):
+    from ui_test_core.interactive_projection import native_success_position
+    row, step = sample()
+    first = step["result_checks"][0]
+    first.update(compare=comparison, expected="新建成功")
+    for item in (row["checks"][1], row["native_readback"]["results"][0]):
+        item.update(expected=first["expected"], actual=actual)
+    row["signals"]["feedback"][0]["events"][0]["text"] = text
+    assert native_success_position(row, step, "create") == ((0, 0) if valid else None)
+    if valid:
+        assert readback(row, step)["findings"][0]["status"] == "note"
+
+
+@pytest.mark.parametrize("mode", ["hidden", "removed", "same-node", "wrong-node", "not-hidden", "uncertain",
+                                  "missing-time", "missing-mark", "late", "same-time", "same-mark", "reshown",
+                                  "other-frame", "other-action", "second-visible", "same-word", "wrong-document", "gap",
+                                  "no-baseline", "ambiguous-copy"])
+def test_old_notice_requires_unambiguous_retirement_before_action(mode):
+    row, step = with_previous("removed" if mode == "removed" else "hidden")
+    frame = row["signals"]["feedback"][0]
+    old, new = frame["events"]
+    if mode == "same-node":
+        new["node"] = old["node"]
+    elif mode == "wrong-node":
+        old["node"] = 9
+    elif mode == "not-hidden":
+        old["visible"] = True
+    elif mode == "uncertain":
+        old["change"] = "changed"
+    elif mode == "missing-time":
+        del old["wall_ms"]
+    elif mode == "missing-mark":
+        del old["at_ms"]
+    elif mode == "late":
+        old.update(at_ms=25, wall_ms=1796083200800)
+    elif mode == "same-time":
+        old["wall_ms"] = 1796083200500
+    elif mode == "same-mark":
+        old["at_ms"] = 20
+    elif mode == "reshown":
+        frame["events"].insert(1, dict(new, node=2, at_ms=18, wall_ms=1796083200440))
+    elif mode == "other-frame":
+        row["signals"]["feedback"].append(dict(frame, frame="child", events=[old]))
+        frame["baseline"] = []
+    elif mode == "other-action":
+        new["receipt_origin"] = "other"
+    elif mode == "second-visible":
+        frame["baseline"].append(dict(frame["baseline"][0], node=3))
+    elif mode == "same-word":
+        frame["events"].append(dict(new, text="Saved!", node=4))
+    elif mode == "wrong-document":
+        frame["document"]["timeOrigin"] += 1
+    elif mode == "gap":
+        frame["coverage"]["gap"] = "lost history"
+    elif mode == "no-baseline":
+        del frame["baseline"]
+    elif mode == "ambiguous-copy":
+        frame["baseline"].append(dict(node=4, text="Saved!", visible=True))
+    source = readback(row, step)
+    assert source["findings"][0]["status"] == ("note" if mode in ("hidden", "removed") else "pending")
+
+
+
+def sealed_attempt(folder):
+    """Synthetic SDK, action, lookup and capture-gap records for the real publisher."""
+    from test_interactive_publish import emit
+    from ui_test_core.interactive_native import check_plan
+
+    row, step = with_previous()
+    row["binding"]["page_ref"] = "main"
+    identity = dict(case_id="C", branch_id="main", attempt_ref="try")
+    step.update(step_id="commit", operation="aiTap", intent="Save", expected_result="Saved",
+                required_for_next=["title"])
+    step["actions"][0].update(kind="click", intent="Save")
+    step["result_checks"][0].update(compare="contains")
+    for item in (row["checks"][1], row["native_readback"]["results"][0]):
+        item.update(actual="Saved!")
+    frame = row["signals"]["feedback"][0]
+    frame["baseline"][0]["text"] = frame["events"][1]["text"] = "Saved!"
+    lookup = dict(step_id="lookup", operation="read", intent="Lookup", expected_result="A", actions=[],
+                  checks=["title"], result_checks=[step["result_checks"][1]])
+    case = dict(identity, case_version="v1", steps=[step, lookup], original_case=dict(
+        version="1.3", source="synthetic.md", case_id="C", steps=[dict(s, action=s["intent"]) for s in (step, lookup)]))
+    check_plan(case, "midscene")
+    plan = dict(run_id="local", order=["commit", "lookup"], cases=[case])
+    claim = dict(plan_sha256=emit(folder, "plan.json", plan)["sha256"], request_sha256="2"*64)
+    keys = dict(claim, run_id="local", stage="midscene")
+    scope = dict(writes=["save"], write_targets={"save": step["permission"]})
+    emit(folder, "interactive-reservation.json", dict(keys, output=str(folder), scope=scope, required_steps={}))
+    start = dict(keys, binding=row["binding"], started_at=row["signals"]["started_at"])
+    stamp = emit(folder, "interactive-start.json", start)
+    row.update(identity, **claim, started_at=start["started_at"], actual_result="Saved!")
+    row["findings"][0].update(occurrence_id="local-1", impact="new message", recommendation="check")
+    row["write"].update(actual="Await lookup")
+    action = row["actions"][0]
+    action.update(step_id="commit", intent="Save")
+    proof = action["evidence"]
+    proof.update(actor="midscene", tool="aiTap", basis="Save")
+    sdk = dict(actor="midscene", tool="aiTap", run_id="local", step_id="commit", action_id="submit", sequence=1,
+               sdk_version="1.17.7", started_at=proof["started_at"], ended_at=proof["ended_at"], returned=True,
+               verified=True, execution_ref="1"*64, hit=dict(approved=True, x=2, y=3),
+               locate=dict(task_ref="2"*64, status="finished", start_ms=1796083200000, end_ms=1796083200100),
+               execution=dict(task_ref="3"*64, status="finished", start_ms=1796083200500, end_ms=1796083200600,
+                              operation="Tap"))
+    proof["receipt"] = dict(sdk, ref="write-A", sha256=emit(folder, "write-A", sdk)["sha256"])
+    write = dict(run_id="local", id="save", action_id="submit", subject="A")
+    emit(folder, "interactive-write-01.json", dict(write, at=proof["started_at"]))
+    emit(folder, "interactive-result-01.json", dict(write, outcome="unknown", at=row["ended_at"]))
+
+    def capture(record, point, at):
+        return dict(identity, step_id=record["step_id"], run_id="local", stage="midscene", point=point,
+                    object_ref="A", full_page=True, request_id=point, document_time_origin=42,
+                    moment_ref="receipt:commit:submit" if point == "receipt" else point, missing_reason="gap",
+                    requested_at=at, captured_at=at, onsite=dict(decision="missing", auxiliary=True, checked_origin=42,
+                                                                reason="gap", at=at))
+
+    def observe(record, feedback):
+        record["signals"].update(termination="complete", technical=dict(
+            signals=[], coverage=dict(script="page", network="status-only")))
+        record["monitoring"] = dict(source="standard", required=False, kind="action" if record["actions"] else "read",
+                                    feedback=feedback, technical=dict(events=0, status="clear", reason=""))
+
+    row["images"] = [capture(row, "pre_submit", start["started_at"]), capture(row, "receipt", proof["ended_at"]),
+                     capture(row, "final", row["ended_at"])]
+    observe(row, dict(status="detected", events=2, reason=""))
+    first = emit(folder, "interactive-01.json", row)
+    query, facts = lookup_records(row, first)
+    query.update(identity, stage="midscene", sequence=2, actual_result="A", images=[], findings=[])
+    query["signals"] = dict(started_at=query["started_at"], ended_at=query["ended_at"], traffic=[], feedback=[
+        dict(step_id="lookup", binding=row["binding"], events=[], actions=[dict(tool="observe", at_ms=2)],
+             coverage=dict(started_ms=1, ended_ms=100))])
+    query["checks"] = [dict(row["checks"][-1], at=query["ended_at"])]
+    lookup_trace = [dict(tool=tool, result_id="title", started_at=facts["observed_at"], ended_at=query["ended_at"],
+                         request_id=tool, task_ref="lookup-" + tool, execution_ref="query-" + tool)
+                    for tool in ("aiQuery", "aiAssert")]
+    lookup_trace[1].update(started_at=query["ended_at"], passed=True)
+    query["native_readback"] = dict(verification_actor="midscene", object_id="A", action_receipt_ref=None,
+                                     native_trace=lookup_trace, results=[dict(result_id="title", expected="A",
+                                     status="passed", actual="A", verification_actor="midscene", wait="direct",
+                                     assertion=lookup_trace[1])])
+    observe(query, dict(status="clear", events=0, reason=""))
+    query["images"].append(capture(query, "query", query["ended_at"]))
+    query["reconciliation"]["evidence_ref"] = emit(folder, "interactive-readback-01.json", facts)
+    last = emit(folder, "interactive-02.json", query)
+    emit(folder, "interactive-end.json", dict(start, start_sha256=stamp["sha256"], records=[first, last],
+                                               ended_at=query["ended_at"], stop=None))
+    return folder, plan, {s["step_id"]: (case, s) for s in case["steps"]}, "midscene", claim, scope
+
+
+@pytest.mark.parametrize("prior", [False, True])
+def test_complete_attempt_reopens_original_notice_and_detects_changed_lookup(tmp_path, prior):
+    from test_interactive_publish import emit, load
+    from ui_test_core import interactive_publish as publisher
+
+    args = sealed_attempt(tmp_path)
+    current = publisher.reconcile(*args)
+    assert current["cases"][0]["steps"][0]["findings"][0]["status"] == "note"
+    assert current["summary"]["passed"] == 1
+    batch = publisher._reconcile(*args, legacy_readback=True) if prior else current
+    assert batch["summary"]["passed"] == int(not prior)
+    publisher.seal(tmp_path, batch, create=True)
+    emit(tmp_path, "observations.json", batch)
+    assert publisher.reconcile(*args) == batch
+    publisher.verify_sealed(*args)
+    assert load(tmp_path / "interactive-01.json")["findings"][0]["status"] == "pending"
+    facts = load(tmp_path / "interactive-readback-01.json")
+    facts["queries"][0]["ids"] = ["43"]
+    emit(tmp_path, "interactive-readback-01.json", facts)
+    with pytest.raises(ValueError, match="READBACK"):
+        publisher.verify_sealed(*args)
