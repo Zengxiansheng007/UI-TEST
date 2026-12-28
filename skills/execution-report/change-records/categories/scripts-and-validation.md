@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-199 | scripts-and-validation | fixed | 暂缓争议保留同版独立意见 | applied |
 | 2026-12-28 | CR-20261228-998 | scripts-and-validation | changed | 分段展示探索任务和业务原件 | applied |
 | 2026-12-28 | CR-20261228-856 | scripts-and-validation | fixed | 原步骤呈现首次首页可见行序 | applied |
 | 2026-12-28 | CR-20261228-821 | scripts-and-validation | fixed | 验证依赖中断时的业务判定和负向尝试缺口 | applied |
@@ -900,3 +901,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 沿用各段登记，不合并运行，不重做页面操作。
 - Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
 - Detail record: [CR-20261228-998](../entries/2026/2026-12/CR-20261228-998-stage-lineage.md)
+
+### CR-20261229-199 - 暂缓争议保留同版独立意见
+
+- Section changed: scripts-and-validation
+- Before: 所有暂缓答复都改动材料版本和受影响步骤，已收意见显示为缺失。
+- After: 只排除未改判的暂缓，答复、争议及原意见可查。旧版只读核对完整答复和原版材料。
+- Why: #199，N17 及报告需求 R22。
+- Impact: 继续显示待审，不重复发起复核。真实裁决和证据变动仍需按范围复查。
+- Validation: test_dual_review.py 的正式、探索和历史受控样本。详见本条记录。
+- Detail record: [CR-20261229-199](../entries/2026/2026-12/CR-20261229-199-deferred-review.md)

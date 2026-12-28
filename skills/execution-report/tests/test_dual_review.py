@@ -9,8 +9,25 @@ from test_appearance_review import fixture_opinion
 from test_decisions import reply
 
 
-def packets(tmp_path):
-    engine, delivery = publish(tmp_path)
+def packets(tmp_path, *, formal=False):
+    if formal:
+        from ui_test_core.artifact_layout import ProjectLayout
+        from ui_test_core.catalog_delivery import catalog_delivery
+        from ui_test_core.suite import selected_suite
+        root = tmp_path / "project"
+        root.mkdir()
+        folder = ProjectLayout(root).reserve_run("playwright", "r")
+        stamp = "2026-12-13T10:00:00Z"
+        step = dict(step_id="s1", action="查阅对象 X", expected_result="X 已发送", status="passed",
+                    page_result=dict(actual="X 已受理", status="passed"), images=[])
+        cases = [dict(case_id="C", branch_id="main", attempt_ref="1", run_id="r", status="passed",
+                      start_module="综合", steps=[step])]
+        engine = selected_suite().load_package("execution-report")
+        delivery = engine.publish_stage_report("playwright", "r", cases, folder, started_at=stamp)
+        catalog_delivery(root, "r", "playwright", cases, delivery, started_at=stamp, ended_at=stamp, status="passed")
+        delivery = engine.review_delivery(folder / "stage.json")
+    else:
+        engine, delivery = publish(tmp_path)
     stage = Path(delivery["stage_record"])
     engine.request_review(stage, ["business", "appearance"])
     a, b = tmp_path / "appearance", tmp_path / "business"
@@ -384,3 +401,69 @@ def test_portable_pair_checks_step_text_even_when_index_is_unchanged(tmp_path, f
     with pytest.raises(ValueError, match="case-1-step-1"):
         engine.prepare_portable_review(broken, tmp_path / "blocked", stage_record=stage)
     assert not (tmp_path / "blocked").exists()
+
+
+@pytest.mark.parametrize("formal", [True, False])
+def test_status_only_deferral_preserves_opinions_but_not_clearance(tmp_path, formal):
+    engine, delivery, stage, look, verdict = packets(tmp_path, formal=formal)
+    engine.receive_review(stage, "appearance", tmp_path / "appearance", look,
+                          context="format", dispatch="host-A")
+    prior = engine.receive_review(stage, "business", tmp_path / "business", verdict,
+                                  context="blind", dispatch="host-B")
+    page = Path(delivery["report_html"])
+    before = page.read_bytes()
+    answer = reply(prior, "defer")
+    paused = engine.decide_review(stage, answer)
+    assert paused["version"] == prior["version"] == engine.review_delivery(stage)["review_version"]
+    assert paused["results"] == prior["results"] and paused["states"] == prior["states"]
+    assert paused["states"] == {"business": "issues", "appearance": "checked"}
+    assert not paused["qualified"] and not paused["pending"] and not paused["invalidated"]
+    assert paused["occurrence_count"] == prior["occurrence_count"] > 0 and paused["history"] == [answer]
+    assert paused["revision"] == 1 and paused["effective_passed"] == prior["effective_passed"]
+    assert before in [p.read_bytes() for p in stage.parent.glob("review-*.snapshot")]
+    assert "暂缓" in page.read_text("utf8")
+    after = page.read_bytes()
+    assert paused == engine.review_status(stage) == engine.decide_review(stage, answer)
+    assert after == page.read_bytes()
+    with pytest.raises(ValueError, match="BINDING"):
+        engine.decide_review(stage, reply(prior, "defect", ref="old"))
+    ruling = engine.decide_review(stage, reply(paused, "defect", ref="next"))
+    assert ruling["version"] != paused["version"] and ruling["pending"] == ["business", "appearance"]
+
+
+def test_legacy_defer_is_read_only_and_binds_actual_material(tmp_path, monkeypatch):
+    engine, delivery, stage, look, verdict = packets(tmp_path, formal=True)
+    engine.receive_review(stage, "appearance", tmp_path / "appearance", look,
+                          context="format", dispatch="host-A")
+    prior = engine.receive_review(stage, "business", tmp_path / "business", verdict,
+                                  context="blind", dispatch="host-B")
+    panel = engine.review_panel
+
+    def legacy(document, log):
+        body = panel.STAMP.sub("", panel.strip_progress(document))
+        stamp = panel.digest(panel.encoded(log["history"]))
+        return body.replace("</main>", f"<!--decisions:{stamp}--></main>", 1)
+
+    answer = reply(prior, "defer")
+    with monkeypatch.context() as old:
+        old.setattr(panel, "bind_decisions", legacy)
+        engine.decide_review(stage, answer)
+    page = Path(delivery["report_html"])
+    saved = {path: path.read_bytes() for path in (page, stage)}
+    assert panel.STAMP.search(saved[page].decode())
+    state = engine.review_status(stage)
+    assert state["version"] == prior["version"] == engine.review_delivery(stage)["review_version"]
+    assert state["results"] == prior["results"] and state["history"] == [answer]
+    assert not state["qualified"] and not state["pending"] and state["groups"]
+    assert saved == {path: path.read_bytes() for path in saved}
+    source = saved[page].decode()
+    index = json.loads(Path(delivery["evidence_index"]).read_bytes())
+    summary = json.loads(Path(delivery["execution_summary"]).read_bytes())
+    wrong = panel.STAMP.sub("<!--decisions:" + "a" * 64 + "-->", source)
+    assert panel.review_version(wrong, index, summary) != prior["version"]
+    assert panel.review_version(source + "changed", index, summary) != prior["version"]
+    assert panel.review_version(source, dict(index, images=[{"sha256": "changed"}]), summary) != prior["version"]
+    assert panel.review_version(source, index, dict(summary, cases=[])) != prior["version"]
+    reopened = engine.decide_review(stage, reply(state, "defer", ref="revised", revise=True))
+    assert reopened["version"] != state["version"] and reopened["pending"] == ["business", "appearance"]
+    assert not reopened["qualified"] and reopened["groups"]

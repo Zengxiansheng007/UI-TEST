@@ -28,11 +28,17 @@ def journal(document):
     return loads_strict(unescape(match[1])) if match else {"events": [], "history": []}
 
 
+def material_decisions(log):
+    """A deferral leaves the dispute open. A revision can reopen a settled item."""
+    return [answer for answer in log["history"]
+            if answer["decision"] != "defer" or answer["revise"] is not False]
+
+
 def bind_decisions(document, log):
-    # User decisions change the material. Unavailable notices and receipts never do.
     text = STAMP.sub("", strip_progress(document))
-    if log["history"]:
-        stamp = digest(encoded(log["history"]))
+    decisions = material_decisions(log)
+    if decisions:
+        stamp = digest(encoded(decisions))
         text = text.replace("</main>", f"<!--decisions:{stamp}--></main>", 1)
     return text
 
