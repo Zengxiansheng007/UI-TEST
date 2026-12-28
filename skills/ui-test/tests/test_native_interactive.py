@@ -1083,6 +1083,7 @@ def test_closed_receipt_history_preserves_originals_and_reopens(tmp_path, filter
 def synthetic_cancelled_history(monkeypatch, handoff, plan, args, *, check_refusal):
     """Mirror native_stop's synthetic predecessor and ledger, keeping _fulfillment real."""
     import json
+    from subprocess import TimeoutExpired
     from types import SimpleNamespace
     from ui_test_core import task_progress
     from ui_test_core.interactive_publish import reconcile
@@ -1134,7 +1135,7 @@ def synthetic_cancelled_history(monkeypatch, handoff, plan, args, *, check_refus
         bound = json.loads(input) == attempt
         return SimpleNamespace(returncode=0, stdout=json.dumps(bound).encode())
 
-    monkeypatch.setattr(task_progress, "subprocess", SimpleNamespace(run=ledger))
+    monkeypatch.setattr(task_progress, "subprocess", SimpleNamespace(run=ledger, TimeoutExpired=TimeoutExpired))
     return interrupted
 
 

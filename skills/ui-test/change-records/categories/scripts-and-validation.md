@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-344 | scripts-and-validation | validation | 保留取消台账替身的原始断言异常 | applied |
 | 2026-12-29 | CR-20261229-343 | scripts-and-validation | validation | 为迟到冲突合成回归补齐前段与取消引用 | applied |
 | 2026-12-29 | CR-20261229-342 | scripts-and-validation | fixed | 按原稿核对成功提示并区分已退场的旧节点 | applied |
 | 2026-12-29 | CR-20261229-341 | scripts-and-validation | fixed | 查回创建和编辑后逐条核对原生成功提示 | applied |
@@ -2142,3 +2143,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 仅修正测试输入，保留生产来源要求、原断言、写入账本和历史。
 - Validation: 详见明细中的隔离回归及校验日志。
 - Detail record: [CR-20261229-343](../entries/2026/2026-12/CR-20261229-343-late-conflict-predecessor.md)
+
+### CR-20261229-344 - 保留取消台账替身的原始断言异常
+
+- Section changed: scripts-and-validation
+- Before: 校验命令的断言失败后又触发异常类型缺失。
+- After: 测试替身提供标准库 TimeoutExpired，原始断言直接抛出。
+- Why: #199 测试夹具复审。
+- Impact: 仅限测试诊断，不改生产判定或超时规则。
+- Validation: 原断言对照及定向回归见明细。
+- Detail record: [CR-20261229-344](../entries/2026/2026-12/CR-20261229-344-ledger-timeout-type.md)
