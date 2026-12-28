@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-241 | scripts-and-validation | fixed | 按 MCP 回执核对合成删除时间并登记跨段回归 | applied |
 | 2026-12-29 | CR-20261229-231 | scripts-and-validation | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
 | 2026-12-29 | CR-20261229-203 | scripts-and-validation | fixed | 只读核实前段编辑 | applied |
 | 2026-12-29 | CR-20261229-201 | scripts-and-validation | fixed | 任务接续的逐段来源 | applied |
@@ -1988,3 +1989,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: durable_readback.cjs、interactive.cjs、interactive_projection.py 与离线入口用例
 - Validation: 离线复现与回归见明细。
 - Detail record: [CR-20261229-222](../entries/2026/2026-12/CR-20261229-222-pending-edit-readback.md)
+
+### CR-20261229-241 - 按 MCP 回执核对合成删除时间并登记跨段回归
+
+- Section changed: scripts-and-validation
+- Before: 合成删除采用外层动作开始时间，跨段查回用例未登记。
+- After: 使用工具调用回执时间并验证两时点分离，离线报告组选中两路查回。
+- Why: 合并验收发现相差 1 毫秒即触发 E_INTERACTIVE_WRITE_TIME。
+- Impact: 仅涉及离线夹具、断言和测试登记，未改执行器及产品判据。
+- Validation: 定向查回和入口 3 项、登记检查 1 项通过。
+- Detail record: [CR-20261229-241](../entries/2026/2026-12/CR-20261229-241-fixture-write-time.md)

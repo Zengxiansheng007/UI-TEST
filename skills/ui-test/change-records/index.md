@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261229-241 · 按 MCP 回执核对合成删除时间并登记跨段回归](entries/2026/2026-12/CR-20261229-241-fixture-write-time.md)
+
 - [CR-20261229-231 · 按执行与判定版本核对跨段证据和公告身份](entries/2026/2026-12/CR-20261229-231-task-candidate-order.md)
 
 - [CR-20261228-859 · 复核标准快照的归属和取证时间](entries/2026/2026-12/CR-20261228-859-standard-snapshot.md)

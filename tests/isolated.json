@@ -74,6 +74,7 @@
     "skills/ui-test/tests/test_chrome_continuation.py",
     "skills/ui-test/tests/test_chrome_edit_resume.py",
     "skills/ui-test/tests/test_task_progress.py",
+    "skills/ui-test/tests/test_task_readback.py",
     "skills/ui-test/tests/test_task_report.py",
     "skills/execution-report/tests/test_business_review.py",
     "skills/execution-report/tests/test_appearance_review.py",

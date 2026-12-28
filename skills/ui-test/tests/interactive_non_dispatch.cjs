@@ -158,7 +158,10 @@ if (orderMode) {
 }
 runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha256,
   ...(orderMode && {currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),credentialFree:()=>true}),
-  page,pageId:13,tools:['click','take_snapshot','evaluate_script'],call,
+  page,pageId:13,tools:['click','take_snapshot','evaluate_script'],
+  // Make the MCP invocation measurably later than the outer action in the edit-stop fixture.
+  call:(tool,args)=>editStop && stepKey==='C03' && tool==='click'
+    ? new Promise(resolve=>setTimeout(resolve,5)).then(()=>call(tool,args)) : call(tool,args),
   chooseTarget:()=>({uid:'1_2',basis:'Unique synthetic target'}),
   ...(orderMode==='continuation' && {continuationFields:({step_id})=>{
     if (!editStop || !['D06','D07','C02'].includes(step_id)) return null;
@@ -252,7 +255,8 @@ runInteractive({handoff,runner:handoff.runner,approvedSha256:handoff.request_sha
     object_id:fault==='serial-read-mismatch'?'026':'025'}),
   writeProof:(id,checks,traffic,action)=>{
     if (editStop && id==='delete-A') {
-      const submit_ms=Date.parse(action.evidence.started_at);
+      const receipt=JSON.parse(fs.readFileSync(join(output,action.evidence.receipt.ref),'utf8'));
+      const submit_ms=Date.parse(receipt.started_at);
       return {outcome:'pending',actual:'Deleted',object_id:'025',readonly_steps:['absent'],
         expected:{query_steps:['absent','absent'],type:'Post',source:'Local',published,
           deletion:{object_id:'025',title:edited,operation_ref:action.evidence.receipt.ref,submit_ms,

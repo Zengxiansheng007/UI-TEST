@@ -133,6 +133,12 @@ def test_edit_resume(tmp_path_factory):
     assert json.loads(only.read_bytes())["id"] == "delete-A"
     assert obs["timeline"][-1]["step_id"] == "absent"
     assert obs["cases"][-1]["steps"][1]["write_state"] == "deleted"
+    from ui_test_core.interactive_projection import epoch_ms
+    deletion = json.loads((new / obs["cases"][-1]["steps"][1]["source_record"]["file"]).read_bytes())
+    action = deletion["actions"][-1]["evidence"]
+    receipt = json.loads((new / action["receipt"]["ref"]).read_bytes())
+    submit_ms = deletion["write"]["pending_readback"]["expected"]["deletion"]["submit_ms"]
+    assert epoch_ms(action["started_at"]) < submit_ms == epoch_ms(receipt["started_at"])
     link = obs["cases"][0]["steps"][-1]["prior_reconciliation"]
     assert link["id"] == "edit-A" and link["object_id"] == "025" and link["run_id"] == "unit-run"
     proof = json.loads((new / link["evidence_ref"]["file"]).read_bytes())
