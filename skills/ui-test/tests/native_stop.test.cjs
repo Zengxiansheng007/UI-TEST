@@ -81,6 +81,11 @@ function fixture(stage,limited) {
     const names=limited==='query-double'?['title','source']:['combined'];
     Object.assign(step,{operation:'query',actions:names.map(id=>({id,kind:'click',intent:'Search '+id}))});
     if(limited!=='query-missing')step.query_ids=names;
+    if(limited.startsWith('query-tail')) {
+      step.actions[0].id='find.query';
+      step.query_ids=['find.query'];
+      step.actions.push({id:'find.next',kind:'click',optional:true,intent:'Next page'});
+    }
   }
   const resumed=stage==='late-accepted' && process.env.UI_TEST_SAMPLE_RESUME==='yes';
   if(resumed) {
@@ -97,6 +102,8 @@ function fixture(stage,limited) {
   }
   const plan=join(output,'plan.json');
   const original_case={version:'1.3',source:'sample.md',case_id:'C',steps:[{...step,action:step.intent}]};
+  if(limited?.startsWith('query-tail'))
+    Object.assign(original_case.steps[0],{arrival_ids:['find.next'],post_query_ids:['find.next']});
   const cases=[{case_version:'v1',packet_id:'p-C',start_module:'Sample',case_id:'C',attempt_ref:'try',branch_id:'main',steps:[step],original_case}];
   const executor=chrome?'chrome':'midscene',runner=join(project,'runner.cjs'),request=join(project,'request.json');
   if(resumed) {
@@ -567,7 +574,7 @@ test('Chrome interactive read_hint stops before page access or write',async t=>{
 });
 
 for (const chrome of [true,false]) for (const mode of ['enough','outside','beforeVerifyRevoke','afterRevoke','changed-subject','duringCapture','fractional','autosave',
-  'query-sent','query-wrong','query-ok','query-double','query-missing','query-unknown','query-revoke','old-plan','old-selection','revoked-plan','read-state','unsafe',
+  'query-tail','query-tail-replay','query-tail-forged','query-tail-missing','query-sent','query-wrong','query-ok','query-double','query-missing','query-unknown','query-revoke','old-plan','old-selection','revoked-plan','read-state','unsafe',
   'disclosure','exhausted','revoked','changed','before','approved','after','denied','review','lost','unknown','selected','stale']) {
   test('limited read in normal workflow: '+(chrome?'Chrome':'Midscene')+'/'+mode,async t=>{
     const handoff=fixture(chrome?'chrome-read':'midscene-read',mode),{output,runner,child_skill}=handoff;
@@ -648,8 +655,11 @@ for (const chrome of [true,false]) for (const mode of ['enough','outside','befor
       subject:()=>'A',guard:()=>true,matchTraffic:()=>null,currentPoc:()=>({poc:handoff.scope.poc,surface:'business'}),
       validatePage:()=>true,credentialFree:()=>true,
       dispatchState:({action_id})=>({ref:'original-'+action_id,allowed:!(++checks>1 && mode==='query-revoke'),
+        non_trigger:action_id==='find.next',
+        result_action:mode==='query-tail-missing'?undefined:{id:'find.next',kind:'click',optional:true,
+          intent:mode==='query-tail-forged'?'Submit search':'Next page'},
         object_ref:mode==='query-wrong'?'B':'A',
-        outcome:['query-sent','query-wrong'].includes(mode)?'dispatched':mode==='query-unknown'?'unknown':'not-dispatched'}),
+        outcome:['query-sent','query-wrong','query-tail-replay'].includes(mode)?'dispatched':mode==='query-unknown'?'unknown':'not-dispatched'}),
       inspectLimitedRead:()=>mode==='enough'||mode.startsWith('old-')||mode==='revoked-plan'||query && mode!=='query-sent'?null:{element_id:'title',observation_ref:'first',missing:true,
         natural_insufficient:true,first_preserved:true,transient_preserved:mode!=='lost',read_only:mode!=='unknown',
         changes_read_state:mode==='read-state',autosave:mode==='autosave',expands_disclosure:mode==='disclosure',
@@ -673,7 +683,7 @@ for (const chrome of [true,false]) for (const mode of ['enough','outside','befor
     const allowed=['outside','approved','selected','fractional'].includes(mode) || mode==='after' && !chrome;
     assert.equal(end.records.length,1);
     if(query) {
-      const expected=mode==='query-ok'?['combined']:mode==='query-double'?['title','source']:[];
+      const expected=mode==='query-tail'?['find.query','find.next']:mode==='query-ok'?['combined']:mode==='query-double'?['title','source']:[];
       assert.deepEqual(dispatches,expected);
       if(mode==='query-revoke')assert.deepEqual(images,[]);
       if(mode==='query-sent') {

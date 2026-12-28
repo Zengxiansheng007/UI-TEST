@@ -23,6 +23,29 @@ def marker(project, ref):
     return project / "临时" / "workflow" / ("chrome-continuation-" + ref["request_sha256"] + ".json")
 
 
+def _bind_legacy_queries(previous, case):
+    """Derive the only allowed metadata addition from the immutable action list."""
+    original = previous.get("original_case") or {}
+    if original.get("version") != "1.3":
+        return
+    for index, (prior, actual) in enumerate(zip(previous["steps"], case["steps"], strict=True)):
+        source = original["steps"][index]
+        if (prior.get("operation") != "query" or "query_ids" in prior or "query_ids" not in actual
+                or any(k in source for k in ("query_ids", "arrival_ids", "post_query_ids", "actions"))):
+            continue
+        actions = prior["actions"]
+        # Older multi-action queries label each search explicitly. For an old
+        # navigation or input group only the final required action closes it.
+        check(actions and not any(a.get("write") for a in actions))
+        names = [a["id"] for a in actions]
+        triggers = [name for name in names if name.endswith(".query")] or [names[-1]]
+        arrivals = [name for name in names if name not in triggers]
+        tail = names[names.index(triggers[-1])+1:]
+        original["steps"][index] = dict(source, actions=actions, query_ids=triggers, arrival_ids=arrivals,
+                                        **({"post_query_ids": tail} if tail else {}))
+        previous["steps"][index] = dict(prior, query_ids=triggers)
+
+
 def compare_plan(old, packets, plan, current, step):
     """Allow a read-only prefix and every remaining step after the creation proof."""
     keys = old["order"]
@@ -43,6 +66,7 @@ def compare_plan(old, packets, plan, current, step):
     for (previous, packet), case, actual in zip(pairs, plan["cases"], current):
         if "original_case" in previous:
             previous["original_case"] = trim(previous["original_case"])
+        _bind_legacy_queries(previous, case)
         check(same(case, dict(previous, attempt_ref=case["attempt_ref"])))
         expected = dict(packet["run"], run_id=plan["run_id"])
         if "started_at" in expected:

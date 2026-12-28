@@ -269,6 +269,7 @@
 | 2026-12-23 | CR-20261223-773 | 套件归属、写入边界和真实性 | fixed | 在所选主包按原报告核验 P1 事实 | applied |
 | 2026-12-28 | CR-20261228-854 | safety-and-governance | fixed | 编辑入口与断言复开 | applied |
 | 2026-12-28 | CR-20261228-857 | safety-and-governance | fixed | 按原任务核齐串行探索段 | applied |
+| 2026-12-28 | CR-20261228-998 | safety-and-governance | fixed | 封存创建接续与只读结果页面 | applied |
 
 ## Detailed Records
 
@@ -1268,3 +1269,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 原段保留当时结果，后段保留累计结果。防重与授权不变。
 - Validation: 双路线只读复查与隔离入口的代办、换版、缺证及多段对照。
 - Detail record: [CR-20261228-997](../entries/2026/2026-12/CR-20261228-997-task-lineage.md)
+
+### CR-20261228-998 - 封存创建接续与只读结果页面
+
+- Section changed: safety-and-governance
+- Before: 封存创建后，旧计划要求严格复用，新申请需要明列查询，查询后的原定翻页也被拒绝。
+- After: 校验原动作与原计划，按序核定查询触发与可选结果页。宿主核对不触发查询及具体操作。
+- Why: #171、#140 的 W033、W034 需要保留原件并限制新增操作。
+- Impact: Chrome 旧创建可只补确定的查询说明。两路完整原稿均可列出必要结果页。
+- Validation: 定向封存、查询、非派发和回放对照。见明细。
+- Detail record: [CR-20261228-998](../entries/2026/2026-12/CR-20261228-998-sealed-query-tail.md)

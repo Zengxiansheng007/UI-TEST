@@ -367,3 +367,9 @@ P1 接续时保留首段批准快照。新段用另一份 authority_file 绑定�
 按原计划的对象和效果查占用，再核原段、代办段的任务、候选、登记、执行器原件、创建来源和主体回执。segments[].external 为 true 的段只引用同一任务对应写入及实际处理步骤。按 run_id 查 candidate，按 writes 的 object、effect、state 核已用次数和效果。拒绝也占次数，未知只读核实。unverified_effects 表示占用与原件无法一致确认，停止依赖动作，不归给任何人。目标消失不能证明他方清理。新请求不得包含已占用事项；未派发例外仍须原撤销账本核实。
 
 重发分段报告时用原运行 stage.json 与所选 execution-report 包的 rebuild_daily。按 execution-summary.json 中的 task_progress 及运行目录查原步骤与归属。搬移副本需保留各段计划、观察、封存摘要、交互原件、任务绑定和写入回执，按副本内的相对引用核对。可从副本读取归属，执行或恢复业务仍需返回原项目核验。
+
+### 对照封存动作与查询后的结果页
+
+只有已封存创建的 Chrome 接续可为原来缺少查询声明的完整动作组补充字段。按旧动作顺序将以 .query 结尾的操作列入 query_ids。纯导航或填入组以原末项作为该组触发，不将它当作页面搜索次数。原稿同时绑定完整 actions、query_ids 和其余动作 arrival_ids。旧声明、动作及 Packet 不能改。原查询已经派发时保留原件，不能补造一次新许可。
+
+两路需要读全结果才列出 post_query_ids。它属于原稿步骤，须与最后一次 .query 后所有动作 ID 完全相同，这些动作也属于 arrival_ids。只允许原定的可选 .next 点击，以及可选 .identity.details 和 .identity.back 配对。禁止以准备动作为名发起第二次查询。宿主 dispatchState 须根据独立核准清单核对这一项是结果页操作，提供 non_trigger 为 true 和 result_action 完整原动作。实际控件还要通过同页 guard 与所用执行器的目标核对。缺任一证据即停。存在尾随操作时不得以 prior_queries 恢复到翻页现场。普通查询沿用触发结尾规则。

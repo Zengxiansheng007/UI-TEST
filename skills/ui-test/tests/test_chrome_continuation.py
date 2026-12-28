@@ -162,3 +162,85 @@ def test_stopped_continuation_has_its_own_delivery_and_cannot_be_reissued(tmp_pa
     pin, = (root / "临时/workflow").glob("chrome-continuation-*.json")
     pin.rename(pin.with_suffix(".missing"))
     assert "exploration_handoff" not in submit(root, follow(root, folder, items, "newer"))
+
+def test_bind_legacy_query_roles_without_editing_the_sealed_tail():
+    import pytest
+    from ui_test_core.chrome_continuation import compare_plan
+    from ui_test_core.interactive_native import check_plan
+    actions = [dict(id="find.fill", kind="fill"), dict(id="find.query", kind="click"),
+               dict(id="find.next", kind="click", optional=True)]
+    check = dict(id="hit", source="codex-snapshot", wait="direct", area="List",
+                 target="Label", expected="Present")
+    step = dict(step_id="look", operation="query", intent="Find", expected_result="Listed",
+                actions=actions, checks=["hit"], result_checks=[check])
+    source = dict(step_id="look", operation="query", action="Find", expected_result="Listed",
+                  result_checks=[check])
+    case = dict(case_id="sample", steps=[step], attempt_ref="a", original_case=dict(version="1.3",
+                source="original", case_id="sample", steps=[source]))
+    old = dict(order=["save", "checked", "look"], cases=[case])
+    packet = dict(run=dict(run_id="a"), steps=[step])
+    tail = dict(order=["look"], run_id="b", approval_ref="b", cases=[copy.deepcopy(case)])
+    tail["cases"][0]["attempt_ref"] = "b"
+    target = tail["cases"][0]
+    target["steps"][0]["query_ids"] = ["find.query"]
+    target["original_case"]["steps"][0].update(query_ids=["find.query"],
+        arrival_ids=["find.fill", "find.next"], actions=copy.deepcopy(actions))
+
+    def compare(plan, original=old):
+        return compare_plan(original, [packet], plan, [dict(packet, run=dict(run_id="b"))],
+                            dict(step_id="save", readonly_steps=["checked"]))
+    before = copy.deepcopy(old)
+    with pytest.raises(ValueError, match="QUERY_SCOPE"):
+        check_plan(target, "chrome")
+    target["original_case"]["steps"][0]["post_query_ids"] = ["find.next"]
+    compare(tail)
+    assert old == before
+    for executor in ("chrome", "midscene"):
+        check_plan(target, executor)
+        for fault in ("mandatory", "other", "change", "missing", "duplicate", "write", "partial"):
+            broken = copy.deepcopy(target)
+            raw = broken["original_case"]["steps"][0]
+            trigger = broken["steps"][0]
+            if fault == "mandatory":
+                trigger["actions"][-1]["optional"] = False
+            elif fault == "other":
+                trigger["actions"][-1]["id"] = raw["arrival_ids"][-1] = raw["post_query_ids"][0] = "find.reset"
+            elif fault == "change":
+                trigger["actions"][-1]["kind"] = "fill"
+            elif fault == "missing":
+                raw.pop("post_query_ids")
+            elif fault == "duplicate":
+                raw["post_query_ids"].append("find.next")
+            elif fault == "write":
+                trigger["actions"][-1]["write"] = "publish"
+            else:
+                trigger["actions"][-1]["id"] = raw["arrival_ids"][-1] = raw["post_query_ids"][0] = "a.identity.back"
+            raw["actions"] = copy.deepcopy(trigger["actions"])
+            with pytest.raises(ValueError, match="QUERY_SCOPE"):
+                check_plan(broken, executor)
+    for change in ("optional", "write", "trigger", "drop", "arrival", "original", "reorder"):
+        item = copy.deepcopy(tail)
+        line = item["cases"][0]["steps"][0]
+        src = item["cases"][0]["original_case"]["steps"][0]
+        if change == "optional":
+            line["actions"][-1]["optional"] = False
+        elif change == "write":
+            line["actions"][-1]["write"] = "publish"
+        elif change == "trigger":
+            line["query_ids"] = src["query_ids"] = ["find.fill"]
+            src["arrival_ids"] = ["find.query", "find.next"]
+        elif change == "drop":
+            line["actions"].pop()
+        elif change == "arrival":
+            src["arrival_ids"].reverse()
+        elif change == "original":
+            src["actions"][0]["kind"] = "click"
+        else:
+            line["actions"].reverse()
+        with pytest.raises(ValueError, match="CHROME_CONTINUATION"):
+            compare(item)
+    # A prior declaration is immutable, even on a verified continuation.
+    pinned = copy.deepcopy(old)
+    pinned["cases"][0]["steps"][0]["query_ids"] = ["find.fill"]
+    with pytest.raises(ValueError, match="CHROME_CONTINUATION"):
+        compare(tail, pinned)

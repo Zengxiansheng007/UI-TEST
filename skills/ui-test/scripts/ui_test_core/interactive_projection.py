@@ -1806,7 +1806,7 @@ def project(folder, row, spec, step, scope, basis, state, read):
         results = {a["id"]: a["disposition"] for a in row["actions"] if a["id"] in query_ids}
         if "prior_queries" in row:
             prior = result["prior_queries"] = row["prior_queries"]
-            require(original["query_ids"] == query_ids, "PRIOR_DISPATCH")
+            require("post_query_ids" not in original and original["query_ids"] == query_ids, "PRIOR_DISPATCH")
             results.update({p["id"]: "previously-dispatched" for p in prior})
             reasons.append("已派发查询仅核当前结果 · " + "、".join(p["id"] + " " + p["ref"] for p in prior)
                            + f' · 本次新增 {sum(v == "dispatched" for v in results.values())}')

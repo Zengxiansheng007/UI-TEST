@@ -738,8 +738,22 @@ async function runInteractive(host) {
         step.query_ids?'arrival':null;
       if (!role) return;
       const prior=ledger(action,role);
-      requireFact(prior.outcome==='not-dispatched' && (role!=='arrival' || prior.non_trigger===true),
+      const result=source?.post_query_ids?.includes(action.id);
+      requireFact(prior.outcome==='not-dispatched' && (role!=='arrival' || prior.non_trigger===true) &&
+        (!result || equal(prior.result_action,step.actions.find(a=>a.id===action.id))),
         'PRIOR_DISPATCH');
+    }
+    function queryTail(trigger) {
+      const actions=step.actions;
+      if (!Object.hasOwn(source,'post_query_ids')) return actions.at(-1).id===trigger;
+      if (!trigger.endsWith('.query') ||
+          !equal(actions.filter(a=>a.id.endsWith('.query')).map(a=>a.id),step.query_ids)) return false;
+      const tail=actions.slice(1+actions.findIndex(a=>a.id===trigger));
+      if (!tail.length || !equal(source.post_query_ids,tail.map(a=>a.id)) ||
+          !tail.every(a=>a.kind==='click' && a.optional===true && !Object.hasOwn(a,'write'))) return false;
+      if (tail.at(-2)?.id.endsWith('.identity.details') && tail.at(-1).id.endsWith('.identity.back'))
+        tail.splice(-2);
+      return tail.every(a=>a.id.endsWith('.next'));
     }
     function queryActions() {
       if (owner.original_case?.version!=='1.3' || ![step.operation,source?.operation].includes('query') &&
@@ -755,7 +769,8 @@ async function runInteractive(host) {
           !a.optional && ['click','fill','press_key'].includes(a.kind))) &&
         equal(step.actions.filter(a=>!arrival.includes(a.id)).map(a=>a.id),triggers) &&
         equal(step.actions.filter(a=>arrival.includes(a.id)).map(a=>a.id),arrival) &&
-        (!arrival.length || equal(source.actions,step.actions) && step.actions.at(-1).id===triggers.at(-1)),
+        (arrival.length ? equal(source.actions,step.actions) && queryTail(triggers.at(-1)) :
+          !Object.hasOwn(source,'post_query_ids')),
         'QUERY_SCOPE');
       const prior=[];
       let start=0,pending=false;
@@ -769,7 +784,8 @@ async function runInteractive(host) {
         start=i+1;
       }
       if (prior.length) {
-        requireFact(!host.prepareNativeView && !step.result_checks.some(c=>c.require_change || c.wait==='receipt'),
+        requireFact(!source.post_query_ids && !host.prepareNativeView &&
+          !step.result_checks.some(c=>c.require_change || c.wait==='receipt'),
           'PRIOR_DISPATCH');
         row.prior_queries=prior;
         priorPermit=()=>{

@@ -206,6 +206,7 @@ See the linked change records.
 | 2026-12-22 | CR-20261222-840 | references-and-assets | changed | 同版用例默认使用两路原生绑定 | applied |
 | 2026-12-28 | CR-20261228-854 | references-and-assets | fixed | 编辑入口与断言复开 | applied |
 | 2026-12-28 | CR-20261228-857 | references-and-assets | fixed | 按原任务核齐串行探索段 | applied |
+| 2026-12-28 | CR-20261228-998 | references-and-assets | fixed | 封存创建接续与只读结果页面 | applied |
 
 ## Detailed Records
 
@@ -1091,3 +1092,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 沿用各段登记，不合并运行，不重做页面操作。
 - Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
 - Detail record: [CR-20261228-995](../entries/2026/2026-12/CR-20261228-995-stage-lineage.md)
+
+### CR-20261228-998 - 封存创建接续与只读结果页面
+
+- Section changed: references-and-assets
+- Before: 封存创建后，旧计划要求严格复用，新申请需要明列查询，查询后的原定翻页也被拒绝。
+- After: 校验原动作与原计划，按序核定查询触发与可选结果页。宿主核对不触发查询及具体操作。
+- Why: #171、#140 的 W033、W034 需要保留原件并限制新增操作。
+- Impact: Chrome 旧创建可只补确定的查询说明。两路完整原稿均可列出必要结果页。
+- Validation: 定向封存、查询、非派发和回放对照。见明细。
+- Detail record: [CR-20261228-998](../entries/2026/2026-12/CR-20261228-998-sealed-query-tail.md)

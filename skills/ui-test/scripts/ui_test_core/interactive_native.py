@@ -43,6 +43,23 @@ def conditional_observation(req, plan, actions):
             and {c["id"] for c in plan["result_checks"]} == {c["id"] for c in req["result_checks"]})
 
 
+def query_tail(source, actions, trigger):
+    """Only predeclared optional result pages and a paired detail/return."""
+    if "post_query_ids" not in source:
+        return actions[-1]["id"] == trigger
+    names = [a["id"] for a in actions]
+    if (trigger not in names or not trigger.endswith(".query")
+            or [n for n in names if n.endswith(".query")] != source["query_ids"]):
+        return False
+    tail = actions[names.index(trigger)+1:]
+    if (not tail or source["post_query_ids"] != [a["id"] for a in tail]
+            or not all(a["kind"] == "click" and a.get("optional") is True and "write" not in a for a in tail)):
+        return False
+    if len(tail) >= 2 and tail[-2]["id"].endswith(".identity.details") and tail[-1]["id"].endswith(".identity.back"):
+        tail = tail[:-2]
+    return all(a["id"].endswith(".next") for a in tail)
+
+
 def check_plan(case, executor=None, *, historical=False):
     if executor in ("chrome", "explore-chrome"):
         validate_chrome_checks(case)
@@ -58,6 +75,8 @@ def check_plan(case, executor=None, *, historical=False):
         require([r["id"] for r in s.get("result_checks", [])] == s["checks"]
                 and bool(s["actions"]) == (s["operation"] != "read"), "NATIVE_CHECKS")
         checks = s.get("result_checks", [])
+        if "post_query_ids" in req:
+            require(req.get("arrival_ids") and "query_ids" in s, "QUERY_SCOPE")
         if ("query_ids" in s or "query_ids" in req or (not historical and s["operation"] == "query"
                 and not conditional_observation(req, s, s["actions"]))):
             from .interactive_flow import identity
@@ -66,8 +85,9 @@ def check_plan(case, executor=None, *, historical=False):
                     and all(identity(k) for k in ids + arrival)
                     and len(set(ids + arrival)) == len(ids) + len(arrival)
                     and s["operation"] == "query" and s.get("query_ids") == ids
-                    and (historical or not arrival or (req.get("actions") == s["actions"]
-                         and s["actions"][-1]["id"] == ids[-1]))
+                    and ((historical and "post_query_ids" not in req) or not arrival or
+                         (s["actions"] and req.get("actions") == s["actions"]
+                          and query_tail(req, s["actions"], ids[-1])))
                     and not any(a.get("write") or a["id"] in ids and
                                 (a.get("optional") or a["kind"] not in ("click", "fill", "press_key"))
                                 for a in s["actions"])
