@@ -14,6 +14,7 @@
     "skills/ui-test/tests/interactive.test.cjs",
     "skills/ui-test/tests/readback_guard.test.cjs",
     "skills/ui-test/tests/test_readback_replay.py",
+    "skills/ui-test/tests/test_reconciled_notice.py",
     "skills/ui-test/tests/interactive_resume.test.cjs",
     "skills/ui-test/tests/task_progress.test.cjs",
     "skills/ui-test/tests/interactive_business_data.test.cjs",

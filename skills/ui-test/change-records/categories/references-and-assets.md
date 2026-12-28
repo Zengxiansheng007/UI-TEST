@@ -8,6 +8,7 @@ Changes affecting references-and-assets.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-341 | references-and-assets | fixed | 查回创建和编辑后逐条核对原生成功提示 | applied |
 | 2026-12-29 | CR-20261229-271 | references-and-assets | fixed | 首次封存前复核实际判定版本 | applied |
 | 2026-12-29 | CR-20261229-282 | P1 接续补读 | fixed | Chrome P1 接续按封存原件扣除已派发补读 | applied |
 | 2026-12-29 | CR-20261229-231 | references-and-assets | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
@@ -1212,3 +1213,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 仅影响 P1 已封存接续，不改 P0、写入许可或既有证据。
 - Validation: Chrome 合成封存原件接续、额度和范围回归
 - Detail record: [CR-20261229-282](../entries/2026/2026-12/CR-20261229-282-read-budget.md)
+
+### CR-20261229-341 - 查回创建和编辑后逐条核对原生成功提示
+
+- Section changed: references-and-assets
+- Before: 明确原生成功提示在无可归属网络回执时仍待审。
+- After: 同对象独立查回后逐事件核对本次成功提示，保留旧封存。
+- Why: #199 W014、N02，关联 #140。
+- Impact: 不改变原始写入、网络证据、其他异常和 V5。
+- Validation: 342 项定向回归和两条历史原件只读核对，见明细。
+- Detail record: [CR-20261229-341](../entries/2026/2026-12/CR-20261229-341-native-readback-notice.md)

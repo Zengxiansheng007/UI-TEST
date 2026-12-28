@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-341 | scripts-and-validation | fixed | 查回创建和编辑后逐条核对原生成功提示 | applied |
 | 2026-12-29 | CR-20261229-332 | scripts-and-validation | fixed | 隔离取消校验超时并覆盖续验报告和索引 | applied |
 | 2026-12-29 | CR-20261229-311 | scripts-and-validation | fixed | 从双件封存恢复交互交付 | applied |
 | 2026-12-29 | CR-20261229-303 | scripts-and-validation | fixed | 按取消凭据核算一次履行并恢复旧创建链 | applied |
@@ -2109,3 +2110,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 只读核验及报告、索引，保留执行次数和历史原判。
 - Validation: 见明细中的隔离回归和包校验日志。
 - Detail record: [CR-20261229-332](../entries/2026/2026-12/CR-20261229-332-historical-readback.md)
+
+### CR-20261229-341 - 查回创建和编辑后逐条核对原生成功提示
+
+- Section changed: scripts-and-validation
+- Before: 明确原生成功提示在无可归属网络回执时仍待审。
+- After: 同对象独立查回后逐事件核对本次成功提示，保留旧封存。
+- Why: #199 W014、N02，关联 #140。
+- Impact: 不改变原始写入、网络证据、其他异常和 V5。
+- Validation: 342 项定向回归和两条历史原件只读核对，见明细。
+- Detail record: [CR-20261229-341](../entries/2026/2026-12/CR-20261229-341-native-readback-notice.md)

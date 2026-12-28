@@ -23,7 +23,21 @@ def original(folder, name, hashes):
 
 def reconcile(folder, plan, steps, stage, claim, scope):
     try:
-        return _reconcile(folder, plan, steps, stage, claim, scope)
+        batch = _reconcile(folder, plan, steps, stage, claim, scope)
+        # Earlier seals kept native notices pending unless both the picture
+        # and transport proved success. Reproduce that version only when its
+        # entire independently reconstructed projection matches the old seal.
+        stamp = projection_stamp(folder, stage)
+        if stage == "midscene" and stamp.is_file() and not stamp.is_symlink():
+            saved = stamp.read_bytes()
+            if saved != projection_digest(batch) and any(
+                    (s.get("write") or {}).get("pending_readback") and s.get("reconciliation")
+                    and any(r.get("source") == "midscene-receipt" for r in s.get("results", []))
+                    for case in batch["cases"] for s in case["steps"]):
+                prior = _reconcile(folder, plan, steps, stage, claim, scope, legacy_readback=True)
+                if projection_digest(prior) == saved:
+                    return prior
+        return batch
     except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as exc:
         raise ValueError("E_INTERACTIVE_MATERIAL") from exc
 
@@ -96,7 +110,7 @@ def prior_readback(folder, reservation, prior, state, keys):
                 record=record, object_id=stable)
 
 
-def _reconcile(folder, plan, steps, stage, claim, scope):
+def _reconcile(folder, plan, steps, stage, claim, scope, *, legacy_readback=False):
     hashes = {}
     read = lambda name: original(folder, name, hashes)
     reservation = read("interactive-reservation.json")
@@ -145,7 +159,7 @@ def _reconcile(folder, plan, steps, stage, claim, scope):
     required = {s["step_id"]: s["no_error_basis"] for c in plan["cases"]
                 for s in resolve(c) if "no_error_basis" in s}
     require(required == reservation["required_steps"], "REQUIRED")
-    state = dict(files=hashes, sdk=0, tasks=set(), images=set(), writes=0)
+    state = dict(files=hashes, sdk=0, tasks=set(), images=set(), writes=0, legacy_readback=legacy_readback)
     if "resume_cancelled" in scope:
         batch["resume_cancelled"] = cancelled_source(scope, plan["run_id"], steps)
     if "resume_create" in scope:
@@ -253,9 +267,13 @@ def projection_stamp(folder, stage):
     return folder / (".midscene-projection.sha256" if stage == "midscene" else ".chrome-projection.sha256")
 
 
+def projection_digest(batch):
+    return digest(json.dumps(batch, sort_keys=True).encode()).encode()
+
+
 def seal(folder, batch, *, create):
     stamp = projection_stamp(folder, batch["stage"])
-    expected = digest(json.dumps(batch, sort_keys=True).encode()).encode()
+    expected = projection_digest(batch)
     if create and not stamp.exists():
         with stamp.open("xb") as file:
             file.write(expected)
