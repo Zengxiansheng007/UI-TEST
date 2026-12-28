@@ -8,6 +8,7 @@ Track scripts-and-validation decisions for exploration.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-281 | P1 接续补读 | fixed | Midscene P1 接续按封存原件扣除已派发补读 | applied |
 | 2026-12-29 | CR-20261229-211 | scripts-and-validation | fixed | 复核同段多次写入和本轮许可 | applied |
 | 2026-12-28 | CR-20261228-819 | scripts-and-validation | fixed | 保留原生观察读法摘要 | applied |
 | 2026-12-28 | CR-20261228-816 | scripts-and-validation | fixed | 验证读法与短名独立、原生来源、准确拒绝及读值不符。 | applied |
@@ -1129,3 +1130,13 @@ Track scripts-and-validation decisions for exploration.
 - Impact: 仅处理原任务的 Midscene 串行批次，不新增写入许可。
 - Validation: 复现拦截后，以离线批次和原件篡改反例核对，证据见明细。
 - Detail record: [CR-20261229-211](../entries/2026/2026-12/CR-20261229-211-midscene-resume.md)
+
+### CR-20261229-281 - Midscene P1 接续按封存原件扣除已派发补读
+
+- Section changed: scripts/attempt_binding.cjs、tests/serial_attempt.test.cjs
+- Before: 逐字比较前段额度会拒绝收窄的本轮快照，原额度也可能在换号后重新可用。
+- After: 逐段复核本轮上限，扣除前段已派发的成功和失败补读，保留其余授权边界及段内序号。
+- Why: 落实 #117 v1.4 对 P1 各阶段许可、已用和剩余次数的核对要求。
+- Impact: 仅影响 P1 已封存接续，不改 P0、写入许可或既有证据。
+- Validation: Midscene P1 接续、消耗、快照与原件回归
+- Detail record: [CR-20261229-281](../entries/2026/2026-12/CR-20261229-281-read-budget.md)

@@ -512,3 +512,4 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261229-221 · Chrome 编辑后从剩余查回接续](entries/2026/2026-12/CR-20261229-221-chrome-edit-resume.md)
 
 - [CR-20261229-222 · 跨段核实已占用的编辑](entries/2026/2026-12/CR-20261229-222-pending-edit-readback.md)
+- [CR-20261229-282 · Chrome P1 接续按封存原件扣除已派发补读](entries/2026/2026-12/CR-20261229-282-read-budget.md)

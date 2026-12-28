@@ -1,5 +1,6 @@
 """Offline public workflow test. The synthetic emitter never opens a browser."""
 import copy
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -18,7 +19,33 @@ def emit(path, data):
     path.write_text(json.dumps(data), encoding="utf8")
 
 
-def source(root, *, edit_only=False, legacy=False):
+def approval(plan, scope):
+    return dict(run_id=plan["run_id"], executor="chrome", order=plan["order"],
+                plan_sha256=hashlib.sha256(json.dumps(plan).encode()).hexdigest(),
+                approval_ref=scope["approval_ref"], target_ref=scope["target_ref"],
+                disclosure=scope["disclosure"], limited_read=scope["limited_read"])
+
+
+def synthetic_attempt(folder, scope):
+    # The offline emitter has no native view. Supply one failed read before
+    # the initial projection is generated and sealed, never after delivery.
+    path = folder / "interactive-end.json"
+    terminal = json.loads(path.read_bytes())
+    last = terminal["records"][-1]
+    record = folder / last["file"]
+    row = json.loads(record.read_bytes())
+    assert row["step_id"] == "G03" and row["stop"] and not row["actions"]
+    row["limited_reads"] = [dict(result_id="seen", object_ref=row["object_ref"],
+                                 approval_ref=scope["approval_ref"], at=row["started_at"],
+                                 actor="chrome-devtools-mcp", outcome="attempted", reason="outside", ordinal=1,
+                                 before=dict(timeOrigin=1, top=800, left=0, width=120, height=10, visible=False),
+                                 observation_ref="fixture")]
+    emit(record, row)
+    last["sha256"] = digest(record)
+    emit(path, terminal)
+
+
+def source(root, *, edit_only=False, legacy=False, p1=None):
     plan, packets, scope = fixtures["serial_items"](root)
     indices = [0, 4, 5, 2, 6]
     plan["cases"] = [plan["cases"][i] for i in indices]
@@ -52,12 +79,21 @@ def source(root, *, edit_only=False, legacy=False):
         del plan["order"][-2:]
         del scope["write_targets"][scope["writes"].pop()]
     items = plan, packets, scope
-    result = fixtures["execute"](root, items)
+    proof = None
+    if p1:
+        scope["limited_read"] = dict(phase=p1, account="operator", recipient="existing", limit=2,
+                                     authority_file="decision.json", plan_ref="approved-plan",
+                                     project_ref="project", selection_ref="selected",
+                                     decisions={k: "approve" for k in plan["order"]})
+        plan["cases"][2]["steps"][0]["result_checks"] = [
+            dict(id="seen", wait="direct", area="List", target="State")]
+        proof = approval(plan, scope)
+    result = fixtures["execute"](root, items, authority=proof)
     assert "exploration_handoff" in result, result
     h = result["exploration_handoff"]
     folder = Path(h["output"])
     host = Path(__file__).with_name("interactive_non_dispatch.cjs")
-    subprocess.run(["node", str(host), str(folder), "serial-read-ok", "continuation"], check=True, timeout=30)
+    subprocess.run(["node", str(host), str(folder), "serial-read-ok", "continuation"], check=True, timeout=90 if p1 else 30)
     if legacy:
         # Emulate pre-binding registration before the first projection is sealed.
         reservation = folder / "interactive-reservation.json"
@@ -65,7 +101,9 @@ def source(root, *, edit_only=False, legacy=False):
         del raw["task_binding"]
         emit(reservation, raw)
         (root / "临时/workflow" / plan["run_id"] / "task-binding.json").rename(root / "fixture-unused.json")
-    result = fixtures["execute"](root, items)
+    if p1:
+        synthetic_attempt(folder, scope)
+    result = fixtures["execute"](root, items, authority=proof)
     assert "explore" in result["deliveries"], result
     assert json.loads((folder / "observations.json").read_bytes())["cases"][0]["steps"][0]["write_state"] == "accepted"
     return folder, items
@@ -97,9 +135,52 @@ def submit(root, items, dest="next"):
         emit(root / dest / name, data)
         exp["files"][dest + "/" + name] = digest(root / dest / name)
         del exp["files"][name]
+    if "limited_read" in scope:
+        name = scope["limited_read"]["authority_file"]
+        if name != "decision.json":
+            emit(root / name, approval(plan, scope))
+            exp["files"][name] = digest(root / name)
+            del exp["files"]["decision.json"]
     path = root / dest / "request.json"
     emit(path, next_request)
     return workflow(selected_suite(), path, digest(path))
+
+
+@pytest.mark.parametrize("phase", ["p1-before", "p1-after"])
+def test_p1_snapshot_caps_remaining_reads(tmp_path_factory, phase):
+    root = tmp_path_factory.mktemp("p1")
+    folder, items = source(root, p1=phase)
+    original = digest(root / "decision.json")
+    pending = follow(root, folder, items)
+    rule = pending[2]["limited_read"]
+    rule.update(limit=1)
+    assert "exploration_handoff" not in submit(root, pending)  # old approval
+    rule.update(authority_file="next/decision.json")
+    for delta in (dict(limit=2), dict(limit=0), dict(limit=True), dict(account="other"),
+                  dict(recipient="other"), dict(selection_ref="other"), dict(plan_ref="other")):
+        invalid = copy.deepcopy(pending)
+        invalid[2]["limited_read"].update(delta)
+        assert "exploration_handoff" not in submit(root, invalid), delta
+    result = submit(root, pending)
+    assert "exploration_handoff" in result, result
+    assert result["exploration_handoff"]["scope"]["limited_read"] == rule
+    assert digest(root / "decision.json") == original
+    if phase == "p1-after":
+        # One more failed read in the intermediate run exhausts the grant
+        # even though the first run considered in isolation still has one.
+        handoff = result["exploration_handoff"]
+        current = Path(handoff["output"])
+        host = Path(__file__).with_name("interactive_non_dispatch.cjs")
+        subprocess.run(["node", str(host), str(current), "serial-read-ok", "continuation"],
+                       check=True, timeout=90)
+        synthetic_attempt(current, pending[2])
+        assert "explore" in submit(root, pending)["deliveries"]
+        retry = follow(root, folder, items, "third")
+        retry[2]["chrome_continuation"]["retry_after"] = dict(
+            run_id="next", request_sha256=handoff["request_sha256"],
+            plan_sha256=handoff["plan_sha256"], observations_sha256=digest(current / "observations.json"))
+        retry[2]["limited_read"].update(limit=1, authority_file="third/decision.json")
+        assert "exploration_handoff" not in submit(root, retry, "third")
 
 
 def test_one_sealed_creation_allows_only_its_undispatched_tail(tmp_path_factory):

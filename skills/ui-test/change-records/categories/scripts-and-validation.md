@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-282 | P1 接续补读 | fixed | Chrome P1 接续按封存原件扣除已派发补读 | applied |
 | 2026-12-29 | CR-20261229-231 | scripts-and-validation | fixed | 按执行与判定版本核对跨段证据和公告身份 | applied |
 | 2026-12-29 | CR-20261229-203 | scripts-and-validation | fixed | 只读核实前段编辑 | applied |
 | 2026-12-29 | CR-20261229-201 | scripts-and-validation | fixed | 任务接续的逐段来源 | applied |
@@ -1988,3 +1989,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: durable_readback.cjs、interactive.cjs、interactive_projection.py 与离线入口用例
 - Validation: 离线复现与回归见明细。
 - Detail record: [CR-20261229-222](../entries/2026/2026-12/CR-20261229-222-pending-edit-readback.md)
+
+### CR-20261229-282 - Chrome P1 接续按封存原件扣除已派发补读
+
+- Section changed: scripts/ui_test_core/chrome_continuation.py、tests/test_chrome_continuation.py、tests/interactive_non_dispatch.cjs、references/interactive-exploration.md
+- Before: 逐字比较前段额度会拒绝收窄的本轮快照，原额度也可能在换号后重新可用。
+- After: 逐段复核本轮上限，扣除前段已派发的成功和失败补读，保留其余授权边界及段内序号。
+- Why: 落实 #117 v1.4 对 P1 各阶段许可、已用和剩余次数的核对要求。
+- Impact: 仅影响 P1 已封存接续，不改 P0、写入许可或既有证据。
+- Validation: Chrome 合成封存原件接续、额度和范围回归
+- Detail record: [CR-20261229-282](../entries/2026/2026-12/CR-20261229-282-read-budget.md)

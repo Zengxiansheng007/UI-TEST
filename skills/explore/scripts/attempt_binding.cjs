@@ -44,8 +44,29 @@ function approvalMove(root,previous,current) {
   if (!current.scope?.resume_create || !['p1-before','p1-after'].includes(prior?.phase)) return;
   const from=approvalFile(root,previous),to=approvalFile(root,current);
   requireResume(!Object.hasOwn(previous.files,to) &&
-    equal(current.scope.limited_read,{...prior,authority_file:to}));
+    equal(current.scope.limited_read,{...prior,authority_file:to,limit:current.scope.limited_read.limit}));
   return {from,to};
+}
+
+function remainingReads(previous,current,rows) {
+  const {limited_read:rule,approval_ref}=previous.scope;
+  if (!['p1-before','p1-after'].includes(rule?.phase)) return;
+  // A new snapshot grants only the unused portion. Ordinals stay local to
+  // each sealed segment, including failed dispatches but never denials.
+  let used=0;
+  for (const row of rows) {
+    if (!Object.hasOwn(row,'limited_reads')) continue;
+    requireResume(Array.isArray(row.limited_reads) && row.limited_reads.length===1);
+    const [event]=row.limited_reads;
+    requireResume(event?.actor==='midscene' && event.approval_ref===approval_ref);
+    if (event.outcome==='denied') {
+      requireResume(!['ordinal','before','tool_ref','after'].some(key=>Object.hasOwn(event,key)));
+    } else {
+      requireResume(['attempted','restored'].includes(event.outcome) && event.ordinal===++used);
+    }
+  }
+  const grant=current.scope.limited_read.limit;
+  requireResume(Number.isSafeInteger(rule.limit) && Number.isSafeInteger(grant) && grant>0 && grant<=rule.limit-used);
 }
 
 function resumedScope(current,original) {
@@ -53,7 +74,8 @@ function resumedScope(current,original) {
   // approvalMove has verified both files before the scope comparison.
   return {...original,approval_ref:current.scope.approval_ref,
     ...(['p1-before','p1-after'].includes(limited?.phase) &&
-      {limited_read:{...limited,authority_file:current.scope.limited_read.authority_file}})};
+      {limited_read:{...limited,authority_file:current.scope.limited_read.authority_file,
+        limit:current.scope.limited_read.limit}})};
 }
 
 function serialInputDirectory(root,previous,current,review,witness,approval) {
@@ -834,7 +856,7 @@ function checkResume(root,current,previous,review,witness,successor,verified) {
       return owner.dispatch_ref && r.attempt_ref===owner.dispatch_ref &&
         r.run_id===owner.run_id && r.step_id===effects[i]?.step.step_id;
     }));
-  const batch=sealedBatch(root,previous);
+  const batch=sealedBatch(root,previous,current);
   const {plan,stop,rows,terminal}=batch;
   if (used>1) {
     const marker=read(fileIn(root,path.join('临时','workflow',previous.run_id,'task-binding.json')));
@@ -865,7 +887,7 @@ function checkResume(root,current,previous,review,witness,successor,verified) {
   samePlan(root,current,projected(plan.cases));
 }
 
-function sealedBatch(root,previous) {
+function sealedBatch(root,previous,current) {
   const ref=previous, scope=previous.scope;
   for(const [name,digest] of Object.entries(previous.files))
     requireResume(hash(fs.readFileSync(fileIn(root,name)))===digest);
@@ -888,6 +910,7 @@ function sealedBatch(root,previous) {
     requireResume(hash(bytes)===record.sha256);
     return JSON.parse(bytes);
   });
+  remainingReads(previous,current,rows);
   return {dir,plan,stop,rows,terminal,binding:sealed.task_binding};
 }
 
@@ -1071,7 +1094,7 @@ function checkCancelled(root,current,previous,successor) {
     prev.receipt_sha256===hash(JSON.stringify(previous)));
   const original=read(fileIn(root,path.join(journal+'.attempts',hash(created.run_id)+'.json')));
   checkResume(root,previous,original,previous.repair_review,source,successor??current);
-  const {dir,plan,rows,terminal}=sealedBatch(root,previous);
+  const {dir,plan,rows,terminal}=sealedBatch(root,previous,current);
   samePlan(root,current,plan.cases);
   const {step,decision,claim}=effects[0];
   requireResume(step.step_id===ref.step_id && step.actions.length===1 && step.actions[0].write===ref.write &&
@@ -1168,7 +1191,7 @@ function checkSecond(root,current,previous,witness) {
     [first,cancelled,ref,...(live?[live]:[])].every(r=>
       history.filter(h=>h.dispatch_ref && (h.dispatch_ref===r.dispatch_ref || h.run_id===r.run_id)).length===1));
   checkCancelled(root,previous,cancelledAttempt,live);
-  const {dir,plan,rows,stop,terminal}=sealedBatch(root,previous);
+  const {dir,plan,rows,stop,terminal}=sealedBatch(root,previous,current);
   const ordered=executionOrder(previous);
   const observed=observedSteps(root,previous,ordered,history);
   const create=previous.order.indexOf(ref.step_id);
