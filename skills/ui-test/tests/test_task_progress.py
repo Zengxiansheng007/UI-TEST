@@ -141,11 +141,18 @@ def test_report_judgment_changes_candidate_on_both_routes(tmp_path, route):
                                "JSON.parse(require('node:fs').readFileSync(0,'utf8')))", str(js)],
                               input=json.dumps(handoff), text=True, capture_output=True, timeout=45)
 
+    from ui_test_core.interactive_publish import finish
+    command = dict(child_skill=str(tmp_path / route), request_sha256="q", scope={})
     before = candidate(suite, tmp_path / route)
+    command["task_binding"] = dict(candidate=before, task_id="q")
+    (tmp_path / "interactive-reservation.json").write_text(json.dumps(command))
     assert verify_dispatch(before).returncode == 0
     verdict.write_text("# revised")
     current = candidate(suite, tmp_path / route)
     assert before != current
+    # Reject a changed evaluator before interpreting even the first raw row.
+    with pytest.raises(ValueError, match="E_INTERACTIVE_TASK_CANDIDATE"):
+        finish(suite, tmp_path, tmp_path, {}, {}, route, {}, {})
     rejected = verify_dispatch(before)
     assert rejected.returncode and "E_INTERACTIVE_TASK_CANDIDATE" in rejected.stderr
     assert verify_dispatch(current).returncode == 0
@@ -154,3 +161,24 @@ def test_report_judgment_changes_candidate_on_both_routes(tmp_path, route):
     assert other != current
     (report / "notes.md").write_text("unrelated")
     assert candidate(suite, tmp_path / route) == other
+
+
+def test_first_seal_checks_installed_assessment_without_redispatch(tmp_path, monkeypatch):
+    pub = runpy.run_path(str(Path(__file__).with_name("test_interactive_publish.py")))
+    items, folder = pub["complete"](tmp_path, "chrome", serial=True)
+    originals = {p: p.read_bytes() for p in folder.glob("interactive-*.json")}
+    verdict = selected_suite().skill_path("execution-report") / "scripts/four_results.py"
+    original = Path.read_bytes
+    assert verdict.is_file() and (folder / "interactive-end.json") in originals
+
+    # Simulate a package update between the final action and first delivery.
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_bytes", lambda p: original(p) + (b"\n# new policy" if p == verdict else b""))
+        blocked = pub["execute"](tmp_path, items)
+        assert "explore" not in blocked["deliveries"] and "exploration_handoff" not in blocked
+        assert not (folder / "observations.json").exists()
+        assert not list(folder.glob(".*-projection.sha256"))
+    for _ in range(2):
+        result = pub["execute"](tmp_path, items)
+        assert "explore" in result["deliveries"] and "exploration_handoff" not in result
+        assert {p: p.read_bytes() for p in folder.glob("interactive-*.json")} == originals

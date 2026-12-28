@@ -6,6 +6,8 @@
 
 ## Latest Changes
 
+- [CR-20261229-271 · 首次封存前复核实际判定版本](entries/2026/2026-12/CR-20261229-271-verify-first-seal.md)
+
 - [CR-20261229-231 · 按执行与判定版本核对跨段证据和公告身份](entries/2026/2026-12/CR-20261229-231-task-candidate-order.md)
 
 - [CR-20261228-859 · 复核标准快照的归属和取证时间](entries/2026/2026-12/CR-20261228-859-standard-snapshot.md)
