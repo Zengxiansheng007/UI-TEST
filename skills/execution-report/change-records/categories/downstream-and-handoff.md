@@ -8,6 +8,7 @@ Record changes to downstream-and-handoff.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-321 | downstream-and-handoff | fixed | 续验报告保留独立可核的生效裁决 | applied |
 | 2026-12-29 | CR-20261229-292 | downstream-and-handoff | fixed | 验证精简套件独立读取批次和单份会话 | applied |
 | 2026-12-29 | CR-20261229-252 | downstream-and-handoff | fixed | 保留补核依据和旧版创建回执 | applied |
 | 2026-12-29 | CR-20261229-204 | downstream-and-handoff | fixed | 分列原编辑和后续查明结果 | applied |
@@ -899,3 +900,13 @@ Record changes to downstream-and-handoff.
 - Impact: 保留原始会话、报告身份、摘要、顺序及缺失能力校验。
 - Validation: 精简套件成功读取，冲突与缺件保守拒绝，见明细。
 - Detail record: [CR-20261229-292](../entries/2026/2026-12/CR-20261229-292-offline-reader.md)
+
+### CR-20261229-321 - 续验报告保留独立可核的生效裁决
+
+- Section changed: downstream-and-handoff
+- Before: 任一分段原件异常时丢失其他段的已核项和有效改判。
+- After: 分段验证封存、前缀、归属和原件。单步原件损坏按其摘要和文件归属隔离，无法定位或身份冲突时整段排除。按保留下来的尝试重算已核项，补读须同时保有两端。
+- Why: #117 v1.4 第 232、306 行要求按项重算，报告与登记一致。
+- Impact: 缺件不能判通过或独立完成，保留原判和写入归属。
+- Validation: 本地受控样本及校验日志见明细。
+- Detail record: [CR-20261229-321](../entries/2026/2026-12/CR-20261229-321-partial-review.md)

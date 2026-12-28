@@ -523,3 +523,5 @@ pytest controller 和 Codex 整批收尾核对已提交的会话与各用例 V5�
 - [CR-20261229-282 · Chrome P1 接续按封存原件扣除已派发补读](entries/2026/2026-12/CR-20261229-282-read-budget.md)
 
 - [CR-20261229-291 · 离线读取不预加载派发控制器](entries/2026/2026-12/CR-20261229-291-offline-reader.md)
+
+- [CR-20261229-322 · 覆盖续验裁决与原件缺失并存的回归](entries/2026/2026-12/CR-20261229-322-partial-review.md)
