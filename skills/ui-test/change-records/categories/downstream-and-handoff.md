@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-957 | downstream-and-handoff | fixed | 从两路封存原件核对他方办理 | applied |
 | 2026-12-28 | CR-20261228-955 | downstream-and-handoff | fixed | 撤销后停止采集，绑定本轮审批并核对原稿查询 | applied |
 | 2026-12-28 | CR-20261228-856 | downstream-and-handoff | fixed | 创建与编辑的首次首页逐位置比较 | applied |
 | 2026-12-28 | CR-20261228-855 | downstream-and-handoff | changed | 同页补读归回原判据并核对查询次数 | applied |
@@ -1562,3 +1563,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 新原生查询和 P1 适配器按更新契约提供依据，保留历史读取。
 - Validation: checks/195-r2 的受控双路线、封存回放与候选包核对。
 - Detail record: [CR-20261228-955](../entries/2026/2026-12/CR-20261228-955-limited-read-review.md)
+
+### CR-20261228-957 - 从两路封存原件核对他方办理
+
+- Section changed: downstream-and-handoff
+- Before: 只引用直接前段，无法从原段查到他方的原始回执。
+- After: 按任务及对象查证写入，代办不计原段覆盖。
+- Why: #197 AC3，W033。
+- Impact: 对外提供只读核对，原判和封存不变，已占用写入拒绝派发。
+- Validation: 受控两路交叉代办、缺件、冲突和重开，详见 T57-actor。
+- Detail record: [CR-20261228-957](../entries/2026/2026-12/CR-20261228-957-task-actor.md)

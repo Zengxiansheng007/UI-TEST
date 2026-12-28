@@ -353,3 +353,7 @@ Chrome 用 chrome_continuation 核对已封存创建和原计划内的唯一查�
 P1 接续时保留首段批准快照。新段用另一份 authority_file 绑定当次运行和计划。保持原选择、对象、接收方和许可范围，启动及派发前仍核对当前授权。前段封存资料只供回读。
 
 核对 observations.json 的 task_progress。segments[].registration 中的 report_ref 定位报告，steps[].source_record 从该段运行目录定位原件。checked、remaining 按原计划核齐，writes 只列各段实际写入及初始和查回状态。complete、business、continuous 分别看必验项、已证实违反预期和单次连续性。辅助图单独列缺口，不能补造首返事实。未携带候选绑定的历史段不自动取得独立完成资格。封存重发和恢复索引不调用业务工具。
+
+同一任务有其他运行代办时，经授权重开原段的 workflow，查 deliveries.explore.task_progress。报告或登记在获准读取的原项目中可调用 ui_test_core.task_progress.read_task_progress(project, stage, run_id) 获取相同只读视图。没有新增代办或待核占用时，workflow 保留原交付结构，沿用 observations.json 的 task_progress。禁止将查询结果写回原件或当作接续许可。
+
+按原计划的对象和效果查占用，再核原段、代办段的任务、候选、登记、执行器原件、创建来源和主体回执。segments[].external 为 true 的段只引用同一任务对应写入及实际处理步骤。按 run_id 查 candidate，按 writes 的 object、effect、state 核已用次数和效果。拒绝也占次数，未知只读核实。unverified_effects 表示占用与原件无法一致确认，停止依赖动作，不归给任何人。目标消失不能证明他方清理。新请求不得包含已占用事项；未派发例外仍须原撤销账本核实。
