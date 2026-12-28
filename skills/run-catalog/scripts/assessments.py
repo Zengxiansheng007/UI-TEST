@@ -5,6 +5,27 @@ from ui_test_core.suite import selected_suite
 from ui_test_core.path_planner import validate_existing_path_containment
 
 
+def task_progress(root, stage, stage_id, results):
+    if stage not in ("explore-chrome", "midscene"):
+        return None
+    folder = ProjectLayout(root).run_dir(stage, stage_id)
+    source = folder / "observations.json"
+    validate_existing_path_containment(root, source)
+    if not source.is_file():
+        return None
+    try:
+        batch = load_strict_json(source)
+    except (ValueError, OSError):
+        return None
+    if not isinstance(batch, dict) or not batch.get("task_progress"):
+        return None
+    if batch["run_id"] != stage_id or batch["stage"] != stage:
+        raise ValueError("E_CATALOG_STAGE_IDENTITY")
+    reports = selected_suite().load_package("execution-report")
+    cases = [{"assessment": a} for a in results.get("attempts", {}).values()]
+    return reports.task_edition(batch, folder, cases)
+
+
 def assessments(root, stage, stage_id, review):
     if not review or not any("business" in c for c in review["cases"]):
         return {}

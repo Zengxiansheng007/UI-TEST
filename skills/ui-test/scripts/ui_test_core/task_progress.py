@@ -317,7 +317,7 @@ def _same_continuation(view, later):
                for s in chain)
 
 
-def related_effects(root, h, view, steps):
+def related_effects(root, h, view, steps, *, read_run=None):
     """Read only this task's planned effects. Never add another run's coverage."""
     known = {(w["object"], w["effect"]): w for w in view["writes"]}
     accounts = {a["write"]: s["permission"]["account"] for _, s in steps.values()
@@ -339,7 +339,7 @@ def related_effects(root, h, view, steps):
                 layout = ProjectLayout(root)
                 stage, = [s for s in ("midscene", "explore-chrome")
                           if (layout.run_dir(s, run) / "stage.json").is_file()]
-                runs[run] = _verified_run(root, stage, run)
+                runs[run] = (read_run or _verified_run)(root, stage, run)
             segment, step, event = _external_event(root, h, runs[run], receipt, key, accounts[name],
                                                    known.get((key[0], "create")))
             # A verified descendant owns its later writes. Keep the queried stop as it was.

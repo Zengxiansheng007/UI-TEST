@@ -52,3 +52,7 @@ description: Register or replay UI test stages and attempts and retrieve the scr
 ### 两路按调用顺序查回实际计划
 
 两路交互计划按运行号、路线、计划原字节摘要、用例、分支和尝试核对。按原观察记录顺序查回 attempts，用 source_pointer 定位原尝试，按用例或尝试筛选不改变身份。已有登记明确缺绑定时仍列缺口，旧 Chrome 仅在原登记无绑定字段且有可核实的原计划和观察摘要时显示对应历史版本。
+
+### 分段任务与历史查询
+
+用 --read-only --stage 运行号 或 --read-only --case 用例号 --branch 分支号，从 matches 中核对各段 report_ref、attempts 和 task_progress。按 segments 的原运行号查当时登记、计划和尝试。分别核对 checked、remaining、business、continuous、writes、limitations。外部代办只列实际归属和写入，候选差异不计独立完成。核对生成报告时与查询时的原件是否一致。新增代办或发现原件冲突时保留旧判，有重发要求时按原运行重发，再刷新目录。旧版没有分段绑定时只列已有事实。

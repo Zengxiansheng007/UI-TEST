@@ -436,6 +436,9 @@ def business_checks(step):
                     f'依据 {_label(proof["evidence"])} · 答复 {_label(proof["reply_id"])}</dd>')
     if recheck := (step.get("write_effect") or {}).get("recheck"):
         rows.append(f'<dt>只读核实</dt><dd>{_label(recheck.get("actual", recheck.get("reason")))}</dd>')
+    for check in step["checks"]:
+        if check["kind"] == "business" and check.get("reason"):
+            rows.append(f'<dt>缺口 · {_label(check["id"])}</dt><dd>{_label(check["reason"])}</dd>')
     return "".join(rows) + effect_details(step)
 
 

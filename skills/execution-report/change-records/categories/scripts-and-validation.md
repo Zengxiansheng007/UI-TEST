@@ -8,6 +8,7 @@ Track report reader behavior and its executable verification.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-998 | scripts-and-validation | changed | 分段展示探索任务和业务原件 | applied |
 | 2026-12-28 | CR-20261228-856 | scripts-and-validation | fixed | 原步骤呈现首次首页可见行序 | applied |
 | 2026-12-28 | CR-20261228-821 | scripts-and-validation | fixed | 验证依赖中断时的业务判定和负向尝试缺口 | applied |
 | 2026-12-28 | CR-20261228-818 | scripts-and-validation | fixed | 保留负向尝试缺口和独立观察 | applied |
@@ -889,3 +890,13 @@ The selected report owner reads recorded observations or V5 sessions independent
 - Impact: 已封存的旧运行保留原有结论。行序判定无权认领写入对象。
 - Validation: test_native_receipts.py 中两路创建、编辑正例及跨组错位反例，复查报告与只读登记。只覆盖隔离样本。
 - Detail record: [CR-20261228-856](../entries/2026/2026-12/CR-20261228-856-visible-order.md)
+
+### CR-20261228-998 - 分段展示探索任务和业务原件
+
+- Section changed: scripts-and-validation
+- Before: 首屏原来只列运行统计，接续任务的原判、停点与原件需要另行查找。
+- After: 统一首屏分列本段四项与任务进度。正文展示临场补读，分段来源列原步骤、计划、登记和读值原件。离线副本保留归属。
+- Why: #198，H21 与 W033。
+- Impact: 沿用各段登记，不合并运行，不重做页面操作。
+- Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
+- Detail record: [CR-20261228-998](../entries/2026/2026-12/CR-20261228-998-stage-lineage.md)

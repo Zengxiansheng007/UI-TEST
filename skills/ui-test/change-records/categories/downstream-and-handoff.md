@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-995 | downstream-and-handoff | changed | 在隔离副本复核分段写入归属 | applied |
 | 2026-12-28 | CR-20261228-957 | downstream-and-handoff | fixed | 从两路封存原件核对他方办理 | applied |
 | 2026-12-28 | CR-20261228-997 | downstream-and-handoff | fixed | 保留同路线接续前段的原始停点 | applied |
 | 2026-12-28 | CR-20261228-954 | downstream-and-handoff | fixed | 按本次动作和观察窗核对原生断言 | applied |
@@ -1595,3 +1596,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 原段保留当时结果，后段保留累计结果。防重与授权不变。
 - Validation: 双路线只读复查与隔离入口的代办、换版、缺证及多段对照。
 - Detail record: [CR-20261228-997](../entries/2026/2026-12/CR-20261228-997-task-lineage.md)
+
+### CR-20261228-995 - 在隔离副本复核分段写入归属
+
+- Section changed: downstream-and-handoff
+- Before: 重发时绝对路径已变，无法直接用执行器的原位置回放恢复代办归属。
+- After: 复用原有对象、效果、回执与身份核对，只给报告读取已核副本的入口。执行时仍用原工作区重新核验。
+- Why: #198，H21 与 W033。
+- Impact: 沿用各段登记，不合并运行，不重做页面操作。
+- Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
+- Detail record: [CR-20261228-995](../entries/2026/2026-12/CR-20261228-995-stage-lineage.md)

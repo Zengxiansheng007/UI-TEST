@@ -106,3 +106,18 @@ def test_successful_action_does_not_prove_an_unreadable_required_result(tmp_path
     later = row(html, 2)
     assert "未执行 · 无实际结果" in later and "<span>未执行</span>" in later
     assert "原始执行回执" not in later
+
+
+@pytest.mark.parametrize("stage", ["explore-chrome", "midscene"])
+def test_supplemental_observation_belongs_to_the_recorded_step_only(tmp_path, stage):
+    proof = dict(result_id="region", object_ref="item <2>", approval_ref="scope-22", at="12:10:11",
+                 observed_at="12:10:13", actor="codex", phase="p1-after", outcome="restored", reason="outside",
+                 observation_ref="previous", impact="符合", actual=False,
+                 evidence=dict(file="trace.json", pointer="/1/actual"))
+    step = dict(step_id="S1", action="读取区域", status="passed", limited_reads=[proof], phase="test",
+                action_actor="chrome-devtools-mcp", action_tool="click", action_receipt_ref="tool-record")
+    page = rebuild(tmp_path, stage, [step, dict(step, step_id="S2", reference_only=True, status="referenced")])
+    body = row(page, 1).split('<details class="step-technical">')[0]
+    assert all(value in body for value in ("缺项 region", "移出视口", "许可 scope-22", "item &lt;2&gt;",
+        "12:10:11", "12:10:13", "所见 false", "来源 trace.json#/1/actual", "符合", "p1-after"))
+    assert page.count("临场补读 · region") == 1 and "所见 false" not in row(page, 2)

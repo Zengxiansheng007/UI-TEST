@@ -81,8 +81,13 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
                 html.append('<p>独立复核 · ' + label(" · ".join(opinions["labels"].values()))
                             + ' · 版本 ' + label(opinions["version"]) + '</p>')
         review = (reviews or {}).get(stage_id)
-        from .assessments import assessments
+        from .assessments import assessments, task_progress
         results = assessments(root, stage["stage_type"], stage_id, review)
+        if not history and (task := task_progress(root, stage["stage_type"], stage_id, results)):
+            reports = selected_suite().load_package("execution-report")
+            html.append("<p>" + label(reports.task_label(task)) + "</p>")
+            for reason in task["limitations"]:
+                html.append("<p>" + label(reason) + "</p>")
         if results:
             from ui_test_core.suite import selected_suite
             reports = selected_suite().load_package("execution-report")

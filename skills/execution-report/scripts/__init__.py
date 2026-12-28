@@ -12,6 +12,8 @@ from .daily_lifecycle import rebuild_daily, refresh_status
 from .four_results import apply_counterevidence, assess_batch, assessment_summary, assessment_html
 from .observations import deliver_observations, observation_cases
 from .stage_report import publish_stage_report
+from .task_edition import task_edition
+from .task_view import task_label
 from ui_test_core.strict_json import load_strict_json
 
 

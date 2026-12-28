@@ -8,6 +8,7 @@ Track changes to the published run catalog and query behavior.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-999 | scripts-and-validation | changed | 从分段登记核对任务判断 | applied |
 | 2026-12-24 | CR-20261224-167 | scripts-and-validation | changed | 查回当前登记版本的独立复核进度 | applied |
 | 2026-12-23 | CR-20261223-866 | scripts-and-validation | fixed | 登记与报告使用同一组统计 | applied |
 | 2026-12-13 | CR-20261213-509 | scripts-and-validation | changed | 两条探索路线按批复核与限定引用 | applied |
@@ -145,3 +146,13 @@ Track changes to the published run catalog and query behavior.
 - Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
 - Validation: checks/167/implementation 下的 green-plan.txt、green-plan-r2.txt 和 run-catalog-strict.txt
 - Detail record: [CR-20261224-272](../entries/2026/2026-12/CR-20261224-272-stage-delivery.md)
+
+### CR-20261228-999 - 从分段登记核对任务判断
+
+- Section changed: scripts-and-validation
+- Before: 运行、用例与历史查询缺少分段任务的覆盖和累计写入。
+- After: 项目目录及按运行、用例或分支查回的登记从同一批原件计算任务判断，保留原段独立身份。
+- Why: #198，H21 与 W033。
+- Impact: 沿用各段登记，不合并运行，不重做页面操作。
+- Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
+- Detail record: [CR-20261228-999](../entries/2026/2026-12/CR-20261228-999-stage-lineage.md)

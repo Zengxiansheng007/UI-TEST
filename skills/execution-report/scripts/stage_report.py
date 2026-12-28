@@ -559,7 +559,7 @@ def case_reason(case, review):
 
 
 def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_root=None, original_folder=None,
-                      images=None, stage_folder=None, anomaly_review=None):
+                      images=None, stage_folder=None, anomaly_review=None, task_progress=None):
     if images is None and folder is None and any(step_images(step) for case in cases for step in case["steps"]):
         raise ValueError("E_STAGE_IMAGE_FOLDER_REQUIRED")
     if images is None and folder is not None:
@@ -668,6 +668,8 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
     limits = coverage_overview(cases) if stage == "explore-chrome" or stage == "midscene" and summary else ""
     css = (Path(__file__).resolve().parents[1] / "assets" / "stage-report.css").read_text(encoding="utf8")
     from .review_report import review_section
+    from .task_view import task_html
+    task, references = task_html(task_progress, run_id, cases, gaps, source_root, folder)
     return install_image_viewer(
         f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         f'<meta name="ui-test-delivery" content="daily"><meta name="viewport" '
@@ -675,11 +677,11 @@ def render_stage_html(stage, run_id, cases, *, folder=None, origin=None, source_
         f'<body><main class="report"><header class="hero"><h1>{title}</h1><p>{count_label} · {escaped(run_id)}</p>'
         f'</header><nav class="quick" aria-label="报告导航"><a href="#acceptance">验收概览</a>'
         f'<a href="#contents">用例目录</a><a href="#{"timeline" if ordered else "case-1"}">步骤记录</a>'
-        f'<a href="#agent">原件与版本</a></nav>{acceptance(stage, cases, anomaly_review)}'
+        f'<a href="#agent">原件与版本</a></nav>{task}{acceptance(stage, cases, anomaly_review)}'
         f'{quality_label}{limits}{review_section(anomaly_review, cases)}'
         f'<nav id="contents" aria-label="用例与关键节点"><h2>用例与关键节点</h2><ol>{"".join(contents)}</ol>{switch}</nav>'
         f'{"".join(sections)}<details class="sources"><summary>证据索引与运行来源</summary>{"".join(diagnostics)}'
-        f'</details>{footer}</main><script>{script}</script></body></html>')
+        f'</details>{references}{footer}</main><script>{script}</script></body></html>')
 
 
 def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, source_root=None, original_folder=None, started_at=None,
@@ -697,7 +699,13 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         report, owner = publication(output, stage, run_id, cases, started_at)
         source_root, original_folder = output.parent.parent, output
     images = DailyImages(report.parent, original_folder or source_root or output, output)
-    html_document = render_stage_html(stage, run_id, cases, folder=report.parent, origin=origin, stage_folder=output,
+    task = None
+    source = observation_source or output / "observations.json"
+    if stage in {"midscene", "explore-chrome"} and source.is_file():
+        from ui_test_core.strict_json import load_strict_json
+        from .task_edition import task_edition
+        task = task_edition(load_strict_json(source), source.parent, cases)
+    html_document = render_stage_html(stage, run_id, cases, task_progress=task, folder=report.parent, origin=origin, stage_folder=output,
                                       source_root=source_root, images=images, original_folder=original_folder,
                                       anomaly_review=anomaly_review)
     local_io_path(output).mkdir(parents=True, exist_ok=True)
@@ -731,7 +739,6 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
         execution_cases = [dict(case) for case in cases]
         project_review(execution_cases, {"cases": anomaly_review["original_cases"]})
     material = review_material(execution_cases, exploration=stage in {"midscene", "explore-chrome"})
-    source = observation_source or output / "observations.json"
     if stage in {"midscene", "explore-chrome"} and source.is_file():
         material["observation_sha256"] = digest(source.read_bytes())
     summary = output / "execution-summary.json"
@@ -764,6 +771,8 @@ def publish_stage_report(stage, run_id, cases, output_dir, *, origin=None, sourc
             from .review_panel import correction_constraints
             if stage != "playwright" and (constraints := correction_constraints(cases, anomaly_review)):
                 payload["correctable_steps"] = constraints
+            if task:
+                payload["task_progress"] = task
             payload["page_quality"] = images.page_quality
             summary_payload = payload
         atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2))

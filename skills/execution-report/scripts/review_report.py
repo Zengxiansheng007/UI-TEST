@@ -132,7 +132,9 @@ def refresh_review(original, view, registration, *, amendment=None):
     cases = observation_cases(batch, folder)
     project_review(cases, view)
     images = DailyImages(target.parent, folder, folder)
-    document = render_stage_html(view["stage"], view["run_id"], cases, folder=target.parent, stage_folder=folder,
+    from .task_edition import task_edition
+    task = task_edition(batch, folder, cases)
+    document = render_stage_html(view["stage"], view["run_id"], cases, task_progress=task, folder=target.parent, stage_folder=folder,
                                  source_root=root, images=images, original_folder=folder, anomaly_review=view)
     document = document.replace("</header><nav", owner_label(owner) + "</header><nav", 1)
     summary = load_strict_json(folder / "execution-summary.json")
@@ -147,6 +149,10 @@ def refresh_review(original, view, registration, *, amendment=None):
     from .four_results import assessment_summary
     if counts := assessment_summary(cases):
         summary["assessment_summary"] = counts
+    if task:
+        summary["task_progress"] = task
+    else:
+        summary.pop("task_progress", None)
     summary.update(summary=view["summary"], page_quality=images.page_quality)
     if registration:
         summary["anomaly_review"] = registration

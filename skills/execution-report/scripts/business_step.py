@@ -94,6 +94,21 @@ def business_step(step, pictures, readback, *, assessment=None):
         outcome = text(actual) if actual is not None and actual != "" else "未记录实际结果"
         if readback is not None and readback != actual:
             extra = f'<dt class="page-value">页面回读</dt><dd>{escape(readback)}</dd>'
+    if (not authentication(step) and step.get("limited_reads") and step.get("recorded", True)
+            and not step.get("reference_only") and status not in {"skipped", "not_executed", "not-executed", "referenced"}):
+        for read in step["limited_reads"]:
+            reason = {"outside": "必要读值移出视口，已有观察和自然反馈不足",
+                      "unsafe": "无法确认无副作用与披露范围", "permission": "当前授权或页面绑定未证实",
+                      "scope": "超出范围或未获准", "unprotected": "首次返回或瞬时现场未保护，无法追补",
+                      "limit": "次数不足或已核实"}.get(read["reason"], read["reason"])
+            proof = read.get("evidence")
+            source = proof["file"] + "#" + proof["pointer"] if proof else "无新原生读值"
+            action = {"restored": "恢复可见", "denied": "未获准，未执行", "attempted": "尝试后仍缺项"}[read["outcome"]]
+            extra += (f'<dt>临场补读 · {text(read["result_id"])}</dt><dd>缺项 {text(read["result_id"])} · '
+                      f'{text(reason)} · {action} · 许可 {text(read["approval_ref"])} · 对象 {text(read["object_ref"])}'
+                      f' · {text(read["at"])} · {text(read["actor"])} · {text(read.get("phase", "阶段未记录"))}'
+                      f' · 观察时点 {text(read.get("observed_at", "未取得"))} · 原观察 {text(read.get("observation_ref", "未取得"))}'
+                      f' · 所见 {text(read.get("actual", "未取得"))} · 来源 {text(source)} · {text(read["impact"])}</dd>')
     expected = step.get("expected_result")
     expected = text(expected) if expected is not None and expected != "" else "未记录预期"
     if step.get("reason"):

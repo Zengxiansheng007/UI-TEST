@@ -8,6 +8,7 @@ Track offline report selection instructions.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-998 | core-skill-md | changed | 分段展示探索任务和业务原件 | applied |
 | 2026-12-24 | CR-20261224-166 | core-skill-md | changed | 两路探索按需复核并保留适用意见 | applied |
 | 2026-12-23 | CR-20261223-865 | core-skill-md | fixed | 按实际影响汇总四项判定 | applied |
 | 2026-12-23 | CR-20261223-987 | core-skill-md | fixed | 说明单图也折叠以及从页首查关键图的路径 | applied |
@@ -345,3 +346,13 @@ The formal stage reader accepts the original journal path and batch ID.
 - Impact: 影响本套件内的探索交付、查询与归档核验，不改变执行权限。
 - Validation: checks/167/implementation 下的 green-copy.txt、green-loss.txt 和 execution-report-strict.txt
 - Detail record: [CR-20261224-271](../entries/2026/2026-12/CR-20261224-271-stage-delivery.md)
+
+### CR-20261228-998 - 分段展示探索任务和业务原件
+
+- Section changed: core-skill-md
+- Before: 首屏原来只列运行统计，接续任务的原判、停点与原件需要另行查找。
+- After: 统一首屏分列本段四项与任务进度。正文展示临场补读，分段来源列原步骤、计划、登记和读值原件。离线副本保留归属。
+- Why: #198，H21 与 W033。
+- Impact: 沿用各段登记，不合并运行，不重做页面操作。
+- Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
+- Detail record: [CR-20261228-998](../entries/2026/2026-12/CR-20261228-998-stage-lineage.md)

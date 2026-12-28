@@ -8,6 +8,7 @@ Track changes to offline presentation and reader interaction.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-28 | CR-20261228-998 | references-and-assets | changed | 分段展示探索任务和业务原件 | applied |
 | 2026-12-24 | CR-20261224-166 | references-and-assets | changed | 两路探索按需复核并保留适用意见 | applied |
 | 2026-12-20 | CR-20261220-802 | references-and-assets | changed | 按业务场景区分审查字段与原件缺失 | applied |
 
@@ -186,3 +187,13 @@ Track changes to offline presentation and reader interaction.
 - Impact: 探索报告的复核、收件和下游查询
 - Validation: 见 #166 的受控回归与候选包检查
 - Detail record: [CR-20261224-166](../entries/2026/2026-12/CR-20261224-166-review-scope.md)
+
+### CR-20261228-998 - 分段展示探索任务和业务原件
+
+- Section changed: references-and-assets
+- Before: 首屏原来只列运行统计，接续任务的原判、停点与原件需要另行查找。
+- After: 统一首屏分列本段四项与任务进度。正文展示临场补读，分段来源列原步骤、计划、登记和读值原件。离线副本保留归属。
+- Why: #198，H21 与 W033。
+- Impact: 沿用各段登记，不合并运行，不重做页面操作。
+- Validation: 两路隔离回执、封存副本与离线导出，详见本条记录。
+- Detail record: [CR-20261228-998](../entries/2026/2026-12/CR-20261228-998-stage-lineage.md)

@@ -87,7 +87,7 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
     filters = {column: value for column, value in selectors.items() if value is not None}
     if filters:
         sql += " WHERE " + " AND ".join(column + "=?" for column in filters)
-    from .assessments import assessments
+    from .assessments import assessments, task_progress
     assessments_by_stage = {}
     matches = {}
     pending = {}
@@ -143,6 +143,8 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                 result = assessments_by_stage[sid] = assessments(root, row["stage_type"], sid, current)
                 if result:
                     matches[sid]["assessment_summary"] = result["summary"]
+                if task := task_progress(root, row["stage_type"], sid, result):
+                    matches[sid]["task_progress"] = task
                 if status_view := independent_review(root, row["stage_type"], sid):
                     matches[sid]["independent_review"] = status_view
                 if current:
