@@ -30,3 +30,23 @@ def test_formal_origin_is_captured_at_start_and_never_guessed(tmp_path, monkeypa
     stage_started(tmp_path, "playwright", "P4", None, owner)
     assert json.loads((layout.run_dir("playwright","P3")/"start.json").read_text("utf8"))["origin"]["kind"] == "independent"
     assert json.loads((layout.run_dir("playwright","P4")/"start.json").read_text("utf8"))["origin"]["kind"] == "unknown"
+
+
+def test_recorded_origin_uses_only_matching_start_record(tmp_path):
+    import pytest
+    from scripts.ui_test_core.stage_origin import recorded_origin
+
+    start = tmp_path / "start.json"
+    assert recorded_origin(tmp_path, "playwright", "P1") == {"kind": "unknown"}
+    record = {"stage_type": "playwright", "stage_id": "P1"}
+    start.write_text(json.dumps(record), encoding="utf-8")
+    assert recorded_origin(tmp_path, "playwright", "P1") == {"kind": "unknown"}
+    origin = {"kind": "exploration", "stage_type": "midscene", "stage_id": "M1"}
+    start.write_text(json.dumps(dict(record, origin=origin)), encoding="utf-8")
+    assert recorded_origin(tmp_path, "playwright", "P1") == origin
+    for stage, run_id in (("playwright", "P2"), ("midscene", "P1")):
+        with pytest.raises(ValueError, match="E_STAGE_ORIGIN_IDENTITY"):
+            recorded_origin(tmp_path, stage, run_id)
+    start.write_text("{", encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        recorded_origin(tmp_path, "playwright", "P1")

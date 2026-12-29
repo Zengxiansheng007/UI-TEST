@@ -89,7 +89,7 @@ def recorded_origin(folder, stage, stage_id):
     if not start.is_file():
         return {"kind": "unknown"}
     validate_existing_path_containment(start.parent, start)
-    record = read(start)
+    record = json.loads(start.read_text(encoding="utf-8"))
     if (record["stage_type"],record["stage_id"]) != (stage,stage_id):
         raise ValueError("E_STAGE_ORIGIN_IDENTITY")
     return record.get("origin", {"kind": "unknown"})
