@@ -10,6 +10,7 @@ Changes affecting scripts-and-validation.
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-345 | scripts-and-validation | fixed | 恢复正式交付时对启动来源的离线读取 | applied |
 | 2026-12-29 | CR-20261229-344 | scripts-and-validation | validation | 保留取消台账替身的原始断言异常 | applied |
 | 2026-12-29 | CR-20261229-343 | scripts-and-validation | validation | 为迟到冲突合成回归补齐前段与取消引用 | applied |
 | 2026-12-29 | CR-20261229-342 | scripts-and-validation | fixed | 按原稿核对成功提示并区分已退场的旧节点 | applied |
@@ -2153,3 +2154,13 @@ CR-20261127-076 also covers a denied reservation followed by an interrupted work
 - Impact: 仅限测试诊断，不改生产判定或超时规则。
 - Validation: 原断言对照及定向回归见明细。
 - Detail record: [CR-20261229-344](../entries/2026/2026-12/CR-20261229-344-ledger-timeout-type.md)
+
+### CR-20261229-345 - 恢复正式交付时对启动来源的离线读取
+
+- Section changed: scripts-and-validation
+- Before: 已有 start.json 的正式阶段在交付时调用了未定义的读取函数。
+- After: 直接按 UTF-8 解析原记录并核对阶段与运行号。
+- Why: #200 旧用例兼容回归。
+- Impact: 会话、批次与登记共用同一来源读取，不增加派发依赖。
+- Validation: 原始入口、离线读取、身份不符及损坏记录见明细。
+- Detail record: [CR-20261229-345](../entries/2026/2026-12/CR-20261229-345-formal-origin-reader.md)

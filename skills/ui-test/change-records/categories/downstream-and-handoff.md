@@ -10,6 +10,7 @@
 
 | Date | Change ID | Section | Change Type | Summary | Status |
 |---|---|---|---|---|---|
+| 2026-12-29 | CR-20261229-345 | downstream-and-handoff | fixed | 恢复正式交付时对启动来源的离线读取 | applied |
 | 2026-12-29 | CR-20261229-342 | downstream-and-handoff | fixed | 按原稿核对成功提示并区分已退场的旧节点 | applied |
 | 2026-12-29 | CR-20261229-341 | downstream-and-handoff | fixed | 查回创建和编辑后逐条核对原生成功提示 | applied |
 | 2026-12-29 | CR-20261229-332 | downstream-and-handoff | fixed | 隔离取消校验超时并覆盖续验报告和索引 | applied |
@@ -1826,3 +1827,13 @@ The approved node and phase limit restricts protected writes before the click. S
 - Impact: 保留同屏错误、旧判及来源缺失时的待审。
 - Validation: 见明细中的合成封存、定向回归及校验日志。
 - Detail record: [CR-20261229-342](../entries/2026/2026-12/CR-20261229-342-native-notice-baseline.md)
+
+### CR-20261229-345 - 恢复正式交付时对启动来源的离线读取
+
+- Section changed: downstream-and-handoff
+- Before: 已有 start.json 的正式阶段在交付时调用了未定义的读取函数。
+- After: 直接按 UTF-8 解析原记录并核对阶段与运行号。
+- Why: #200 旧用例兼容回归。
+- Impact: 会话、批次与登记共用同一来源读取，不增加派发依赖。
+- Validation: 原始入口、离线读取、身份不符及损坏记录见明细。
+- Detail record: [CR-20261229-345](../entries/2026/2026-12/CR-20261229-345-formal-origin-reader.md)
