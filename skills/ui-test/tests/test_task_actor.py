@@ -15,10 +15,14 @@ load, emit = pub["load"], pub["emit"]
 serial = fixtures["serial_items"]
 
 
-def prepare(root, monkeypatch, owner, other, *, outcome="accepted"):
+def prepare(root, monkeypatch, owner, other, *, outcome="accepted", candidates=None):
     # Both requests have distinct immutable file sets, even when run IDs change.
     def execute(project, items):
         plan, packets, scope = items
+        if candidates is not None:
+            from ui_test_core import task_progress
+            stamp = candidates[plan["run_id"]]
+            monkeypatch.setattr(task_progress, "candidate", lambda *_: stamp)
         folder = project / plan["run_id"]
         folder.mkdir(exist_ok=True)
         emit(folder, "plan.json", plan)
@@ -160,9 +164,8 @@ def test_spent_is_distinct_from_accepted(tmp_path, monkeypatch, outcome):
 
 def test_same_route_other_candidate_is_effect_only(tmp_path, monkeypatch):
     from ui_test_core import task_progress
-    versions = iter(["1" * 64, "2" * 64])
-    monkeypatch.setattr(task_progress, "candidate", lambda *_: next(versions))
-    prepare(tmp_path, monkeypatch, "chrome", "chrome")
+    prepare(tmp_path, monkeypatch, "chrome", "chrome",
+            candidates={"owner": "1" * 64, "other": "2" * 64})
     view = task_progress.read_task_progress(tmp_path, "explore-chrome", "owner")
     assert [s["candidate"] for s in view["segments"]] == ["1" * 64, "2" * 64]
     assert not view["independent"] and "C03" in view["remaining"]
