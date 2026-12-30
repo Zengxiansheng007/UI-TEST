@@ -31,6 +31,9 @@ def test_published_technical_impact(tmp_path,mode,outcome,expected):
     assert result['status'] == ('observed' if expected == {'note'} else 'blocked')
     if outcome == 'unknown':
         assert step['write_state'] == 'write_outcome_unknown'
+    if mode == 'noise':
+        with pytest.raises(ValueError, match='E_CHROME_PAGE_OWNER'):
+            publisher['build_case'](tmp_path, dict(plan, case_id='OTHER'), receipt, 'technical', require_origin=True)
     if mode == 'partial':
         assert step['write_result']['acceptance'] == 'accepted'
 

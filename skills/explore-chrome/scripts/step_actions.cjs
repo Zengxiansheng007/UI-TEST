@@ -1,43 +1,136 @@
 'use strict';
 const {createHash} = require('node:crypto');
-const {readFile,writeFile} = require('node:fs/promises');
-const {join,dirname} = require('node:path');
+const {readFile,writeFile,lstat} = require('node:fs/promises');
+const {join,dirname,relative,sep} = require('node:path');
 const {isDeepStrictEqual:equal} = require('node:util');
 const {setTimeout:delay} = require('node:timers/promises');
 const {checkPlan,reason} = require('./write_chain.cjs');
+const {nativeObject}=require('./semantic.cjs');
 const {resolveButton} = require('./row_target.cjs');
 
 const sha = bytes=>createHash('sha256').update(bytes).digest('hex');
 const isCompound = step=>step.target?.strategy==='query' || step.from_step!==undefined ||
   step.verify?.dialog!==undefined || step.allowed_actions!==undefined;
 
+// Canonical JSON with typed binary64 numbers avoids rounding and key-order
+// differences across JS/Python. Never duplicate screenshot or page content.
+function canonical(value) {
+  if (typeof value==='number') {
+    const bytes=Buffer.alloc(8);
+    bytes.writeDoubleBE(value || 0);
+    return ['number',bytes.toString('hex')];
+  }
+  if (Array.isArray(value)) return ['array',value.map(canonical)];
+  if (value && typeof value==='object')
+    return ['object',Object.keys(value).sort().map(k=>[k,canonical(value[k])])];
+  return value;
+}
+
+function observationDigest(plan_sha256,step,binding,row) {
+  // Guarded reads and recovery append their own checks after the executor returns.
+  const {guard_before,guard_after,...observed}=row;
+  const data=JSON.parse(JSON.stringify([plan_sha256,step,binding,observed]));
+  return sha(JSON.stringify(canonical(data)));
+}
+
+// Only executor observations from this plan, page and attempt can satisfy a
+// native prerequisite. A passed label, a tool receipt or a secondary read
+// cannot replace the original fact file.
+async function nativeDependency({output,project,plan_sha256},run_id,item,index,binding,step,row) {
+  const read=row.readback, trace=read?.native_trace, locator=row.locator;
+  const checks=step.result_checks, isRead=step.action==='read';
+  const object=nativeObject(step);
+  const action={read:'take_snapshot',select:'fill',fill:'fill',click:'click'}[step.action];
+  if (!project || !Number.isSafeInteger(binding?.pageId) || !binding.targetId ||
+      !Number.isFinite(binding.timeOrigin) || !step.verify?.native || row.evidence_source==='external' || row.deviation ||
+      row.status!=='passed' || read?.status!=='passed' || read.verification_actor!=='codex' ||
+      read.object_id!==object || !checks?.length || read.results?.length!==checks.length ||
+      trace?.tool!=='take_snapshot' || trace.host?.source!=='chrome-devtools-mcp' || !trace.host.version ||
+      trace.pageId!==binding.pageId || locator?.pageId!==binding.pageId ||
+      !action || row.action_tool!==action || row.dispatch_count!==(isRead && trace.native_version!==2?0:1) ||
+      locator.identity?.name!==step.target.name || locator.identity?.role!==step.target.role ||
+      (step.target.row && !equal(locator.identity.row,step.target.row)) ||
+      !trace.execution_ref || trace.execution_ref===row.selection_ref ||
+      trace.action_receipt_ref!==row.action_receipt_ref || !row.selection_ref ||
+      (isRead ? trace.execution_ref!==row.action_receipt_ref || locator.snapshot_receipt_ref!==row.selection_ref :
+        !trace.before_ref || trace.before_ref!==locator.snapshot_receipt_ref ||
+        [trace.before_ref,row.action_receipt_ref].includes(trace.execution_ref))) return false;
+  if (step.verify.write && (read.write_result?.acceptance!==step.verify.write.level ||
+      read.write_result?.object_id!==step.verify.response.object.value || !row.claim))
+    return false;
+  const required=checks.filter(c=>(c.kind??'business')==='business');
+  if (!required.length || !checks.every((c,i)=>read.results[i].result_id===c.id)) return false;
+  const digest=read.results.find(r=>r.evidence)?.evidence.sha256;
+  if (!/^[0-9a-f]{64}$/.test(digest)) return false;
+  const path=join(output,'native-'+digest+'.json'), file=relative(project,path).split(sep).join('/');
+  const seal=join(output,'.chrome-observation-'+index+'-'+step.step_id+'.sha256');
+  try {
+    if (!(await lstat(seal)).isFile() || !(await lstat(path)).isFile() ||
+        await readFile(seal,'utf8')!==observationDigest(plan_sha256,step,binding,row)) return false;
+    const raw=await readFile(path);
+    if (sha(raw)!==digest) return false;
+    const facts=JSON.parse(raw);
+    const recorded=read.results.filter(r=>r.evidence);
+    if (!Array.isArray(facts) || facts.length!==recorded.length) return false;
+    return checks.every((check,i)=>{
+      const r=read.results[i];
+      if (['technical','diagnostic'].includes(check.kind)) return true;
+      const n=recorded.indexOf(r), f=facts[n];
+      return r?.status==='passed' && r.result_id===check.id && r.verification_actor==='codex' &&
+        equal(r.expected,check.expected) && r.assertion?.passed===true && r.assertion.excerpt?.length &&
+        Object.entries(trace).every(([k,v])=>equal(r.assertion[k],v)) &&
+        equal(r.evidence,{file,sha256:digest,pointer:'/'+n+'/value'}) &&
+        f?.run_id===run_id && f.case_id===item.case_id && f.branch_id===item.branch_id &&
+        f.attempt_id===item.attempt_ref && f.step_id===step.step_id && f.id===check.id &&
+        f.object_id===object && f.case_plan_sha256===step.case_plan_sha256 &&
+        f.source_branch_id===step.case_binding?.branch_id && f.verification_actor==='codex' &&
+        f.strategy==='explore-chrome' && f.ready===true && f.area===check.area &&
+        f.label===(check.target??check.label) && Object.hasOwn(f,'value') &&
+        equal(f.value,r.actual) && equal(f.assertion,r.assertion);
+    });
+  } catch {return false;}
+}
+
 // A direct case call cannot spend a dependent write before its handoff.
 // Use the same retained serial records as the batch publisher.
-async function checkDependencies(output,plan,index,plan_sha256) {
+async function checkDependencies(options,plan,index) {
+  const {output,plan_sha256}=options;
   const load=async file=>{
-    try {return JSON.parse(await readFile(join(output,file)));} catch {return null;}
+    const path=join(output,file);
+    try {return (await lstat(path)).isFile() ? JSON.parse(await readFile(path)) : null;}
+    catch {return null;}
   };
-  const invalid=()=>{throw Error('E_CHROME_CASE_DEPENDENCY');};
   const start=await load('.batch-start.json');
-  if (!equal(start,{run_id:plan.run_id,plan_sha256})) invalid();
+  if (!equal(start,{run_id:plan.run_id,plan_sha256})) return false;
   const ready=new Set();
   for (const [i,item] of plan.cases.slice(0,index-1).entries()) {
     const {proof,result}=await load('transfer-'+(i+1)+'.json') ?? {};
     if (!proof || !result || proof.packet_id!==item.packet_id ||
-        ['case_id','attempt_ref','branch_id'].some(k=>proof[k]!==item[k] || result[k]!==item[k]))
-      invalid();
+        ['case_id','attempt_ref','branch_id'].some(k=>proof[k]!==item[k] || result[k]!==item[k]) ||
+        options.transferDigests && sha(JSON.stringify({proof,result}))!==options.transferDigests[i]) continue;
     const stamps=['started_at','actions_started_at','actions_ended_at','ended_at'].map(k=>Date.parse(proof[k]));
     if (result.reason || proof.login_verified!==true || proof.login_retained!==true || proof.session_invalid ||
         !Number.isInteger(proof.current?.windowId) || !equal({...result.binding,windowId:proof.current.windowId},proof.current) ||
         stamps.some((at,n)=>!Number.isFinite(at) || n && at<stamps[n-1]) ||
-        !item.depends_on.every(id=>ready.has(id)) || result.steps?.length!==item.steps.length) continue;
-    if (result.steps.every((row,n)=>row.step_id===item.steps[n].step_id && row.action_receipt_ref &&
-        equal(row.readback?.binding,result.binding) && row.readback?.verification_actor==='playwright' &&
-        (row.status==='passed' || row.status==='failed' && item.steps[n].display_only && row.guard_after) &&
-        (!item.steps[n].write_guard || row.guard_after && !reason(row.guard_after))))
-      ready.add(item.packet_id);
+        !item.depends_on.every(id=>ready.has(id)) || !Array.isArray(result.steps) ||
+        result.steps.length!==item.steps.length) continue;
+    let usable=true;
+    for (const [n,step] of item.steps.entries()) {
+      const row=result.steps[n];
+      if (row?.step_id!==step.step_id || !row.action_receipt_ref ||
+          !equal(row.readback?.binding,result.binding) ||
+          !(row.status==='passed' || row.status==='failed' && step.display_only && row.guard_after) ||
+          (step.write_guard && (!Array.isArray(row.guard_after?.changed) || reason(row.guard_after))) ||
+          !(step.target?.strategy==='semantic'
+            ? await nativeDependency(options,plan.run_id,item,i+1,result.binding,step,row)
+            : row.readback?.verification_actor==='playwright')) {
+        usable=false;
+        break;
+      }
+    }
+    if (usable) ready.add(item.packet_id);
   }
-  if (!plan.cases[index-1].depends_on.every(id=>ready.has(id))) invalid();
+  return plan.cases[index-1].depends_on.every(id=>ready.has(id));
 }
 
 // Load the reserved original for either entry. Never execute a caller's expanded
@@ -50,6 +143,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
   if (sha(raw)!==plan_sha256 || approval.plan_sha256!==plan_sha256 ||
       approval.run_id!==plan.run_id || !plan.approval_ref || approval.approval_ref!==plan.approval_ref)
     throw Error('E_CHROME_PLAN_APPROVAL');
+  require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromePlan(plan);
   const current = plan.cases ? Number.isSafeInteger(caseIndex) && plan.cases[caseIndex-1] :
     caseIndex===undefined && plan;
   if (!current || (current.target_url ?? plan.target_url)!==bound.binding.url ||
@@ -57,17 +151,22 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     throw Error('E_CHROME_PLAN_CASES');
   if (singleStep && (plan.cases || !equal(current.steps,[singleStep]) || current.stopped_before!=null))
     throw Error('E_CHROME_PLAN_APPROVAL');
-  if (plan.cases && current.depends_on?.length)
-    await checkDependencies(output,plan,caseIndex,plan_sha256);
+  if (plan.cases && current.depends_on?.length && !await checkDependencies(options,plan,caseIndex)) {
+    if (options.batchOrigin && !options.resume) return {dependency_blocked:true};
+    throw Error('E_CHROME_CASE_DEPENDENCY');
+  }
   const result = {binding:bound.binding,steps:[]};
-  checkPlan(current.steps);
+  if (plan.cases?.some(c=>c.linked_call && c.linked_call.packet_id===current.packet_id))
+    throw Error('E_CHROME_LINK_ORDER');
+  if (!current.linked_call) checkPlan(current.steps);
   const context = {
-    history:[],
+    identity:{run_id:plan.run_id,case_id:current.case_id,branch_id:current.branch_id,attempt_id:current.attempt_ref},
+    history:[],pendingWrites:new WeakMap(),
     async authorized() {
       try {
         const file=await readFile(join(output,'chrome-plan.json'));
         const now=JSON.parse(await readFile(join(output,'.chrome-plan-approval.json'),'utf8'));
-        return sha(file)===plan_sha256 && equal(approval,now);
+        return !options.signal?.aborted && sha(file)===plan_sha256 && equal(approval,now);
       } catch {return false;}
     },
     async reserve(step,operation,identity) {
@@ -76,12 +175,30 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
       const name = step.target.name;
       const key = sha(JSON.stringify([plan.approval_ref,identity,operation,name]));
       const claim = {run_id:plan.run_id,step_id:step.step_id,operation,plan_sha256};
+      if (step.verify?.write) {
+        const {reserveEffect}=require('./linked_recovery.cjs');
+        await reserveEffect(output,plan.approval_ref,step,claim,key);
+      }
       await writeFile(join(dirname(output),'.chrome-'+key+'.json'),JSON.stringify(claim),{flag:'wx'});
       return key;
     },
   };
+  if (current.linked_call) {
+    const {runLinked}=require('./linked_case.cjs');
+    return runLinked({plan,caseIndex,context,bound,result,options,run:async(item,steps,index,record)=>{
+      await runSegment({...item,steps},{...options,caseIndex:index},context,record,execute,runGuardedReads);
+    }});
+  }
+  if (current.read_guard && !singleStep && current.steps.every(s=>s.action==='read'))
+    return runGuardedReads({...options,readContext:context,
+      plan:{...current,target_url:current.target_url??plan.target_url}});
   if (current.steps.some(step=>Object.hasOwn(step,'navigation_recovery')))
     return navigate(current,options,context,execute,result);
+  return runSegment(current,options,context,result,execute,runGuardedReads);
+}
+
+async function runSegment(current,options,context,result,execute,runGuardedReads) {
+  const {bound}=options;
   for (const step of current.steps) {
     if (step.step_id===current.stopped_before) {
       if (!result.steps.length) delete result.binding;
@@ -90,7 +207,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     }
     if (current.read_guard && step.action==='read') {
       // Preserve the existing before/after object check and display-only rule.
-      const read=await runGuardedReads({...options,plan:{...current,steps:[step],
+      const read=await runGuardedReads({...options,readContext:context,plan:{...current,steps:[step],
         target_url:bound.binding.url,stopped_before:null}});
       result.steps.push(...read.steps);
       if (read.reason) {result.reason=read.reason;break;}
@@ -99,6 +216,7 @@ async function runReserved(options,execute,runGuardedReads,singleStep) {
     }
     const row = await execute({...options,step},context);
     result.steps.push(row);
+    if (row.capture_pause) { result.reason=row.capture_pause;break; }
     if (row.status!=='passed') {result.reason=row.reason;break;}
     if (step.write_guard) {
       const issue=reason(row.guard_after);
@@ -268,7 +386,7 @@ async function runActions({step,bound,call,capabilities,context,row,findTarget,l
   }
 }
 
-module.exports={runReserved,isCompound,runActions,inspectQuery};
+module.exports={runReserved,observationDigest,isCompound,runActions,inspectQuery};
 
 // Only a named follow-up to a specific failed navigation on the original document.
 async function navigate(plan,options,context,execute,result) {
@@ -299,6 +417,7 @@ async function navigate(plan,options,context,execute,result) {
       }
       result.reason=row.reason;break;
     }
+    if (row.capture_pause) { result.reason=row.capture_pause;break; }
     const page=row.readback?.page_result;
     if (step!==first) break;
     const doc={url:bound.binding.url,timeOrigin:bound.binding.timeOrigin};

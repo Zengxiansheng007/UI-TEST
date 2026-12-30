@@ -18,7 +18,11 @@ def answer(view, decision):
 
 
 @pytest.fixture
-def sample(tmp_path, monkeypatch):
+def sample(tmp_path, monkeypatch, request):
+    route = getattr(request, "param", "explore-chrome")
+    native = isinstance(route, tuple)
+    if native:
+        route, reply = route
     suite_path = Path(__file__).resolve().parents[2] / "ui-test"
     monkeypatch.setenv("UI_TEST_SUITE", str(suite_path))
     monkeypatch.syspath_prepend(str(suite_path / "scripts"))
@@ -30,7 +34,7 @@ def sample(tmp_path, monkeypatch):
     root.mkdir()
     write(root / "governance-settings.json", dict(retention_days=0, recent_per_branch=0,
                                                   archive_destination=str(tmp_path / "media")))
-    folder = ProjectLayout(root).reserve_run("explore-chrome", "B1")
+    folder = ProjectLayout(root).reserve_run(route, "B1")
     cases = []
     for name, module in (("A", "录入"), ("B", "查询")):
         findings = [dict(occurrence_id="E1", status="pending", source="sidebar",
@@ -41,14 +45,44 @@ def sample(tmp_path, monkeypatch):
                           browser_binding=dict(pageId=1, targetId="controlled"), dispatch_count=1,
                           start_module=module, attempt_progress="complete", progress="complete",
                           final_passed=not findings, status="blocked" if findings else "observed", steps=[step]))
-    plan = folder / "chrome-plan.json"
+
+    if native:
+        verifier = "codex" if route == "explore-chrome" else "midscene"
+        tool = "take_snapshot" if verifier == "codex" else "aiAssert"
+        for case in cases:
+            name = case["case_id"]
+            spec = dict(id="value", expected="First", area="List", target="Title")
+            req = dict(step_id="Q1", operation="read", action="检查", expected_result="首行", result_checks=[spec])
+            case.update(original_requirements=dict(version="1.3", source="approved", case_id=name, steps=[req]),
+                        planned_steps=[req])
+            step = case["steps"][0]
+            check = dict(tool=tool, passed=True, execution_ref="receipt-" + name)
+            fact = dict(id="value", value="First", case_id=name, step_id="Q1", run_id="B1", attempt_id="1",
+                        branch_id="main", area="List", controls=1, ready=True, label="Title",
+                        strategy="explore-chrome" if verifier == "codex" else "explore",
+                        verification_actor=verifier, assertion=check)
+            path = folder / ("native-" + name + ".json")
+            write(path, [fact])
+            ref = dict(file=path.relative_to(root).as_posix(), pointer="/0/value",
+                       sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+            reading = dict(result_id="value", actual="First", expected="First", status="passed", evidence=ref,
+                           ownership="label", assertion=check, verification_actor=verifier)
+            step.update(operation="read", observation_actor="chrome-devtools-mcp" if verifier == "codex" else "midscene",
+                        verification_actor=verifier, results=[reading])
+    plan = folder / ("chrome-plan.json" if route == "explore-chrome" else "midscene-plan.json")
     write(plan, dict(run_id="B1", cases=cases))
     stamp = "2020-01-01T00:00:00Z"
-    batch = dict(stage="explore-chrome", run_id="B1", cases=cases, started_at=stamp, ended_at=stamp,
+    batch = dict(stage=route, run_id="B1", cases=cases, started_at=stamp, ended_at=stamp,
                  plan_sha256=hashlib.sha256(plan.read_bytes()).hexdigest())
+    if native:
+        method = "chrome" if route == "explore-chrome" else "midscene"
+        digest = hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).hexdigest()
+        (folder / f".{method}-projection.sha256").write_text(digest, "ascii")
     suite.load_package("execution-report").deliver_observations(suite, batch, folder)
     review = suite.load_package("review")
     view = review.review_anomalies(folder)
+    if native and not reply:
+        return root, folder, review, view
     first = review.decide_anomalies(folder, answer(view, "defect"))
     return root, folder, review, first
 
@@ -68,6 +102,7 @@ def test_inventory_requires_review_originals(sample):
                and "答复" in reason["reason"] for reason in blocked["reasons"])
 
 
+@pytest.mark.parametrize("sample", ["explore-chrome", "midscene"], indirect=True)
 def test_isolated_restore_keeps_historical_verdict(sample, tmp_path):
     from ui_test_core.retention_preview import publish_preview
     from ui_test_core.stage_archive import approve, archive, verify_archive
@@ -150,3 +185,51 @@ def test_edited_material_cannot_replace_review_evidence(sample, name):
         row = json.loads(archive(root, aid).read_bytes())["stages"]["B1"]
         assert row["status"] == "blocked" and not row["release_paths"]
         assert "B1" in str(row["reasons"])
+
+
+@pytest.mark.parametrize("sample", ["midscene"], indirect=True)
+def test_midscene_review_retains_exact_observation_plan(sample):
+    from ui_test_core.retention_preview import build_preview
+
+    root, folder, _, _ = sample
+    stage = build_preview(root)["stages"]["B1"]
+    assert stage["decision"] == "candidate", stage["reasons"]
+    plan = folder / "midscene-plan.json"
+    assert plan.relative_to(root).as_posix() in stage["files"]
+    plan.rename(folder / "unbound.json")
+    blocked = build_preview(root)["stages"]["B1"]
+    assert blocked["decision"] == "review"
+    assert any(r.get("path", "").endswith(plan.name) and "无法核实当时计划" in r["reason"]
+               for r in blocked["reasons"])
+
+
+@pytest.mark.parametrize("sample", [(stage, reply) for stage in ("midscene", "explore-chrome")
+                                    for reply in (False, True)], indirect=True)
+def test_detached_native_review(sample):
+    from ui_test_core.retention_preview import publish_preview
+    from ui_test_core.stage_archive import approve, archive, verify_archive
+
+    root, folder, _, view = sample
+    assert view["summary"]["passed"] == 2
+    aid = approve(root, publish_preview(root).stem, ["B1"]).stem
+    row = json.loads(archive(root, aid).read_bytes())["stages"]["B1"]
+    assert row["status"] == "verified", row["reasons"]
+    root.rename(root.with_name("offline"))
+    manifest = verify_archive(Path(row["archive_dir"]))
+    assert manifest["verification"]["review"]["summary"] == view["summary"]
+    assert sum(name.endswith(("native-A.json", "native-B.json")) for name in manifest["files"]) == 2
+
+
+@pytest.mark.parametrize("sample", [("midscene", False), ("explore-chrome", False)], indirect=True)
+def test_missing_native_inputs_prevent_approval(sample):
+    from ui_test_core.retention_preview import build_preview
+
+    root, folder, _, _ = sample
+    for path in [folder / "native-A.json", next(folder.glob(".*-projection.sha256"))]:
+        original = path.read_bytes()
+        path.write_bytes(b"[]")
+        assert build_preview(root)["stages"]["B1"]["decision"] == "review"
+        path.rename(root / "withheld")
+        assert build_preview(root)["stages"]["B1"]["decision"] == "review"
+        (root / "withheld").rename(path)
+        path.write_bytes(original)

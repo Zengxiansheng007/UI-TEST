@@ -127,3 +127,64 @@ def test_relative_capture_is_verified_against_record_location_and_view_metadata_
     delivery = owner.rebuild(observations, None, tmp_path / "new")
     assert "data:image/" not in Path(delivery["report_html"]).read_text("utf8")
     assert json.loads(Path(delivery["evidence_index"]).read_bytes())["images"][0]["href"]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_different_writes_need_real_state_identity_to_share_a_key_image(tmp_path, shared):
+    from scripts.ui_test_core.stage_delivery import report_engine
+    _, engine = report_engine()
+    stage = tmp_path / "r"
+    folder = stage / "images"
+    folder.mkdir(parents=True)
+    steps = []
+    for index, name in enumerate(("approve", "send"), 1):
+        path = folder / (name + ".gif")
+        path.write_bytes(PIXELS if index == 1 else PIXELS.replace(b"\xff\xff\xff", b"\xff\x00\x00"))
+        key = f"00000000-0000-0000-0000-{index:012d}"
+        image = dict(stage="midscene", run_id="r", case_id="A", step_id=name, attempt_ref="once",
+                     object_ref="A7", point="receipt", moment_ref="receipt", observation="tool returned",
+                     caption=name, role="key", full_page=True, capture_id=key, preferred=index == 2,
+                     path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+        if shared:
+            image["state_ref"] = "A7-approved-version-2"
+        (folder / (key + ".json")).write_text(json.dumps(image))
+        steps.append(dict(step_id=name, status="passed", action=name, images=[image]))
+    case = dict(case_id="A", attempt_ref="once", status="observed", run_id="r", steps=steps)
+    observations = stage / "observations.json"
+    observations.write_text(json.dumps(dict(stage="midscene", run_id="r", cases=[case])))
+    daily = engine.publish_stage_report("midscene", "r", [case], stage)
+    from scripts.ui_test_core.suite import selected_suite
+    rebuilt = selected_suite().load_package("execution-report").rebuild(observations, None, tmp_path / "review")
+    for delivery in (daily, rebuilt):
+        html = Path(delivery["report_html"]).read_text("utf8")
+        rows = json.loads(Path(delivery["evidence_index"]).read_bytes())["images"]
+        assert [r["step_id"] for r in rows] == ["approve", "send"]
+        assert rows[0]["sha256"] != rows[1]["sha256"]
+        assert html.count("<figure ") == (1 if shared else 2)
+        for i, row in enumerate(rows, 1):
+            anchor = f"case-1-step-{i}-image-1"
+            assert html.count(f'id="{anchor}"') == 1
+            if i == 2 or not shared:
+                figure = html.split(f'<figure id="{anchor}">')[1].split("</figure>")[0]
+                assert row["href"] in figure
+        assert ('href="#case-1-step-2-image-1">查看同一状态代表图' in html) is shared
+
+
+def test_multiline_readback_and_caption_survive_without_a_spurious_case_reason(tmp_path):
+    from scripts.ui_test_core.stage_delivery import report_engine
+    _, engine = report_engine()
+    path = tmp_path / "page.gif"
+    path.write_bytes(PIXELS)
+    text = "Row A\n  Row B <tag>"
+    image = dict(point="receipt", caption=text, sha256=DIGEST, path=str(path))
+    step = dict(step_id="S", status="passed", actual_result=text, images=[image],
+                page_result=dict(actual="Before  " + text))
+    case = dict(run_id="r", case_id="A", attempt_ref="once", status="passed",
+                reason=None, final_passed=True, steps=[step])
+    delivery = engine.publish_stage_report("midscene", "r", [case, dict(case, case_id="B", reason="A < B")], tmp_path)
+    html = Path(delivery["report_html"]).read_text("utf8")
+    assert "<p>None</p>" not in html and "<p>A &lt; B</p>" in html
+    for element in ("dd", "figcaption"):
+        assert f"<{element}>Row A\n  Row B &lt;tag&gt;</{element}>" in html
+    assert "<dd>Before  Row A\n  Row B &lt;tag&gt;</dd>" in html
+    assert "dd,figcaption{white-space:pre-wrap;overflow-wrap:anywhere" in html

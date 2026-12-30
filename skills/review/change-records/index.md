@@ -2,6 +2,30 @@
 
 ## Latest Changes
 
+- [CR-20261224-169 · 分开提交代理争议与原始异常答复](entries/2026/2026-12/CR-20261224-169-review-scope.md)
+
+- [CR-20261223-869 · 反证改判正反例](entries/2026/2026-12/CR-20261223-869-review-evidence.md)
+
+- [CR-20261223-864 · 单项重开、反证与跨批沿用](entries/2026/2026-12/CR-20261223-864-batch-decisions.md)
+
+- [CR-20261223-781 · 在所选套件预检 Chrome 评审提议](entries/2026/2026-12/CR-20261223-781-p1-original-review.md)
+
+- [CR-20261223-776 · 首次评审和重开均复核原生输入及原件](entries/2026/2026-12/CR-20261223-776-p1-source-review.md)
+
+- [CR-20261221-736 · 复核已由同页查回确认的删除结果](entries/2026/2026-12/CR-20261221-736-deletion-proof.md)
+
+- [CR-20261215-532 · P1 原目标只读补查与新增目标集中选择](entries/2026/2026-12/CR-20261215-532-web-consistency.md)
+
+- [CR-20261214-520 · 同一运行的日常重建、离线复核与原件查回](entries/2026/2026-12/CR-20261214-520-web-consistency.md)
+
+- [CR-20261214-519 · 日常报告同版独立校验与逐项裁决](entries/2026/2026-12/CR-20261214-519-web-consistency.md)
+
+- [CR-20261213-510 · 按原始事实引用双路线 P0 并限定 P1 补探](entries/2026/2026-12/CR-20261213-510-web-consistency.md)
+
+- [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
+- [CR-20261213-505 · 查回关联用例实际观察到的迟到回执](entries/2026/2026-12/CR-20261213-505-web-consistency.md)
+
 - [CR-20261213-420 · 向 Chrome 补探核对传入本次批准](entries/2026/2026-12/CR-20261213-420-guarded-preflight.md)
 
 - [CR-20261213-418 · 核验原件版本与引用](entries/2026/2026-12/CR-20261213-418-review-fixes.md)
@@ -51,3 +75,7 @@
 - [core-skill-md](categories/core-skill-md.md)
 
 ## Open Risks
+
+- [CR-20261222-813 · 复核重播保留原稿的业务判定](entries/2026/2026-12/CR-20261222-813-integration.md)
+
+- [CR-20261223-966 · 重开 P1 引用逐项复核原生读值和原件](entries/2026/2026-12/CR-20261223-966-native-p1.md)

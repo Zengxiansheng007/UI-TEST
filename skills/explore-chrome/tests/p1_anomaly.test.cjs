@@ -88,15 +88,19 @@ test('P1 keeps original order, arrival purpose and same-attempt anomaly evidence
 });
 
 test('a different P1 run cannot retry a claimed submission even if the original receipt is missing',t=>{
-  const {run,input}=scenario(t);
+  const {run,input,task}=scenario(t);
   const step=input.draft.steps[1];
   step.chrome={...step.chrome,action:'click',risk_level:'r2-ui-write-test',
     verify:{...step.chrome.verify,write:{level:'accepted'}}};
+  // A new label and selector cannot establish a distinct command.
+  assert.equal(read(run().p1_handoff).stop.prior_step_id,'send');
+  input.run_id='notify';
+  step.chrome.verify.response={...task.verify.response,pathname:'/notify'};
   assert.equal(run().next_action,'explore');
   input.run_id='new-id';
   const second=run();
   assert.equal(second.next_action,'review');
-  assert.equal(read(second.p1_handoff).stop.prior_run_id,'P1');
+  assert.equal(read(second.p1_handoff).stop.prior_run_id,'notify');
 });
 
 test('an approved proposal cannot reopen the P0 write through the review entry',async t=>{

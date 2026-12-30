@@ -1,4 +1,4 @@
-"""Scoped, advisory citations of effective decisions from a sealed Chrome run."""
+"""Scoped, advisory citations of effective decisions from a sealed exploration run."""
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 
-from ui_test_core.artifact_layout import ProjectLayout
+from ui_test_core.artifact_layout import EXPLORATION_STAGES, ProjectLayout
 from ui_test_core.file_lock import exclusive_file_lock
 from ui_test_core.path_planner import validate_existing_path_containment
 from ui_test_core.strict_json import load_strict_json
@@ -54,18 +54,27 @@ def _path(project, path):
     return path
 
 
+def _run(project, run_id):
+    layout = ProjectLayout(project)
+    candidates = [_path(project, layout.run_dir(stage, run_id)) for stage in EXPLORATION_STAGES]
+    registered = [folder for folder in candidates if _path(project, folder / "stage.json").is_file()]
+    if len(registered) != 1:
+        raise ValueError("missing-or-ambiguous-run")
+    return registered[0]
+
+
 def _facts(project, run_id, occurrence_id):
-    folder = ProjectLayout(project).run_dir("explore-chrome", run_id)
+    folder = _run(project, run_id)
     stage = load_strict_json(_path(project, folder / "stage.json"))
     review = selected_suite().load_package("review")
-    view = review.review_anomalies(folder / "stage.json")
+    view = review.catalog_review(folder / "stage.json")
     original = _path(project, folder / "observations.json").read_bytes()
     index = load_strict_json(_path(project, folder / "step-evidence.json"))
-    if (view["run_id"] != run_id or view.get("sync_required")
+    if (not view or view["run_id"] != run_id or view.get("unsynced")
             or view["source_sha256"] != sha256(original).hexdigest()
             or view["source_sha256"] != index.get("source_sha256")):
         raise ValueError("unverified-source")
-    if not stage.get("report_owner", {}).get("sha256") or not report_path(folder, "explore-chrome", run_id).is_file():
+    if not stage.get("report_owner", {}).get("sha256") or not report_path(folder, view["stage"], run_id).is_file():
         raise ValueError("unsealed-report")
     batch = json.loads(original)
     if not _time(batch["started_at"]) <= _time(batch["ended_at"]) <= datetime.now(timezone.utc):
@@ -96,7 +105,20 @@ def _facts(project, run_id, occurrence_id):
     event = feedback["events"][item["event_index"]]
     if not event["visible"] or not group.get("source_ref") or event["source"] != group["source_ref"]:
         raise ValueError("unverified-event")
-    if (case["dispatch_count"] <= 0 or case["attempt_progress"] != "complete"
+    binding = case["browser_binding"]
+    readback = step.get("readback") or {}
+    documents = readback.get("document", {})
+    observed_bindings = (feedback["binding"], feedback["document"], readback.get("binding", {}),
+                         documents.get("before", {}), documents.get("after", {}))
+    if (any(value.get("url", binding["url"]) != binding["url"] for value in observed_bindings)
+            or any(len({value[k] for value in (*observed_bindings, binding) if k in value}) > 1
+                   for k in ("timeOrigin", "pageId", "targetId", "page_ref"))
+            or "readback" in step and readback.get("status") != "passed"
+            or step.get("monitoring", {}).get("source", "standard") != "standard"
+            or any(step.get("monitoring", {}).get(channel, {}).get("status") in ("partial", "missing")
+                   for channel in ("technical", "feedback"))
+            or feedback.get("expectation") != "observe"
+            or case["dispatch_count"] <= 0 or case["attempt_progress"] != "complete"
             or not case["browser_binding"].get("url") or feedback["coverage"]["termination"] != "complete"
             or feedback["coverage"].get("gap") or step["status"] != "passed"
             or step["page_result"]["status"] != "passed" or review.write_outcome_unknown(step)
@@ -114,6 +136,14 @@ def _facts(project, run_id, occurrence_id):
                  business_sha256=_digest([step.get(field) for field in (
                      "action", "actual_result", "write_result", "write_state", "operation", "action_actor",
                      "verification_actor")] + [step["page_result"].get("actual"), feedback.get("frame")]))
+    # Keep historical Chrome records comparable. The additional scope of an
+    # independently monitored action must match on both sides of a citation.
+    if view["stage"] == "midscene" or "monitoring" in step or "readback" in step:
+        match["evidence_sha256"] = _digest([
+            view["stage"], case["case_id"], case["branch_id"], step["step_id"],
+            step.get("action_target"), step.get("action_tool"), step.get("interface_result"),
+            feedback["channels"][event["channel"]], observed["step_id"],
+            step.get("monitoring"), step.get("technical", {}).get("coverage")])
     if not all(map(_known, [*source.values(), *match.values()])):
         raise ValueError("incomplete-or-private")
     return source, match, batch
@@ -123,7 +153,7 @@ def remember_anomaly(*, project, scope, run_id, occurrence_id, reply_id, remembe
     """Only on a separate, explicit user request for this decision and scope."""
     project = Path(project).resolve(strict=True)
     folder = _path(project, project / "reuse-experiences" / "anomalies")
-    guard = _path(project, ProjectLayout(project).run_dir("explore-chrome", run_id) / ".report.lock")
+    guard = _path(project, _run(project, run_id) / ".report.lock")
     _check_scope(scope, registration=True)
     if remember is not True or not _known(request_id):
         raise ValueError("explicit-request-required")
@@ -183,7 +213,8 @@ def citations(project, scope, run_id, occurrence_id):
             entry = _read_entry(project, path)
             previous = entry["scope"]
             mismatches = [key for key in previous if key != "valid_until" and previous[key] != scope.get(key)]
-            mismatches.extend(key for key in match if entry["match"].get(key) != match[key])
+            mismatches.extend(key for key in sorted(match.keys() | entry["match"].keys())
+                              if entry["match"].get(key) != match.get(key))
             if mismatches:
                 reasons.extend("mismatch:" + key for key in mismatches)
                 continue

@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+- [CR-20261213-509 · 两条探索路线按批复核与限定引用](entries/2026/2026-12/CR-20261213-509-web-consistency.md)
+
 - [CR-20261213-418 · 异常经验的完整适用范围](entries/2026/2026-12/CR-20261213-418-review-fixes.md)
 
 - [CR-20261213-412 · 限定 Chrome 异常历史裁决的跨批引用](entries/2026/2026-12/CR-20261213-412-anomaly-experience.md)

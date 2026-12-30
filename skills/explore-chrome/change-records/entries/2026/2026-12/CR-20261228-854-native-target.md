@@ -1,0 +1,59 @@
+# CR-20261228-854 - 当前区域与行内入口
+
+| Field | Value |
+|---|---|
+| Status | applied |
+| Target Skill | explore-chrome |
+| Change Type | fixed |
+| Scope | scripts-and-validation, references-and-assets, downstream-and-handoff, safety-and-governance |
+| Source | #117 v1.4 W036、#194 |
+| Baseline | 34d18643255faec49cc64d263bbf7f325d9587ec |
+| Author | Codex |
+| Related Records | CR-20261228-830 |
+
+## Summary
+
+W036 核实编辑行与原生断言的实际依据。
+
+## Context And Problem
+
+布局容器改变会误拒，固定哈希不能表达已核实的实时编辑链接。
+
+## Sections Changed
+
+| File | Section | Change Summary |
+|---|---|---|
+| references/p0-runtime.md | 当前区域与行内入口 | 保留有名区域和行内容，忽略无名布局层。对接主入口在点击前核实本行链接，核对当前到达和动作绑定。 |
+| scripts/interactive.cjs | 当前区域与行内入口 | 保留有名区域和行内容，忽略无名布局层。对接主入口在点击前核实本行链接，核对当前到达和动作绑定。 |
+| tests/interactive_actor.test.cjs | 当前区域与行内入口 | 保留有名区域和行内容，忽略无名布局层。对接主入口在点击前核实本行链接，核对当前到达和动作绑定。 |
+
+## Decision And Alternatives
+
+沿用现有交互、权限及报告入口。地址或层级变化不能单独决定对象，布尔判断不能代替业务实值。
+
+## Detailed Change
+
+保留有名区域和行内容，忽略无名布局层。对接主入口在点击前核实本行链接，核对当前到达和动作绑定。
+
+## Impact Analysis
+
+按同一项目内的原始运行和计划核对，保留旧报告、动作预算和独立的失败记录。未增加模型权限。
+
+## Validation Evidence
+
+| Check | Command or Method | Result | Evidence |
+|---|---|---|---|
+| 入口和定位 | node --test | 合成样本复现与回归 | T54/red-hierarchy.txt、routes-final.txt |
+| 原生实值 | node --test | 单次 SDK 形状和必要反例 | T54/red-native.txt、red-negative.txt、routes-final.txt |
+| 接续和复开 | pytest | 本地原件与隔离工作流 | T54/red-chrome.txt、green-chrome-2.txt、green-replay.txt |
+| 技能结构 | validate_create_skill.py --require-change-records | 以候选原始输出为准 | T54/explore-chrome.txt |
+
+## Safety And Privacy
+
+仅用虚构业务字段，扫描增量见 T54/scan.txt。禁止保存模型自由文本、认证值或把别的执行者结果写成原生实值。
+
+## Risks And Follow-up
+
+本地结果限隔离样本。真实浏览器、真实模型、独立复核及整票验收由集成方另行核实，未发布、安装或外发。
+
+Refs: #194

@@ -147,15 +147,11 @@ def pytest_collection_finish(session):
     publish(request["manifest"], manifest)
 
 
-@pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_sessionfinish(session):
-    outcome = yield
-    config = session.config
-    if hasattr(config, "_ui_test_codex_write_state") and not hasattr(config, "workerinput"):
-        path = config._ui_test_codex_request["manifest"]
-        manifest = read(path)
-        manifest["write_states"] = config._ui_test_codex_write_state
-        if len(manifest["nodes"]) == 1:
-            manifest["write_state"] = manifest["write_states"].get(manifest["nodes"][0])
-        publish(path, manifest)
-    return outcome
+def publish_write_states(config, states):
+    """Called by the controller after it has sealed this pytest session."""
+    path = config._ui_test_codex_request["manifest"]
+    manifest = read(path)
+    manifest["write_states"] = states
+    if len(manifest["nodes"]) == 1:
+        manifest["write_state"] = states.get(manifest["nodes"][0])
+    publish(path, manifest)

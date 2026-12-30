@@ -73,14 +73,37 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
         html.append(f'<section id="stage-{label(stage_id)}"><h2>{label(stage_id)}</h2><p>登记进度 · {milestone} · {route} · {label(stage["stage_status"])} · '
                     f'{label(stage["started_at"])} 至 {label(stage["ended_at"])} · 项目开始日 {label(stage["local_date"])} '
                     + report_link + '</p>')
+        from .review_catalog import independent_review
+        if not history and (opinions := independent_review(root, stage["stage_type"], stage_id)):
+            if opinions.get("unavailable"):
+                html.append("<p>" + label(opinions["reason"]) + "</p>")
+            else:
+                html.append('<p>独立复核 · ' + label(" · ".join(opinions["labels"].values()))
+                            + ' · 版本 ' + label(opinions["version"]) + '</p>')
         review = (reviews or {}).get(stage_id)
+        from .assessments import assessments, task_progress
+        results = assessments(root, stage["stage_type"], stage_id, review)
+        if not history and (task := task_progress(root, stage["stage_type"], stage_id, results)):
+            reports = selected_suite().load_package("execution-report")
+            html.append("<p>" + label(reports.task_label(task)) + "</p>")
+            for reason in task["limitations"]:
+                html.append("<p>" + label(reason) + "</p>")
+        if results:
+            from ui_test_core.suite import selected_suite
+            reports = selected_suite().load_package("execution-report")
+            stats = results["summary"]
+            html.append(f'<p>执行完成 {stats["completed"]}/{stats["total"]} · '
+                        f'辅助图待补 {stats["missing_auxiliary_images"]} 张</p>')
+            html.append(f'<p>业务结果 · 通过 {stats["passed"]} · 失败 {stats["failed"]} · '
+                        f'未判定 {stats["undetermined"]} · 未启动 {stats["not_started"]}</p>')
         if review and review["summary"] is None:
             html.append("<p>复核材料缺失或冲突 · " + label("、".join(review["unsynced"])) + "</p>")
         elif review:
             stats = review["summary"]
+            verdict = "业务通过" if "total" in stats else "最终通过"
             html.append(f'<p>异常复核 · {label(review["state"])} · 第 {label(review["revision"])} 版 · '
                         f'执行完整 {stats["completed"]} · 中断 {stats["interrupted"]} · 未启动 {stats["not_started"]} · '
-                        f'最终通过 {stats["passed"]} · 待确认 {stats["pending_groups"]} 组，共 {stats["pending_occurrences"]} 次 · '
+                        f'{verdict} {stats["passed"]} · 待确认 {stats["pending_groups"]} 组，共 {stats["pending_occurrences"]} 次 · '
                         f'已确认额外缺陷 {stats["confirmed_defects"]} · 写入未知 {stats["unknown_writes"]}</p>')
             if review["sync_required"]:
                 html.append("<p>尚未同步 · " + label("、".join(review["unsynced"])) + "</p>")
@@ -120,8 +143,15 @@ def render_catalog(root, rows, legacy, downstream=None, current=(), archives=Non
             evidence = historical_link(historical["evidence_file"], "证据索引") if historical is not None else link(root,row["evidence_ref"],"证据索引")
             if historical is None and not evidence:
                 evidence = "证据索引未提供"
+            detail = ""
+            if results:
+                identity = row["case_id"], row["branch_id"], row["attempt_ref"]
+                assessment = (results["attempts"].get(identity) if row["attempt_ref"]
+                              else results["owners"].get(identity[:2]))
+                if assessment:
+                    detail = reports.assessment_html(assessment)
             html.append(f'<details {attrs}><summary>{label(row["case_id"])} / {label(row["branch_id"])} · {attempt} · {label(row["status"])}</summary>'
-                        f'<p>实际版本 {label(row["version"])} · {execution} {evidence}</p><p>{binding}</p></details>')
+                        f'<p>实际版本 {label(row["version"])} · {execution} {evidence}</p><p>{binding}</p>{detail}</details>')
         html.append('</section>')
     legacy = list(legacy)
     if legacy:

@@ -50,7 +50,7 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
         else:
             status = "独立执行" if origin.get("kind") == "independent" else "来源未知"
             parts.append('<p>' + status + (' · ' + link(start, "阶段来源记录") if start and start.is_file() else '') + '</p>')
-    for case in cases:
+    for i, case in enumerate(cases, 1):
         fields = ("case_id", "branch_id", "node_id")
         reserved = stage == "explore-chrome" and case.get("attempt_progress") == "not_started"
         if not reserved:
@@ -59,21 +59,32 @@ def agent_footer(stage, run_id, cases, folder, origin, source_root=None, origina
         if reserved:
             identity += " · 未启动 · 计划引用 " + str(case["attempt_ref"])
         binding = case.get("binding") or {}
-        parts.append('<h3>' + escape(identity) + '</h3>')
+        parts.append(f'<h3><a href="#case-{i}">{escape(identity)}</a></h3>')
+        if case.get("stopped_before"):
+            parts.append("<p>停止于 " + escape(case["stopped_before"]) + " 之前</p>")
+        links = []
+        for j, step in enumerate(case["steps"], 1):
+            number = case.get("chronology", {}).get(j, {}).get("sequence")
+            prefix = f"第 {number} 步 · " if number else ""
+            name = escape(str(step.get("step_id") or step.get("action") or j))
+            links.append(f'<a href="#case-{i}-step-{j}">{prefix}{name}</a>')
+        if links:
+            parts.append('<p>原步骤 · ' + '、'.join(links) + '</p>')
+        if stage == "explore-chrome":
+            run_folder = original_folder or stage_folder
+            if run_folder:
+                parts.append('<p>' + link(run_folder / "step-evidence.json", "本轮步骤证据") + '</p>')
         if binding:
             parts.append('<p>实际版本 <code>' + escape(binding["version"]) + '</code> · ' + link(binding["entry"], "执行时入口")
                          + ' · SHA-256 ' + escape(binding["sha256"]) + '</p>')
             for dep in binding["dependencies"]:
                 parts.append('<p>项目依赖 ' + link(dep["entry"], dep["source"]) + ' · ' + escape(dep["sha256"]) + '</p>')
-        elif stage == "explore-chrome":
-            run_folder = original_folder or stage_folder
-            if run_folder:
-                parts.append('<p>' + link(run_folder / "step-evidence.json", "本轮步骤证据") + '</p>')
-            parts.append('<p>' + link(run_folder / "chrome-plan.json" if run_folder else None, "本轮确认的 Chrome 计划") + '</p>')
         else:
             parts.append('<p>' + ("未执行，无实际版本" if case.get("status") in {"not_executed","not-executed"} else "缺少执行时版本绑定") + '</p>')
         original = link(case.get("execution_source"), "执行原件")
-        if stage != "explore-chrome" or case.get("evidence_source") != case.get("execution_source"):
+        if stage == "midscene" and stage_folder and case.get("evidence_source") == case.get("execution_source"):
+            original += ' · ' + link(stage_folder / "evidence-index.json", "证据索引", generated=True)
+        elif stage != "explore-chrome" or case.get("evidence_source") != case.get("execution_source"):
             original += ' · ' + link(case.get("evidence_source"), "证据索引")
         parts.append('<p>' + original + '</p>')
     return "".join(parts) + "</footer>"

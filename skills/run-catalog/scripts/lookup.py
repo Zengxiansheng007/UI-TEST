@@ -8,11 +8,11 @@ import sqlite3
 from ui_test_core.artifact_layout import ProjectLayout
 from ui_test_core.suite import selected_suite
 from .run_catalog import STAGE_ORDER, checked_ref, refresh_catalog, rebuild_database, project_zone
-from .review_catalog import compare_index, review_rows
+from .review_catalog import compare_index, independent_review, review_rows
 
 
-def chrome_attempt(root, stage_id, row, missing):
-    """Enrich the catalog's verified Chrome plan binding with actual attempt evidence."""
+def exploration_attempt(root, stage_id, row, missing):
+    """Enrich the catalog's verified exploration plan binding with actual attempt evidence."""
     execution_ref = row["execution_ref"]
     result = {}
     if not execution_ref:
@@ -34,7 +34,8 @@ def chrome_attempt(root, stage_id, row, missing):
     index, case = actual[0]
     prefix = f"/cases/{index}"
     try:
-        attempted = selected_suite().load_package("evidence").chrome_case_attempted(case, prefix + "/steps")
+        attempted = (selected_suite().load_package("evidence").chrome_case_attempted(case, prefix + "/steps")
+                     if row["stage_type"] == "explore-chrome" else case.get("attempt_progress") != "not_started")
     except ValueError as exc:
         missing.add(execution_ref + ": " + str(exc))
         return result
@@ -86,6 +87,8 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
     filters = {column: value for column, value in selectors.items() if value is not None}
     if filters:
         sql += " WHERE " + " AND ".join(column + "=?" for column in filters)
+    from .assessments import assessments, task_progress
+    assessments_by_stage = {}
     matches = {}
     pending = {}
 
@@ -108,6 +111,7 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
         if read_only:
             compare_index(root, reviews)
         order = STAGE_ORDER.replace("julianday(started_at)", "julianday(records.started_at)")
+        order = order.replace("WHEN stage_type", "WHEN records.stage_type")
         for row in db.execute(sql + " ORDER BY " + order, tuple(filters.values())):
             sid = row["stage_id"]
             current = reviews.get(sid)
@@ -118,7 +122,7 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
             # A pending batch may contain unrelated cases or earlier attempts.
             if review == "pending" and any(v is not None for v in (case, branch, attempt)):
                 if sid not in pending:
-                    source = layout.run_dir("explore-chrome", sid) / "stage.json"
+                    source = layout.run_dir(row["stage_type"], sid) / "stage.json"
                     view = selected_suite().load_package("review").review_anomalies(source)
                     if (view["revision"], view["source_sha256"]) != (current["revision"], current["source_sha256"]):
                         raise ValueError("E_REVIEW_SYNC_REQUIRED")
@@ -136,6 +140,13 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                                     stage_category=row["stage_category"], execution_method=row["execution_method"],
                                     local_date=row["local_date"], started_at=row["started_at"],
                                     report_ref=row["report_ref"], cases=[], attempts=[])
+                result = assessments_by_stage[sid] = assessments(root, row["stage_type"], sid, current)
+                if result:
+                    matches[sid]["assessment_summary"] = result["summary"]
+                if task := task_progress(root, row["stage_type"], sid, result):
+                    matches[sid]["task_progress"] = task
+                if status_view := independent_review(root, row["stage_type"], sid):
+                    matches[sid]["independent_review"] = status_view
                 if current:
                     matches[sid]["review"] = current
                     if current["state"] == "unavailable":
@@ -144,10 +155,17 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
                     origin = json.loads((root / source).read_text(encoding="utf8")).get("origin")
                     if origin:
                         matches[sid]["origin"] = origin
+            result = assessments_by_stage[sid]
+            key = (row["case_id"], row["branch_id"])
             cases = matches[sid]["cases"]
             if row["case_id"] is not None:
                 owner = {k: row[k] for k in ("case_id", "branch_id", "case_status")}
-                if not cases or cases[-1] != owner:  # Rows are ordered by case and branch.
+                if result and key in result["owners"]:
+                    assessment = result["owners"][key]
+                    owner["business"] = assessment["case_business"]
+                    if row["attempt_ref"] is None:
+                        owner["assessment"] = assessment
+                if owner not in cases:  # Different attempts may be interleaved.
                     cases.append(owner)
             if row["attempt_ref"] is None:
                 continue  # A reserved case or empty stage contributes zero attempts.
@@ -157,17 +175,23 @@ def lookup(project, *, stage=None, case=None, branch=None, attempt=None, origina
             item["dependencies"] = json.loads(row["dependencies"] or "[]")
             key = "/".join(str(row[k]) for k in ("stage_id","case_id","branch_id","attempt_ref"))
             require(row["entry"], key + ": version binding", row["sha256"])
-            if row["stage_type"] == "explore-chrome" and row["source"] == "chrome-plan.json":
+            if row["source"] in {"chrome-plan.json", "midscene-plan.json"} and row["stage_type"] in {"explore-chrome", "midscene"}:
                 item.update(plan_entry=row["entry"], plan_sha256=row["sha256"])
-                item.update(chrome_attempt(root, sid, row, missing))
+                item.update(exploration_attempt(root, sid, row, missing))
                 if current and current["revision"] and "final_passed" in item:
-                    result = next(c for c in current["cases"] if (c["case_id"], c["branch_id"]) ==
+                    reviewed = next(c for c in current["cases"] if (c["case_id"], c["branch_id"]) ==
                                   (item["case_id"], item["branch_id"]))
-                    item.update(original_final_passed=item["final_passed"], final_passed=result["final_passed"])
+                    item.update(original_final_passed=item["final_passed"], final_passed=reviewed["final_passed"])
             for dep in item["dependencies"]:
                 require(dep["entry"], key + ": dependency", dep["sha256"])
             for field in ("execution_ref", "evidence_ref"):
                 require(row[field], key + ": " + field)
+            identity = row["case_id"], row["branch_id"], row["attempt_ref"]
+            if result and identity in result["attempts"]:
+                item["assessment"] = result["attempts"][identity]
+                if "final_passed" in item:
+                    item.setdefault("original_final_passed", item["final_passed"])
+                    item["final_passed"] = item["assessment"]["case_business"] == "passed"
             matches[sid]["attempts"].append(item)
     outcome = "not_found"
     if not matches and stage is not None:

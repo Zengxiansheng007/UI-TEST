@@ -104,3 +104,53 @@ def test_chrome_receipt_projects_only_attributed_response_status_and_pointer(tmp
         obj[key] = value
         assert index()["network"] is None
         obj[key] = original
+
+
+
+def test_chrome_native_read_is_attempted_without_dispatch(monkeypatch):
+    main = ROOT / "skills/ui-test"
+    monkeypatch.syspath_prepend(str(main / "scripts"))
+    from ui_test_core.suite import selected_suite
+    attempted = selected_suite(main).load_package("evidence").chrome_case_attempted
+
+    def read(step_id, ref):
+        trace = dict(tool="take_snapshot", pageId=2, execution_ref=ref, action_receipt_ref=ref,
+                     host=dict(source="chrome-devtools-mcp", version="1"))
+        return dict(step_id=step_id, operation="read", status="passed", action_tool="take_snapshot",
+                    dispatch_count=0, action_receipt_ref=ref, verification_actor="codex",
+                    locator=dict(strategy="semantic", pageId=2), native_trace=trace, actual_result="Ready",
+                    results=[dict(result_id="value", actual="Ready", expected="Ready", status="passed",
+                                  assertion=dict(trace, passed=True, excerpt=["Ready"]))])
+
+    first, last = read("before", "mcp-1"), read("after", "mcp-4")
+    click = dict(step_id="open", operation="click", action_tool="click", status="passed",
+                 dispatch_count=1, action_receipt_ref="mcp-2")
+    prefix = "/cases/0/steps"
+    case = dict(browser_binding=dict(targetId="test-tab", pageId=2), dispatch_count=1,
+                steps=[first, click, last], planned_steps=[dict(step_id=s) for s in ("before", "open", "after")])
+    assert attempted(case, prefix)
+    single = dict(case, dispatch_count=0, steps=[first], planned_steps=case["planned_steps"][:1])
+    assert attempted(single, prefix)
+    # 新版计划只读调用计为一次快照，不能算作点击或写入。旧记录保留零派发。
+    current = dict(first, dispatch_count=1, native_trace=dict(first["native_trace"], native_version=2))
+    assert attempted(dict(single, dispatch_count=1, steps=[current]), prefix)
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        attempted(dict(single, steps=[dict(current, dispatch_count=0)]), prefix)
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        attempted(dict(single, dispatch_count=1, steps=[dict(first, dispatch_count=1)]), prefix)
+    with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+        attempted(dict(case, dispatch_count=3), prefix)
+    for bad in (dict(first, operation="click"), dict(first, action_tool="click"),
+                dict(first, dispatch_count=False), dict(first, action_receipt_ref="foreign"),
+                dict(first, native_trace=dict(first["native_trace"], pageId=3)), dict(first, native_trace=None)):
+        with pytest.raises(ValueError, match="E_STEP_MATERIAL_REQUIRED"):
+            attempted(dict(single, steps=[bad]), prefix)
+
+    # 保留响应丢失时的停止记录，不推断业务成功。
+    stopped = dict(step_id="before", operation="read", action_tool="take_snapshot",
+                   dispatch_count=0, status="blocked", locator=first["locator"])
+    assert attempted(dict(single, steps=[stopped]), prefix)
+
+    # 旧记录没有分别统计只读快照和动作派发。
+    legacy = dict(step_id="before", operation="read", action_tool="take_snapshot", actual_result="Ready")
+    assert attempted(dict(single, steps=[legacy], dispatch_count=1), prefix)

@@ -10,9 +10,9 @@ import pytest
 from test_write_result import publisher
 
 
-def case(mode="valid"):
+def case(mode="valid", *reserved):
     return json.loads(subprocess.check_output(
-        ["node", str(Path(__file__).with_name("chain_sample.cjs")), mode], timeout=45))
+        ["node", str(Path(__file__).with_name("chain_sample.cjs")), mode, *reserved], timeout=45))
 
 
 def publish(tmp_path, sample):
@@ -29,7 +29,8 @@ def test_display_failure_and_approved_progress_reach_same_report(tmp_path, monke
     source = tmp_path / "plan.json"
     source.write_bytes(json.dumps(plan).encode())
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    publisher["prepare"](suite, tmp_path, source, digest)
+    ready = publisher["prepare"](suite, tmp_path, source, digest)
+    receipt = case("valid", ready["output"])["result"]
     receipt.update(run_id="run", plan_sha256=digest, started_at="2026-12-13T10:00:00+00:00",
                    ended_at="2026-12-13T10:00:05+00:00")
     file = tmp_path / "receipt.json"
@@ -191,6 +192,19 @@ def test_reserved_but_undispatched_write_requires_new_authority_and_verified_his
     path.write_bytes(b"{}")
     assert prepare("missing")["next_action"] == "review"
     path.write_bytes(raw)
+    # 从原回执重建视口缺口，不能用后来的整页截图代替。
+    sealed = original.read_bytes()
+    record = json.loads(sealed)
+    assert record["capture_gap_version"] == 1
+    assert record["cases"][0]["steps"][1]["viewport_gap"]
+    # w1 预留后未派发，w2 未到达。下方仅请求 w1。
+    assert record["cases"][0]["stopped_before"] == "w2"
+    assert publisher["undispatched"](suite, tmp_path, output, digest) == [[0, "w1"], [0, "w2"]]
+    record["cases"][0]["steps"][1]["viewport_gap"] = "substitute"
+    original.write_bytes(json.dumps(record).encode())
+    with pytest.raises(ValueError, match="E_CHROME_HISTORY_CONFLICT"):
+        publisher["undispatched"](suite, tmp_path, output, digest)
+    original.write_bytes(sealed)
     approved = prepare("fresh")
     assert approved["next_action"] == "explore"
     renewed = json.loads(Path(approved["chrome_plan"]).read_bytes())

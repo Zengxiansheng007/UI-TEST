@@ -1314,6 +1314,7 @@ def _write_session_result(session):
         origin_digests = sorted({node["_origin_evidence_digest"] for node in nodes})
         public_nodes = state.reconcile(Path(evidence_root), config.stash[_SESSION_ID_KEY])
         selected = {item.nodeid: item for item in session.items}
+        write_states = {}
         selected_cases = {}
         for node in public_nodes:
             item = selected.get(node["node_id"])
@@ -1336,10 +1337,7 @@ def _write_session_result(session):
                 closure = FinalizationTransaction(target["run_root"]).read_committed()
                 if (closure and canonical_hash(closure["receipt"]) == node["receipt_hash"]
                         and (node["disposition"] != "passed" or closure["run_result"]["overall_status"] == "passed")):
-                    if hasattr(config, "_ui_test_codex_request"):
-                        if not hasattr(config, "_ui_test_codex_write_state"):
-                            config._ui_test_codex_write_state = {}
-                        config._ui_test_codex_write_state[node["node_id"]] = closure["run_result"]["write_state"]
+                    write_states[node["node_id"]] = closure["run_result"]["write_state"]
                     continue
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):
                 pass
@@ -1395,7 +1393,12 @@ def _write_session_result(session):
         with pending.open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(document, stream, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         pending.rename(target)
-        if not hasattr(config, "_ui_test_codex_request"):  # Codex publishes once after all child sessions finish.
+        if hasattr(config, "_ui_test_codex_request"):
+            if write_states:
+                # Two tryfirst sessionfinish wrappers otherwise depend on registration order.
+                from .codex_pytest_dispatch import publish_write_states
+                publish_write_states(config, write_states)
+        else:  # Codex publishes once after all child sessions finish.
             from ui_test_core.stage_delivery import publish_session
             try:
                 project_file = config.hook.pytest_ui_test_project_config_path()

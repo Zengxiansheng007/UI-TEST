@@ -9,6 +9,14 @@ HERE = Path(__file__).parent
 chrome = runpy.run_path(str(HERE.parent / "scripts/publish.py"))
 
 
+def observed_read_sample(output, receipt):
+    signals = {s["step_id"]: {k: s[k] for k in ("technical", "feedback") if k in s}
+               for s in receipt["steps"]}
+    receipt.update(json.loads(subprocess.check_output(
+        ["node", str(HERE / "read_fixture.cjs"), "pass", output],
+        input=json.dumps(signals).encode(), timeout=45)))
+
+
 def sample(scenario):
     result = json.loads(subprocess.check_output(['node', str(HERE/'read_fixture.cjs'), scenario], timeout=30))
     return (dict(result['plan'], run_id='view', approval_ref='test'),
@@ -58,7 +66,8 @@ def test_batch_gaps_and_special_scope_are_not_screenshot_failures(tmp_path, monk
     source = tmp_path/'plan.json'
     source.write_bytes(json.dumps(plan).encode())
     receipt['plan_sha256'] = hashlib.sha256(source.read_bytes()).hexdigest()
-    chrome['prepare'](suite, tmp_path, source, receipt['plan_sha256'])
+    ready = chrome['prepare'](suite, tmp_path, source, receipt['plan_sha256'])
+    observed_read_sample(ready['output'], receipt)
     proof = tmp_path/'receipt.json'
     proof.write_bytes(json.dumps(receipt).encode())
     delivery = chrome['seal'](suite, tmp_path, proof)

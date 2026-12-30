@@ -72,9 +72,13 @@ Codex 调度由最外层批次负责发布，同一批次的所有子会话汇�
 
 项目运行时在现有动作和断言的边界调用 `ui_test_core.stage_capture.capture_step(page, step, context=context, run_root=run_root, point=..., object_ref=..., observation=...)`。传入本次执行上下文字典和当前 V5 步骤。核对输入后用 `pre_submit`，观察到明确业务回执时用 `receipt`，结果断言后用 `final`，等待终止时用 `timeout`。同步返回最终结果的页面可只记录一次实际结果。查询使用 `query`；额外核对使用 `author` 并传入 `reason`。同一步可多次调用，finalizer 将步骤及相对 evidence_refs 原样绑定本次 V5。
 
-通过 `mask_selectors` 传入页面内需要遮挡的敏感字段、文本及图片选择器。默认遮挡密码、带 data-ui-sensitive 标记的区域、支付卡号及一次性验证码字段。对象标识、观察及理由使用已脱敏摘要。完整视口为默认，明确跨屏核对时传 `full_page=True`。
+已确认使用测试数据的 Web POC，先独立核实正式授权、本次节点、项目和预算。Midscene 许可不适用于正式节点。项目适配从当前执行上下文复制 `context`，追加已核实 Packet 的 `scope`（含与当前项目组、产品、系统、test 环境逐项一致的 `poc`，来源 `source=confirmed-test-data`）和 `evidence_policy`（`screenshot_on_ui_change=true`、`business_values=poc-original`、`credential_isolation=true`）。项目或来源无法核实则停止相关动作和采集。勿改写封存上下文、V5、历史图或遮罩。
 
-同一尝试中的截图以对象、观察时点和业务状态归组。同一动作留下多图时，显式传入相同的 `object_ref`、`point`、`state_ref`（默认用 `observation`）；区分同类事件的多次发生时传 `moment_ref`。作者实际核对画面后可用 `preferred` 指定本组代表图。能读出对象与状态的图标 `support="direct"`（默认）；只提供上下文的图标 `support="context"`，保留在索引。只有回执本身满足用例目标且画面足以证明时，才给该图填写 `final_goal`，记录具体目标。后续状态变化另行记录。
+登录与恢复走本机凭据路径。逐次检查页面、嵌入框及传入文字，确认认证秘密已隔离才在采集上下文设置 `credential_isolated=True`。标准密码、一次性验证码及 `data-ui-credential` 字段保持遮挡。项目自定义认证字段须明确标识，不能仅依赖原先的遮罩选择器。不可隔离时禁止取图、回放或传输，不传秘密或原始认证头，使用安全停点说明并检查返回的 `missing_reason`。图注、读值、任务、接收人、提示使用已核实的页面业务原文，页面已有的星号不还原。POC 截图不采用 `data-ui-sensitive` 或项目 `mask_selectors` 附加业务遮罩。未声明 POC 的旧项目保留原有保护。
+
+每个已执行步骤和每次尝试在页面仍可核实时调用采集，默认保存整页。只读、失败、受阻和未知也保留结果或停点。显式 full_page=False 仅作辅助视口。内层列表先保留原画面，仅在已确认可以安全滚动时追加一次 reveal=本页唯一目标定位器 的采集，核对真实整页里的对象和上下文。未执行部分保留原因。
+
+同一尝试中的截图以对象、观察时点和业务状态归组。同一动作留下多图时，显式传入相同的 `object_ref`、`point`、`state_ref`。同一步内可用 `observation` 补充区分状态。跨步骤复用需有共同的明确状态标识和时点依据，通用图注或时点名不能证明同状态。用 `moment_ref` 区分各次写入。作者实际核对画面后可用 `preferred` 指定本组代表图。能读出对象与状态的图标 `support="direct"`（默认）；只提供上下文的图标 `support="context"`，保留在索引。只有回执本身满足用例目标且画面足以证明时，才给该图填写 `final_goal`，记录具体目标。后续状态变化另行记录。
 
 ### 在项目目录查询原有脚本和报告
 

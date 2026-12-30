@@ -1,5 +1,7 @@
 # Compare and deliver a Chrome P1 round
 
+Keep the complete draft and any Midscene `result_checks[].read_hint` for comparison, review and reopening. Reference only verified original facts. Before reserving a new run, check the final approved gaps and necessary arrivals, including both the executable steps and their original criteria. If any of these still require a Midscene hint, stop without saving the plan and report the unsupported criterion. Never remove a requirement to make a Chrome action executable.
+
 From `$ui-test`, choose Chrome for the current exploration round using `route PACKET.json --executor chrome`. Invoke the resolved `explore-chrome` package. For an independent `$explore-chrome` request, start here with its selected suite and project. Use the normal P0 execution contract only after the offline comparison identifies actions.
 
 Supply one UTF-8 JSON request with the approved `run_id`, `branch_id`, `attempt_ref`, `target_url` and `approval_ref`. Include `draft` with `id`, `version`, `status` set to `complete` and the complete ordered `steps`. Include `p0` with its original case `id` and written `steps`. Identify exactly one genuine Midscene or Chrome `observations.json` by `run_id`, `branch_id`, `attempt_ref` and `observations_sha256`. A Chrome viewport reference requires the original before-action image, its digest and mapped click coordinates, and independently verified before and after states. Use `observations: null` for a written P0 without evidence. Read only original evidence approved for this project.
@@ -63,3 +65,26 @@ Check `p1_handoff`, the shared offline report and the original evidence. `classi
 从报告末尾打开本轮确认的 Chrome 计划。p1.source 标识原批次及尝试，p1.handoff 是相对于项目的交接文件。该文件在 finish 核验本轮交付后可读。按 p0_ref 回查原始事实及历史裁决，按 current_ref.scope 和原件核对本轮发现、监测缺口、写入状态和处置依据。历史结果不能证明本次全程无错。重入已完成的同一份请求只返回评审交接。未完成时保留原尝试，核对原件后继续交付，禁止再次派发。
 
 公开 prepare 与评审新提议会查目标原件、当前项目的 P1评审 和 运行 目录中单例或批量计划的同页写入。按选定尝试核对原计划 case_version，另存计划摘要，旧材料缺少业务版本时只以摘要定位。只有原发布器通过 check-undispatched 只读核对原批准计划、原始回执、封存观察、登记、报告和证据一致，才能排除对应尝试中已证实未派发的单步。缺件、冲突或无法验证时停下。写入次数预留后因前提变化而未派发，原许可次数仍已占用。再次提出该写入须有独立的新批准，仍须在派发前按本次 write_guard 核实对象、状态及权限。同页其他计划仍须逐项核对，新增动作须取得本轮批准并满足原有前置。跨项目、不同网址、改用另一对象标识或无法可靠绑定时，办理人先独立核对历史和真实写入，再决定是否有安全的只读抵达方式。实际授权和当前权限仍须由宿主核对。
+
+## P1 补探与查回
+
+按所选原件查回原步骤和分支尝试。两种来源的只读终态都要有绑定的独立读值。scope.images 指向原观察当时记录的图，使用前按原图摘要及尝试核对，缺图不作视觉证明。查看 scope.findings 中的原判、差异、当前有效决定和历史。单独列明未验证的无错要求。复核答复不授予补探权限。既有交接的原件或有效历史改变时，重新离线比对并保留原交接。
+
+逐项确认新操作和必要的安全抵达，按 required_by 核对其用途。写入须声明实际风险和可绑定的对象、命令及结果。改名、换定位或新编号不会恢复已用的写入许可。除原尝试外还需查当前项目同目标的 P1 预留，Midscene 在派发前保存 midscene-write.json，评审提议的文件带运行号前缀。预留缺少回执时停止，先查原件。跨项目或页面变化由办理人另行核对，不从新地址推定可重提。只查看已有交接时仅将 p1_handoff 交给评审，禁止为查回重新发起探索。
+
+## v1.3 逐项引用与补探
+
+拿到完整初稿后，指定本轮路线和确切 P0 尝试。用 target_url 绑定原页面，p0.version 取该次业务版本，无业务版本时用 sha256: 加原计划摘要。p0.steps 取原稿动作、操作方式、预期、输入和 result_checks，保留 step_id。原计划没有 condition 时按原浏览器绑定的完整网址填入，business_object 优先取计划同名字段，缺省用 Midscene 的原目标或 Chrome 语义目标的 name。无法唯一识别时停止。不得从末态倒推之前的情形。
+
+初稿每步用 source_step_id 指向原来那个时点。同一动作有多项独立断言时，可分别选择相同 id、判据、对象和时点的 result_checks。新目标不带原步骤引用。拿到 p0_ref 时核对 scope.native 的原始执行者、回执、读值及原件指针。原步骤的失败、待审和辅助缺项仍保留。原生断言不要求第二工具、固定选择器、辅助图或接口成功。涉及视觉必验或全程无错时显式填写 evidence_required，不能用文字读值证明。
+
+按本轮主套件及 Python 环境复核原件。直接调用异地子包前，将 UI_TEST_SUITE 指向所选主包绝对目录。输入 data、实际观察者、监测来源和封存投影须可核实。只引用事实的步骤不能再充当原始观察。
+
+- original-page 需核对当步对象、时点、用途、原图、回执和现场复核。visual_review 中的 at 及非空 context 应与采集记录一致，布尔值、极窄图、空白图和事后重访均不能代替直接整页。图像只作辅助时，缺图不改变独立证明的业务事实，不派发补拍或重做操作。
+- scope.native.technical 单列初稿指定的技术项、原件指针或未核实原因，技术缺项不触发页面补查。
+- 按 scope.native.interface 查看接口未知或归属不足，按 scope.native.acceptance 查看页面受理。已确认页面受理且有独立原件时只引用对应事实，不能从中推定接口成功。写入结果未知、对象不符或存在反证时停止，禁止重提。
+- 查历史时把原 p1_handoff 交给 p1-review。review_only 会新建评审交接。
+
+已证不符、写入未知和无法安全抵达时不重试。瞬时结果用 transient 标明。仅对能在同对象安全重读的 read 步骤指定 recoverable 为 true。保留 prior_ref 的已证项和 missing，本次只对 missing 派发。新阶段统一交一个报告，current_ref 只代表新观察。全覆盖、仅查历史或没有获准项时交还已有证据，独立入口结束。
+
+每步在业务层写 result_checks，chrome 内写 action、risk_level、语义 target 和 verify.native 为 true。缺口及必要抵达只按本轮逐项批准的 approved_step_ids 准备。需要集中征询时改用 collect_selection 为 true，不同时传 approved_step_ids。按 question.items 一次性展示候选和依赖。用户回答后保持原请求字段不变，追加 p1_answer 的 source 为 user、ref、text、question_ref 和 decisions（按编号 approve、defer、deny），重新核对请求摘要。拒绝、暂缓、未答复或未获准抵达均不可派发。此选择不提供模型、账号、业务操作或写入权限。缺实际权限时停在计划交接。重开沿用同一运行号，已有计划不重发。

@@ -58,7 +58,9 @@ class DailyImages:
             image = {**image, "path": str(target)}
         pixels, kind = read_bitmap(image)
         href, reason = None, None
-        if pixels is not None:
+        if image.get("missing_reason") and image.get("full_page"):
+            reason = image["missing_reason"]  # Raw rejected pixels remain in the original run.
+        elif pixels is not None:
             path = canonical_display_path(image["path"]).resolve() if source else None
             if (path is None or path.drive != self.folder.drive
                     or not durable_source(path, self.owner, image)):
@@ -69,7 +71,11 @@ class DailyImages:
         identity = {key: case[key] for key in ("run_id", "case_id", "branch_id", "attempt_ref",
                                                "session_id", "node_id") if key in case}
         capture = {key: image[key] for key in ("sha256", "capture_id", "point", "moment_ref",
-                                                "object_ref", "state_ref", "full_page") if key in image}
+                                                "object_ref", "state_ref", "full_page", "captured_at",
+                                                "completed_at", "revealed", "width", "height",
+                                                "request_id", "revisit_of", "revisit") if key in image}
+        if image.get("support", "direct") != "direct":
+            capture["support"] = "context"
         self.entries.append(dict(identity, **capture, step_id=step.get("step_id"), anchor=ref,
                                  source_ref=image.get("source_ref") or source or ("embedded" if pixels else None),
                                  href=href, missing_reason=reason))

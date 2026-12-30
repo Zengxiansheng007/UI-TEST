@@ -32,7 +32,7 @@ function inspect(control,{selector,panel,target,kind,activate}) {
   if(activate) control.click();
   return {closed:true,label:target,panel:nodes[0].id};
 }
-async function probe(page,s,held,activate=false) {
+async function probe(page,s,held,activate=false,check) {
   if(!eligible(s)) return null;
   let handle=held;
   try {
@@ -40,9 +40,13 @@ async function probe(page,s,held,activate=false) {
     if(await control.count()!==1 || await panel.count()!==1 || await panel.isVisible()) return null;
     handle ??=await control.elementHandle({timeout:1000});
     if(!handle || !(await handle.isVisible())) return null;
+    if (activate) check?.();
     const snapshot=await handle.evaluate(inspect,{selector:s.takeover.selector,panel:s.expect.selector,target:s.target,kind:s.takeover.kind,activate});
     if(snapshot?.closed && snapshot.label===s.target && snapshot.panel===s.expect.selector.slice(1)) return handle;
-  } catch { /* Detached, unreadable or otherwise uncertain targets are never retried. */ }
+  } catch (error) {
+    if (error?.message==='E_CONSENT_REVOKED') throw error;
+    // Detached, unreadable or otherwise uncertain targets are never retried.
+  }
   if(!held && handle) await handle.dispose().catch(()=>{});
   return null;
 }

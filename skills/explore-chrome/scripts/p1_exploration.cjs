@@ -1,5 +1,5 @@
 /** Compare a complete Chrome P1 draft with one selected P0 attempt offline. */
-const {classify,sameIntent} = require('./p1_facts.cjs');
+const {sourceCase,gapStep,classify,sameIntent,overlaps,writeAction,priorP1Write} = require('./p1_facts.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
@@ -17,6 +17,7 @@ const within = (root, filename) => {
   return Boolean(relative) && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 };
 const methods = {
+  read: ['read', 'none'],
   aiTap: ['click', 'midscene'],
   aiInput: ['fill', 'midscene'],
   aiQuery: ['read', 'none'],
@@ -93,6 +94,7 @@ function checkedAttempt(p0, approvedUrl) {
         || binding.pageId < 0 || !Number.isFinite(binding.timeOrigin) || !text(binding.targetId)
         || businessUrl(binding.url) !== approvedUrl
         || businessUrl(selected.target_url ?? plan.target_url) !== approvedUrl) return context;
+    if(row.original_requirements?.version==='1.3' && !equal(selected.original_case,row.original_requirements)) return context;
     return {...context, case_version:selected.case_version, plan: selected.steps, plan_sha256: archive.plan_sha256,
       approval_ref:plan.approval_ref,caseIndex:(plan.cases ?? [plan]).indexOf(selected)};
   }
@@ -103,8 +105,11 @@ function checkedAttempt(p0, approvedUrl) {
   }
   const project = path.resolve(path.dirname(observations), '..', '..');
   const scope = unique(binding.dependencies, item => item?.source === 'confirmed-scope.json');
-  if (businessUrl(archivedJson(project, scope)?.url) !== approvedUrl) return context;
+  if (businessUrl(archivedJson(project, scope)?.url) !== approvedUrl &&
+      !(row.original_requirements?.version==='1.3' && !binding.dependencies?.some(d=>d.source==='confirmed-scope.json')
+        && businessUrl(row.browser_binding?.url)===approvedUrl)) return context;
   const selected=archivedJson(project,binding);
+  if (row.original_requirements?.version==='1.3' && !equal(selected?.original_case,row.original_requirements)) return context;
   const page_steps = selected?.page_steps;
   return Array.isArray(page_steps) ? {...context, case_version:selected.case_version, plan: page_steps, plan_sha256: binding.sha256} : context;
 }
@@ -205,13 +210,13 @@ function provenChrome(step, selected, observed, row, observations) {
 function proven(step, selected, observed) {
   if (!selected || !sameIntent(step, selected) || !observed || observed.action !== selected.action ||
       observed.expected_result !== selected.expected_result || observed.operation !== selected.operation ||
-      observed.first_attempt || observed.takeover || observed.status !== 'passed' ||
+      observed.first_attempt || observed.takeover || !verifiedResult(step,observed) ||
       observed.verification_actor !== 'playwright' || observed.write_state === 'write_outcome_unknown') return false;
   if (!Object.hasOwn(methods, selected.operation)) return false;
 
   const [action, actor] = methods[selected.operation];
   if (step.chrome.action !== action || observed.action_actor !== actor ||
-      (action === 'read' && observed.observation_actor !== 'midscene') ||
+      (selected.operation === 'aiQuery' && observed.observation_actor !== 'midscene') ||
       !equal(step.data, selected.data) ||
       (action === 'fill' && step.chrome.value !== selected.value)) return false;
 
@@ -233,6 +238,9 @@ function evidenceRef(observations, row, step_id, observations_sha256) {
 
 function pureRead(action) {
   if (action?.action!=='read') return false;
+  if (action.verify?.native===true && equal(action.verify,{native:true}) && action.target?.strategy==='semantic' &&
+      ['r0-read-only','r1-read-only-authenticated'].includes(action.risk_level) &&
+      Object.keys(action).every(k=>['action','target','verify','risk_level'].includes(k))) return true;
   const fields=['action','risk_level','verify','target','feedback','capture_viewport','display_only','presentation'];
   if (Object.keys(action).some(k=>!fields.includes(k)) ||
       !['r0-read-only','r1-read-only-authenticated',undefined].includes(action.risk_level) ||
@@ -249,13 +257,21 @@ function validateDraft(draft) {
   const prior = new Set();
   for (const step of draft.steps) {
     const {chrome, business_object: scope} = step;
-    pureRead(chrome);
+    const semantic=step.result_checks!==undefined;
+    if(!semantic) pureRead(chrome);
     const {control, visible} = chrome?.verify ?? {};
     const controlKeys = control && ['label', 'value'].filter(key => Object.hasOwn(control, key));
     const native = chrome?.action === 'select';
     const compound = chrome?.target?.strategy === 'query' || chrome?.from_step !== undefined ||
       chrome?.verify?.dialog !== undefined || chrome?.allowed_actions !== undefined;
-    if (compound) {
+    if (semantic) {
+      if (!text(scope) || !['read','click','fill','select'].includes(chrome?.action) ||
+          chrome.target?.strategy!=='semantic' || !text(chrome.target.name) || !text(chrome.target.role) ||
+          !equal(chrome.verify,{native:true}) || Object.keys(chrome).some(k=>!['target','verify','risk_level','action','value'].includes(k)) ||
+          !['r0-read-only','r1-read-only-authenticated'].includes(chrome.risk_level) ||
+          (['fill','select'].includes(chrome.action) ? typeof chrome.value!=='string' : chrome.value!==undefined))
+        throw Error('Invalid native Chrome P1 step');
+    } else if (compound) {
       const query = chrome.target?.strategy === 'query';
       const sequence = query ? ['fill','check','click','wait'] : ['click','inspect'];
       const key = query ? 'query' : 'dialog';
@@ -293,7 +309,6 @@ function unsafeStep(steps, selected, context, approvalRef) {
     const query = action.target?.strategy === 'query';
     // A distinct, read-only reconciliation does not resend a prior command.
     if (action.action === 'read') continue;
-    const response = action.verify?.response;
     const prior = context.row?.steps?.filter(old => {
       // A claim consumes the old allowance even when a pre-click check
       // stopped the action. Only a newly approved guarded write can use
@@ -304,29 +319,15 @@ function unsafeStep(steps, selected, context, approvalRef) {
         action.write_guard && action.verify?.write;
       if (context.route===CHROME && context.plan_sha256 && old.dispatch_count===0 &&
           old.status==='blocked' && (old.dispatch_outcome==='not-dispatched' || preflight)) {
-        context.unused ??= unusedWrites(path.dirname(context.observations),context.plan_sha256);
+        context.unused ??= unusedWrites(path.dirname(context.observations),context.plan_sha256,context);
         if (context.unused.some(([i,id])=>i===context.caseIndex && id===old.step_id)) return false;
       }
       const original = context.plan.find(s=>s.step_id===old.step_id);
-      const previous = original?.verify?.response ?? original?.observe?.response ?? old.interface_result;
-      const sameEndpoint = response && previous && text(response.pathname) &&
-        ['pathname','method'].every(key=>response[key]===previous[key]) &&
-        (!previous.origin || !response.origin || previous.origin===response.origin);
-      // A matching intent label alone cannot merge distinct approved IDs
-      // from the same object field. Missing identity still fails closed.
-      if (sameEndpoint && text(previous.object?.key) && previous.object.key===response.object?.key &&
-          previous.object.source===response.object.source && text(previous.object.value) &&
-          text(response.object.value) && previous.object.value!==response.object.value) return false;
-      const sameCommand = sameEndpoint && (previous.object?.value==null || response.object?.value==null ||
-          equal(previous.object.value,response.object.value));
-      return sameCommand || old.step_id === step.step_id || old.action === step.action ||
-        (text(step.business_object) && [original?.business_object,original?.target?.selector,
-          old.locator?.selector].includes(step.business_object));
+      return overlaps(step,original,old);
     }) ?? [];
     const dispatched = prior.find(old => ['unknown','outcome-unknown'].includes(old.status) ||
       ['accepted','unknown','conflict'].includes(old.write_result?.acceptance) ||
-      (old.risk_level === 'r2-ui-write-test' || context.plan.some(s=>s.step_id===old.step_id &&
-        s.risk_level === 'r2-ui-write-test')) && (old.status === 'passed' || old.action_receipt_ref ||
+      (writeAction(old) || context.plan.some(s=>s.step_id===old.step_id && writeAction(s))) && (old.status === 'passed' || old.action_receipt_ref ||
           old.dispatch_count > 0 || old.claim) && !query ||
       ['write_succeeded_verified','write_outcome_unknown'].includes(old.write_state) ||
       (click && old.operation !== 'read' && (old.status === 'passed' || old.action_receipt_ref) &&
@@ -343,26 +344,27 @@ function unsafeStep(steps, selected, context, approvalRef) {
 
 // A previous approved plan may already have left the browser. Missing receipts
 // cannot restore its write allowance. Also check claims issued from review.
-function priorClaim(project, steps, selected, url) {
+function priorClaim(project, steps, selected, url, runtime) {
   if (!steps.some(s=>selected.has(s.step_id) && !pureRead(s.chrome))) return;
-  return scanClaims(path.join(project,'P1评审'),steps,selected,url) ||
-    scanClaims(path.join(project,'运行'),steps,selected,url);
+  return priorP1Write(project,steps,selected,url,false) ||
+    scanClaims(path.join(project,'P1评审'),steps,selected,url,runtime) ||
+    scanClaims(path.join(project,'运行'),steps,selected,url,runtime);
 }
 
 // Only the original publisher can reconcile the registration, receipt,
 // sealed observations and evidence. An unavailable reader proves nothing.
-function unusedWrites(dir,digest) {
+function unusedWrites(dir,digest,{suite,python}={}) {
   if (!fs.existsSync(path.join(dir,'stage.json'))) return [];
   try {
-    const main=path.resolve(__dirname,'../../ui-test');
-    const result=require('node:child_process').spawnSync('python',
+    const main=suite || process.env.UI_TEST_SUITE || path.resolve(__dirname,'../../ui-test');
+    const result=require('node:child_process').spawnSync(python || process.env.UI_TEST_PYTHON || 'python',
       ['-X','utf8','-B',path.join(__dirname,'publish.py'),'--suite',main,'--project',path.dirname(path.dirname(dir)),
        'check-undispatched',dir,digest],{windowsHide:true,encoding:'utf8',timeout:60000});
     return result.status===0 ? JSON.parse(result.stdout) : [];
   } catch {return [];}
 }
 
-function scanClaims(reviews, steps, selected, url) {
+function scanClaims(reviews, steps, selected, url, runtime) {
   if (!fs.existsSync(reviews)) return;
   if (fs.realpathSync(reviews)!==reviews) throw Error('Invalid Chrome history directory');
   for (const folder of fs.readdirSync(reviews,{withFileTypes:true})) {
@@ -386,7 +388,7 @@ function scanClaims(reviews, steps, selected, url) {
         const check=stepsRecorded=>unsafeStep(steps,selected,{row:{steps:stepsRecorded},plan:writes});
         let stop=check(recorded);
         if (stop?.prior_step_id && path.basename(reviews)==='运行') {
-          unused ??= unusedWrites(dir,hash(bytes));
+          unused ??= unusedWrites(dir,hash(bytes),runtime);
           stop=check(recorded.filter(s=>!unused.some(([i,id])=>i===index && s.step_id===id)));
         }
         if (stop) return {...stop,prior_run_id:past.run_id,reason:'prior-write-plan-reserved'};
@@ -395,15 +397,16 @@ function scanClaims(reviews, steps, selected, url) {
   }
 }
 
-function checkProposal(project,p0,step,targetUrl,approvalRef) {
+function checkProposal(project,p0,step,targetUrl,approvalRef,runtime) {
   const url = businessUrl(targetUrl);
   if (!url) throw Error('Invalid proposal URL');
   // Pure observations cannot replay a submission. Legacy cross-route review
   // handoffs may lack the archive digest required to authorize a new click.
   if (pureRead(step.chrome)) return;
   const selected = new Set([step.step_id]);
-  return unsafeStep([step],selected,checkedAttempt(p0,url),approvalRef) ||
-    priorClaim(project,[step],selected,url);
+  const context={...checkedAttempt(p0,url),suite:runtime?.suite,python:runtime?.python};
+  return unsafeStep([step],selected,context,approvalRef) ||
+    priorClaim(project,[step],selected,url,runtime);
 }
 
 // An approved gap never confers permission to replay an earlier step.
@@ -412,8 +415,14 @@ function selectApproved(steps, entries, ids, approvalRef) {
   if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
       ids.some(id => !steps.some(s => s.step_id === id)) || (ids.length && !text(approvalRef)))
     throw Error('Expected distinct approved P1 steps and an approval reference');
-  const approved = new Set(ids);
-  const selected = new Set(entries.filter(e => e.classification !== 'reference' &&
+  // Approval cannot recover an expired state or permit a known failure to be replayed.
+  const unavailable=new Set(entries.filter(e=>e.unavailable).map(e=>e.step_id));
+  for (const step of steps) if(step.requires?.some(id=>unavailable.has(id))) {
+    unavailable.add(step.step_id);
+    Object.assign(entries.find(e=>e.step_id===step.step_id),{unavailable:true,selection:'unsafe-arrival'});
+  }
+  const approved = new Set(ids.filter(id=>!unavailable.has(id)));
+  const selected = new Set(entries.filter(e => !e.unavailable && e.classification !== 'reference' &&
     approved.has(e.step_id)).map(e => e.step_id));
   for (const step of [...steps].reverse()) {
     if (!selected.has(step.step_id)) continue;
@@ -441,10 +450,52 @@ function deliver(directory, selection, originals = {}) {
   return {...originals, next_action: 'review', p1_handoff: target, execution_method: CHROME};
 }
 
-function prepare(project, request, approvedSha256) {
+// Present one business selection for a new Chrome round. An existing
+// per-item approval remains valid through the original approved_step_ids path.
+function collectSelection(reviews,input,entries) {
+  const {p1_answer:answer,run_id,draft}=input;
+  const needed=new Set(entries.filter(e=>!e.unavailable && e.classification!=='reference').map(e=>e.step_id));
+  for(const step of [...draft.steps].reverse()) if(needed.has(step.step_id))
+    for(const id of step.requires??[]) needed.add(id);
+  const items=entries.flatMap((entry,i)=>{
+    if(entry.unavailable || !needed.has(entry.step_id)) return [];
+    const {step_id,action,condition,expected_result,requires,business_object}=draft.steps[i];
+    return [{step_id,action,condition,expected_result,requires,business_object,
+      missing:entry.prior_ref?.scope?.native?.missing}];
+  });
+  if(!items.length) return {ids:[]};
+  const ref=hash(JSON.stringify({...input,p1_answer:undefined,entries}));
+  const question=JSON.parse(JSON.stringify({kind:'business',ref,items}));
+  const file=path.join(reviews,run_id+'.question.json');
+  const first=!fs.existsSync(file);
+  if(first){
+    if(answer) throw Error('Present the P1 question before answering');
+    write(file,question);
+  } else if(fs.realpathSync(file)!==file || !equal(read(file),question)) throw Error('P1 question changed');
+  if(!answer) return {pending:{entries,next_action:'ask-user',question:first?question:null,question_file:file}};
+  const {decisions}=answer;
+  if(answer.source!=='user' || !text(answer.ref) || !text(answer.text) || answer.question_ref!==ref ||
+      !decisions || typeof decisions!=='object' || Array.isArray(decisions) ||
+      Object.entries(decisions).some(([key,value])=>!items.some(i=>i.step_id===key) ||
+        !['approve','deny','defer'].includes(value))) throw Error('Invalid P1 decision');
+  const answers=Object.fromEntries(items.map(({step_id:id})=>[id,decisions[id]??'unanswered']));
+  const selected=new Set();
+  for(const [i,step] of draft.steps.entries()){
+    if(entries[i].classification==='reference' || answers[step.step_id]!=='approve') continue;
+    const group=new Set([step.step_id]);
+    for(const s of [...draft.steps].reverse()) if(group.has(s.step_id))
+      for(const id of s.requires??[]) group.add(id);
+    if([...group].every(id=>answers[id]==='approve')) for(const id of group) selected.add(id);
+  }
+  return {ids:[...selected],approval:{selection_ref:ref,question_count:1,question_file:file,answer_ref:answer.ref,answers}};
+}
+
+
+function prepare(project, request, approvedSha256, {suite,python}={}) {
   const bytes = fs.readFileSync(request);
   if (hash(bytes) !== approvedSha256) throw new Error('P1 input differs from the reviewed request');
-  const {draft, p0, compare_only, review_only, approved_step_ids, run_id, branch_id, attempt_ref, target_url, approval_ref} = JSON.parse(bytes);
+  const input=JSON.parse(bytes);
+  const {draft, p0, compare_only, review_only, approved_step_ids, run_id, branch_id, attempt_ref, target_url, approval_ref}=input;
   if (draft?.status !== 'complete' || !safeId(draft.id) || !text(draft.version) || !safeId(p0?.id) ||
       ![run_id, branch_id, attempt_ref].every(safeId) || !text(approval_ref)) {
     throw new Error('Supply the completed, versioned P1 draft, written P0 and approved round identity');
@@ -455,20 +506,25 @@ function prepare(project, request, approvedSha256) {
   const approvedUrl = businessUrl(target_url);
   if (!approvedUrl) throw new Error('Invalid P1 target URL');
   validateDraft(draft);
+  sourceCase(draft,draft.steps);
   businessSteps(p0.steps);
-  const context = {...checkedAttempt(p0, approvedUrl), observations_sha256:p0.observations_sha256};
+  const context = {...checkedAttempt(p0, approvedUrl), suite, python, observations_sha256:p0.observations_sha256};
+  if(draft.target_url && businessUrl(draft.target_url)!==approvedUrl) throw Error('P1 target URL mismatch');
   const {row, observations, route} = context;
   const entries = draft.steps.map(step => classify(step,p0,context,(selected,observed) =>
     route === CHROME ? provenChrome(step,selected,observed,row,observations) : proven(step,selected,observed)));
   if (compare_only === true) return {entries,next_action:'compare'};
-  const selected = selectApproved(draft.steps, entries, review_only ? [] : approved_step_ids, approval_ref);
-
-  const approval = {approval_ref, step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
+  if (input.p1_answer && !input.collect_selection || input.collect_selection && approved_step_ids!==undefined)
+    throw Error('Use one P1 approval path');
 
   const root = fs.realpathSync(project);
   const reviews = path.join(root, 'P1评审');
   fs.mkdirSync(reviews, {recursive: true});
   if (fs.realpathSync(reviews) !== reviews) throw new Error('P1 review must stay in the project');
+  const choice=!review_only && input.collect_selection===true && collectSelection(reviews,input,entries);
+  if (choice?.pending) return choice.pending;
+  const selected = selectApproved(draft.steps, entries, review_only ? [] : choice?.ids??approved_step_ids, approval_ref);
+  const approval = {approval_ref, ...choice?.approval, step_ids:draft.steps.filter(s=>selected.has(s.step_id)).map(s=>s.step_id)};
   const directory = path.join(reviews, run_id);
   if (fs.existsSync(directory)) {
     const target = handoffPath(directory);
@@ -479,18 +535,23 @@ function prepare(project, request, approvedSha256) {
     return {next_action:'review',p1_handoff:target,execution_method:CHROME};
   }
   const stop = unsafeStep(draft.steps,selected,context,approval_ref) ||
-    priorClaim(root,draft.steps,selected,approvedUrl);
-  fs.mkdirSync(directory);
+    priorClaim(root,draft.steps,selected,approvedUrl,{suite,python});
   for (const entry of entries) {
     const requiredBy = draft.steps.filter(s=>selected.has(s.step_id) && s.requires?.includes(entry.step_id));
     if (requiredBy.length) entry.required_by = requiredBy.map(s=>s.step_id);
   }
   const source = {id: p0.id, version:p0.version ?? p0.case_version, steps:p0.steps, run_id: p0.run_id, branch_id: p0.branch_id, attempt_ref: p0.attempt_ref, observations_sha256:p0.observations_sha256, observations: observations ?? null};
   const selection = {draft, p0: source, entries, approval, stop, request_sha256:approvedSha256};
-  if (stop || review_only || !selected.size) return deliver(directory, selection);
+  if (stop || review_only || !selected.size) {
+    fs.mkdirSync(directory);
+    return deliver(directory, selection);
+  }
 
-  const steps = draft.steps.filter(step => selected.has(step.step_id)).map(step =>
-    ({...step.chrome, step_id: step.step_id, condition: step.condition, business_object: step.business_object,
+  const subset=draft.steps.filter(step=>selected.has(step.step_id)).map(s=>
+    gapStep(s,entries.find(e=>e.step_id===s.step_id)));
+  const original_case=sourceCase(draft,subset);
+  const steps = subset.map(step =>
+    ({...step.chrome, ...(step.result_checks && {result_checks:step.result_checks}), step_id: step.step_id, condition: step.condition, business_object: step.business_object,
       intent: step.action, expected_result: step.expected_result, ...(step.data !== undefined && {data: step.data})}));
   const planPath = path.join(directory, 'chrome-plan.json');
   const actions = steps.map(({step_id}) =>
@@ -498,7 +559,13 @@ function prepare(project, request, approvedSha256) {
   const p1 = {actions, handoff:path.relative(root,handoffPath(directory)).split(path.sep).join('/'),
     source:{case_id:p0.id,run_id:p0.run_id,branch_id:p0.branch_id,attempt_ref:p0.attempt_ref,
       observations_sha256:p0.observations_sha256}};
-  write(planPath, {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps, p1});
+  const plan = {run_id, case_id: draft.id, branch_id, attempt_ref, target_url, approval_ref, steps, p1,
+    ...(original_case && {original_case})};
+  // Check the exact gap and arrival plan before reserving this run. Historical
+  // Midscene evidence can remain in the full draft without being dispatched.
+  require('../../ui-test/scripts/observer/chrome_checks.cjs').checkChromePlan(plan);
+  fs.mkdirSync(directory);
+  write(planPath, plan);
   const planDigest = hash(fs.readFileSync(planPath));
   write(path.join(directory, 'p1-selection.json'), {...selection, plan_sha256: planDigest});
   return {next_action: 'explore', execution_method: CHROME, review_id: run_id, chrome_plan: planPath,

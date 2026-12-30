@@ -9,35 +9,11 @@ const {inspectFields} = require('./write_chain.cjs');
 const {inspectQuery} = require('./step_actions.cjs');
 const {inspectSelections} = require('./native_selection.cjs');
 
-async function documentIdentity(page) {
-  return page.evaluate(() => ({url:location.href,timeOrigin:performance.timeOrigin}));
-}
-
-async function childDocument(page, spec) {
-  if (!spec?.selector || !spec.title || !spec.url) throw new Error('E_CHROME_FRAME_IDENTITY');
-  const owner = page.locator(spec.selector);
-  if (await owner.count() !== 1 || !await owner.isVisible() ||
-      await owner.getAttribute('title',{timeout:1500}) !== spec.title)
-    throw new Error('E_CHROME_FRAME_IDENTITY');
-  const handle = await owner.elementHandle({timeout:1500});
-  try {
-    const scope = await handle.contentFrame();
-    if (!scope) throw new Error('E_CHROME_FRAME_IDENTITY');
-    // The snapshot can omit a hidden peer. Require the bound document to be
-    // the only child with this URL even when the snapshot shows a single match.
-    const peers = page.frames().filter(item => item !== page.mainFrame() && item.url() === spec.url);
-    if (peers.length !== 1 || peers[0] !== scope) throw new Error('E_CHROME_FRAME_IDENTITY');
-    const identity = await documentIdentity(scope);
-    if (identity.url !== spec.url || !Number.isFinite(identity.timeOrigin) ||
-        spec.timeOrigin !== undefined && spec.timeOrigin !== identity.timeOrigin)
-      throw new Error('E_CHROME_FRAME_IDENTITY');
-    return {scope,frame:{selector:spec.selector,title:spec.title,...identity}};
-  } finally { await handle.dispose(); }
-}
+const {documentIdentity,childDocument}=require('../../ui-test/scripts/observer/chrome_page.cjs');
 
 async function bindChromePage(browser, selected, observeStep) {
   if (!Number.isInteger(selected.pageId) || selected.pageId < 0 ||
-      !Number.isFinite(selected.timeOrigin) || typeof selected.url !== 'string' || typeof observeStep !== 'function')
+      !Number.isFinite(selected.timeOrigin) || typeof selected.url !== 'string' || observeStep!==undefined && typeof observeStep !== 'function')
     throw new Error('E_CHROME_PAGE_IDENTITY');
   const matches = [];
   for (const context of browser.contexts()) {
@@ -86,17 +62,25 @@ async function bindChromePage(browser, selected, observeStep) {
   }
   return verifier({scope:page});
 
-  function verifier({scope,frame}) {
+  function verifier({scope,frame},poc) {
     const assertCurrent = async options => {
       await checkPage(frame ? {} : options);
+      if (poc) await poc.inspect();
       if (frame && (await childDocument(page,frame)).scope !== scope) throw new Error('E_CHROME_FRAME_IDENTITY');
     };
     return {
-      binding,frame,forFrame,assertCurrent,
+      binding,frame,assertCurrent,poc,
+      forFrame:async spec=>poc?verifier(await childDocument(page,spec),poc):forFrame(spec),
+      withPoc(host,scopeIdentity) {
+        const {pocBoundary}=require('../../ui-test/scripts/poc_boundary.cjs');
+        return verifier({scope,frame},pocBoundary(host,page,scopeIdentity));
+      },
+      capturePage:(output,image,options)=>require('./page_evidence.cjs').savePage(
+        page,output,image,{...options,originalBusiness:!!poc,check:assertCurrent}),
       watchDialogs:supportsEvents && page.on
         ? step=>watchDialogs(page,binding,step) : undefined,
-      beginSignals:step=>beginSignals(page,scope,step.verify),
-      watchFeedback:step=>watchFeedback(scope,binding,document,frame,step,page),
+      beginSignals:(step,pendingWrites)=>beginSignals(page,scope,step.verify,pendingWrites,document,frame),
+      watchFeedback:step=>watchFeedback(scope,binding,document,frame,step,page,!!poc),
       async presentation(visible,request) {
         await assertCurrent();
         const observation=await scope.evaluate(inspectPresentation,{visible,request});
@@ -146,9 +130,18 @@ async function bindChromePage(browser, selected, observeStep) {
         await assertCurrent();
         return scope.evaluate(inspectSelections,{target,value});
       },
-      async assertTarget({selector,role,name},candidates) {
+      async assertTarget({selector,role,name,name_prefix},candidates) {
         await assertCurrent();
-        const scoped = scope.locator(selector).and(scope.getByRole(role,{name,exact:true}));
+        const area = scope.locator(selector);
+        const exact = scope.getByRole(role,{name,exact:true});
+        if (name_prefix) {
+          // Dynamic names are scoped to one visible approved region or control.
+          // A duplicate elsewhere cannot be correlated with an unscoped snapshot UID.
+          if (await area.count() !== 1 || !await area.isVisible() || await exact.count() !== 1) return false;
+          const inside = area.getByRole(role,{name,exact:true});
+          return await area.and(exact).or(inside).count() === 1 && await exact.isVisible();
+        }
+        const scoped = area.and(exact);
         const count = await scoped.count();
         if (count === 1 && await scoped.isVisible()) return true;
         // Only the approved locator and visible match ordinals, never unrelated page text.
@@ -175,6 +168,7 @@ async function bindChromePage(browser, selected, observeStep) {
           scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,scrollX,scrollY}));
       },
       async begin(spec,{allowNavigation=true}={}) {
+        if (!observeStep) throw Error('E_CHROME_SECONDARY_UNAVAILABLE');
         if (spec.frame && !frame) return (await forFrame(spec.frame)).begin(spec,{allowNavigation});
         if (frame && (!spec.frame || Object.keys(spec.frame).some(key => spec.frame[key] !== frame[key])))
           throw new Error('E_CHROME_FRAME_IDENTITY');
@@ -185,17 +179,19 @@ async function bindChromePage(browser, selected, observeStep) {
           finishAction = resolve;
           cancelAction = reject;
         });
+        const delayed=[];
         let observation, markDispatched;
         await new Promise((armed, failed) => {
           observation = observeStep(page,spec,() => {
             armed();
             return action;
-          },{scope,onArmed:mark => { markDispatched = mark; }});
+          },{scope,onArmed:mark => { markDispatched = mark; },
+            onPending:(req,request_index,started)=>delayed.push({req,request_index,started})});
           observation.then(() => failed(new Error('E_CHROME_OBSERVATION_NOT_ARMED')),failed);
         });
         return {
           markDispatched,
-          async finish() {
+          async finish(pendingWrites,step_id,source_ref) {
             const returnedAt = performance.now();
             try {
               await assertCurrent({afterAction:allowNavigation});
@@ -207,6 +203,12 @@ async function bindChromePage(browser, selected, observeStep) {
             finishAction({returnedAt});
             const result = await observation;
             await assertCurrent();
+            if (pendingWrites && step_id && spec.write) {
+              for (const {req,request_index,started} of delayed)
+                pendingWrites.set(req,{source_step_id:step_id,request_index,started,...(source_ref && {source_ref}),
+                  document:before,object:spec.response.object});
+            }
+            if (poc) await poc.clean(result);
             return {...result,binding,document:{before,after:document},...(frame && {frame})};
           },
           async cancel() {
@@ -219,4 +221,4 @@ async function bindChromePage(browser, selected, observeStep) {
   }
 }
 
-module.exports = {bindChromePage};
+module.exports = {bindChromePage,documentIdentity,childDocument};

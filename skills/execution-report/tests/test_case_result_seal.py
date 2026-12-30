@@ -33,3 +33,21 @@ def test_same_value_cannot_borrow_a_sibling_reference(tmp_path):
     plan = dict(step_id="s",case_plan_sha256="a"*64,result_checks=[dict(id="stock",expected=False)])
     with pytest.raises(ValueError, match="E_CASE_RESULT"):
         check(plan, dict(status="passed", results=[result]), tmp_path)
+
+
+def test_exploration_shows_independent_expectations_outside_diagnostics():
+    from ui_test_core.suite import selected_suite
+    reporter = selected_suite().load_package("execution-report")
+    import importlib
+    render = importlib.import_module(reporter.__name__ + ".stage_report").render_step
+    step = dict(step_id="one", action="Read", status="failed", phase="test", results=[
+        dict(result_id="stock<one>", expected=False, actual=False, status="passed"),
+        dict(result_id="total", expected=3, actual=0, status="mismatch"),
+        dict(result_id="notice", expected="saved", status="unreadable")])
+    for chrome in (False, True):
+        _, html, _ = render(step, "one", [], {}, exploration=True, chrome=chrome)
+        visible, technical = html.split('<details class="step-technical">')
+        assert "stock&lt;one&gt;" in visible and "stock<one>" not in html
+        assert "预期 false" in visible and "实际 false" in visible
+        assert "预期 3" in visible and "实际 0" in visible and "mismatch" in visible
+        assert "未取得读值" in visible and "逐项实测" not in technical

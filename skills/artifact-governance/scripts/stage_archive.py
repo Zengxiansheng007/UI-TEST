@@ -192,6 +192,7 @@ def copy_stage(root, folder, approval, preview, sid, checkpoint):
     settings = local_file(root, "governance-settings.json")
     original = load_strict_json(settings).get("original_project_root") if settings.exists() else None
     manifest = dict(schema_version="ui-test.stage-archive.v1",project=str(root),original_project_root=original,
+                    evidence_history=1,
                     stage_signature=claim["stage_signature"],approval_id=approval["approval_id"],preview_id=preview["preview_id"],
                     stage=stage,report_ref=stage.get("report_ref"),source_ref=stage.get("source_ref"),files=files,
                     downstream=sorted(ref for ref,fact in preview["stages"].items() if fact.get("origin",{}).get("stage_id") == sid))

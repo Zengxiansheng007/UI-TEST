@@ -19,3 +19,7 @@ Chrome 混批按返回的 cases 查看每条计划的 attempted、派发次数�
 ## Validation
 
 Run the tests in this Skill's tests directory against the selected installation. Inspect source pointers, attempt identity and any missing-evidence reason in the returned JSON.
+
+### 读取迁移的探索原图
+
+[证据读取](scripts/__init__.py)在搬移后仅核对同运行下的已登记原图。旧绝对引用必须与本地回执、原件摘要及步骤索引一致。不能访问旧盘符补证，不能以相邻截图替换或自行修改旧引用。

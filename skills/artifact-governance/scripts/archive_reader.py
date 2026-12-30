@@ -198,10 +198,13 @@ def verify_attempt(files, source, case, attempt, stage_index, durable, plans):
     files.key("",attempt.get("evidence_ref"))
     binding = attempt.get("binding") or {}
     version = attempt.get("version")
-    if not binding and plans:
-        binding = plans.get((case["case_id"], case["branch_id"], attempt["attempt_ref"], key))
-        if binding and not version:
-            version = binding["version"]
+    if plans:
+        plan = plans.get((case["case_id"], case["branch_id"], attempt["attempt_ref"], key))
+        if source["stage_type"] == "explore-chrome" and "binding" not in attempt and plan:
+            binding = plan
+            version = version or plan["version"]
+        if not plan or binding != plan:
+            raise ValueError("E_ARCHIVE_VERSION_BINDING " + case["case_id"])
     if not binding or binding.get("version") != version:
         raise ValueError("E_ARCHIVE_VERSION_BINDING " + case["case_id"])
     for item in [binding,*binding.get("dependencies",[])]:
@@ -371,7 +374,12 @@ def archive_view(folder, manifest):
             if durable_review_image(target, files.roots[0] / run, entry["sha256"]):
                 durable[key] = target
     plans, review = {}, None
-    if source["stage_type"] == "explore-chrome":
+    # Preserve the verification projection of packages sealed before history was tracked.
+    histories = None
+    if manifest.get("evidence_history") == 1:
+        from .evidence_history import verify_history
+        histories = verify_history(files, run, source, index)
+    if source["stage_type"] == "explore-chrome" or (histories is not None and source["stage_type"] == "midscene"):
         from .archive_review import verify_review
         plans, review = verify_review(files, run, source, summary, durable)
     results = []
@@ -421,7 +429,8 @@ def archive_view(folder, manifest):
         info.append('<p>来源探索 <a href="related.html">'+escape(origin["stage_id"])+'</a> · <a href="'+files.row("",origin["observations"])["archived_ref"]+'">探索观察原件</a></p>')
     if review:
         counts = review["summary"]
-        if (not owner.get("sha256") or f'执行完整 {counts["completed"]} · 最终通过 {counts["passed"]}' not in html
+        verdict = "业务通过" if "total" in counts else "最终通过"
+        if (not owner.get("sha256") or f'执行完整 {counts["completed"]} · {verdict} {counts["passed"]}' not in html
                 or (review["revision"] and f'人工复核 · 第 {review["revision"]} 版' not in html)):
             raise ValueError("E_ARCHIVE_REVIEW_REPORT " + sid)
         info.append(f'<p>归档时原判待审 {review["original_groups"]} 组，{review["original_occurrences"]} 次 · '
@@ -437,6 +446,8 @@ def archive_view(folder, manifest):
     info.append("</ul></aside>")
     body = html.replace("</body>","".join(info)+"</body>",1) if "</body>" in html else html+"".join(info)
     checks = dict(stage_id=sid, cases=results, images=reader.images, origin=origin)
+    if histories is not None:
+        checks["evidence_history"] = histories
     if review:
         checks["review"] = review
     return body.encode("utf8"), checks, related

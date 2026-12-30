@@ -1,3 +1,4 @@
+const {png,dimensions,reviewPage}=require('../skills/explore-chrome/tests/page_sample.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'), os=require('node:os'), path=require('node:path');
@@ -6,11 +7,12 @@ const {reviewP1}=require('../skills/review/scripts/p1_review.cjs');
 const step=(id,target='#label')=>({step_id:id,condition:'form open',action:'Click old label',expected_result:'date appears',phase:'preparation',operation:'click',target,expect:{selector:target,text:'Effective date'}});
 async function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'review-p1-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const calls=[];const page={context:()=>({}),isClosed:()=>true,locator:s=>({count:async()=>1,isVisible:async()=>true,click:async()=>calls.push(s),innerText:async()=>s==='#past'?'invalid':'Effective date'})};
- const steps=[step('p0')]; const original=await runExplorationStage({outputRoot:root,runId:'original',page,cases:[{id:'P0',steps,usesStagePage:true}]});
+ const calls=[];const page={context:()=>({}),frames:()=>[],screenshot:async()=>png,
+    mainFrame:()=>({evaluate:async()=>dimensions}),locator:s=>({count:async()=>1,isVisible:async()=>true,click:async()=>calls.push(s),innerText:async()=>s==='#past'?'invalid':'Effective date'})};
+ const steps=[step('p0')]; const original=await runExplorationStage({reviewPage,outputRoot:root,runId:'original',page,cases:[{id:'P0',steps,usesStagePage:true}]});
  const p0={id:'P0',run_id:'original',branch_id:'P0',attempt_ref:'1',steps,observations:original.observations};
  const draft={id:'P1',version:'1',status:'complete',steps:[step('same')]};
- const {p1_handoff}=await runP1Exploration({outputRoot:root,runId:'review',p0,draft});return {p1_handoff,calls,page,p0,draft,root};
+ const {p1_handoff}=await runP1Exploration({reviewPage,outputRoot:root,runId:'review',p0,draft});return {p1_handoff,calls,page,p0,draft,root};
 }
 test('reference-only delivery revises the precise sentence from the original step without asking or running',async t=>{
  const {p1_handoff,calls,p0}=await fixture(t);
@@ -23,11 +25,11 @@ test('approve and defer individual points; review reentry cannot repeat an actio
  const {p1_handoff,calls,page}=await fixture(t);
  const points=[{id:'past',question:'Check past date warning?',step:step('past-date','#past')},{id:'future',question:'Check future date?',step:step('future-date','#future')}];
  const first=await reviewP1({p1_handoff,points});assert.equal(first.questions.length,2);assert.equal(calls.length,1);
- const selected=await reviewP1({p1_handoff,decisions:{past:'approve',future:'defer'},page});
+ const selected=await reviewP1({reviewPage,p1_handoff,decisions:{past:'approve',future:'defer'},page});
  assert.deepEqual(calls,['#label','#past']);assert.equal(selected.points[1].status,'deferred');assert.equal(selected.points[0].status,'failed');
  const ref=selected.points[0].ref;assert.equal(ref.step_id,'past-date');assert.equal(JSON.parse(fs.readFileSync(ref.observations)).cases[0].steps.length,1);
  assert.equal(selected.conflicts[0].expected,'date appears');assert.equal(selected.conflicts[0].actual,'invalid');assert.equal(selected.next_action,'ask-user');
- const repeat=await reviewP1({p1_handoff,decisions:{past:'approve'},page});assert.equal(repeat.points[0].status,'failed');assert.deepEqual(calls,['#label','#past']);
+ const repeat=await reviewP1({reviewPage,p1_handoff,decisions:{past:'approve'},page});assert.equal(repeat.points[0].status,'failed');assert.deepEqual(calls,['#label','#past']);
  await assert.rejects(reviewP1({p1_handoff,points:points.map(p=>({...p,step:{...p.step,target:'#other'}})),page}),/frozen/);
 });
 
@@ -35,10 +37,10 @@ test('approve and defer individual points; review reentry cannot repeat an actio
 test('reorder adjacent references against one P0 chronology and correct only their evidence pointer',async t=>{
  const {page,root}=await fixture(t);
  const steps=[step('first','#a'),step('second','#b')];
- const stage=await runExplorationStage({outputRoot:root,runId:'ordered',page,cases:[{id:'P0',steps,usesStagePage:true}]});
+ const stage=await runExplorationStage({reviewPage,outputRoot:root,runId:'ordered',page,cases:[{id:'P0',steps,usesStagePage:true}]});
  const p0={id:'P0',run_id:'ordered',branch_id:'P0',attempt_ref:'1',steps,observations:stage.observations};
  const draft={id:'P1',version:'1',status:'complete',steps:[{...steps[1],step_id:'B'},{...steps[0],step_id:'A'}]};
- const {p1_handoff}=await runP1Exploration({outputRoot:root,runId:'reorder',p0,draft});
+ const {p1_handoff}=await runP1Exploration({reviewPage,outputRoot:root,runId:'reorder',p0,draft});
  const result=await reviewP1({p1_handoff,edits:[{step_id:'A',field:'order',before_step:'B'},{step_id:'A',field:'evidence_ref',before:null}]});
  assert.deepEqual(result.draft.steps.map(s=>s.step_id),['A','B']);assert.deepEqual(result.revisions[0].before,['B','A']);assert.equal(result.revisions[0].previous_ref.step_id,'second');
  assert.equal(result.revisions[1].after.step_id,'first');assert.equal(result.draft.steps[0].evidence_ref.observations,stage.observations);
@@ -46,7 +48,7 @@ test('reorder adjacent references against one P0 chronology and correct only the
 test('confirmed text and actual mismatch survive a proposal to change the expected result',async t=>{
  const {page,root,p0,calls}=await fixture(t);
  const draft={id:'P1',version:'1',status:'complete',steps:[step('new','#past')]};
- const {p1_handoff}=await runP1Exploration({outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['new'],runId:'failed',p0,draft,page});
+ const {p1_handoff}=await runP1Exploration({reviewPage,outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['new'],runId:'failed',p0,draft,page});
  const result=await reviewP1({p1_handoff,edits:[{step_id:'new',field:'expected_result',before:'date appears',after:'invalid'}]});
  assert.equal(result.draft.steps[0].expected_result,'date appears');assert.equal(result.conflicts[0].actual,'invalid');assert.equal(result.conflicts[0].ref.step_id,'new');assert.equal(result.conflicts[0].proposed,'invalid');assert.equal(result.next_action,'ask-user');assert.equal(calls.length,2);
 });
@@ -62,14 +64,14 @@ test('abrupt parent exit releases the review lock and preserves the claimed atte
  await Promise.race([new Promise(resolve=>child.once('message',resolve)),closed.then(()=>{throw Error('child stopped before action');})]);
  await assert.rejects(reviewP1({p1_handoff}),/already active/);
  child.kill();await closed;
- const result=await reviewP1({p1_handoff,decisions:{past:'approve'},page});
+ const result=await reviewP1({reviewPage,p1_handoff,decisions:{past:'approve'},page});
  assert.equal(result.points[0].status,'attempt-claimed');assert.equal(result.next_action,'ask-user');assert.equal(calls.length,1);
 });
 
 test('only approved and observed new point joins the revised draft with its own archive pointer',async t=>{
  const {p1_handoff,page,calls}=await fixture(t);
  await reviewP1({p1_handoff,points:[{id:'one',question:'Check next date?',step:step('later','#next')},{id:'two',question:'Check today?',step:step('today','#now')}]});
- const result=await reviewP1({p1_handoff,decisions:{one:'approve'},page});
+ const result=await reviewP1({reviewPage,p1_handoff,decisions:{one:'approve'},page});
  assert.deepEqual(result.draft.steps.map(s=>s.step_id),['same','later']);assert.deepEqual(calls,['#label','#next']);
  assert.equal(result.revisions.at(-1).ref.step_id,'later');assert.deepEqual(result.questions.map(q=>q.id),['two']);
 });
@@ -78,7 +80,7 @@ test('timeout and dependent unexecuted gap stay unresolved without replaying eit
  const {root,page,p0,calls}=await fixture(t);
  page.locator=()=>({click:async()=>{calls.push('#blocked');throw Object.assign(Error('timed out'),{name:'TimeoutError'});}});
  const draft={id:'P1',version:'1',status:'complete',steps:[step('reference'),step('blocked','#blocked'),{...step('unreached','#later'),requires:['blocked']}]};
- const {p1_handoff}=await runP1Exploration({outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['blocked', 'unreached'],runId:'blocked',p0,draft,page});
+ const {p1_handoff}=await runP1Exploration({reviewPage,outputRoot:root,approval_ref:'approved fixture',approved_step_ids:['blocked', 'unreached'],runId:'blocked',p0,draft,page});
  const r=await reviewP1({p1_handoff});
  assert.deepEqual(r.unresolved.map(g=>g.step_id),['blocked','unreached']);assert.equal(r.unresolved[0].ref.step_id,'blocked');assert.equal(r.unresolved[1].ref,null);
  assert.equal(r.next_action,'ask-user');assert.equal(calls.length,2);assert.deepEqual(r.questions,[]);

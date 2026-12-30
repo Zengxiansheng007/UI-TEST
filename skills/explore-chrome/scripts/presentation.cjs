@@ -29,7 +29,7 @@ function inspectPresentation({visible:{selector},request}) {
   for (let part;part=walker.nextNode();) {
     const el=part.parentElement, style=getComputedStyle(el);
     const transparent=!el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
-      /,\s*0\)$/.test(style.webkitTextFillColor || style.color);
+      /^(?:rgba\([^,]+,[^,]+,[^,]+,|[^()]+\([^()]*\/)\s*0(?:\.0+)?%?\s*\)$/i.test(style.webkitTextFillColor || style.color);
     const ancestors=[];
     for (let p=el;p;p=p.parentElement) {
       const css=getComputedStyle(p);

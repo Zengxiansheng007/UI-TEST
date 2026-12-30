@@ -235,7 +235,15 @@ def correct_module(stage_record, start_module):
         target = destination(root, stage, run_id, owner["day"], module, owner["topic"])
         pending = destination(root, stage, run_id, owner["day"], PENDING, owner["topic"])
         if owner["start_module"] == PENDING:
-            document = current.read_text("utf8").replace(owner_label(owner), "", 1)
+            from .dual_review import preserve_report
+            from .review_panel import journal, show
+            prior = current.read_bytes().decode()
+            document = prior.replace(owner_label(owner), "", 1)
+            index = load_strict_json(folder / "evidence-index.json")
+            if "review_material" in index:
+                summary = load_strict_json(folder / "execution-summary.json")
+                document, _ = show(document, index, summary, journal(prior))
+            preserve_report(current, folder, prior)
             new = dict(owner, start_module=module, reason=None, previous_sha256=owner["sha256"],
                        sha256=hashlib.sha256(document.encode("utf8")).hexdigest())
             entries = module_entries(root, stage, run_id, new, target)

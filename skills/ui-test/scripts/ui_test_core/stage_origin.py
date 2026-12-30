@@ -1,9 +1,9 @@
 """Resolve explicit project-local stage lineage before a formal run starts."""
+import json
 import os
 from pathlib import Path
 
 from .artifact_layout import EXPLORATION_METHODS, ProjectLayout
-from .codex_dispatch_state import read
 from .path_planner import validate_existing_path_containment
 
 
@@ -14,7 +14,7 @@ def report_path(folder, stage, run_id):
     validate_existing_path_containment(root, record)
     report = folder / "report.html"
     if record.is_file():
-        saved = read(record)
+        saved = json.loads(record.read_text(encoding="utf-8"))
         if (saved["stage_type"], saved["stage_id"]) != (stage, run_id):
             raise ValueError("E_STAGE_REPORT_IDENTITY")
         ref = Path(saved["report_ref"])
@@ -53,8 +53,8 @@ def capture_origin(project):
         validate_existing_path_containment(project.root, path)
         if not path.is_file():
             raise ValueError("E_STAGE_ORIGIN_MISSING")
-    observations = read(files["observations.json"])
-    summary = read(files["execution-summary.json"])
+    observations = json.loads(files["observations.json"].read_text(encoding="utf-8"))
+    summary = json.loads(files["execution-summary.json"].read_text(encoding="utf-8"))
     for data in (observations, summary):
         if (data.get("stage"), data.get("run_id")) != (stage, upstream):
             raise ValueError("E_STAGE_ORIGIN_IDENTITY")
@@ -89,7 +89,7 @@ def recorded_origin(folder, stage, stage_id):
     if not start.is_file():
         return {"kind": "unknown"}
     validate_existing_path_containment(start.parent, start)
-    record = read(start)
+    record = json.loads(start.read_text(encoding="utf-8"))
     if (record["stage_type"],record["stage_id"]) != (stage,stage_id):
         raise ValueError("E_STAGE_ORIGIN_IDENTITY")
     return record.get("origin", {"kind": "unknown"})

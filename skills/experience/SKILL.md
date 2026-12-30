@@ -1,6 +1,6 @@
 ---
 name: experience
-description: 按适用范围查询 UI 测试经验的来源、步骤和证据，从已核验的策略观察登记候选经验，或在明确要求记住时记录 Chrome 异常复核决定并核实跨批适用性。 Use when reviewing evidence-backed scoped strategies, checking prior observations or recording a candidate from a committed step.
+description: 按适用范围查询 UI 测试经验的来源、步骤和证据，从已核验的策略观察登记候选经验，或在明确要求记住时记录 Midscene 或 Chrome 异常复核决定并核实跨批适用性。 Use when reviewing evidence-backed scoped strategies, checking prior observations or recording a candidate from a committed step.
 ---
 
 # 查阅及登记经验
@@ -11,7 +11,7 @@ description: 按适用范围查询 UI 测试经验的来源、步骤和证据，
 
 ## Chrome 探索的限定经验
 
-1. 从本次已交付的 Chrome 运行进入。先用同套件 review 的 review_anomalies 核对原判和最新答复。用户只说本次无关、暂缓、要求补证或尚未决定时，不登记跨批经验。出现独立明确的记住请求时才读取[限定登记与查询说明](references/anomaly-experience.md)，按刚确认的发生项、决定及范围调用 remember_anomaly。
+1. 从本次已交付的 Midscene 或 Chrome 运行进入。先用同套件 review 的 review_anomalies 核对原判和最新答复。用户只说本次无关、暂缓、要求补证或尚未决定时，不登记跨批经验。出现独立明确的记住请求时才读取[限定登记与查询说明](references/anomaly-experience.md)，按刚确认的发生项、决定及范围调用 remember_anomaly。
 2. 下一批仍须按原用例观察、核验、登记。在本批事实齐备后使用同一说明中的 query 查询，逐项展示匹配证据及原决定或不适用原因。保留当前失败、未决项、缺证和写入风险。匹配项只供用户参考，不自动答复、不改原件和报告、不派发或授权任何动作。
 
 ## Validation
